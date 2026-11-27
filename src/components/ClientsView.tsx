@@ -106,6 +106,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { ResizableTh } from "./ui/ResizableTh";
 import { projectManagerPickerNames } from "../utils/projectEmployees";
 import { ProjectEmployeesField } from "./projects/ProjectEmployeesField";
+import { ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
 export type ClientSortKey = "name" | "phone" | "email" | "city" | "clientType" | "owner" | "leadsCount" | "totalValue";
 export type ClientSortDirection = "asc" | "desc";
 
@@ -1022,6 +1023,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const allContactTags = useMemo(() => collectAllContactTags([...clientContacts, ...leads]), [clientContacts, leads]);
 
   // Find active client details based on URL deep routing (resilient matching across all client profiles)
+  const referralIndex = useReferralIndex(leads, projects);
   const activeClient = useMemo(() => {
     if (!initialSelectedClient) return null;
     const rawLookup = decodeURIComponent(initialSelectedClient.split("?")[0]).trim();
@@ -3428,8 +3430,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         {/* Master Dual-Panel Dashboard Grid */}
         <div className="grid grid-cols-1 ws-lg:grid-cols-12 gap-5 items-start">
           
-          {/* LEFT PANEL: Comprehensive Details Form */}
-          <div className="ws-lg:col-span-5 p-5 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-5">
+          {/* LEFT PANEL: Comprehensive Details Form, then the Referrals card under it */}
+          <div className="ws-lg:col-span-5 space-y-5">
+          <div className="p-5 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-5">
             <div className="border-b border-gray-200 pb-3.5 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5">
                 <div className="h-10 w-10 rounded-md bg-entity-solid text-white flex items-center justify-center font-heading font-semibold text-body shadow-xs">
@@ -4172,6 +4175,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
             </form>
             <ClientNewsletterStatus emails={[activeClient.email, ...activeClient.associatedLeads.map(l => l.email)]} enabled={newsletterEnabled} language={systemLanguage} t={t} />
+          </div>
+          <ReferralsCard index={referralIndex} focus={{ kind: "client", name: activeClient.name, ids: activeClientIds }} />
           </div>
 
           {/* RIGHT PANEL: Chronological Event Timeline & Interactive Logger (Combined) */}

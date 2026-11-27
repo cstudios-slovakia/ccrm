@@ -82,7 +82,13 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 export type ReferralFocus =
   | { kind: "lead"; lead: Lead }
   | { kind: "project"; project: Project }
-  | { kind: "client"; client: Lead };
+  /** A client page: `ids` are every leads row grouped under it (the register groups by name). */
+  | { kind: "client"; name: string; ids: string[] };
+
+const uniqueBy = <T,>(items: T[], key: (t: T) => string) => {
+  const seen = new Set<string>();
+  return items.filter((t) => !seen.has(key(t)) && !!seen.add(key(t)));
+};
 
 /**
  * Referrals of a lead, project or client, as one card for all three detail views:
@@ -94,20 +100,21 @@ export type ReferralFocus =
  * Every row is a link. The card stays hidden while there is nothing to show.
  */
 export function ReferralsCard({ index, focus }: { index: ReferralIndex; focus: ReferralFocus }) {
-  const self =
-    focus.kind === "lead" ? index.partyIdOf(focus.lead.id) : focus.kind === "client" ? focus.client.id : index.partyOfProject(focus.project);
-  const selfKey = self ?? (focus.kind === "project" ? `project:${focus.project.id}` : "");
+  const selfIds = (
+    focus.kind === "lead" ? [index.partyIdOf(focus.lead.id)] : focus.kind === "client" ? focus.ids.map(index.partyIdOf) : [index.partyOfProject(focus.project)]
+  ).filter((id): id is string => !!id);
+  const selfKeys = new Set([...selfIds, ...(focus.kind === "project" ? [`project:${focus.project.id}`] : [])]);
   const referrers =
     focus.kind === "lead"
       ? [index.referrerOfLead(focus.lead)].filter((r): r is Lead => !!r)
       : focus.kind === "project"
         ? [index.referrerOfProject(focus.project)].filter((r): r is Lead => !!r)
-        : index.referrersOf(self);
-  const siblings = referrers.length === 1 ? index.referredBy(referrers[0].id).filter((g) => g.key !== selfKey) : [];
-  const referred = index.referredBy(self);
+        : uniqueBy(selfIds.flatMap(index.referrersOf), (r) => r.id).filter((r) => !selfKeys.has(r.id));
+  const siblings = referrers.length === 1 ? index.referredBy(referrers[0].id).filter((g) => !selfKeys.has(g.key)) : [];
+  const referred = uniqueBy(selfIds.flatMap(index.referredBy), (g) => g.key).filter((g) => !selfKeys.has(g.key));
   if (!referrers.length && !referred.length) return null;
 
-  const selfName = focus.kind === "project" ? "" : (focus.kind === "lead" ? index.row(self)?.name : focus.client.name) || "";
+  const selfName = focus.kind === "project" ? "" : (focus.kind === "lead" ? index.row(selfIds[0])?.name : focus.name) || "";
   return (
     <div
       style={entityAccentStyle("clients")}
