@@ -455,6 +455,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `client_id` VARCHAR(50) NULL,
               `status` VARCHAR(50) NOT NULL DEFAULT 'active',
               `division` VARCHAR(100) NULL COMMENT 'Assigned Division (e.g. Head office, Branch Budapest)',
+              `referral_lead_id` VARCHAR(50) NULL COMMENT 'Lead/client who referred this project; same id space and no-FK reasoning as leads.referral_lead_id',
               `rating` TINYINT NULL COMMENT 'Star Rating 1-5, 0 = not rated, NULL = never set',
               `invoice_date` DATE NULL COMMENT 'Invoice date (shown as Invoice date in the UI)',
               `completion_deadline` DATE NULL COMMENT 'Date the project has to be completed by (shown as Deadline in the UI)',
@@ -2449,6 +2450,10 @@ if (!function_exists('ccrm_schema_statements')) {
         }
         if (!ccrm_column_exists($pdo, 'projects', 'division')) {
             $pdo->exec("ALTER TABLE `projects` ADD COLUMN `division` VARCHAR(100) NULL AFTER `status`");
+        }
+        // Who referred the project (a leads row id), copied from the lead on conversion and pairing.
+        if (!ccrm_column_exists($pdo, 'projects', 'referral_lead_id')) {
+            $pdo->exec("ALTER TABLE `projects` ADD COLUMN `referral_lead_id` VARCHAR(50) NULL COMMENT 'Lead/client who referred this project; same id space and no-FK reasoning as leads.referral_lead_id'");
         }
         // Employees: link to user login
         if (!ccrm_column_exists($pdo, 'employees', 'user_id')) {

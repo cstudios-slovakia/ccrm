@@ -122,3 +122,15 @@ describe("fillEmptyFromLead", () => {
     assert.equal(fillEmptyFromLead(project, { ...lead, division: "", rating: 0 } as unknown as Lead), project);
   });
 });
+
+describe("referral on conversion and pairing", () => {
+  it("carries the lead's referral into the new project", () => {
+    const p = buildProjectFromLead({ ...lead, referralLeadId: "client-acme" } as Lead, type, leadAttributes, { id: "p", status: "new" });
+    assert.equal(p.referralLeadId, "client-acme");
+  });
+  it("fills an empty project referral from the paired lead, never overwrites one", () => {
+    const base = { contactPhone: "x", contactEmail: "y", division: "d", rating: 3 };
+    assert.equal(fillEmptyFromLead({ ...base, referralLeadId: null }, { referralLeadId: "client-acme" }).referralLeadId, "client-acme");
+    assert.equal(fillEmptyFromLead({ ...base, referralLeadId: "client-b" }, { referralLeadId: "client-acme" }).referralLeadId, "client-b");
+  });
+});

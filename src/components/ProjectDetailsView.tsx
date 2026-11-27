@@ -80,6 +80,8 @@ import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isLeadHistoryItem, leadHistoryItems, mergeLeadHistory } from "../utils/leadHistoryTimeline";
 import { LeadHistoryTimelineItem, LeadHistoryToggle } from "./projects/LeadHistoryTimeline";
 import { ProjectClickUpListsBar } from "./projects/ProjectClickUpListsBar";
+import { ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
+import { ReferralField } from "./referrals/ReferralField";
 
 /** The tabs of the right-hand column, as they also appear in the URL's `tab` parameter. */
 type RightTab = "timeline" | "notes" | "criteria" | "tasks" | "time" | "gantt" | "finances" | "files" | "tickets" | "orders";
@@ -373,6 +375,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   /* Phone of the project's contact. WAAI pairs WhatsApp chats to the project by it. */
   const [contactPhone, setContactPhone] = useState("");
   const [contactEmail, setContactEmail] = useState("");
+  const [referralLeadId, setReferralLeadId] = useState("");
   /* GitHub pairing: repository ("owner/name") and server branch; pushes to it are stored by the webhook. */
   const [githubRepo, setGithubRepo] = useState("");
   const [githubBranch, setGithubBranch] = useState("");
@@ -581,6 +584,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     division: p.division || "",
     contactPhone: p.contactPhone || "",
     contactEmail: p.contactEmail || "",
+    referralLeadId: p.referralLeadId || "",
     githubRepo: p.githubRepo || "",
     githubBranch: p.githubBranch || "",
     clickupLists: Array.isArray(p.clickupLists) ? p.clickupLists : [],
@@ -617,6 +621,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
       division: division || null,
       contactPhone: contactPhone.trim() || null,
       contactEmail: contactEmail.trim() || null,
+      referralLeadId: referralLeadId || null,
       githubRepo: githubRepo || null,
       githubBranch: githubBranch || null,
       clickupLists,
@@ -708,6 +713,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     setDivision(s.division);
     setContactPhone(s.contactPhone);
     setContactEmail(s.contactEmail);
+    setReferralLeadId(s.referralLeadId);
     setGithubRepo(s.githubRepo);
     setGithubBranch(s.githubBranch);
     setClickupLists(s.clickupLists);
@@ -738,6 +744,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     division,
     contactPhone,
     contactEmail,
+    referralLeadId,
     githubRepo,
     githubBranch,
     clickupLists,
@@ -755,6 +762,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   // card says so under the dates, and the save resumes once it is fixed. Only
   // where the dates are shown: a type without them still gets its finish date
   // stamped on completion, and a save must not stall on a field nobody can see.
+  const referralIndex = useReferralIndex(leads, projects);
   const finishBeforeStart = !!(projectType?.hasDeadline && finishedAt && startDate && finishedAt < startDate);
 
   useEffect(() => {
@@ -2098,6 +2106,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
             )}
           </span>
         }
+        badges={<ReferralChip referrer={referralIndex.referrerOfProject({ ...project, leadId: associatedLeadId, clientId: associatedClientId, referralLeadId })} />}
         meta={
           isEditingName && !nameDraft.trim()
             ? t(
@@ -2304,6 +2313,15 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                 />
               )}
             </div>
+
+            <ReferralField
+              leads={leads}
+              value={referralLeadId}
+              onChange={setReferralLeadId}
+              canEdit={canEdit}
+              excludeIds={associatedLeadId ? [associatedLeadId] : undefined}
+              inherited={referralLeadId ? null : referralIndex.referrerOfProject({ ...project, leadId: associatedLeadId, clientId: associatedClientId, referralLeadId: null })}
+            />
 
             {/* Star priority — the same 1-5 rating a lead carries, and the same
                 widget. Clicking the star it already wears clears the rating again. */}
@@ -3022,8 +3040,9 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
               // deliberately typed.
               const paired = leads.find(l => l.id === id);
               if (!projectName.trim() && paired?.name) setProjectName(paired.name);
-              // Likewise the contact, division and rating: an empty one is filled from the lead, one already set stays.
-              const filled = fillEmptyFromLead({ contactPhone, contactEmail, division, rating }, paired);
+              // Likewise the contact, division, rating and referral: an empty one is filled from the lead, one already set stays.
+              const filled = fillEmptyFromLead({ contactPhone, contactEmail, division, rating, referralLeadId }, paired);
+              setReferralLeadId(filled.referralLeadId || "");
               setContactPhone(filled.contactPhone);
               setContactEmail(filled.contactEmail);
               setDivision(filled.division || "");
@@ -3228,6 +3247,13 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
               </div>
             );
           })()}
+
+          {!isNew && (
+            <ReferralsCard
+              index={referralIndex}
+              focus={{ kind: "project", project: { ...project, leadId: associatedLeadId || null, clientId: associatedClientId || null, referralLeadId: referralLeadId || null } }}
+            />
+          )}
         </ProjectLeftColumn>
 
         {/* RIGHT COLUMN: Timeline & Gantt Tabs */}

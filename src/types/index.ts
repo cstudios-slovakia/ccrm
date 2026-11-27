@@ -845,6 +845,8 @@ export interface Project {
   clientId?: string | null;
   status: string; // a ProjectStatusDef key (utils/projects.ts)
   division?: string | null; // Assigned business division (e.g. Head office, Branch Budapest)
+  /** Lead or client who referred this project (a leads row id), as `Lead.referralLeadId`. */
+  referralLeadId?: string | null;
   /**
    * How important this project is, 1-5 stars — the same hand-set priority a
    * lead carries (see {@link Lead.rating}), and filtered and sorted by the same
