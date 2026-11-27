@@ -1,0 +1,1 @@
+- **Performance Dashboard lead rows follow the viewer's name order** (`LegacyPerformanceDashboard.tsx`): client names in the status panel's lead rows use `displayContactPerson`, so a Hungarian viewer sees the surname first, as everywhere else in the app.
