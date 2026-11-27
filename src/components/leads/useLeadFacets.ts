@@ -7,9 +7,10 @@ import { leadMatchesCustomFieldQuery } from "../../utils/leadAttributes";
 import { parseAppHash } from "../../utils/hash";
 import { ratingFacetValues, ratingFilterOptions } from "../../utils/rating";
 import { getTranslation } from "../../utils/translations";
+import { referrerLabel, type ReferralIndex } from "../../utils/referrals";
 
-export type LeadFacetId = "state" | "owner" | "employees" | "source" | "division" | "type" | "city" | "rating";
-const FACET_IDS: LeadFacetId[] = ["state", "owner", "employees", "source", "division", "type", "city", "rating"];
+export type LeadFacetId = "state" | "owner" | "employees" | "source" | "division" | "type" | "city" | "rating" | "referral";
+const FACET_IDS: LeadFacetId[] = ["state", "owner", "employees", "source", "division", "type", "city", "rating", "referral"];
 
 type Translate = (en: string, sk: string, hu: string) => string;
 
@@ -24,6 +25,8 @@ interface Input {
   /** Users: the manager filter offers the Project Managers, the employees filter everyone else (plus names already on leads). */
   users: UserProfile[];
   leadAttributes: ProjectAttribute[];
+  /** Folds a referral onto the client who made it, so the filter offers each referrer once. */
+  referralIndex: ReferralIndex;
   resolveContactName: (id: string) => string | null | undefined;
   searchQuery: string;
   favoritesOnly: boolean;
@@ -58,6 +61,25 @@ function offerInRange(lead: Lead, start: Date | null, end: Date | null): boolean
 }
 
 /**
+ * The referral filter's options: "No referral", then every client (or lead) who referred one of these
+ * rows, by name. Values are the referrer's party id (see utils/referrals.ts); the projects list uses it too.
+ */
+export function referralOptions(
+  rows: { referralLeadId?: string | null }[],
+  index: ReferralIndex,
+  t: Translate,
+): { value: string; label: string }[] {
+  const seen = new Map<string, string>();
+  for (const r of rows) {
+    const id = index.partyIdOf(r.referralLeadId);
+    const party = id && !seen.has(id) ? index.row(id) : null;
+    if (id && party) seen.set(id, referrerLabel(party));
+  }
+  const named = Array.from(seen, ([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+  return [{ value: "none", label: t("No referral", "Bez odporúčania", "Nincs ajánlás") }, ...named];
+}
+
+/**
  * The leads list's faceted filters: stage, manager, type, division, source, city and
  * rating are multi-select, and each one's option counts come from the leads the OTHER
  * filters (and the search, favourites, archive and offer-date range) leave. Also owns the
@@ -73,10 +95,11 @@ export function useLeadFacets(input: Input) {
   const [type, setType] = useListMultiFilter("leads.type");
   const [city, setCity] = useListMultiFilter("leads.city");
   const [rating, setRating] = useListMultiFilter("leads.rating");
+  const [referral, setReferral] = useListMultiFilter("leads.referral");
   const [pinnedStates, togglePinnedState] = usePinnedFilterOptions("leads.state");
-  const selection = { state, owner, employees, source, division, type, city, rating };
+  const selection = { state, owner, employees, source, division, type, city, rating, referral };
   const setters: Record<LeadFacetId, (v: string[]) => void> = {
-    state: setState, owner: setOwner, employees: setEmployees, source: setSource, division: setDivision, type: setType, city: setCity, rating: setRating,
+    state: setState, owner: setOwner, employees: setEmployees, source: setSource, division: setDivision, type: setType, city: setCity, rating: setRating, referral: setReferral,
   };
 
   // A link from the dashboard (`#leads?status=new`) wins over the remembered stage; a
@@ -144,11 +167,12 @@ export function useLeadFacets(input: Input) {
         one("type", (l) => [lower(l.clientType)].filter(Boolean)),
         one("city", (l) => [lower(l.city)].filter(Boolean)),
         one("rating", (l) => ratingFacetValues(l.rating)),
+        one("referral", (l) => [input.referralIndex.partyIdOf(l.referralLeadId) || "none"]),
       ],
       base,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leads, leadStateParents, base, state, owner, employees, source, division, type, city, rating]);
+  }, [leads, leadStateParents, base, state, owner, employees, source, division, type, city, rating, referral, input.referralIndex]);
 
   const options = useMemo(() => {
     const counts = result.counts;
@@ -193,10 +217,11 @@ export function useLeadFacets(input: Input) {
       ),
       city: withCounts(named(leads.map((l) => l.city || "")), counts.city),
       rating: withCounts(ratingFilterOptions(t).filter((o) => o.value !== "all"), counts.rating),
+      referral: withCounts(referralOptions(leads, input.referralIndex, t), counts.referral),
     };
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, leads, leadStates, leadStateParents, input.users, input.leadSources, input.divisions, input.stateColor, systemLanguage]);
+  }, [result, leads, leadStates, leadStateParents, input.users, input.leadSources, input.divisions, input.stateColor, input.referralIndex, systemLanguage]);
 
   /** Stages the kanban columns / list groups show: the selected ones (with their parent), else every main stage. */
   const resolvedVisibleStates = useMemo(() => {
@@ -233,6 +258,7 @@ export function useLeadFacets(input: Input) {
       type: getTranslation(systemLanguage, "leads.filter.type"),
       city: getTranslation(systemLanguage, "clients.filter.city"),
       rating: t("All ratings", "Všetky hodnotenia", "Minden értékelés"),
+      referral: t("All referrals", "Všetky odporúčania", "Minden ajánlás"),
     } as Record<LeadFacetId, string>,
   };
 }

@@ -299,6 +299,7 @@ import { WhatsAppChip, OpenInChatLink } from "./WhatsAppChip";
 import { EntityHeader, PageHeader, Tabs } from "./layout";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { PartyBadge, ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
 import { displayContactPerson } from "../utils/nameOrder";
 // "1 deň / 2-4 dni / 5+ dní" — Slovak counts differently above four, and a badge
 // reading "3 dní" is the kind of thing an operator never stops noticing.
@@ -1088,7 +1089,7 @@ function LeadFilterToolbarControls({
 }
 
 /** Filters that sit on the first row while they fit, then drop to the expanded row. Time, then type, then the rest in their previous order. */
-const LEAD_OVERFLOW_FILTERS = ["employees", "time", "type", "division", "rating", "archive", "city", "source", "favoritesFirst"] as const;
+const LEAD_OVERFLOW_FILTERS = ["employees", "time", "type", "division", "rating", "archive", "city", "source", "referral", "favoritesFirst"] as const;
 type LeadOverflowFilter = (typeof LEAD_OVERFLOW_FILTERS)[number];
 
 export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
@@ -1903,8 +1904,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Stage, manager, type, division, source, city and rating: multi-select and faceted
     // (each one's counts follow the others), remembered per user. See leads/useLeadFacets.ts.
+    const referralIndex = useReferralIndex(leads, projects);
     const facets = useLeadFacets({
         leads: pipelineLeads,
+        referralIndex,
         leadStates,
         leadStateParents,
         stateColor: getSafeStateColor,
@@ -2023,6 +2026,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             case "rating":
             case "city":
             case "source":
+            case "referral":
                 return facets.isActive(key);
             case "archive":
                 return selectedArchiveFilter !== "active";
@@ -5057,6 +5061,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             • {activeLead.owner}
                         </span>
                     )}
+                    <ReferralChip referrer={referralIndex.referrerOfLead(activeLead)} />
                       {readOnlyNotice}
                   </>}
                   primaryAction={<>
@@ -5532,6 +5537,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 </div>
                             </div>
                         ) : null}
+
+                        {/* Referrals: who brought this lead, and whom its client has brought (hidden when empty). */}
+                        <ReferralsCard index={referralIndex} focus={{ kind: "lead", lead: activeLead }} />
 
                         {/* 2. Lead Details Panel (On Bottom) */}
                         <div className="p-6 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-6 overflow-hidden relative">
@@ -9197,6 +9205,20 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         )}
                     </td>
                 );
+            case "referral": {
+                const referrer = referralIndex.referrerOfLead(lead);
+                return (
+                    <td key="referral" className={`hidden ws-lg:table-cell px-0 ws-lg:px-4 ${cellPy}`}>
+                        {referrer ? (
+                            <span onClick={(e) => e.stopPropagation()}>
+                                <PartyBadge party={referrer} />
+                            </span>
+                        ) : (
+                            <span className="text-slate-300">—</span>
+                        )}
+                    </td>
+                );
+            }
             case "source":
                 return (
                     <td
@@ -9435,6 +9457,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             case "employees":
             case "city":
             case "source":
+            case "referral":
             case "division":
             case "type":
             case "rating":
@@ -10292,6 +10315,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 return (
                                                     <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
                                                         {getTranslation(systemLanguage, "leads.table.source")}
+                                                    </ResizableTh>
+                                                );
+                                            case "referral":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Referred by", "Odporučil", "Ajánlotta")}
                                                     </ResizableTh>
                                                 );
                                             case "pm":

@@ -15,6 +15,7 @@ export type BuiltinLeadColumnKey =
   | "city"
   | "type"
   | "source"
+  | "referral"
   | "pm"
   | "employees"
   | "value"
@@ -27,6 +28,7 @@ export const BUILTIN_LEAD_COLUMNS: readonly BuiltinLeadColumnKey[] = [
   "city",
   "type",
   "source",
+  "referral",
   "pm",
   "employees",
   "value",
@@ -50,6 +52,7 @@ export const BUILTIN_LEAD_COLUMN_LABELS: Record<BuiltinLeadColumnKey, [string, s
   city: ["City", "Mesto", "Város"],
   type: ["Client Type", "Typ klienta", "Ügyfél típusa"],
   source: ["Source", "Zdroj", "Forrás"],
+  referral: ["Referred by", "Odporučil", "Ajánlotta"],
   pm: ["Project Manager", "Projektový Manažér", "Projektmenedzser"],
   employees: ["Employees", "Zamestnanci", "Munkatársak"],
   value: ["Value", "Hodnota", "Érték"],
