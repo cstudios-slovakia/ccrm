@@ -9,49 +9,47 @@ const tr = (en: string, sk: string, hu: string) => {
   return l === "sk" ? sk : l === "hu" ? hu : en;
 };
 
-/**
- * The project's "Referred by" field: the same lead / client picker the lead form uses. Read-only roles
- * see the referrer as a link. `inherited` is the paired lead's referrer, shown while the project has no
- * referral of its own (that is also what the lists and the Referrals card count).
- */
-export function ReferralField({
-  leads,
-  value,
-  onChange,
-  canEdit,
-  excludeIds,
-  inherited,
-}: {
+interface PickerProps {
   leads: Lead[];
   value: string;
   onChange: (id: string) => void;
+  /** Off: the referrer as a link, or "No referral source". */
   canEdit: boolean;
   excludeIds?: string[];
+  /**
+   * Shown while nothing is picked: a project counts its paired lead's referrer, so the empty picker
+   * names that referrer instead of "No referral source".
+   */
   inherited?: Lead | null;
-}) {
-  const picked = value ? leads.find((l) => l.id === value) : null;
+  size?: "sm" | "md";
+}
+
+/** The one "Referred by" picker: the lead form, the new-lead form and the project card all use it. */
+export function ReferralPicker({ leads, value, onChange, canEdit, excludeIds, inherited, size }: PickerProps) {
+  const none = tr("No referral source", "Bez odporúčania", "Nincs ajánló");
+  if (canEdit) {
+    return (
+      <ClientSelect
+        leads={leads}
+        value={value}
+        onChange={onChange}
+        excludeIds={excludeIds}
+        size={size}
+        icon={<Handshake className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
+        noneLabel={inherited ? inherited.name : none}
+      />
+    );
+  }
+  const shown = (value ? leads.find((l) => l.id === value) : null) || inherited;
+  return shown ? <PartyBadge party={shown} size="md" /> : <span className="text-slate-300 italic font-semibold text-ui">{none}</span>;
+}
+
+/** The project card's "Referred by" field: label plus the shared picker. */
+export function ReferralField(props: PickerProps) {
   return (
     <div>
       <label className="block type-overline text-slate-400 mb-1">{tr("Referred by", "Odporučil", "Ajánlotta")}</label>
-      {canEdit ? (
-        <ClientSelect
-          leads={leads}
-          value={value}
-          onChange={onChange}
-          excludeIds={excludeIds}
-          showKind
-          icon={<Handshake className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
-          noneLabel={
-            inherited
-              ? tr(`From the lead: ${inherited.name}`, `Z leadu: ${inherited.name}`, `A leadből: ${inherited.name}`)
-              : tr("No referral source", "Bez odporúčania", "Nincs ajánló")
-          }
-        />
-      ) : picked || inherited ? (
-        <PartyBadge party={(picked || inherited)!} size="md" />
-      ) : (
-        <span className="text-slate-300 italic font-semibold text-ui">{tr("No referral source", "Bez odporúčania", "Nincs ajánló")}</span>
-      )}
+      <ReferralPicker {...props} />
     </div>
   );
 }

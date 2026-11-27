@@ -41,6 +41,9 @@ test.describe('Referrals', () => {
     await gotoView(page, '#projects/project-2');
     await expect(page.getByTestId('referral-chip')).toContainText('Kováč Reality');
     await expect(page.getByTestId('referrals-card')).toContainText('Kováč Reality');
+    // The empty picker names the inherited referrer, and nothing but the name.
+    await expect(page.getByRole('button', { name: /^Kováč Reality s\.r\.o\./ }).first()).toBeVisible();
+    await expect(page.getByText(/Z leadu|From the lead|A leadből/)).toHaveCount(0);
   });
 
   test('the client detail lists whom the client referred, with their projects', async ({ page }) => {

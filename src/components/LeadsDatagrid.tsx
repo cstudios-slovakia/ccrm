@@ -80,7 +80,6 @@ import {
     Tag,
     Euro,
     UserCheck,
-    Share2,
     TableProperties,
     Rows3,
     Edit3,
@@ -276,7 +275,6 @@ const InlineDeadlineTimePicker: React.FC<{
 };
 
 import { CustomSelect } from "./ui/CustomSelect";
-import { ClientSelect } from "./ui/ClientSelect";
 import { StarRating } from "./ui/StarRating";
 import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
@@ -300,6 +298,7 @@ import { EntityHeader, PageHeader, Tabs } from "./layout";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge, ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
+import { ReferralPicker } from "./referrals/ReferralField";
 import { displayContactPerson } from "../utils/nameOrder";
 // "1 deň / 2-4 dni / 5+ dní" — Slovak counts differently above four, and a badge
 // reading "3 dní" is the kind of thing an operator never stops noticing.
@@ -6189,55 +6188,16 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 {/* Lead Referral Selection & Display */}
                                 <div className="space-y-2 border-t-2 border-slate-100 pt-3 text-left">
                                     <label className="type-overline text-slate-500 flex items-center gap-1.5">
-                                        <User className="h-3.5 w-3.5 text-blue-500" />{" "}
-                                        {systemLanguage === "sk"
-                                            ? "Odporúčané klientom (Referral)"
-                                            : systemLanguage === "hu"
-                                              ? "Ajánló ügyfél (Referral)"
-                                              : "Referred by client"}
+                                        <Handshake className="h-3.5 w-3.5 text-blue-500" />{" "}
+                                        {t("Referred by", "Odporučil", "Ajánlotta")}
                                     </label>
-                                    {isEditingLead ? (
-                                        <ClientSelect
-                                            leads={leads}
-                                            value={leadReferralId}
-                                            onChange={setLeadReferralId}
-                                            excludeIds={[activeLead.id]}
-                                            noneLabel={t(
-                                                "No referral source",
-                                                "Žiadny referral",
-                                                "Nincs ajánló",
-                                            )}
-                                        />
-                                    ) : (
-                                        <div className="pt-1">
-                                            {(() => {
-                                                const referredBy = leads.find(
-                                                    (l) =>
-                                                        l.id === leadReferralId,
-                                                );
-                                                if (referredBy) {
-                                                    return (
-                                                        <EntityBadge
-                                                            entity="leads"
-                                                            label={`${referredBy.name} (${referredBy.city || "N/A"})`}
-                                                            href={`#lead-${referredBy.id}`}
-                                                            size="md"
-                                                        />
-                                                    );
-                                                }
-                                                return (
-                                                    <span className="type-overline text-slate-400 italic">
-                                                        {systemLanguage === "sk"
-                                                            ? "Bez odporúčania"
-                                                            : systemLanguage ===
-                                                                "hu"
-                                                              ? "Nincs ajánlás"
-                                                              : "No referral source"}
-                                                    </span>
-                                                );
-                                            })()}
-                                        </div>
-                                    )}
+                                    <ReferralPicker
+                                        leads={leads}
+                                        value={leadReferralId}
+                                        onChange={setLeadReferralId}
+                                        canEdit={isEditingLead}
+                                        excludeIds={[activeLead.id]}
+                                    />
                                 </div>
 
                                 {/* Lead Creation Date */}
@@ -12220,23 +12180,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                             <div className="space-y-1">
                                 <label className="type-overline text-slate-500 flex items-center gap-1.5">
-                                    <Share2 className="h-3.5 w-3.5 text-blue-500" />{" "}
-                                    {t(
-                                        "Lead Referral (Referred by Client)",
-                                        "Odporúčanie leadu (Odporúčané klientom)",
-                                        "Lead ajánlás (Ügyfél által ajánlott)",
-                                    )}
+                                    <Handshake className="h-3.5 w-3.5 text-blue-500" />{" "}
+                                    {t("Referred by", "Odporučil", "Ajánlotta")}
                                 </label>
-                                <ClientSelect
-                                    leads={leads}
-                                    value={newLeadReferralId}
-                                    onChange={setNewLeadReferralId}
-                                    noneLabel={t(
-                                        "No referral source",
-                                        "Žiadny referral",
-                                        "Nincs ajánló",
-                                    )}
-                                />
+                                <ReferralPicker leads={leads} value={newLeadReferralId} onChange={setNewLeadReferralId} canEdit />
                             </div>
 
                             <div className="space-y-1">
