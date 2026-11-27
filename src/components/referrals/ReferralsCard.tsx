@@ -145,7 +145,7 @@ export function ReferralsCard({ index, focus }: { index: ReferralIndex; focus: R
         <Section
           label={
             selfName
-              ? tr(`Referred by ${selfName}`, `Odporučil ${selfName}`, `${selfName} ajánlásai`)
+              ? tr(`${selfName} referred`, `${selfName} odporučil`, `${selfName} ajánlásai`)
               : tr("Referred by this client", "Odporučil tento klient", "Ez az ügyfél ajánlotta")
           }
         >
