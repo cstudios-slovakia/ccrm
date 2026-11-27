@@ -5056,6 +5056,20 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                                             />
                                                         )}
                                                     </div>
+
+                                                    {/* The conclusion written when the task was finished. */}
+                                                    {ev.type !== "created" && ev.task.conclusion?.trim() && (
+                                                        <div className="text-micro text-emerald-900 bg-emerald-50/70 border border-emerald-200/70 rounded-md px-2 py-1.5 whitespace-pre-line break-words">
+                                                            <span className="font-bold text-emerald-800">
+                                                                {t("Conclusion", "Záver", "Összegzés")}:
+                                                            </span>{" "}
+                                                            <TaskPillText
+                                                                text={ev.task.conclusion}
+                                                                onTagClick={handleTagClick}
+                                                                knownEntities={mentionEntities}
+                                                            />
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                         );

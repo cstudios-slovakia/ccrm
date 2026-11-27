@@ -1,0 +1,1 @@
+- **Task conclusion in the Task Activity Log** (`TaskDashboardView.tsx`): a completed task's entry shows its conclusion in full under the badges when one was written.
