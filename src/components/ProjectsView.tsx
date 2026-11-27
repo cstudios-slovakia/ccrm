@@ -78,6 +78,7 @@ import { archiveRecordsWithUndo, deleteRecordsWithUndo } from "../utils/recordAc
 import { useListFilter } from "../hooks/useListFilter";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { PartyBadge } from "./referrals/ReferralsCard";
 /*
   The summary strip's chips. Each tone is written out in full because Tailwind
   only ships the class names it can literally see — a class assembled at runtime
@@ -842,6 +843,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         })() : null,
         costs: sortCostsActive ? (getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId)).costs || null) : null,
         division: p.division || "",
+        referral: facets.referralIndex.referrerOfProject(p)?.name || "",
         statusRank: rank === -1 ? statusOrder.length : rank,
         attributes,
       };
@@ -1187,6 +1189,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     { value: "stillToBePaid", label: t("Still to be paid", "Zostáva uhradiť", "Még fizetendő") },
     { value: "costs", label: t("Costs", "Náklady", "Költségek") },
     { value: "division", label: t("Division", "Divízia", "Divízió") },
+    { value: "referral", label: t("Referred by", "Odporučil", "Ajánlotta") },
     ...sortableAttributes.map(({ key, attribute }) => ({ value: key as ProjectSortKey, label: attribute.name })),
   ];
 
@@ -1540,6 +1543,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </span>
         );
       }
+      case "referral": {
+        const referrer = facets.referralIndex.referrerOfProject(p);
+        return referrer ? <span onClick={(e) => e.stopPropagation()}><PartyBadge party={referrer} /></span> : emptyCell;
+      }
       default:
         return emptyCell;
     }
@@ -1870,7 +1877,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
             {/* Filter Dropdowns — side scrollable on mobile (< sm), inline flex on desktop (sm:) */}
             <div className="w-full ws-sm:w-auto flex items-center gap-2 overflow-x-auto scrollbar-none flex-nowrap ws-sm:flex-wrap pb-0.5 ws-sm:pb-0">
-              {(["status", "type", "division", "manager", "employee", "rating"] as const).map((id) => (
+              {(["status", "type", "division", "manager", "employee", "rating", "referral"] as const).map((id) => (
                 <div key={id} className="shrink-0">
                   <ProjectFacetSelect facets={facets} id={id} />
                 </div>
