@@ -1,0 +1,1 @@
+- **Price offers in a lead's Business documents tab** (`LeadsDatagrid.tsx`): the tab's picker now offers "Price offer" next to Order, Advance receipt, Invoice and Delivery note, and its timeline lists offer events too. Offers can still be logged from the History timeline tab.

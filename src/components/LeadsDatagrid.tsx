@@ -3176,10 +3176,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const isDocumentEventType = (type: string | null): boolean =>
         !!type && (DOCUMENT_EVENT_TYPES as readonly string[]).includes(type);
 
-    // The Documents tab lists document events only. "proforma_invoice" can no
-    // longer be logged but old events of that type still belong here.
+    // The Documents tab lists document events and price offers. "proforma_invoice"
+    // can no longer be logged but old events of that type still belong here.
     const isDocumentTimelineEvent = (e: { type: string }) =>
-        isDocumentEventType(e.type) || e.type === "proforma_invoice";
+        isDocumentEventType(e.type) ||
+        e.type === "offer" ||
+        e.type === "proforma_invoice";
     const shownFutureEvents =
         activeDetailTab === "documents"
             ? futureEvents.filter(isDocumentTimelineEvent)
@@ -3191,7 +3193,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Switching tabs drops a half-chosen event type that the new tab cannot log.
     useEffect(() => {
-        if (!logType) return;
+        // A price offer can be logged from both tabs.
+        if (!logType || logType === "offer") return;
         const isDoc = isDocumentEventType(logType);
         if (activeDetailTab === "documents" ? !isDoc : isDoc) setLogType(null);
     }, [activeDetailTab]);
@@ -7125,7 +7128,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     )}
                                                 </span>
                                                 <div className="grid grid-cols-2 ws-sm:grid-cols-3 gap-1.5">
-                                                    {DOCUMENT_EVENT_TYPES.map(
+                                                    {(
+                                                        [
+                                                            "offer",
+                                                            ...DOCUMENT_EVENT_TYPES,
+                                                        ] as const
+                                                    ).map(
                                                         (type) => {
                                                             const colors =
                                                                 getEventColors(
