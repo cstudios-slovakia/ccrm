@@ -4022,6 +4022,7 @@ ${log.payload || ''}
             projects={projects}
             projectTypes={projectTypes}
             leads={leads}
+            setLeads={updateLeadsAndSync} leadStates={orderedLeadStates} leadSources={leadSources} canCreateLead={access.canEdit("leads")}
             tasks={tasks}
             setTasks={updateTasksAndSync}
             taskStates={taskStates}
