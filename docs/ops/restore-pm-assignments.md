@@ -6,12 +6,16 @@ rename or never use. The hotfix after 1.14.22 turns the migration into a no-op a
 picker offer every user again. **Data the migration already moved is not put back by the hotfix.** This runbook
 restores it per instance from a database backup taken **before** that instance was updated to 1.14.21.
 
-## What the migration did (only where at least one user had the role "Project Manager")
+## What the migration did
 
-1. **Projects with several managers** kept one (the first by name with the role, else the first by name).
-   The others were deleted from `project_managers` and inserted into `project_employees`.
-2. **Leads and clients** owned by a user *without* that role: `owner` was set to `''` and the trimmed name was
-   added to `leads.assigned_employees` (JSON array).
+1. **Projects with several managers, on every instance, whatever its roles**: each kept one manager (the first
+   by name with the role "Project Manager", else simply the first by name) and the others were deleted from
+   `project_managers` and inserted into `project_employees`. An instance where nobody has that role was hit
+   too (democrm and the HU demo both lost managers that way).
+2. **Leads and clients, only where at least one user had the role "Project Manager"**: a lead owned by a user
+   *without* that role got `owner = ''`, and the trimmed name was added to `leads.assigned_employees` (JSON array).
+
+So every instance that ran 1.14.21 or 1.14.22 needs step 1, even one without a "Project Manager" user.
 
 ## 0. Update the instance first (required)
 
