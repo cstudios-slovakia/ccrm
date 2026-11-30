@@ -1,0 +1,115 @@
+import { test, expect } from '@playwright/test';
+import { gotoView, startSession } from './helpers/appDriver';
+
+test.describe('Notifications — Persistent Right Sidebar & Task Following', () => {
+  const seededNotifications = [
+    {
+      id: 101,
+      actorName: 'Jana',
+      kind: 'task_comment',
+      entityType: 'task',
+      entityId: 'task-1',
+      title: 'Prepare architecture offer',
+      body: '@Erik check the attached specs before noon.',
+      url: '/#task-task-1',
+      isRead: false,
+      createdAt: '2026-11-30 07:45:00.000',
+    },
+    {
+      id: 102,
+      actorName: 'Jana',
+      kind: 'mention',
+      entityType: 'lead',
+      entityId: 'lead-novak',
+      title: 'Novak Development s.r.o.',
+      body: '@Erik please follow up on proposal.',
+      url: '/#lead-novak',
+      isRead: false,
+      createdAt: '2026-11-30 07:40:00.000',
+    },
+    {
+      id: 103,
+      actorName: 'Jana',
+      kind: 'chat_mention',
+      entityType: 'ticket',
+      entityId: 'tck-1',
+      title: 'TCK-0001 Login issue',
+      body: 'Internal note mentioning @Erik',
+      url: '/#ticket-tck-1',
+      isRead: true,
+      createdAt: '2026-11-30 07:10:00.000',
+    },
+    {
+      id: 104,
+      actorName: 'Jana',
+      kind: 'task_completed',
+      entityType: 'project',
+      entityId: 'proj-alpha',
+      title: 'Villa Sunset Build',
+      body: 'Final inspection approved',
+      url: '/#project-proj-alpha',
+      isRead: true,
+      createdAt: '2026-11-30 06:50:00.000',
+    },
+  ];
+
+  test('persistent docked sidebar, entity color-coded titles, mark read & deep-link, and task follow toggle', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await startSession(page, { notifications: seededNotifications });
+    await gotoView(page, 'tasks');
+
+    // 1. Unread badge renders on header Bell
+    await expect(page.getByTestId('notification-bell-badge')).toHaveText('2');
+
+    // 2. Open persistent right Notification Sidebar; desktop main + aside sit side-by-side without overlapping
+    await page.getByTestId('notification-sidebar-toggle').click();
+    const aside = page.getByTestId('notification-sidebar');
+    await expect(aside).toBeVisible();
+
+    const mainBox = await page.locator('main.workspace').boundingBox();
+    const asideBox = await aside.boundingBox();
+    expect(mainBox).not.toBeNull();
+    expect(asideBox).not.toBeNull();
+    if (mainBox && asideBox) {
+      expect(mainBox.x + mainBox.width).toBeLessThanOrEqual(asideBox.x + 2);
+    }
+
+    // 3. Entity color-coded titles resolve distinct accent colors for task vs lead vs ticket vs project
+    const taskTitleColor = await page.getByTestId('notif-title-101').evaluate((el) => getComputedStyle(el).color);
+    const leadTitleColor = await page.getByTestId('notif-title-102').evaluate((el) => getComputedStyle(el).color);
+    const ticketTitleColor = await page.getByTestId('notif-title-103').evaluate((el) => getComputedStyle(el).color);
+    const projectTitleColor = await page.getByTestId('notif-title-104').evaluate((el) => getComputedStyle(el).color);
+    expect(new Set([taskTitleColor, leadTitleColor, ticketTitleColor, projectTitleColor]).size).toBe(4);
+
+    // 4. Persists open across route navigation AND full page reload
+    await gotoView(page, 'leads');
+    await expect(page.getByTestId('notification-sidebar')).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('notification-sidebar')).toBeVisible();
+
+    // 5. Unread filter hides already-read ticket/project notifications
+    await page.getByTestId('notif-filter-unread').click();
+    await expect(page.getByTestId('notif-item-101')).toBeVisible();
+    await expect(page.getByTestId('notif-item-103')).toHaveCount(0);
+
+    // 6. Clicking task notification marks read, navigates to #task-task-1, and keeps sidebar open
+    await page.getByTestId('notif-filter-all').click();
+    await page.getByTestId('notif-item-101').click();
+    await expect(page).toHaveURL(/#task-task-1/);
+    await expect(page.getByTestId('notification-sidebar')).toBeVisible();
+    await expect(page.getByTestId('notification-bell-badge')).toHaveText('1');
+
+    // 7. Follow / Following toggle inside task Activity & Chat header works
+    const followBtn = page.getByTestId('task-follow-toggle');
+    await expect(followBtn).toBeVisible();
+    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+    await followBtn.click();
+    await expect(followBtn).toHaveAttribute('aria-pressed', 'false');
+    await followBtn.click();
+    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // 8. Mark all read clears remaining unread count
+    await page.getByTestId('notif-mark-all-read').click();
+    await expect(page.getByTestId('notification-bell-badge')).toHaveCount(0);
+  });
+});

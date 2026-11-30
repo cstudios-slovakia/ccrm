@@ -1,0 +1,1 @@
+- **Notification deep-links and SW navigation** (`public/sw.js`, `src/App.tsx`, `NotificationSidebar.tsx`): route task push clicks and notification items directly to `#task-<id>` (and `#tasks?task=...` query routes), and deliver in-app `ccrm-navigate` messages cleanly when a CRM window is already open.

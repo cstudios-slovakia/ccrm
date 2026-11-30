@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownUp, Check, LayoutGrid, List, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useUserPref } from "../../utils/userPrefs";
-import type { Note, NoteEntityType } from "../../types";
+import type { Note, NoteEntityType, UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
+import { TaskTagMentionInput } from "../TaskTagMentionInput";
+import type { MentionEntity } from "../TaskPillText";
 import { createNote, deleteNote, listNotes, updateNote } from "../../utils/notesApi";
 import { buildNoteActivity, type NoteActivity, type NoteAction } from "../../utils/noteActivity";
 import { formatTimestampLocalized, nowLocalDateTime } from "../../utils/localTime";
@@ -50,6 +52,7 @@ export const EntityNotes = ({
   entityId,
   language,
   author,
+  users = [],
   canEdit,
   canDelete,
   onActivity,
@@ -60,6 +63,8 @@ export const EntityNotes = ({
   language: Language;
   /** The signed-in user's name, put on the trace entry. */
   author?: string;
+  /** Optional team users list for @mention autocomplete. */
+  users?: UserProfile[];
   canEdit: boolean;
   canDelete: boolean;
   /** Called with the trace entry of an add / edit / delete, once it has gone through on the server. */
@@ -75,6 +80,18 @@ export const EntityNotes = ({
   const [editDraft, setEditDraft] = useState("");
   const [view, setView] = useUserPref("notesView");
   const [sort, setSort] = useUserPref("notesSort");
+  const mentionEntities = useMemo<MentionEntity[]>(
+    () =>
+      users
+        .filter((u) => Boolean(u.name || u.email))
+        .map((u) => ({
+          id: String(u.id || u.email || u.name),
+          name: String(u.name || u.email),
+          type: "user" as const,
+          detail: u.role || u.email,
+        })),
+    [users],
+  );
   const shown = useMemo(
     () => [...notes].sort((a, b) => (sort === "newest" ? -1 : 1) * a.createdAt.localeCompare(b.createdAt)),
     [notes, sort],
@@ -184,14 +201,16 @@ export const EntityNotes = ({
     <div className="flex flex-col gap-4 text-left">
       {canEdit && (
         <div className="flex flex-col gap-2">
-          <textarea
-            value={draft}
+          <TaskTagMentionInput
+            multiline
             rows={3}
             maxLength={20000}
             disabled={busy}
+            value={draft}
+            onChange={setDraft}
+            mentionEntities={mentionEntities}
             placeholder={pick("placeholder", language)}
-            aria-label={pick("placeholder", language)}
-            onChange={(e) => setDraft(e.target.value)}
+            ariaLabel={pick("placeholder", language)}
             onKeyDown={submitOnCtrlEnter(add)}
             className="w-full resize-y rounded-lg border border-yellow-200 bg-yellow-50/60 px-3 py-2 text-ui font-medium text-gray-800 placeholder:text-yellow-700/50 focus:border-yellow-400 focus:bg-yellow-50 focus:outline-none"
           />
@@ -259,14 +278,16 @@ export const EntityNotes = ({
             <li key={note.id} className="group relative rounded-lg border border-yellow-200 bg-yellow-50 p-3.5 shadow-2xs">
               {editing ? (
                 <div className="flex flex-col gap-2">
-                  <textarea
+                  <TaskTagMentionInput
+                    multiline
                     autoFocus
-                    value={editDraft}
                     rows={4}
                     maxLength={20000}
                     disabled={busy}
-                    aria-label={pick("edit", language)}
-                    onChange={(e) => setEditDraft(e.target.value)}
+                    value={editDraft}
+                    onChange={setEditDraft}
+                    mentionEntities={mentionEntities}
+                    ariaLabel={pick("edit", language)}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setEditingId(null);
                       submitOnCtrlEnter(() => saveEdit(note))(e);

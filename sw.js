@@ -73,7 +73,12 @@ self.addEventListener("push", (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, notificationOptions)
+    Promise.all([
+      self.registration.showNotification(payload.title, notificationOptions),
+      clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+        windowClients.forEach((c) => c.postMessage({ type: "ccrm-notification-received", data: payload.data || {} }));
+      }),
+    ])
   );
 });
 
@@ -87,10 +92,17 @@ self.addEventListener("notificationclick", (event) => {
   // somewhere an attacker chose.
   // A presence notification only opens the app at the time-tracking view (D8.4/C9): the
   // question is answered in the app, never from the notification.
-  const isPresence = !!(event.notification.data && event.notification.data.kind === "tt-presence");
+  const data = event.notification.data || {};
+  const isPresence = data.kind === "tt-presence";
+  const taskId = data.taskId || (data.entityType === "task" && data.entityId ? data.entityId : "");
+  let requested = isPresence ? "/#time-tracking" : data.url;
+  const isGenericTasks = !requested || /^\/?#?tasks\/?$/i.test(String(requested).trim()) || String(requested).trim() === "/";
+  if (!isPresence && isGenericTasks && taskId) {
+    requested = "/#task-" + encodeURIComponent(String(taskId));
+  }
+
   let targetUrl = isPresence ? "/#time-tracking" : "/#tasks";
   try {
-    const requested = isPresence ? "/#time-tracking" : event.notification.data && event.notification.data.url;
     if (requested) {
       const parsed = new URL(requested, self.location.origin);
       if (parsed.origin === self.location.origin) {
@@ -103,16 +115,23 @@ self.addEventListener("notificationclick", (event) => {
 
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
-      // If a CRM window is already open, focus it
+      // If a CRM window is already open, focus it and deliver the exact hash route
       for (let client of windowClients) {
-        if ("focus" in client) {
-          if (client.url && client.url.includes(self.registration.scope)) {
-            client.focus();
-            if ("navigate" in client) {
-              client.navigate(targetUrl);
+        if ("focus" in client && client.url && client.url.includes(self.registration.scope)) {
+          const samePath = (() => {
+            try {
+              return new URL(client.url).pathname === new URL(targetUrl).pathname;
+            } catch (_) {
+              return false;
             }
-            return;
-          }
+          })();
+          return client.focus().then((focused) => {
+            const target = focused || client;
+            target.postMessage({ type: "ccrm-navigate", url: targetUrl });
+            if (!samePath && "navigate" in target) {
+              return target.navigate(targetUrl).catch(() => {});
+            }
+          });
         }
       }
       // If no window is open, open a new window

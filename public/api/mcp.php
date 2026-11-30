@@ -1347,7 +1347,7 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'record_salary_payout',
-            'description' => 'Record the monthly salary obligation and payment of an employee (YYYY-MM). Mirrors the app: creates/updates the linked payroll expense when the employee has auto-expense on. Paid is measured against labor_cost (Cena práce) once set, otherwise against total_salary. A closed period (paid in full once), or one split into components, is refused (edit it in the app).',
+            'description' => 'Record or update the monthly salary obligation and payment of an employee (YYYY-MM), including multi-component breakdowns. Mirrors the app: creates/updates the linked payroll expense when the employee has auto-expense on. Paid is measured against labor_cost (Cena práce) once set, otherwise against total_salary. Supports passing explicit `items` components OR updating `total_paid` on an existing multi-component record (preserves components and allocates payment across them). A closed period (paid in full once) is refused (reopen it in the app).',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -1355,8 +1355,21 @@ function mcp_core_tool_definitions(): array {
                     'period_key' => ['type' => 'string', 'description' => 'Period key (e.g. 2026-09)'],
                     'year' => ['type' => 'integer', 'description' => 'Year'],
                     'period_number' => ['type' => 'integer', 'description' => 'Month (1-12) or week (1-53)'],
-                    'total_salary' => ['type' => 'number', 'description' => 'Gross salary obligation amount'],
-                    'total_paid' => ['type' => 'number', 'description' => 'Actual amount paid so far'],
+                    'total_salary' => ['type' => 'number', 'description' => 'Gross salary obligation amount (optional when `items` is provided or when updating an existing record)'],
+                    'total_paid' => ['type' => 'number', 'description' => 'Actual amount paid so far (optional when `items` specifies per-component `paid`)'],
+                    'items' => [
+                        'type' => 'array',
+                        'description' => 'Optional salary breakdown by component. Each item has category_id (or categoryId), category_name (or categoryName), salary (or amount), and paid (or paidAmount).',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'category_id' => ['type' => 'string', 'description' => 'Component category ID (e.g. base, bonus, or custom category ID)'],
+                                'category_name' => ['type' => 'string', 'description' => 'Component display name'],
+                                'salary' => ['type' => 'number', 'description' => 'Planned/gross amount for this component'],
+                                'paid' => ['type' => 'number', 'description' => 'Paid amount for this component']
+                            ]
+                        ]
+                    ],
                     'labor_cost' => ['type' => 'number', 'description' => 'Optional total employer labour cost (Cena práce)'],
                     'net_pay' => ['type' => 'number', 'description' => 'Optional employee net payout (Na výplatu)'],
                     'payment_date' => ['type' => 'string', 'description' => 'Date payment was made (YYYY-MM-DD)'],
@@ -1364,7 +1377,7 @@ function mcp_core_tool_definitions(): array {
                     'payment_method' => ['type' => 'string', 'description' => 'Payment method (bank_transfer, cash, etc.)'],
                     'note' => ['type' => 'string', 'description' => 'Optional note']
                 ],
-                'required' => ['employee_id', 'period_key', 'total_salary']
+                'required' => ['employee_id', 'period_key']
             ]
         ],
         [

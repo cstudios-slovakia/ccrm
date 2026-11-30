@@ -4218,7 +4218,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
           )}
 
           {(isSidebar || activeRightTab === "notes") && !isNew && wrapSection("notes", <Icons.NotebookPen className="h-4 w-4 text-yellow-600" />, t("Notes", "Poznámky", "Jegyzetek"), null,
-            <ProjectNotesSection projectId={project.id} language={userLanguage} author={currentUser?.name} canEdit={canEdit} canDelete={canDelete} onActivity={trace => setTimeline(prev => [trace, ...prev])} />)}
+            <ProjectNotesSection projectId={project.id} language={userLanguage} author={currentUser?.name} users={users} canEdit={canEdit} canDelete={canDelete} onActivity={trace => setTimeline(prev => [trace, ...prev])} />)}
 
           {/* TAB CONTENT: Files — the type's default files, then this project's own */}
           {(isSidebar || activeRightTab === "files") && wrapSection(

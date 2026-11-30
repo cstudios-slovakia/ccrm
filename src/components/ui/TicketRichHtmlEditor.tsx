@@ -17,7 +17,7 @@ import {
   Heading2,
   Loader2,
 } from "lucide-react";
-import type { TicketAttachment } from "../../types";
+import type { TicketAttachment, UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { sanitizeRichHtml, safeAttachmentHref } from "../../utils/safeHtml";
 
@@ -121,6 +121,7 @@ interface TicketRichHtmlEditorProps {
   tone?: "default" | "internal";
   minRows?: number;
   disabled?: boolean;
+  mentionUsers?: UserProfile[];
 }
 
 export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
@@ -133,6 +134,7 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
   tone = "default",
   minRows = 3,
   disabled = false,
+  mentionUsers = [],
 }) => {
   const t = (en: string, sk: string, hu: string) =>
     userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
@@ -142,7 +144,66 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [mentionMatch, setMentionMatch] = useState<{ query: string; startOffset: number; endOffset: number } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const mentionNodeRef = useRef<Text | null>(null);
   const lastEmittedRef = useRef<string | null>(null);
+
+  const mentionCandidates = React.useMemo(() => {
+    if (!mentionMatch || mentionUsers.length === 0) return [];
+    const q = mentionMatch.query.toLowerCase();
+    return mentionUsers
+      .filter((u) => Boolean(u.name || u.email))
+      .filter((u) => !q || (u.name || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [mentionMatch, mentionUsers]);
+
+  const detectMention = () => {
+    if (disabled || mentionUsers.length === 0) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || sel.rangeCount === 0) {
+      setMentionMatch(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE || !editorRef.current?.contains(node)) {
+      setMentionMatch(null);
+      return;
+    }
+    const textBefore = (node.textContent || "").slice(0, range.startOffset);
+    const m = textBefore.match(/(?:^|[\s\u00A0])(@[\w\u00C0-\u024F.-]*)$/);
+    if (!m) {
+      setMentionMatch(null);
+      return;
+    }
+    const token = m[1];
+    mentionNodeRef.current = node as Text;
+    setMentionMatch({ query: token.slice(1), startOffset: range.startOffset - token.length, endOffset: range.startOffset });
+    setMentionIdx(0);
+  };
+
+  const insertMentionUser = (user: UserProfile) => {
+    const node = mentionNodeRef.current;
+    const el = editorRef.current;
+    if (!node || !mentionMatch || !el || !el.contains(node)) return;
+    const text = node.textContent || "";
+    const inserted = `@${(user.name || user.email).trim()} `;
+    const before = text.slice(0, mentionMatch.startOffset);
+    const after = text.slice(mentionMatch.endOffset);
+    node.textContent = before + inserted + after;
+    const sel = window.getSelection();
+    if (sel) {
+      const r = document.createRange();
+      const caret = before.length + inserted.length;
+      r.setStart(node, Math.min(caret, node.textContent.length));
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    setMentionMatch(null);
+    emitChange();
+  };
 
   // Sync initial and external value changes (e.g. opening edit mode, reset after submit, or template insertion)
   useEffect(() => {
@@ -256,7 +317,7 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
       }}
       onDragLeave={() => setIsDraggingOver(false)}
       onDrop={handleDrop}
-      className={`rounded-2xl border transition-all overflow-hidden ${
+      className={`rounded-2xl border transition-all ${
         isDraggingOver
           ? "border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/20"
           : tone === "internal"
@@ -440,11 +501,53 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
           ref={editorRef}
           contentEditable={!disabled}
           suppressContentEditableWarning
-          onInput={emitChange}
-          onBlur={emitChange}
+          onInput={() => {
+            emitChange();
+            detectMention();
+          }}
+          onKeyUp={detectMention}
+          onClick={detectMention}
+          onKeyDown={(e) => {
+            if (mentionMatch && mentionCandidates.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setMentionIdx((i) => (i + 1) % mentionCandidates.length);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setMentionIdx((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+              } else if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                insertMentionUser(mentionCandidates[mentionIdx] || mentionCandidates[0]);
+              } else if (e.key === "Escape") {
+                setMentionMatch(null);
+              }
+            }
+          }}
+          onBlur={() => {
+            emitChange();
+            window.setTimeout(() => setMentionMatch(null), 150);
+          }}
           onPaste={handlePaste}
           className={`w-full px-3 py-2.5 ${minHeightClass} max-h-60 overflow-y-auto text-caption text-slate-800 focus:outline-none leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h3]:font-heading [&_h3]:font-bold [&_h3]:text-ui [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-2 [&_pre]:rounded-lg [&_pre]:font-mono [&_pre]:text-micro [&_a]:text-indigo-600 [&_a]:underline`}
         />
+        {mentionMatch && mentionCandidates.length > 0 && (
+          <div className="absolute left-2 bottom-full mb-1 z-50 w-64 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl p-1 space-y-0.5">
+            {mentionCandidates.map((u, idx) => (
+              <button
+                key={u.id || u.email || u.name}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertMentionUser(u)}
+                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-caption font-semibold flex items-center justify-between cursor-pointer ${
+                  idx === mentionIdx ? "bg-indigo-600 text-white" : "text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <span className="truncate">{u.name || u.email}</span>
+                {u.role && <span className={`text-micro ${idx === mentionIdx ? "text-indigo-100" : "text-slate-400"}`}>{u.role}</span>}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Attached Images & Files Preview Bar */}
