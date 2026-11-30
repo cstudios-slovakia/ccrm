@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { syncTableMirrors } from "../../hooks/useStickyTableHead";
 
 /**
  * A horizontal scrollbar that follows the viewport for a table wider than its card.
@@ -113,7 +114,12 @@ export const StickyHScrollbar: React.FC<StickyHScrollbarProps> = ({ target, clas
       if (Math.abs(to.scrollLeft - from.scrollLeft) > SCROLL_EPSILON) to.scrollLeft = from.scrollLeft;
     };
     const fromTarget = sync(target, track);
-    const fromTrack = sync(track, target);
+    const toTarget = sync(track, target);
+    // Dragging this bar moves the rows from script; move the head copy in the same task, not a frame later.
+    const fromTrack = () => {
+      toTarget();
+      syncTableMirrors(target);
+    };
     target.addEventListener("scroll", fromTarget, { passive: true });
     track.addEventListener("scroll", fromTrack, { passive: true });
     return () => {

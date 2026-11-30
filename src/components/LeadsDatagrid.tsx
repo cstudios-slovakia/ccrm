@@ -80,7 +80,6 @@ import {
     Tag,
     Euro,
     UserCheck,
-    Share2,
     TableProperties,
     Rows3,
     Edit3,
@@ -276,7 +275,6 @@ const InlineDeadlineTimePicker: React.FC<{
 };
 
 import { CustomSelect } from "./ui/CustomSelect";
-import { ClientSelect } from "./ui/ClientSelect";
 import { StarRating } from "./ui/StarRating";
 import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
@@ -299,6 +297,8 @@ import { WhatsAppChip, OpenInChatLink } from "./WhatsAppChip";
 import { EntityHeader, PageHeader, Tabs } from "./layout";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { PartyBadge, ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
+import { ReferralPicker } from "./referrals/ReferralField";
 import { displayContactPerson } from "../utils/nameOrder";
 // "1 deň / 2-4 dni / 5+ dní" — Slovak counts differently above four, and a badge
 // reading "3 dní" is the kind of thing an operator never stops noticing.
@@ -1088,7 +1088,7 @@ function LeadFilterToolbarControls({
 }
 
 /** Filters that sit on the first row while they fit, then drop to the expanded row. Time, then type, then the rest in their previous order. */
-const LEAD_OVERFLOW_FILTERS = ["employees", "time", "type", "division", "rating", "archive", "city", "source", "favoritesFirst"] as const;
+const LEAD_OVERFLOW_FILTERS = ["employees", "time", "type", "division", "rating", "archive", "city", "source", "referral", "favoritesFirst"] as const;
 type LeadOverflowFilter = (typeof LEAD_OVERFLOW_FILTERS)[number];
 
 export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
@@ -1903,8 +1903,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Stage, manager, type, division, source, city and rating: multi-select and faceted
     // (each one's counts follow the others), remembered per user. See leads/useLeadFacets.ts.
+    const referralIndex = useReferralIndex(leads, projects);
     const facets = useLeadFacets({
         leads: pipelineLeads,
+        referralIndex,
         leadStates,
         leadStateParents,
         stateColor: getSafeStateColor,
@@ -2023,6 +2025,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             case "rating":
             case "city":
             case "source":
+            case "referral":
                 return facets.isActive(key);
             case "archive":
                 return selectedArchiveFilter !== "active";
@@ -3172,10 +3175,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const isDocumentEventType = (type: string | null): boolean =>
         !!type && (DOCUMENT_EVENT_TYPES as readonly string[]).includes(type);
 
-    // The Documents tab lists document events only. "proforma_invoice" can no
-    // longer be logged but old events of that type still belong here.
+    // The Documents tab lists document events and price offers. "proforma_invoice"
+    // can no longer be logged but old events of that type still belong here.
     const isDocumentTimelineEvent = (e: { type: string }) =>
-        isDocumentEventType(e.type) || e.type === "proforma_invoice";
+        isDocumentEventType(e.type) ||
+        e.type === "offer" ||
+        e.type === "proforma_invoice";
     const shownFutureEvents =
         activeDetailTab === "documents"
             ? futureEvents.filter(isDocumentTimelineEvent)
@@ -3187,7 +3192,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Switching tabs drops a half-chosen event type that the new tab cannot log.
     useEffect(() => {
-        if (!logType) return;
+        // A price offer can be logged from both tabs.
+        if (!logType || logType === "offer") return;
         const isDoc = isDocumentEventType(logType);
         if (activeDetailTab === "documents" ? !isDoc : isDoc) setLogType(null);
     }, [activeDetailTab]);
@@ -5057,6 +5063,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             • {activeLead.owner}
                         </span>
                     )}
+                    <ReferralChip referrer={referralIndex.referrerOfLead(activeLead)} />
                       {readOnlyNotice}
                   </>}
                   primaryAction={<>
@@ -5532,6 +5539,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 </div>
                             </div>
                         ) : null}
+
+                        {/* Referrals: who brought this lead, and whom its client has brought (hidden when empty). */}
+                        <ReferralsCard index={referralIndex} focus={{ kind: "lead", lead: activeLead }} />
 
                         {/* 2. Lead Details Panel (On Bottom) */}
                         <div className="p-6 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-6 overflow-hidden relative">
@@ -6178,55 +6188,16 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 {/* Lead Referral Selection & Display */}
                                 <div className="space-y-2 border-t-2 border-slate-100 pt-3 text-left">
                                     <label className="type-overline text-slate-500 flex items-center gap-1.5">
-                                        <User className="h-3.5 w-3.5 text-blue-500" />{" "}
-                                        {systemLanguage === "sk"
-                                            ? "Odporúčané klientom (Referral)"
-                                            : systemLanguage === "hu"
-                                              ? "Ajánló ügyfél (Referral)"
-                                              : "Referred by client"}
+                                        <Handshake className="h-3.5 w-3.5 text-blue-500" />{" "}
+                                        {t("Referred by", "Odporučil", "Ajánlotta")}
                                     </label>
-                                    {isEditingLead ? (
-                                        <ClientSelect
-                                            leads={leads}
-                                            value={leadReferralId}
-                                            onChange={setLeadReferralId}
-                                            excludeIds={[activeLead.id]}
-                                            noneLabel={t(
-                                                "No referral source",
-                                                "Žiadny referral",
-                                                "Nincs ajánló",
-                                            )}
-                                        />
-                                    ) : (
-                                        <div className="pt-1">
-                                            {(() => {
-                                                const referredBy = leads.find(
-                                                    (l) =>
-                                                        l.id === leadReferralId,
-                                                );
-                                                if (referredBy) {
-                                                    return (
-                                                        <EntityBadge
-                                                            entity="leads"
-                                                            label={`${referredBy.name} (${referredBy.city || "N/A"})`}
-                                                            href={`#lead-${referredBy.id}`}
-                                                            size="md"
-                                                        />
-                                                    );
-                                                }
-                                                return (
-                                                    <span className="type-overline text-slate-400 italic">
-                                                        {systemLanguage === "sk"
-                                                            ? "Bez odporúčania"
-                                                            : systemLanguage ===
-                                                                "hu"
-                                                              ? "Nincs ajánlás"
-                                                              : "No referral source"}
-                                                    </span>
-                                                );
-                                            })()}
-                                        </div>
-                                    )}
+                                    <ReferralPicker
+                                        leads={leads}
+                                        value={leadReferralId}
+                                        onChange={setLeadReferralId}
+                                        canEdit={isEditingLead}
+                                        excludeIds={[activeLead.id]}
+                                    />
                                 </div>
 
                                 {/* Lead Creation Date */}
@@ -7117,7 +7088,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     )}
                                                 </span>
                                                 <div className="grid grid-cols-2 ws-sm:grid-cols-3 gap-1.5">
-                                                    {DOCUMENT_EVENT_TYPES.map(
+                                                    {(
+                                                        [
+                                                            "offer",
+                                                            ...DOCUMENT_EVENT_TYPES,
+                                                        ] as const
+                                                    ).map(
                                                         (type) => {
                                                             const colors =
                                                                 getEventColors(
@@ -9197,6 +9173,20 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         )}
                     </td>
                 );
+            case "referral": {
+                const referrer = referralIndex.referrerOfLead(lead);
+                return (
+                    <td key="referral" className={`hidden ws-lg:table-cell px-0 ws-lg:px-4 ${cellPy}`}>
+                        {referrer ? (
+                            <span onClick={(e) => e.stopPropagation()}>
+                                <PartyBadge party={referrer} />
+                            </span>
+                        ) : (
+                            <span className="text-slate-300">—</span>
+                        )}
+                    </td>
+                );
+            }
             case "source":
                 return (
                     <td
@@ -9435,6 +9425,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             case "employees":
             case "city":
             case "source":
+            case "referral":
             case "division":
             case "type":
             case "rating":
@@ -10292,6 +10283,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 return (
                                                     <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
                                                         {getTranslation(systemLanguage, "leads.table.source")}
+                                                    </ResizableTh>
+                                                );
+                                            case "referral":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Referred by", "Odporučil", "Ajánlotta")}
                                                     </ResizableTh>
                                                 );
                                             case "pm":
@@ -12183,23 +12180,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                             <div className="space-y-1">
                                 <label className="type-overline text-slate-500 flex items-center gap-1.5">
-                                    <Share2 className="h-3.5 w-3.5 text-blue-500" />{" "}
-                                    {t(
-                                        "Lead Referral (Referred by Client)",
-                                        "Odporúčanie leadu (Odporúčané klientom)",
-                                        "Lead ajánlás (Ügyfél által ajánlott)",
-                                    )}
+                                    <Handshake className="h-3.5 w-3.5 text-blue-500" />{" "}
+                                    {t("Referred by", "Odporučil", "Ajánlotta")}
                                 </label>
-                                <ClientSelect
-                                    leads={leads}
-                                    value={newLeadReferralId}
-                                    onChange={setNewLeadReferralId}
-                                    noneLabel={t(
-                                        "No referral source",
-                                        "Žiadny referral",
-                                        "Nincs ajánló",
-                                    )}
-                                />
+                                <ReferralPicker leads={leads} value={newLeadReferralId} onChange={setNewLeadReferralId} canEdit />
                             </div>
 
                             <div className="space-y-1">

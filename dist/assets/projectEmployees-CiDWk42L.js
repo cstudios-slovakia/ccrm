@@ -1,0 +1,1 @@
+var e=e=>Array.from(new Set((e??[]).map(e=>(e.name||``).trim()).filter(Boolean))),t=(t,n)=>{let r=e(t),i=(n||``).trim();return i&&i.toLowerCase()!==`unassigned`&&!r.includes(i)?[...r,i]:r};export{e as n,t};

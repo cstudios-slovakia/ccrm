@@ -23,7 +23,8 @@ export type BuiltinProjectColumnKey =
   | "invoicable"
   | "stillToBePaid"
   | "costs"
-  | "division";
+  | "division"
+  | "referral";
 
 /**
  * The built-in columns, in the order a type that has never been arranged shows
@@ -45,6 +46,7 @@ export const BUILTIN_PROJECT_COLUMNS: readonly BuiltinProjectColumnKey[] = [
   "stillToBePaid",
   "costs",
   "division",
+  "referral",
 ];
 
 /**
@@ -81,6 +83,7 @@ export const BUILTIN_COLUMN_LABELS: Record<BuiltinProjectColumnKey, [string, str
   stillToBePaid: ["Still to be paid", "Zostáva uhradiť", "Még fizetendő"],
   costs: ["Costs", "Náklady", "Költségek"],
   division: ["Division", "Divízia", "Divízió"],
+  referral: ["Referred by", "Odporučil", "Ajánlotta"],
 };
 
 /* -------------------------------------------------------------------------- */

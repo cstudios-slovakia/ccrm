@@ -127,6 +127,11 @@ function mcp_create_project_row(\PDO $pdo, array $a): string {
         "INSERT INTO projects (id, project_type_id, name, lead_id, client_id, budget, value, division, contact_phone, contact_email, start_date, invoice_date, completion_deadline, status, finished_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
     )->execute([$id, $typeId, $name, $clientId, $clientId, $budget, $value, $division, $contactPhone, $contactEmail, $start, $invoiceDate, $completionDeadline, $status, mcp_finished_at_for_status($pdo, $status, null)]);
+    // A project made for a lead keeps the lead's referral, as "Convert to project" in the app does.
+    if ($clientId !== null && ccrm_column_exists($pdo, 'projects', 'referral_lead_id')) {
+        $pdo->prepare("UPDATE projects p JOIN leads l ON l.id = p.lead_id SET p.referral_lead_id = l.referral_lead_id WHERE p.id = ? AND l.referral_lead_id IS NOT NULL AND l.referral_lead_id <> ''")
+            ->execute([$id]);
+    }
     if (!empty($a['managers']) && is_array($a['managers']) && function_exists('mcp_crm_plus_sync_project_managers')) {
         mcp_crm_plus_sync_project_managers($pdo, $id, $a['managers']);
     }

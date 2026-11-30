@@ -1,0 +1,1 @@
+var e=`1.14.23-Orange-CSS`,t=`1.14.23-Orange-CSS`.split(`-`)[1]||`Orange`;export{t as n,e as t};

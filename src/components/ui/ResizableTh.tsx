@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ThHTMLAttributes } from "react";
 import { useColumnWidths } from "../../hooks/useColumnWidths";
 import { clampColumnWidth } from "../../utils/columnWidths";
@@ -68,16 +68,23 @@ export function ResizableTh({ listKey, colKey, className, style, children, ...re
     const table = th?.closest("table");
     if (!th || !row || !table) return;
     start();
-    // Match body cells by column position, not index: a header cell may span two columns.
-    const startOf = (cell: HTMLTableCellElement) => {
+    // Match body cells by column position, not index: a header cell may span two columns. Cells that are
+    // not displayed take no column: every leads row starts with a mobile-only cell (hidden on desktop),
+    // and counting it measured the column to the left of the one double-clicked.
+    const shown = (tr: HTMLTableRowElement) => Array.from(tr.cells).filter((c) => getComputedStyle(c).display !== "none");
+    const startOf = (cells: HTMLTableCellElement[], cell: HTMLTableCellElement) => {
       let col = 0;
-      for (let c = cell.previousElementSibling; c; c = c.previousElementSibling) col += (c as HTMLTableCellElement).colSpan || 1;
-      return col;
+      for (const c of cells) {
+        if (c === cell) return col;
+        col += c.colSpan || 1;
+      }
+      return -1;
     };
-    const col = startOf(th);
+    const col = startOf(shown(row), th);
     const cells: HTMLElement[] = [th];
     table.querySelectorAll<HTMLTableRowElement>("tbody > tr, tfoot > tr").forEach((tr) => {
-      const cell = Array.from(tr.cells).find((c) => startOf(c) === col);
+      const rowCells = shown(tr);
+      const cell = rowCells.find((c) => startOf(rowCells, c) === col);
       if (cell && cell.colSpan === (th.colSpan || 1)) cells.push(cell);
     });
     // A cell clips its content (overflow hidden, truncating spans), so its own scrollWidth lies. Measure
@@ -101,6 +108,16 @@ export function ResizableTh({ listKey, colKey, className, style, children, ...re
     setW(th, fit);
     setWidth(colKey, fit);
   };
+
+  // A column added after the widths were stored (a new built-in, a custom field) has none, and the fixed
+  // layout squeezed it into whatever was left, often a few pixels. Fit it to its content once instead.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!hasWidths || width !== undefined || fitted.current) return;
+    fitted.current = true;
+    autoFit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasWidths, width]);
 
   return (
     <th

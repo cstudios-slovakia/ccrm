@@ -1,5 +1,5 @@
 import React from "react";
-import { Building2, Star, Users } from "lucide-react";
+import { Building2, Handshake, Star, Users } from "lucide-react";
 import { FacetedMultiSelect } from "../ui/FacetedMultiSelect";
 import type { ProjectFacetId, useProjectFacets } from "./useProjectFacets";
 
@@ -8,6 +8,7 @@ const ICONS: Partial<Record<ProjectFacetId, React.ReactNode>> = {
   manager: <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />,
   employee: <Users className="h-3.5 w-3.5 shrink-0 text-slate-400" />,
   rating: <Star className="h-3.5 w-3.5 shrink-0 text-amber-500" />,
+  referral: <Handshake className="h-3.5 w-3.5 shrink-0 text-slate-400" />,
 };
 
 /** One of the projects list's faceted filter dropdowns (the status one can pin options as chips). */
