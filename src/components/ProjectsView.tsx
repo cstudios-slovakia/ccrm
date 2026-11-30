@@ -330,10 +330,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   /* Who the list can be narrowed to. Projects store manager NAMES, not ids (see
      ProjectDetailsView), so the options are names too: everyone who is already
      managing something, plus every user who could be given a project. */
-  const managerOptions = useMemo(() => userPickerNames(users).sort((a, b) => a.localeCompare(b)), [users]);
+  const managerOptions = useMemo(
+    () => Array.from(new Set([...userPickerNames(users), ...projects.flatMap(p => p.managers || []).filter(Boolean)])).sort((a, b) => a.localeCompare(b)),
+    [projects, users],
+  );
 
-  // The Employees filter: every user, whatever the role (see utils/projectEmployees.ts).
-  const employeeOptions = useMemo(() => userPickerNames(users).sort((a, b) => a.localeCompare(b)), [users]);
+  // The Employees filter: every user, whatever the role (see utils/projectEmployees.ts), plus every name
+  // already on a project.
+  const employeeOptions = useMemo(
+    () => Array.from(new Set([...userPickerNames(users), ...projects.flatMap(p => p.employees || []).filter(Boolean)])).sort((a, b) => a.localeCompare(b)),
+    [projects, users],
+  );
 
   /* Status, type, division, manager and rating: multi-select and faceted (each one's
      counts follow the others). See projects/useProjectFacets.ts. */

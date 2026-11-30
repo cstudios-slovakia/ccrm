@@ -10,8 +10,8 @@ restores it per instance from a database backup taken **before** that instance w
 
 1. **Projects with several managers** kept one (the first by name with the role, else the first by name).
    The others were deleted from `project_managers` and inserted into `project_employees`.
-2. **Leads and clients** owned by a user *without* that role: `owner` was set to `''` and the name was added to
-   `leads.assigned_employees` (JSON array).
+2. **Leads and clients** owned by a user *without* that role: `owner` was set to `''` and the trimmed name was
+   added to `leads.assigned_employees` (JSON array).
 
 ## 1. Does this instance need it?
 
@@ -43,31 +43,47 @@ Sanity check: the backup must not have the marker yet.
 SELECT `value` FROM `system_settings` WHERE `key` = 'ASSIGNED_EMPLOYEES_MIGRATION';
 ```
 
+**Run steps 3 and 4 at a quiet time** (nobody editing projects or leads). Open browsers pull the change on their
+next poll, but a tab that saves one of these projects with unsaved edits made *before* the restore writes its
+own manager list back. Ask users to reload once afterwards.
+
 ## 3. Projects: put the removed managers back
 
-Only the projects the migration touched: they had two or more managers in the backup.
+A project is restored only when the backup had two or more managers **and** every manager it has now is one of
+those (the migration left exactly one of them). A project whose Project Manager was deliberately changed to
+someone else since the update is left alone.
 
 ```sql
--- Preview: managers the migration removed (count should match "projects" in the marker, by project)
-SELECT b.project_id, b.user_id
+-- Preview: the projects to restore (their number should match "projects" in the marker)
+SELECT b.project_id, GROUP_CONCAT(b.user_id ORDER BY b.user_id SEPARATOR ', ') AS backup_managers,
+       (SELECT GROUP_CONCAT(m.user_id SEPARATOR ', ') FROM project_managers m WHERE m.project_id = b.project_id) AS current_managers
 FROM bak_project_managers b
 JOIN projects p ON p.id = b.project_id
-LEFT JOIN project_managers m ON m.project_id = b.project_id AND m.user_id = b.user_id
-WHERE m.project_id IS NULL
-  AND b.project_id IN (SELECT project_id FROM bak_project_managers GROUP BY project_id HAVING COUNT(*) > 1)
-ORDER BY b.project_id, b.user_id;
+WHERE NOT EXISTS (
+    SELECT 1 FROM project_managers m
+    WHERE m.project_id = b.project_id
+      AND m.user_id NOT IN (SELECT b2.user_id FROM bak_project_managers b2 WHERE b2.project_id = b.project_id)
+)
+GROUP BY b.project_id
+HAVING COUNT(*) > 1;
 ```
 
 ```sql
-START TRANSACTION;
-
--- The projects to restore, fixed before anything changes
+-- The projects to restore, fixed before anything changes (created outside the transaction on purpose)
+DROP TEMPORARY TABLE IF EXISTS r_projects;
 CREATE TEMPORARY TABLE r_projects AS
 SELECT b.project_id
 FROM bak_project_managers b
 JOIN projects p ON p.id = b.project_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM project_managers m
+    WHERE m.project_id = b.project_id
+      AND m.user_id NOT IN (SELECT b2.user_id FROM bak_project_managers b2 WHERE b2.project_id = b.project_id)
+)
 GROUP BY b.project_id
 HAVING COUNT(*) > 1;
+
+START TRANSACTION;
 
 -- 1. The removed managers come back
 INSERT IGNORE INTO project_managers (project_id, user_id)
@@ -82,26 +98,26 @@ JOIN bak_project_managers b ON b.project_id = e.project_id AND b.user_id = e.use
 LEFT JOIN bak_project_employees be ON be.project_id = e.project_id AND be.user_id = e.user_id
 WHERE be.project_id IS NULL;
 
--- 3. Move updated_at so every open browser pulls the change instead of pushing its stale copy back
-UPDATE projects p JOIN r_projects r ON r.project_id = p.id SET p.updated_at = CURRENT_TIMESTAMP;
-
 COMMIT;
+DROP TEMPORARY TABLE r_projects;
 ```
 
-If the backup predates the project Employees feature (no `project_employees` table in it), replace step 2's
-`LEFT JOIN bak_project_employees ...` and its `WHERE` with nothing: every such employee row came from the
-migration or was added after it, so check those by hand.
+If the backup predates the project Employees feature (no `project_employees` table in it), leave out step 2's
+`LEFT JOIN bak_project_employees ...` line and its `WHERE`: every employee row that matches a backup manager came
+from the migration (or was added after it), so check those few by hand.
 
 ## 4. Leads and clients: give back the owners
 
+`JSON_SEARCH` reads `%` and `_` as wildcards, so the name is escaped before it is searched for.
+
 ```sql
 -- Preview: leads the migration took the owner off
-SELECT l.id, l.name, b.owner AS restore_owner, l.assigned_employees
+SELECT l.id, l.name, TRIM(b.owner) AS restore_owner, l.assigned_employees
 FROM leads l
 JOIN bak_leads b ON b.id = l.id
 WHERE (l.owner = '' OR l.owner IS NULL)
-  AND b.owner <> ''
-  AND JSON_CONTAINS(COALESCE(NULLIF(l.assigned_employees, ''), '[]'), JSON_QUOTE(b.owner));
+  AND TRIM(b.owner) <> ''
+  AND JSON_CONTAINS(COALESCE(NULLIF(l.assigned_employees, ''), '[]'), JSON_QUOTE(TRIM(b.owner)));
 ```
 
 ```sql
@@ -109,12 +125,15 @@ START TRANSACTION;
 
 UPDATE leads l
 JOIN bak_leads b ON b.id = l.id
-SET l.owner = b.owner,
-    l.assigned_employees = JSON_REMOVE(l.assigned_employees, JSON_UNQUOTE(JSON_SEARCH(l.assigned_employees, 'one', b.owner))),
-    l.updated_at = CURRENT_TIMESTAMP
+SET l.assigned_employees = JSON_REMOVE(
+        l.assigned_employees,
+        JSON_UNQUOTE(JSON_SEARCH(l.assigned_employees, 'one',
+            REPLACE(REPLACE(REPLACE(TRIM(b.owner), '\\', '\\\\'), '%', '\\%'), '_', '\\_')))
+    ),
+    l.owner = TRIM(b.owner)
 WHERE (l.owner = '' OR l.owner IS NULL)
-  AND b.owner <> ''
-  AND JSON_CONTAINS(COALESCE(NULLIF(l.assigned_employees, ''), '[]'), JSON_QUOTE(b.owner));
+  AND TRIM(b.owner) <> ''
+  AND JSON_CONTAINS(COALESCE(NULLIF(l.assigned_employees, ''), '[]'), JSON_QUOTE(TRIM(b.owner)));
 
 -- An emptied list is stored as NULL, like a lead that never had employees
 UPDATE leads SET assigned_employees = NULL WHERE assigned_employees = '[]';
@@ -122,7 +141,9 @@ UPDATE leads SET assigned_employees = NULL WHERE assigned_employees = '[]';
 COMMIT;
 ```
 
-A lead that someone has given a new owner since the update is left alone (`l.owner` is no longer empty).
+Neither assignment reads the column the other one writes, so their order does not matter. Changing `owner` moves
+`updated_at` by itself (`ON UPDATE CURRENT_TIMESTAMP`). A lead that someone has given a new owner since the update is left alone
+(`l.owner` is no longer empty).
 
 ## 5. Afterwards
 

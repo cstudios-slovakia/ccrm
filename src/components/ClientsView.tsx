@@ -663,7 +663,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       clientType: newClientType,
       status: "accepted", // Won client status
       source: "website",
-      owner: newClientOwner || projectManagerPickerNames(users)[0] || "",
+      owner: newClientOwner || projectManagerPickerNames(users)[0] || currentUser?.name || "",
       ...(newClientEmployees.length ? { assignedEmployees: newClientEmployees.filter((n) => n !== newClientOwner) } : {}),
       value: parseFloat(newClientValue) || 0,
       adjustment: parseFloat(newClientAdjustment) || 0,
