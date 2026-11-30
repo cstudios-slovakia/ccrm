@@ -1076,6 +1076,94 @@ function mcp_do_adjust_stock(\PDO $pdo, array $user, array $args): array {
 // Payroll  (sync.php employee salaries + auto-expense linkage)
 // ---------------------------------------------------------------------------
 
+/**
+ * Normalize raw salary component items (from DB items_json or MCP args) into canonical
+ * [{categoryId, categoryName, salary, paid}] entries.
+ */
+function mcp_normalize_salary_items(array $rawItems): array {
+    $out = [];
+    foreach ($rawItems as $idx => $it) {
+        if (!is_array($it)) continue;
+        $catId = trim((string)($it['categoryId'] ?? ($it['category_id'] ?? '')));
+        $catName = trim((string)($it['categoryName'] ?? ($it['category_name'] ?? '')));
+        if ($catId === '') $catId = ($idx === 0 ? 'base' : ('item-' . ($idx + 1)));
+        if ($catName === '') $catName = ($catId === 'base' ? 'Base salary' : $catId);
+        $salRaw = $it['salary'] ?? ($it['amount'] ?? 0);
+        $paidRaw = $it['paid'] ?? ($it['paidAmount'] ?? 0);
+        $sal = round(max(0.0, (float)$salRaw), 2);
+        $paid = round(max(0.0, (float)$paidRaw), 2);
+        $out[] = [
+            'categoryId' => $catId,
+            'categoryName' => $catName,
+            'salary' => $sal,
+            'paid' => $paid,
+        ];
+    }
+    return $out;
+}
+
+/**
+ * Allocate a new total_paid across existing multi-component salary items without
+ * discarding any component. When total_paid covers all component salaries, each
+ * component is marked paid in full (paid = salary). For partial payments, existing
+ * paid amounts are topped up in order (or re-allocated sequentially if total_paid decreased).
+ */
+function mcp_allocate_paid_across_items(array $items, float $targetPaid): array {
+    $count = count($items);
+    if ($count === 0) return $items;
+    $targetPaid = round(max(0.0, $targetPaid), 2);
+
+    if ($count === 1) {
+        $items[0]['paid'] = $targetPaid;
+        return $items;
+    }
+
+    $sumSalary = 0.0;
+    $sumCurrentPaid = 0.0;
+    foreach ($items as $it) {
+        $sumSalary += (float)$it['salary'];
+        $sumCurrentPaid += (float)$it['paid'];
+    }
+    $sumSalary = round($sumSalary, 2);
+    $sumCurrentPaid = round($sumCurrentPaid, 2);
+
+    if ($targetPaid <= 0.0) {
+        foreach ($items as &$it) $it['paid'] = 0.0;
+        unset($it);
+        return $items;
+    }
+
+    if ($targetPaid >= $sumSalary) {
+        foreach ($items as &$it) $it['paid'] = round((float)$it['salary'], 2);
+        unset($it);
+        return $items;
+    }
+
+    if ($targetPaid >= $sumCurrentPaid) {
+        $remaining = round($targetPaid - $sumCurrentPaid, 2);
+        foreach ($items as &$it) {
+            if ($remaining <= 0.0) break;
+            $gap = round(max(0.0, (float)$it['salary'] - (float)$it['paid']), 2);
+            if ($gap <= 0.0) continue;
+            $add = min($gap, $remaining);
+            $it['paid'] = round((float)$it['paid'] + $add, 2);
+            $remaining = round($remaining - $add, 2);
+        }
+        unset($it);
+        return $items;
+    }
+
+    // total_paid decreased: allocate sequentially from 0 up to targetPaid
+    $remaining = $targetPaid;
+    foreach ($items as &$it) {
+        $take = min(round((float)$it['salary'], 2), $remaining);
+        $it['paid'] = round($take, 2);
+        $remaining = round(max(0.0, $remaining - $take), 2);
+    }
+    unset($it);
+    return $items;
+}
+
 function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array {
     $empId = mcp_require_string($args, 'employee_id');
     $periodKey = mcp_require_string($args, 'period_key');
@@ -1083,8 +1171,6 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
         throw new \InvalidArgumentException("'period_key' must be a month in YYYY-MM format (weekly payroll is managed in the app).");
     }
     $year = (int)$m[1]; $month = (int)$m[2];
-    $totalSalary = mcp_number($args, 'total_salary', true, 0, 100000000);
-    $totalPaid = mcp_number($args, 'total_paid', false, 0, 100000000) ?? 0.0;
     $payDate = mcp_optional_date($args, 'payment_date');
     $dueDate = mcp_optional_date($args, 'due_date');
     $method = trim((string)($args['payment_method'] ?? 'bank_transfer')) ?: 'bank_transfer';
@@ -1098,19 +1184,73 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
     $ex = $pdo->prepare("SELECT * FROM employee_salaries WHERE employee_id = ? AND period_key = ?");
     $ex->execute([$empId, $periodKey]);
     $existing = $ex->fetch(\PDO::FETCH_ASSOC);
-    $itemName = 'Base salary';
+
     // A closed month (first paid in full, not reopened by an admin) is not changed from here
     $hasClosedAt = ccrm_column_exists($pdo, 'employee_salaries', 'closed_at');
+    $existingItems = [];
     if ($existing) {
         $isClosed = $hasClosedAt ? !empty($existing['closed_at']) : $existing['status'] === 'paid';
         if ($isClosed) {
             throw new \InvalidArgumentException("The {$periodKey} payout for this employee is already paid and the month is closed; correct it in the app.");
         }
-        $items = json_decode((string)$existing['items_json'], true);
-        if (is_array($items) && (count($items) > 1 || (count($items) === 1 && ($items[0]['categoryId'] ?? 'base') !== 'base'))) {
-            throw new \InvalidArgumentException('This period has a salary breakdown by component; edit it in the app.');
+        $decoded = json_decode((string)$existing['items_json'], true);
+        if (is_array($decoded)) {
+            $existingItems = mcp_normalize_salary_items($decoded);
         }
-        if (is_array($items) && !empty($items[0]['categoryName'])) $itemName = (string)$items[0]['categoryName'];
+    }
+
+    $hasExplicitItems = array_key_exists('items', $args) && is_array($args['items']) && count($args['items']) > 0;
+    $hasExplicitTotalSalary = array_key_exists('total_salary', $args) && $args['total_salary'] !== null && $args['total_salary'] !== '';
+    $hasExplicitTotalPaid = array_key_exists('total_paid', $args) && $args['total_paid'] !== null && $args['total_paid'] !== '';
+
+    if ($hasExplicitItems) {
+        $finalItems = mcp_normalize_salary_items($args['items']);
+        if (count($finalItems) === 0) {
+            throw new \InvalidArgumentException("'items' must contain at least one valid salary component.");
+        }
+        $itemsSalarySum = round(array_sum(array_column($finalItems, 'salary')), 2);
+        $itemsPaidSum = round(array_sum(array_column($finalItems, 'paid')), 2);
+        $totalSalary = $hasExplicitTotalSalary
+            ? mcp_number($args, 'total_salary', true, 0, 100000000)
+            : $itemsSalarySum;
+        $totalPaid = $hasExplicitTotalPaid
+            ? mcp_number($args, 'total_paid', false, 0, 100000000)
+            : $itemsPaidSum;
+        if ($hasExplicitTotalPaid && abs($totalPaid - $itemsPaidSum) > 0.009) {
+            $finalItems = mcp_allocate_paid_across_items($finalItems, $totalPaid);
+        }
+    } elseif (count($existingItems) > 0) {
+        $existingSalarySum = round(array_sum(array_column($existingItems, 'salary')), 2);
+        $totalSalary = $hasExplicitTotalSalary
+            ? mcp_number($args, 'total_salary', true, 0, 100000000)
+            : (isset($existing['total_salary']) ? (float)$existing['total_salary'] : $existingSalarySum);
+        $totalPaid = $hasExplicitTotalPaid
+            ? mcp_number($args, 'total_paid', false, 0, 100000000)
+            : (isset($existing['total_paid']) ? (float)$existing['total_paid'] : 0.0);
+
+        $finalItems = $existingItems;
+        if (count($finalItems) === 1) {
+            $finalItems[0]['salary'] = round($totalSalary, 2);
+            $finalItems[0]['paid'] = round($totalPaid, 2);
+        } else {
+            // Preserve all existing components; allocate the updated paid amount across them.
+            $finalItems = mcp_allocate_paid_across_items($finalItems, $totalPaid);
+            if (!$hasExplicitTotalSalary) {
+                $totalSalary = $existingSalarySum;
+            }
+        }
+    } else {
+        if (!$hasExplicitTotalSalary) {
+            throw new \InvalidArgumentException("Missing required field: total_salary (or pass 'items').");
+        }
+        $totalSalary = mcp_number($args, 'total_salary', true, 0, 100000000);
+        $totalPaid = $hasExplicitTotalPaid ? mcp_number($args, 'total_paid', false, 0, 100000000) : 0.0;
+        $finalItems = [[
+            'categoryId' => 'base',
+            'categoryName' => 'Base salary',
+            'salary' => round($totalSalary, 2),
+            'paid' => round($totalPaid, 2),
+        ]];
     }
 
     $salId = $existing['id'] ?? ('sal-' . $empId . '-' . $periodKey);
@@ -1127,17 +1267,22 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
     $closedAt = ($hasClosedAt && $status === 'paid' && ($existing['status'] ?? null) !== 'paid') ? date('Y-m-d H:i:s') : null;
 
     if (!$dueDate) {
-        $dueDay = (int)($emp['salary_due_day'] ?: $defaults['dueDay']);
-        if ($dueDay < 1 || $dueDay > 31) $dueDay = 15;
-        $dueDate = gmdate('Y-m-d', gmmktime(0, 0, 0, $month + 1, min($dueDay, 28), $year));
+        if (!empty($existing['due_date'])) {
+            $dueDate = (string)$existing['due_date'];
+        } else {
+            $dueDay = (int)($emp['salary_due_day'] ?: $defaults['dueDay']);
+            if ($dueDay < 1 || $dueDay > 31) $dueDay = 15;
+            $dueDate = gmdate('Y-m-d', gmmktime(0, 0, 0, $month + 1, min($dueDay, 28), $year));
+        }
     }
     if ($totalPaid > 0 && !$payDate) $payDate = mcp_today();
     if ($totalPaid <= 0) $payDate = null;
 
+    $note = array_key_exists('note', $args) ? ($args['note'] ?? null) : ($existing['note'] ?? null);
     $autoExpense = $emp['auto_expense'] !== null ? ((int)$emp['auto_expense'] === 1) : $defaults['autoExpense'];
     $finId = $existing['financial_record_id'] ?? null;
 
-    mcp_tx($pdo, function () use ($pdo, $user, $emp, $empId, $periodKey, $year, $month, $totalSalary, $totalPaid, $laborCost, $netPay, $due, $status, $closedAt, $dueDate, $payDate, $method, $args, $salId, $itemName, $autoExpense, $defaults, &$finId) {
+    mcp_tx($pdo, function () use ($pdo, $user, $emp, $empId, $periodKey, $year, $month, $totalSalary, $totalPaid, $laborCost, $netPay, $due, $status, $closedAt, $dueDate, $payDate, $method, $note, $salId, $finalItems, $autoExpense, $defaults, &$finId) {
         if ($autoExpense && ($due > 0 || $totalPaid > 0)) {
             $catId = $emp['expense_category_id'] ?: $defaults['expenseCategoryId'];
             $finId = $finId ?: ('fr-sal-' . $salId);
@@ -1158,14 +1303,14 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
         } else {
             $finId = null;
         }
-        $items = json_encode([['categoryId' => 'base', 'categoryName' => $itemName, 'salary' => $totalSalary, 'paid' => $totalPaid]], JSON_UNESCAPED_UNICODE);
+        $items = json_encode($finalItems, JSON_UNESCAPED_UNICODE);
         $pdo->prepare(
             "INSERT INTO employee_salaries (id, employee_id, period_type, period_key, year, period_number, items_json, total_salary, total_paid, labor_cost, net_pay, status, due_date, payment_date, payment_method, financial_record_id, note)
              VALUES (?, ?, 'monthly', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE items_json = VALUES(items_json), total_salary = VALUES(total_salary), total_paid = VALUES(total_paid),
                 labor_cost = VALUES(labor_cost), net_pay = VALUES(net_pay), status = VALUES(status), due_date = VALUES(due_date), payment_date = VALUES(payment_date), payment_method = VALUES(payment_method),
                 financial_record_id = VALUES(financial_record_id), note = VALUES(note)"
-        )->execute([$salId, $empId, $periodKey, $year, $month, $items, $totalSalary, $totalPaid, $laborCost, $netPay, $status, $dueDate, $payDate, $method, $finId, $args['note'] ?? null]);
+        )->execute([$salId, $empId, $periodKey, $year, $month, $items, $totalSalary, $totalPaid, $laborCost, $netPay, $status, $dueDate, $payDate, $method, $finId, $note]);
         if ($closedAt !== null) {
             $pdo->prepare("UPDATE employee_salaries SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_at IS NULL")
                 ->execute([$closedAt, $user['email'] ?? null, $salId]);
@@ -1173,7 +1318,7 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
     });
 
     mcp_audit($pdo, $user, 'record_salary_payout', "Recorded salary payout {$salId} for employee {$empId} ({$periodKey}): {$totalPaid} of {$due} due (gross {$totalSalary})");
-    return ['success' => true, 'id' => $salId, 'status' => $status, 'total_salary' => $totalSalary, 'labor_cost' => $laborCost, 'net_pay' => $netPay, 'amount_due' => $due, 'total_paid' => $totalPaid, 'financial_record_id' => $finId, 'due_date' => $dueDate];
+    return ['success' => true, 'id' => $salId, 'status' => $status, 'total_salary' => $totalSalary, 'labor_cost' => $laborCost, 'net_pay' => $netPay, 'amount_due' => $due, 'total_paid' => $totalPaid, 'items' => $finalItems, 'financial_record_id' => $finId, 'due_date' => $dueDate];
 }
 
 // ---------------------------------------------------------------------------
