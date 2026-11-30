@@ -1,0 +1,2 @@
+- **Assigned-only view scope for Projects and Tickets** (`permissions.ts`, `permissions.php`, `read_scope.php`, `sync.php`, `translations.ts`): add `projects.view_all` and `tickets.view_all` RBAC capabilities so roles restricted to assigned records only see, edit, and delete projects and tickets assigned to them, enforced on both sync reads and writes.
+- **Tests**: `permissions.test.ts` covers `projects.view_all` and `tickets.view_all` role defaults.

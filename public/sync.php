@@ -17,6 +17,7 @@ require_once __DIR__ . '/api/warehouse_item_fields.php';
 require_once __DIR__ . '/api/task_reminders.php';
 require_once __DIR__ . '/api/recurring_tasks.php';
 require_once __DIR__ . '/api/read_scope.php';
+require_once __DIR__ . '/api/notifications_lib.php';
 require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
@@ -1646,6 +1647,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
                 $projects[] = $projectItem;
             }
+            $projects = ccrm_filter_projects_by_scope($projects, $scope);
 
         } catch (\Exception $e) {
             // Fallback if tables don't exist
@@ -2414,6 +2416,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'timeEntries' => [],
                 ];
             }
+            $tickets = ccrm_filter_tickets_by_scope($tickets, $scope);
         }
     } catch (\Throwable $e) {
         error_log('[ccrm sync] tickets fetch error: ' . $e->getMessage());
@@ -2445,10 +2448,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $restricted[] = 'unifiedEntriesData';
     }
 
-    if (!ccrm_can($scope, 'projects')) {
-        $restricted[] = 'projects';
-        $restricted[] = 'projectTypes';
-    }
+    if (!ccrm_can($scope, 'projects')) { $restricted[] = 'projects'; $restricted[] = 'projectTypes'; } elseif (empty($scope['isAdmin']) && !ccrm_can($scope, 'projects.view_all')) { $rowScoped[] = 'projects'; }
+    if (!ccrm_can($scope, 'tickets')) { $restricted[] = 'tickets'; } elseif (empty($scope['isAdmin']) && !ccrm_can($scope, 'tickets.view_all')) { $rowScoped[] = 'tickets'; }
 
     if (!ccrm_can($scope, 'warehouse')) {
         $restricted[] = 'warehouses';
@@ -4163,6 +4164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $existingProjIds[] = $epr['id'];
                 $existingProjMap[$epr['id']] = $epr;
             }
+            $visibleProjIds = (!empty($scope['isAdmin']) || ccrm_can($scope, 'projects.view_all')) ? null : ccrm_visible_project_ids($pdo, $scope, $existingProjIds);
             $processedProjIds = [];
 
             $insProj = $pdo->prepare("INSERT INTO `projects` (`id`, `project_type_id`, `name`, `lead_id`, `client_id`, `status`, `division`, `rating`, `invoice_date`, `completion_deadline`, `delay_reason`, `start_date`, `finished_at`, `budget`, `value`, `custom_files_json`, `ticket_widget_enabled`, `ticket_allowed_domains`, `ticket_allowed_emails`, `ticket_public_hash`, `ticket_widget_config_json`, `archived`, `hours_budget`, `billable_rate`, `is_internal`, `contact_phone`, `contact_email`, `acceptance_criteria_json`, `github_repo`, `github_branch`, `clickup_lists_json`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `project_type_id`=VALUES(`project_type_id`), `name`=VALUES(`name`), `lead_id`=VALUES(`lead_id`), `client_id`=VALUES(`client_id`), `status`=VALUES(`status`), `division`=VALUES(`division`), `rating`=COALESCE(VALUES(`rating`), `rating`), `invoice_date`=VALUES(`invoice_date`), `completion_deadline`=VALUES(`completion_deadline`), `delay_reason`=VALUES(`delay_reason`), `start_date`=VALUES(`start_date`), `finished_at`=VALUES(`finished_at`), `budget`=VALUES(`budget`), `value`=VALUES(`value`), `custom_files_json`=COALESCE(VALUES(`custom_files_json`), `custom_files_json`), `ticket_widget_enabled`=VALUES(`ticket_widget_enabled`), `ticket_allowed_domains`=COALESCE(VALUES(`ticket_allowed_domains`), `ticket_allowed_domains`), `ticket_allowed_emails`=COALESCE(VALUES(`ticket_allowed_emails`), `ticket_allowed_emails`), `ticket_public_hash`=COALESCE(VALUES(`ticket_public_hash`), `ticket_public_hash`), `ticket_widget_config_json`=COALESCE(VALUES(`ticket_widget_config_json`), `ticket_widget_config_json`), `archived`=VALUES(`archived`), `hours_budget`=IF(? = 1, VALUES(`hours_budget`), `hours_budget`), `billable_rate`=IF(? = 1, VALUES(`billable_rate`), `billable_rate`), `is_internal`=IF(? = 1, VALUES(`is_internal`), `is_internal`), `contact_phone`=IF(? = 1, VALUES(`contact_phone`), `contact_phone`), `contact_email`=IF(? = 1, VALUES(`contact_email`), `contact_email`), `acceptance_criteria_json`=IF(? = 1, VALUES(`acceptance_criteria_json`), `acceptance_criteria_json`), `github_repo`=IF(? = 1, VALUES(`github_repo`), `github_repo`), `github_branch`=IF(? = 1, VALUES(`github_branch`), `github_branch`), `clickup_lists_json`=IF(? = 1, VALUES(`clickup_lists_json`), `clickup_lists_json`)");
@@ -4182,6 +4184,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($payload['projects'] as $p) {
                 if (!isset($p['id']) || !isset($p['projectTypeId'])) continue;
                 $projId = $p['id'];
+                if ($visibleProjIds !== null && isset($existingProjMap[$projId]) && !isset($visibleProjIds[$projId])) { $processedProjIds[] = $projId; continue; }
 
                 // A project's own name. Empty is stored as NULL rather than "",
                 // so "unnamed" has one representation and the client's fallback
@@ -4508,6 +4511,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? $deletionsFor('projects', $existingProjIds)
                 : array_diff($existingProjIds, $processedProjIds);
             $projToDelete = ccrm_filter_mass_delete($pdo, 'projects', $projToDelete, false, $isDeltaSync);
+            if ($visibleProjIds !== null) $projToDelete = array_values(array_filter($projToDelete, fn($id) => isset($visibleProjIds[(string)$id])));
             if (!empty($projToDelete) && !$ccrm_skip_deletes('projects', 'projects')) {
                 $delProj = $pdo->prepare("DELETE FROM `projects` WHERE `id` = ?");
                 // The project's tasks stay on the Tasks board; only the link to
@@ -4915,7 +4919,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 while ($r = $taskLinkStmt->fetch(PDO::FETCH_ASSOC)) {
                     $existingTaskLinks[$r['id']] = $r['task_id'];
                 }
-                require_once __DIR__ . '/api/notifications_lib.php';
                 $oldTimelineTexts = ccrm_notif_old_timeline($pdo, (string)$leadId);
                 $delTimeline = $pdo->prepare("DELETE FROM `timeline_events` WHERE `lead_id` = ? AND `id` NOT LIKE 'email-%'");
                 $delTimeline->execute([$leadId]);
@@ -5085,7 +5088,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                         }
                     }
-                    require_once __DIR__ . '/api/notifications_lib.php';
                     ccrm_notif_sync_lead_timeline($pdo, (string)$leadId, (string)($l['name'] ?? $leadId), $oldTimelineTexts, $l['timeline'], $sessionUserName);
                 }
             }
@@ -5312,7 +5314,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 require_once __DIR__ . '/api/workflows_engine.php';
                 require_once __DIR__ . '/api/task_reminders.php';
                 require_once __DIR__ . '/api/webpush.php';
-                require_once __DIR__ . '/api/notifications_lib.php';
                 $beforeTaskMentions = $isNewTask ? '' : trim(($oldRow['title'] ?? '') . ' ' . ($oldRow['description'] ?? '') . ' ' . ($oldTaskConclusion ?? ''));
                 $afterTaskMentions = trim(($t['title'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . $incomingConclusion);
                 ccrm_notify_mentions($pdo, 'task', $taskId, (string)($t['title'] ?? 'Task'), '/#task-' . rawurlencode($taskId), $sessionUserName, $beforeTaskMentions, $afterTaskMentions, 'mention');
@@ -5697,7 +5698,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $mn['automatedNotes'] ?? null
                 ]);
                 $processedMeetingIds[] = $meetingId;
-                require_once __DIR__ . '/api/notifications_lib.php';
                 ccrm_notify_mentions($pdo, 'meeting', (string)$meetingId, (string)($mn['title'] ?? 'Meeting'), '/#meetings/' . rawurlencode((string)$meetingId), $sessionUserName, (string)($dbMeetings[$meetingId]['notes'] ?? ''), (string)($mn['notes'] ?? ''), 'mention');
 
                 // Workflow Triggers
@@ -7390,6 +7390,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     require_once __DIR__ . '/api/project_breakdown_migrations.php';
                     $terminalTicketKeys = ccrm_ticket_terminal_keys($pdo);
                     $existingTicketIds = array_keys($existingTicketWorkers);
+                    $visibleTckIds = (!empty($scope['isAdmin']) || ccrm_can($scope, 'tickets.view_all')) ? null : ccrm_visible_ticket_ids($pdo, $scope, $existingTicketIds);
                     $processedTicketIds = [];
 
                     // SLA due dates are set once at creation. COALESCE keeps them when a push
@@ -7462,6 +7463,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     foreach ($payload['tickets'] as $tck) {
                         $tckId = (string)($tck['id'] ?? '');
                         if ($tckId === '') continue;
+                        if ($visibleTckIds !== null && isset($existingTicketWorkers[$tckId]) && !isset($visibleTckIds[$tckId])) { $processedTicketIds[] = $tckId; continue; }
                         $tckNum = !empty($tck['ticketNumber']) ? (string)$tck['ticketNumber'] : ('TCK-' . strtoupper(substr($tckId, -4)));
                         $createdAt = !empty($tck['createdAt']) ? substr(str_replace('T', ' ', (string)$tck['createdAt']), 0, 19) : date('Y-m-d H:i:s');
                         $updatedAt = !empty($tck['updatedAt']) ? substr(str_replace('T', ' ', (string)$tck['updatedAt']), 0, 19) : date('Y-m-d H:i:s');
@@ -7533,7 +7535,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
 
                         if (isset($tck['messages']) && is_array($tck['messages'])) {
-                            require_once __DIR__ . '/api/notifications_lib.php';
                             $oldMsgBodies = ccrm_notif_old_ticket_msgs($pdo, $tckId);
                             $keepMsgIds = [];
                             foreach ($tck['messages'] as $msg) {
@@ -7558,7 +7559,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 ]);
                                 $keepMsgIds[] = $mId;
                             }
-                            require_once __DIR__ . '/api/notifications_lib.php';
                             ccrm_notif_sync_ticket_messages($pdo, $tckId, $titleVal, $oldMsgBodies, $tck['messages'], $sessionUserName);
                             if (empty($keepMsgIds)) {
                                 if ($isDeltaSync && $baseSyncedAt !== null) {
@@ -7606,6 +7606,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
 
                     $ticketsToDelete = $isDeltaSync ? $deletionsFor('tickets', $existingTicketIds) : array_diff($existingTicketIds, $processedTicketIds);
+                    if ($visibleTckIds !== null) $ticketsToDelete = array_values(array_filter($ticketsToDelete, fn($id) => isset($visibleTckIds[(string)$id])));
                     if (!empty($ticketsToDelete) && !$ccrm_skip_deletes('tickets', 'tickets')) {
                         $delPh = implode(',', array_fill(0, count($ticketsToDelete), '?'));
                         $delVals = array_values($ticketsToDelete);

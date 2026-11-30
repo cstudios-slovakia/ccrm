@@ -129,13 +129,18 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
   },
   {
     id: "projects",
-    permissions: [access("projects"), deleteToggle("projects")],
+    permissions: [
+      access("projects"),
+      deleteToggle("projects"),
+      toggle("projects.view_all", "edit", "edit", { key: "projects", level: "view" }),
+    ],
   },
   {
     id: "tickets",
     permissions: [
       access("tickets"),
       deleteToggle("tickets"),
+      toggle("tickets.view_all", "edit", "edit", { key: "tickets", level: "view" }),
       // Who may see time logged on a ticket. Off until granted; Project Manager is
       // turned on by the schema migration, Admin by the admin role itself.
       toggle("tickets.time", "nothing", "nothing", { key: "tickets", level: "view" }),
@@ -367,12 +372,14 @@ export const employeeRolePermissions = (): Record<string, PermissionValue> => ({
   "clients.delete": "nothing",
   projects: "nothing",
   "projects.delete": "nothing",
+  "projects.view_all": "nothing",
   invoices: "nothing",
   "invoices.delete": "nothing",
   orders: "nothing",
   "orders.delete": "nothing",
   tickets: "nothing",
   "tickets.delete": "nothing",
+  "tickets.view_all": "nothing",
   "tickets.time": "nothing",
   warehouse: "nothing",
   "warehouse.delete": "nothing",
