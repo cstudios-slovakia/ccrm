@@ -225,7 +225,12 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
 
   const handleOpenItem = (item: NotificationItem) => {
     if (!item.isRead) onMarkRead(item.id);
-    const hash = item.url.replace(/^\/?#?/, "") || "tasks";
+    const rawHash = (item.url || "").replace(/^\/?#?/, "").trim();
+    const isGenericTasks = !rawHash || /^tasks\/?$/i.test(rawHash);
+    const hash =
+      isGenericTasks && item.entityType === "task" && item.entityId
+        ? `task-${encodeURIComponent(item.entityId)}`
+        : rawHash || "tasks";
     window.location.hash = hash;
     // Sidebar stays open on click on both desktop and mobile by design.
   };

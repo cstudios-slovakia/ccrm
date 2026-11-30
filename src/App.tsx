@@ -2782,12 +2782,26 @@ ${log.payload || ''}
     }, 700);
   }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings]);
 
-  // Layout Hash change listener
+  // Layout Hash change listener (+ Service Worker notification-click navigation)
   useEffect(() => {
     const handleHashChange = () => {
       setActiveTab(getTabFromHash());
     };
+    const handleSwNavigate = (ev: MessageEvent) => {
+      if (ev.data?.type !== "ccrm-navigate" || typeof ev.data.url !== "string") return;
+      try {
+        const parsed = new URL(ev.data.url, window.location.origin);
+        if (parsed.origin !== window.location.origin) return;
+        const nextHash = parsed.hash.replace(/^#/, "");
+        if (!nextHash) return;
+        if (window.location.hash.replace(/^#/, "") !== nextHash) {
+          window.location.hash = nextHash;
+        }
+        setActiveTab(getTabFromHash());
+      } catch { /* ignore malformed URL */ }
+    };
     window.addEventListener("hashchange", handleHashChange);
+    navigator.serviceWorker?.addEventListener("message", handleSwNavigate);
 
     if (!window.location.hash) {
       if (typeof window !== "undefined" && (window.location.search.includes("embed=tasks") || window.location.search.includes("embed=true"))) {
@@ -2798,7 +2812,10 @@ ${log.payload || ''}
       }
     }
 
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+      navigator.serviceWorker?.removeEventListener("message", handleSwNavigate);
+    };
   }, []);
 
   // Server data poller.
@@ -4641,7 +4658,9 @@ ${log.payload || ''}
         };
         const routeTaskId = activeRoute.startsWith("tasks/")
           ? decodeURIComponent(activeRoute.slice("tasks/".length))
-          : activeRoute.startsWith("task-") ? decodeURIComponent(activeRoute.slice("task-".length)) : "";
+          : activeRoute.startsWith("task-")
+            ? decodeURIComponent(activeRoute.slice("task-".length))
+            : (routeParams.get("task") || "");
         return routeTaskId ? (
           <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
         ) : (
@@ -4744,8 +4763,10 @@ ${log.payload || ''}
           // A deep link the user arrived with (installed-app shortcut, share, "New
           // task" link) outranks the default landing page: signing in is the
           // detour, not the destination. The Tasks view picks the params up.
-          if (hasLaunchIntent(window.location.hash) && userAccess.canOpenRoute("tasks")) {
-            setActiveTab(getTabFromHash());
+          const incomingTab = getTabFromHash();
+          const isEntityDeepLink = /^(task-|tasks\/|tasks\?.*task=|ticket-|tickets\/|project-|projects\/|client-|lead-)/i.test(incomingTab);
+          if ((hasLaunchIntent(window.location.hash) && userAccess.canOpenRoute("tasks")) || (isEntityDeepLink && userAccess.canOpenRoute(incomingTab))) {
+            setActiveTab(incomingTab);
             return;
           }
           const preferred = getDefaultPageForUser(user) || "dashboard";
