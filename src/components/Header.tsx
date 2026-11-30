@@ -71,6 +71,9 @@ interface HeaderProps {
     canRunWorkflows?: boolean;
     /** Lets the running-timer pill open the full timer bar under itself. */
     timeDeps?: TimeDeps | null;
+    unreadNotifications?: number;
+    isNotificationSidebarOpen?: boolean;
+    onToggleNotificationSidebar?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -90,6 +93,9 @@ export const Header: React.FC<HeaderProps> = ({
     canCreateMeeting = true,
     canRunWorkflows = true,
     timeDeps,
+    unreadNotifications = 0,
+    isNotificationSidebarOpen = false,
+    onToggleNotificationSidebar,
 }) => {
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -822,6 +828,33 @@ export const Header: React.FC<HeaderProps> = ({
                             </a>
                         )}
 
+                        {/* Mobile Notifications Bell Button */}
+                        {onToggleNotificationSidebar && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (isMobileSliderOpen) handleCloseMobileSlider();
+                                    onToggleNotificationSidebar();
+                                }}
+                                aria-expanded={isNotificationSidebarOpen}
+                                aria-label={t("Notifications", "Upozornenia", "Értesítések")}
+                                data-testid="notification-sidebar-toggle-mobile"
+                                className={`h-8.5 w-8.5 xs:h-9 xs:w-9 sm:hidden rounded-xl border flex items-center justify-center transition-all shadow-sm cursor-pointer relative shrink-0 ${
+                                    isNotificationSidebarOpen
+                                        ? "bg-[#0b1329] border-[#0b1329] text-white shadow-inner"
+                                        : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
+                                }`}
+                                title={t("Notifications", "Upozornenia", "Értesítések")}
+                            >
+                                <Bell className="h-4 w-4" />
+                                {unreadNotifications > 0 && (
+                                    <span className="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 px-0.5 items-center justify-center rounded-full bg-rose-500 text-micro font-bold text-white shadow-xs">
+                                        {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                                    </span>
+                                )}
+                            </button>
+                        )}
+
                         {/* Mobile Favorites Button (Always visible outside the menu drawer) */}
                         <button
                             type="button"
@@ -1149,29 +1182,31 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                         )}
 
-                        {/* Desktop Notifications Enable Button (shown only when notifications are not enabled) */}
-                        {notifPermission !== "granted" && notifPermission !== "unsupported" && (
+                        {/* Desktop Notifications Sidebar Toggle Button */}
+                        {onToggleNotificationSidebar && (
                             <div className="relative hidden sm:block">
                                 <button
                                     type="button"
-                                    onClick={handleEnableNotifications}
-                                    className="h-10 px-3.5 rounded-xl border flex items-center gap-2 transition-all shadow-sm cursor-pointer bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900 group active:scale-95"
-                                    title={t(
-                                        "Enable notifications for task updates",
-                                        "Zapnúť upozornenia pre úlohy",
-                                        "Értesítések bekapcsolása a feladatokhoz"
-                                    )}
+                                    onClick={onToggleNotificationSidebar}
+                                    aria-expanded={isNotificationSidebarOpen}
+                                    aria-label={t("Notifications", "Upozornenia", "Értesítések")}
+                                    data-testid="notification-sidebar-toggle"
+                                    className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
+                                        isNotificationSidebarOpen
+                                            ? "bg-[#0b1329] border-[#0b1329] text-white"
+                                            : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
+                                    }`}
+                                    title={t("Notifications", "Upozornenia", "Értesítések")}
                                 >
-                                    <div className="relative">
-                                        <Bell className="h-4 w-4 text-amber-600 animate-bounce" />
-                                        <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                                            <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+                                    <Bell className="h-5 w-5" />
+                                    {unreadNotifications > 0 && (
+                                        <span
+                                            data-testid="notification-bell-badge"
+                                            className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 px-1 items-center justify-center rounded-full bg-rose-500 text-micro font-bold text-white shadow-xs tabular-nums"
+                                        >
+                                            {unreadNotifications > 99 ? "99+" : unreadNotifications}
                                         </span>
-                                    </div>
-                                    <span className="text-ui font-bold tracking-tight text-amber-800 hidden lg:inline">
-                                        {t("Enable Notifications", "Zapnúť upozornenia", "Értesítések bekapcsolása")}
-                                    </span>
+                                    )}
                                 </button>
                             </div>
                         )}

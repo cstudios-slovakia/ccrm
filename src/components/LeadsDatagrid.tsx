@@ -8600,7 +8600,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             )}
 
                             {activeDetailTab === "notes" && (
-                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} author={currentUser?.name} canEdit={canEdit} canDelete={canDelete}
+                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} author={currentUser?.name} users={_users} canEdit={canEdit} canDelete={canDelete}
                                     onActivity={(trace) => setLeads((prev) => prev.map((l) => (l.id === activeLead.id ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l)))} />
                             )}
 

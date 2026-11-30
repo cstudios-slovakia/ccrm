@@ -1067,6 +1067,19 @@ export async function installBackendMocks(
     tickets?: Record<string, unknown>[];
     /** Overrides `settings.integrationsConfig.disabledModules` for tests checking opt-in modules. */
     disabledModules?: string[];
+    /** Seeded notifications for NotificationSidebar specs. */
+    notifications?: {
+      id: number;
+      actorName: string;
+      kind: string;
+      entityType: string;
+      entityId: string;
+      title: string;
+      body: string;
+      url: string;
+      isRead: boolean;
+      createdAt: string;
+    }[];
   } = {},
 ) {
   const baseUser = options.user ?? TEST_USER;
@@ -1102,6 +1115,8 @@ export async function installBackendMocks(
   const pushedTicketTitles = new Map<string, string>();
   const taskActivitiesStore = new Map<string, any[]>();
   const taskReactionsStore = new Map<string, Record<string, string[]>>();
+  const notificationsStore = [...(options.notifications ?? [])].map((n) => ({ ...n }));
+  const taskFollowStore = new Map<string, boolean>();
   const taskSnapshotStore = new Map<string, { status?: string; priority?: string; deadline?: string }>(
     TASKS.map((t) => [t.id, { status: t.status, priority: t.priority, deadline: t.deadline }]),
   );
@@ -1961,6 +1976,50 @@ export async function installBackendMocks(
       }),
     }),
   );
+
+  await page.route('**/api/notifications.php**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const action = url.searchParams.get('action') || '';
+    if (req.method() === 'GET') {
+      if (action === 'task_follow') {
+        const taskId = url.searchParams.get('task_id') || '';
+        const following = taskFollowStore.has(taskId) ? !!taskFollowStore.get(taskId) : true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, following }) });
+      }
+      const afterId = Number(url.searchParams.get('after_id') || '0');
+      const unreadOnly = url.searchParams.get('unread_only') === '1';
+      let items = [...notificationsStore].sort((a, b) => b.id - a.id);
+      if (afterId > 0) items = items.filter((n) => n.id > afterId);
+      else if (unreadOnly) items = items.filter((n) => !n.isRead);
+      const unreadCount = notificationsStore.filter((n) => !n.isRead).length;
+      const latestId = notificationsStore.reduce((m, n) => Math.max(m, n.id), 0);
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, items, unreadCount, latestId }),
+      });
+    }
+    const body = JSON.parse(req.postData() || '{}');
+    const postAction = String(body.action || action || '');
+    if (postAction === 'mark_read') {
+      const target = notificationsStore.find((n) => n.id === Number(body.id));
+      if (target) target.isRead = true;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+    }
+    if (postAction === 'mark_all_read') {
+      notificationsStore.forEach((n) => { n.isRead = true; });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+    }
+    if (postAction === 'toggle_follow') {
+      const taskId = String(body.taskId || '');
+      const prev = taskFollowStore.has(taskId) ? !!taskFollowStore.get(taskId) : true;
+      const next = !prev;
+      taskFollowStore.set(taskId, next);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, following: next }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+  });
 
   await page.route('**/api/agency.php**', (route) => {
     const url = new URL(route.request().url());

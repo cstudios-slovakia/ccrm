@@ -4915,6 +4915,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 while ($r = $taskLinkStmt->fetch(PDO::FETCH_ASSOC)) {
                     $existingTaskLinks[$r['id']] = $r['task_id'];
                 }
+                require_once __DIR__ . '/api/notifications_lib.php';
+                $oldTimelineTexts = ccrm_notif_old_timeline($pdo, (string)$leadId);
                 $delTimeline = $pdo->prepare("DELETE FROM `timeline_events` WHERE `lead_id` = ? AND `id` NOT LIKE 'email-%'");
                 $delTimeline->execute([$leadId]);
 
@@ -5083,6 +5085,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             }
                         }
                     }
+                    require_once __DIR__ . '/api/notifications_lib.php';
+                    ccrm_notif_sync_lead_timeline($pdo, (string)$leadId, (string)($l['name'] ?? $leadId), $oldTimelineTexts, $l['timeline'], $sessionUserName);
                 }
             }
 
@@ -5209,7 +5213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $oldRelatedTicketId = null;
                 $oldRelatedAgencyWorkerId = null;
                 if (!$isNewTask) {
-                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
+                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
                     $oldStatusStmt->execute([$taskId]);
                     $oldRow = $oldStatusStmt->fetch(PDO::FETCH_ASSOC);
                     if ($oldRow) {
@@ -5308,11 +5312,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 require_once __DIR__ . '/api/workflows_engine.php';
                 require_once __DIR__ . '/api/task_reminders.php';
                 require_once __DIR__ . '/api/webpush.php';
+                require_once __DIR__ . '/api/notifications_lib.php';
+                $beforeTaskMentions = $isNewTask ? '' : trim(($oldRow['title'] ?? '') . ' ' . ($oldRow['description'] ?? '') . ' ' . ($oldTaskConclusion ?? ''));
+                $afterTaskMentions = trim(($t['title'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . $incomingConclusion);
+                ccrm_notify_mentions($pdo, 'task', $taskId, (string)($t['title'] ?? 'Task'), '/#task-' . rawurlencode($taskId), $sessionUserName, $beforeTaskMentions, $afterTaskMentions, 'mention');
                 if ($isNewTask) {
                     ccrm_trigger_workflow('task_created', array_merge($t, $workflowActor), $pdo);
                     ccrm_send_task_assigned_email_notification($pdo, $t, $sessionUserName);
                     ccrm_send_task_assigned_push_notification($pdo, $t, $sessionUserName);
                 } else {
+                    if ($isClosedNow && !$wasClosedBefore) {
+                        ccrm_send_task_completed_email_notification($pdo, $t, $sessionUserName);
+                        ccrm_send_task_completed_push_notification($pdo, $t, $sessionUserName);
+                    }
                     $newTaskStatus = $t['status'] ?? null;
                     if ($oldTaskStatus !== null && $newTaskStatus !== null && $oldTaskStatus !== $newTaskStatus) {
                         $triggerPayload = array_merge($t, $workflowActor, [
@@ -5326,8 +5338,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         // defined, so SK/HU installs sent no completion mail or push and
                         // never auto-resolved linked tickets.
                         if ($conclusionIsDone($newTaskStatus) && !$conclusionIsDone($oldTaskStatus)) {
-                            ccrm_send_task_completed_email_notification($pdo, $t, $sessionUserName);
-                            ccrm_send_task_completed_push_notification($pdo, $t, $sessionUserName);
 
                             // Auto-resolve linked tickets where sync_mode = 'auto_resolve' and all linked tasks are done
                             try {
@@ -5645,7 +5655,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // updated_at comes along so the conflict guard below can tell a stale
             // re-send apart from a genuine edit.
             $dbMeetings = [];
-            $stmt = $pdo->query("SELECT `id`, `updated_at` FROM `meeting_notes`");
+            $stmt = $pdo->query("SELECT `id`, `updated_at`, `notes` FROM `meeting_notes`");
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $dbMeetings[$row['id']] = $row;
             }
@@ -5687,6 +5697,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $mn['automatedNotes'] ?? null
                 ]);
                 $processedMeetingIds[] = $meetingId;
+                require_once __DIR__ . '/api/notifications_lib.php';
+                ccrm_notify_mentions($pdo, 'meeting', (string)$meetingId, (string)($mn['title'] ?? 'Meeting'), '/#meetings/' . rawurlencode((string)$meetingId), $sessionUserName, (string)($dbMeetings[$meetingId]['notes'] ?? ''), (string)($mn['notes'] ?? ''), 'mention');
 
                 // Workflow Triggers
                 require_once __DIR__ . '/api/workflows_engine.php';
@@ -7521,6 +7533,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
 
                         if (isset($tck['messages']) && is_array($tck['messages'])) {
+                            require_once __DIR__ . '/api/notifications_lib.php';
+                            $oldMsgBodies = ccrm_notif_old_ticket_msgs($pdo, $tckId);
                             $keepMsgIds = [];
                             foreach ($tck['messages'] as $msg) {
                                 $mId = (string)($msg['id'] ?? '');
@@ -7544,6 +7558,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 ]);
                                 $keepMsgIds[] = $mId;
                             }
+                            require_once __DIR__ . '/api/notifications_lib.php';
+                            ccrm_notif_sync_ticket_messages($pdo, $tckId, $titleVal, $oldMsgBodies, $tck['messages'], $sessionUserName);
                             if (empty($keepMsgIds)) {
                                 if ($isDeltaSync && $baseSyncedAt !== null) {
                                     $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND NOT (`author_type` IN ('client', 'system') AND `created_at` > ?)")->execute([$tckId, $baseSyncedAt]);

@@ -1266,3 +1266,23 @@ Monthly worker payout and client billing calculation records linked to `financia
 * `financial_record_id` VARCHAR(100) [NULLable]
 * `notes` TEXT [NULLable]
 * `updated_at` TIMESTAMP
+
+### `notifications`
+Persistent per-user notification feed for task assignments, completions, followed-task comments, chat tags, and @mentions (`api/notifications_lib.php`, `api/notifications.php`).
+* `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
+* `user_id` VARCHAR(64)
+* `actor_name` VARCHAR(100)
+* `kind` VARCHAR(24) (`task_assigned`, `task_comment`, `task_completed`, `chat_mention`, `mention`)
+* `entity_type` VARCHAR(24)
+* `entity_id` VARCHAR(80)
+* `title` VARCHAR(255)
+* `body` VARCHAR(320)
+* `url` VARCHAR(255)
+* `is_read` TINYINT(1)
+* `created_at` DATETIME(3)
+
+### `task_followers`
+Explicit follow/mute overrides per task (`following = 1` subscribed, `following = 0` muted; overrides implicit creator/owner/assignee follow).
+* `task_id` VARCHAR(50) [PK]
+* `user_id` VARCHAR(64) [PK]
+* `following` TINYINT(1)

@@ -485,148 +485,22 @@ if (!function_exists('ccrm_send_push_to_user_id')) {
 
 if (!function_exists('ccrm_send_task_assigned_push_notification')) {
     /**
-     * Sends a push notification when a task with medium or higher priority is
-     * created or delegated to other users.
+     * Persists a task_assigned notification and dispatches Web Push for ALL priorities
+     * (`low`, `medium`, `high`) to newly assigned users/owner.
      */
     function ccrm_send_task_assigned_push_notification(PDO $pdo, array $task, ?string $authorName = null): void {
-        try {
-            if (strtolower(trim((string)($task['priority'] ?? 'medium'))) === 'low') {
-                return;
-            }
-            $candidates = [];
-            if (!empty($task['owner'])) {
-                $candidates[] = trim((string)$task['owner']);
-            }
-            if (!empty($task['assignedUsers']) && is_array($task['assignedUsers'])) {
-                foreach ($task['assignedUsers'] as $u) {
-                    $c = trim((string)$u);
-                    if ($c !== '' && !in_array($c, $candidates, true)) {
-                        $candidates[] = $c;
-                    }
-                }
-            }
-
-            if (empty($candidates)) return;
-
-            $author = trim((string)($authorName ?: ($task['createdBy'] ?? 'Team')));
-
-            // Fetch system language
-            $sysLang = 'sk';
-            try {
-                $stmtLang = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'SYSTEM_LANGUAGE'");
-                if ($stmtLang && ($val = $stmtLang->fetchColumn())) {
-                    if (in_array($val, ['en', 'sk', 'hu'], true)) $sysLang = $val;
-                }
-            } catch (\Throwable $e) {}
-
-            $taskTitle = (string)($task['title'] ?? 'Task');
-            $deadline = !empty($task['deadline']) ? (string)$task['deadline'] : '';
-
-            foreach ($candidates as $targetUser) {
-                // Don't notify the user who just assigned the task to themselves
-                if (strcasecmp($targetUser, $author) === 0) continue;
-
-                // Resolve target user language
-                $userLang = $sysLang;
-                try {
-                    $uStmt = $pdo->prepare("SELECT `metadata_json` FROM `users` WHERE `name` = ? OR `email` = ? LIMIT 1");
-                    $uStmt->execute([$targetUser, $targetUser]);
-                    $metaRaw = $uStmt->fetchColumn();
-                    if ($metaRaw) {
-                        $meta = json_decode((string)$metaRaw, true);
-                        if (!empty($meta['language']) && in_array($meta['language'], ['en', 'sk', 'hu'], true)) {
-                            $userLang = $meta['language'];
-                        }
-                    }
-                } catch (\Throwable $e) {}
-
-                $title = match ($userLang) {
-                    'sk' => 'Nová priradená úloha',
-                    'hu' => 'Új feladat hozzárendelve',
-                    default => 'New Task Assigned',
-                };
-
-                $body = match ($userLang) {
-                    'sk' => ($author !== '' ? $author . ': ' : '') . $taskTitle . ($deadline ? ' (termín: ' . $deadline . ')' : ''),
-                    'hu' => ($author !== '' ? $author . ': ' : '') . $taskTitle . ($deadline ? ' (határidő: ' . $deadline . ')' : ''),
-                    default => ($author !== '' ? $author . ': ' : '') . $taskTitle . ($deadline ? ' (due: ' . $deadline . ')' : ''),
-                };
-
-                ccrm_send_push_notification(
-                    $pdo,
-                    $targetUser,
-                    $title,
-                    $body,
-                    '/#tasks',
-                    ['taskId' => $task['id'] ?? null, 'type' => 'task_assigned']
-                );
-            }
-        } catch (\Throwable $e) {
-            error_log('[ccrm webpush] Task assigned push failed: ' . $e->getMessage());
-        }
+        require_once __DIR__ . '/notifications_lib.php';
+        ccrm_notify_task_assigned_event($pdo, $task, $authorName);
     }
 }
 
 if (!function_exists('ccrm_send_task_completed_push_notification')) {
     /**
-     * Sends a push notification when a task is completed to the task creator.
+     * Persists task_completed notification and dispatches Web Push to all task followers
+     * when a task is completed/closed.
      */
     function ccrm_send_task_completed_push_notification(PDO $pdo, array $task, ?string $completerName = null): void {
-        try {
-            $creator = trim((string)($task['createdBy'] ?? ''));
-            if ($creator === '') return;
-
-            $completer = trim((string)($completerName ?: ($task['completedBy'] ?? 'Someone')));
-
-            // Don't notify the person if they completed their own task
-            if (strcasecmp($creator, $completer) === 0) return;
-
-            // Fetch system language
-            $sysLang = 'sk';
-            try {
-                $stmtLang = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'SYSTEM_LANGUAGE'");
-                if ($stmtLang && ($val = $stmtLang->fetchColumn())) {
-                    if (in_array($val, ['en', 'sk', 'hu'], true)) $sysLang = $val;
-                }
-            } catch (\Throwable $e) {}
-
-            $userLang = $sysLang;
-            try {
-                $uStmt = $pdo->prepare("SELECT `metadata_json` FROM `users` WHERE `name` = ? OR `email` = ? LIMIT 1");
-                $uStmt->execute([$creator, $creator]);
-                $metaRaw = $uStmt->fetchColumn();
-                if ($metaRaw) {
-                    $meta = json_decode((string)$metaRaw, true);
-                    if (!empty($meta['language']) && in_array($meta['language'], ['en', 'sk', 'hu'], true)) {
-                        $userLang = $meta['language'];
-                    }
-                }
-            } catch (\Throwable $e) {}
-
-            $taskTitle = (string)($task['title'] ?? 'Task');
-
-            $title = match ($userLang) {
-                'sk' => 'Úloha dokončená',
-                'hu' => 'Feladat befejezve',
-                default => 'Task Completed',
-            };
-
-            $body = match ($userLang) {
-                'sk' => $completer . ' dokončil(a) úlohu: ' . $taskTitle,
-                'hu' => $completer . ' befejezte a feladatot: ' . $taskTitle,
-                default => $completer . ' completed task: ' . $taskTitle,
-            };
-
-            ccrm_send_push_notification(
-                $pdo,
-                $creator,
-                $title,
-                $body,
-                '/#tasks',
-                ['taskId' => $task['id'] ?? null, 'type' => 'task_completed']
-            );
-        } catch (\Throwable $e) {
-            error_log('[ccrm webpush] Task completed push failed: ' . $e->getMessage());
-        }
+        require_once __DIR__ . '/notifications_lib.php';
+        ccrm_notify_task_completed_event($pdo, $task, $completerName);
     }
 }

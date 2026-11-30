@@ -3016,6 +3016,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               attachments={replyAttachments}
                               onAttachmentsChange={setReplyAttachments}
                               userLanguage={userLanguage}
+                              mentionUsers={users}
                               tone={
                                 timelineEventType === "internal_note"
                                   ? "internal"

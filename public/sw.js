@@ -73,7 +73,12 @@ self.addEventListener("push", (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, notificationOptions)
+    Promise.all([
+      self.registration.showNotification(payload.title, notificationOptions),
+      clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+        windowClients.forEach((c) => c.postMessage({ type: "ccrm-notification-received", data: payload.data || {} }));
+      }),
+    ])
   );
 });
 
