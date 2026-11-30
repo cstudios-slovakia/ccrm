@@ -14,8 +14,10 @@ import {
 import { ratingFacetValues, ratingFilterOptions } from "../../utils/rating";
 import { getTranslation } from "../../utils/translations";
 import { useUserPref } from "../../utils/userPrefs";
+import { buildReferralIndex } from "../../utils/referrals";
+import { referralOptions } from "../leads/useLeadFacets";
 
-export type ProjectFacetId = "status" | "type" | "division" | "manager" | "employee" | "rating";
+export type ProjectFacetId = "status" | "type" | "division" | "manager" | "employee" | "rating" | "referral";
 
 /** The manager facet's value for a project nobody manages. */
 export const UNASSIGNED_MANAGER = "__unassigned__";
@@ -54,6 +56,9 @@ export function useProjectFacets(input: Input) {
   const [manager, setManager] = useListMultiFilter("projects.manager");
   const [employee, setEmployee] = useListMultiFilter("projects.employee");
   const [rating, setRating] = useListMultiFilter("projects.rating");
+  const [referral, setReferral] = useListMultiFilter("projects.referral");
+  // Who referred each project (its own referral, else its lead's), folded onto the referring client.
+  const referralIndex = useMemo(() => buildReferralIndex(leads, projects), [leads, projects]);
   const [pinnedStatuses, togglePinnedStatus] = usePinnedFilterOptions("projects.status");
 
   const allStatuses = useMemo(() => projectStatusOrder(projectStatuses), [projectStatuses]);
@@ -61,9 +66,9 @@ export function useProjectFacets(input: Input) {
     () => (storedStatuses === null ? openProjectStatuses(projectStatuses) : storedStatuses.filter((s) => allStatuses.includes(s))),
     [storedStatuses, projectStatuses, allStatuses],
   );
-  const selection: Record<ProjectFacetId, string[]> = { status, type, division, manager, employee, rating };
+  const selection: Record<ProjectFacetId, string[]> = { status, type, division, manager, employee, rating, referral };
   const setters: Record<ProjectFacetId, (v: string[]) => void> = {
-    status: setStoredStatuses, type: setType, division: setDivision, manager: setManager, employee: setEmployee, rating: setRating,
+    status: setStoredStatuses, type: setType, division: setDivision, manager: setManager, employee: setEmployee, rating: setRating, referral: setReferral,
   };
 
   const base = useCallback(
@@ -100,9 +105,10 @@ export function useProjectFacets(input: Input) {
       one("manager", (p) => (p.managers && p.managers.length > 0 ? p.managers : [UNASSIGNED_MANAGER])),
       one("employee", (p) => (p.employees && p.employees.length > 0 ? p.employees : [UNASSIGNED_MANAGER])),
       one("rating", (p) => ratingFacetValues(p.rating)),
+      one("referral", (p) => [referralIndex.referrerOfProject(p)?.id || "none"]),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, type, division, manager, employee, rating, projectStatuses]);
+  }, [status, type, division, manager, employee, rating, referral, projectStatuses, referralIndex]);
 
   const result = useMemo(() => applyFacets(projects, defs, base), [projects, defs, base]);
 
@@ -131,15 +137,20 @@ export function useProjectFacets(input: Input) {
         c.employee,
       ),
       rating: withCounts(ratingFilterOptions(t).filter((o) => o.value !== "all"), c.rating),
+      referral: withCounts(
+        referralOptions(projects.map((p) => ({ referralLeadId: referralIndex.referrerOfProject(p)?.id })), referralIndex, t),
+        c.referral,
+      ),
     };
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, projectStatuses, projectTypes, input.divisions, input.managerNames, input.employeeNames]);
+  }, [result, projectStatuses, projectTypes, input.divisions, input.managerNames, input.employeeNames, referralIndex]);
 
   return {
     selection,
     setSelection: (id: ProjectFacetId, values: string[]) => setters[id](values),
     options,
+    referralIndex,
     filteredProjects: result.items,
     passesOtherThanStatus,
     pinnedStatuses,
@@ -153,6 +164,7 @@ export function useProjectFacets(input: Input) {
       manager: t("All managers", "Všetci manažéri", "Minden menedzser"),
       employee: t("All employees", "Všetci zamestnanci", "Minden munkatárs"),
       rating: t("All ratings", "Všetky hodnotenia", "Minden értékelés"),
+      referral: t("All referrals", "Všetky odporúčania", "Minden ajánlás"),
     } as Record<ProjectFacetId, string>,
   };
 }

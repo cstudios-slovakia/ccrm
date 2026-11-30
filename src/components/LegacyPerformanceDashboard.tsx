@@ -24,6 +24,7 @@ import { useUserPref } from "../utils/userPrefs";
 import { StatGrid, PageHeader, Tabs } from "./layout";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { PRODUCT_NAME } from "../utils/brand";
+import { displayContactPerson } from "../utils/nameOrder";
 
 interface DashboardProps {
   systemName: string;
@@ -306,7 +307,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         return {
           id: l.id,
           name: l.name || `Lead #${l.id}`,
-          clientName: l.contactPerson || l.name,
+          clientName: displayContactPerson(l) || l.name,
           manager: l.owner,
           division: l.division,
           date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : undefined,

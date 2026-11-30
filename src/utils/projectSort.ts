@@ -2,7 +2,7 @@
 // especially "a project with no value sorts last, whichever way you sort" —
 // are the same in the table, the cards, and the tests.
 
-export type BuiltinProjectSortKey = "default" | "manual" | "name" | "client" | "type" | "managers" | "employees" | "rating" | "invoiceDate" | "deadline" | "progress" | "status" | "value" | "invoicable" | "stillToBePaid" | "costs" | "division";
+export type BuiltinProjectSortKey = "default" | "manual" | "name" | "client" | "type" | "managers" | "employees" | "rating" | "invoiceDate" | "deadline" | "progress" | "status" | "value" | "invoicable" | "stillToBePaid" | "costs" | "division" | "referral";
 
 /**
  * A column to order by: one of the built-in ones, or `attr:<attributeId>` for a
@@ -65,6 +65,7 @@ export const PROJECT_SORT_KEYS: readonly BuiltinProjectSortKey[] = [
   "stillToBePaid",
   "costs",
   "division",
+  "referral",
 ];
 
 /** True for `attr:<something>` — an attribute column's key, whose id cannot be checked here. */
@@ -158,6 +159,8 @@ export interface ProjectSortValues {
   costs: number | null;
   /** The division, "" when unassigned. */
   division: string;
+  /** The referrer's name, "" (or absent) when nobody referred the project. */
+  referral?: string;
   /** Position of the status in the workflow order. */
   statusRank: number;
   /**
@@ -174,7 +177,7 @@ function sortValueFor(values: ProjectSortValues, key: ProjectSortKey): string | 
   if (isAttributeSortKey(key)) return values.attributes?.[key] ?? null;
   if (key === "status") return values.statusRank;
   if (key === "default" || key === "manual") return null;
-  return values[key];
+  return values[key] ?? null;
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });

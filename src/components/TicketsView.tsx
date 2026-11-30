@@ -54,6 +54,8 @@ import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { QuickTaskModal, type ComposerOrigin } from "./QuickTaskModal";
 import { TaskComposerBar } from "./TaskComposerBar";
 import { buildLinkedEmailHash, getTicketLinkedEmails, unlinkEmailFromTicket } from "../utils/ticketEmailLinks";
+import { buildLeadFromTicket, ticketPatchForCreatedLead } from "../utils/ticketToLead";
+import { TicketCreateLeadButton } from "./tickets/TicketCreateLeadButton";
 import type {
   Ticket,
   TicketAttachment,
@@ -203,6 +205,10 @@ interface TicketsViewProps {
   projects: Project[];
   projectTypes?: ProjectType[];
   leads: Lead[];
+  setLeads?: React.Dispatch<React.SetStateAction<Lead[]>>;
+  leadStates?: string[];
+  leadSources?: string[];
+  canCreateLead?: boolean;
   tasks: Task[];
   setTasks: React.Dispatch<React.SetStateAction<Task[]>>;
   taskStates: string[];
@@ -233,6 +239,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   projects,
   projectTypes = [],
   leads,
+  setLeads,
+  leadStates,
+  leadSources,
+  canCreateLead = false,
   tasks,
   setTasks,
   taskStates,
@@ -1036,6 +1046,38 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     setTaskComposerReturned(true);
   };
 
+  const handleCreateLeadFromTicket = () => {
+    if (!selectedTicket || !setLeads || !canCreateLead) return;
+    const project = selectedTicket.projectId
+      ? projects.find((p) => p.id === selectedTicket.projectId) || null
+      : null;
+    const pairedRecord = getClientForTicket(selectedTicket);
+    const newLead = buildLeadFromTicket({
+      ticket: selectedTicket,
+      pairedRecord,
+      project,
+      leadStates,
+      leadSources,
+      currentUserName: currentUser?.name || "",
+      language: userLanguage,
+    });
+    setLeads((prev) => [newLead, ...prev]);
+    updateSelectedTicket(
+      ticketPatchForCreatedLead(selectedTicket, newLead, pairedRecord),
+    );
+    (window as any).showToast?.(
+      t(
+        `Lead "${newLead.name}" created from ticket ${selectedTicket.ticketNumber}.`,
+        `Lead „${newLead.name}“ bol vytvorený z tiketu ${selectedTicket.ticketNumber}.`,
+        `A(z) „${newLead.name}” lead létrehozva a(z) ${selectedTicket.ticketNumber} jegyből.`,
+      ),
+      "success",
+    );
+    const target = `leads/${encodeURIComponent(newLead.id)}`;
+    if (onNavigate) onNavigate(target);
+    else window.location.hash = target;
+  };
+
   const handleCreateTasksFromTicket = (createdTasks: Task[]) => {
     if (!selectedTicket || !canEdit || createdTasks.length === 0) return;
     const now = nowLocalStamp();
@@ -1451,6 +1493,13 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           }
           actions={
             <>
+              {canCreateLead && setLeads && (
+                <TicketCreateLeadButton
+                  language={userLanguage}
+                  variant="header"
+                  onClick={handleCreateLeadFromTicket}
+                />
+              )}
               {canEdit && (
                 <button
                   type="button"
@@ -2405,14 +2454,25 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           "Ez a jegy nincs leaddel vagy ügyféllel párosítva.",
                         )}
                       </p>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => setPickingClient(true)}
-                          className="mt-2.5 px-3 py-1.5 rounded-md type-overline text-entity-text hover:bg-entity-subtle transition-colors cursor-pointer"
-                        >
-                          {t("Pair now", "Spárovať", "Párosítás")}
-                        </button>
+                      {(canEdit || (canCreateLead && setLeads)) && (
+                        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setPickingClient(true)}
+                              className="px-3 py-1.5 rounded-md type-overline text-entity-text hover:bg-entity-subtle transition-colors cursor-pointer"
+                            >
+                              {t("Pair now", "Spárovať", "Párosítás")}
+                            </button>
+                          )}
+                          {canCreateLead && setLeads && (
+                            <TicketCreateLeadButton
+                              language={userLanguage}
+                              variant="card"
+                              onClick={handleCreateLeadFromTicket}
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
                   );

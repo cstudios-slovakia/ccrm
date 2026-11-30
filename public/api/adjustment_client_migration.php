@@ -212,7 +212,7 @@ if (!function_exists('ccrm_plan_adjustment_clients')) {
         foreach ([
             ['timeline_events', 'lead_id'], ['tasks', 'related_lead_id'], ['tasks', 'client_id'],
             ['projects', 'lead_id'], ['projects', 'client_id'], ['invoices', 'lead_id'], ['invoices', 'client_id'],
-            ['warehouse_movements', 'lead_id'], ['leads', 'referral_lead_id'],
+            ['warehouse_movements', 'lead_id'], ['leads', 'referral_lead_id'], ['projects', 'referral_lead_id'],
         ] as [$table, $col]) {
             $n = $count("SELECT COUNT(*) FROM `$table` WHERE `$col` = ?", [$clientId]);
             if ($n) $found[] = "$table.$col ($n)";

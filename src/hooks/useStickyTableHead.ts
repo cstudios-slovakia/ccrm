@@ -37,6 +37,27 @@ import { useHideOffscreenRows } from "./useHideOffscreenRows";
  * wrapper mounts and unmounts with the view (list/board toggle, loading states)
  * and an effect keyed on a ref object would never see it appear.
  */
+/**
+ * Moves the head and foot copies of a wide table to the wrapper's sideways scroll position, now.
+ * Whoever sets `wrap.scrollLeft` from script calls this in the same task, so the copies move in the
+ * same frame as the rows. Left to the wrapper's `scroll` event they land a frame later, and while the
+ * table is dragged sideways the head's text visibly jumps against the columns under it.
+ */
+export function syncTableMirrors(wrap: HTMLElement) {
+  for (const el of [wrap.previousElementSibling, wrap.nextElementSibling]) {
+    if (el instanceof HTMLElement && /table-page-(head|foot)-mirror/.test(el.className) && el.scrollLeft !== wrap.scrollLeft) {
+      el.scrollLeft = wrap.scrollLeft;
+    }
+  }
+}
+
+/** Pixels a wheel event asks to move sideways, or 0 when it is a vertical scroll. */
+function sidewaysDelta(event: WheelEvent, page: number): number {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? page : 1;
+  if (event.shiftKey && !event.deltaX) return event.deltaY * unit;
+  return Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX * unit : 0;
+}
+
 export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLElement | null] {
   const [wrap, setWrap] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -98,15 +119,21 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
       schedule();
     };
 
-    // Sideways wheel over the copy (which hides its own overflow) pans the table.
-    const forwardWheel = (event: WheelEvent) => {
-      const dx = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX;
-      if (dx) wrap.scrollLeft += dx;
-    };
-
     const syncScroll = () => {
       if (mirror && mirror.scrollLeft !== wrap.scrollLeft) mirror.scrollLeft = wrap.scrollLeft;
       if (footMirror && footMirror.scrollLeft !== wrap.scrollLeft) footMirror.scrollLeft = wrap.scrollLeft;
+    };
+
+    // A sideways wheel or touchpad swipe, over the table or over a copy, pans the table from script, and
+    // the copies move in the same task (see syncTableMirrors). A native sideways scroll of the wrapper
+    // would move the rows a frame before its `scroll` event could move the head.
+    const panWheel = (event: WheelEvent) => {
+      if (!mirror && !footMirror) return;
+      const dx = sidewaysDelta(event, wrap.clientWidth);
+      if (!dx || event.ctrlKey) return;
+      event.preventDefault();
+      wrap.scrollLeft += dx;
+      syncScroll();
     };
 
     const removeFootMirror = () => {
@@ -129,7 +156,7 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
         mirror.setAttribute("aria-hidden", "true");
         mirror.addEventListener("click", replayClick);
         mirror.addEventListener("pointerdown", forwardResize);
-        mirror.addEventListener("wheel", forwardWheel, { passive: true });
+        mirror.addEventListener("wheel", panWheel, { passive: false });
         mirror.append(document.createElement("div"));
       }
       if (mirror.nextElementSibling !== wrap) wrap.before(mirror);
@@ -201,7 +228,7 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
         footMirror = document.createElement("div");
         footMirror.className = "table-page-foot-mirror";
         footMirror.setAttribute("aria-hidden", "true");
-        footMirror.addEventListener("wheel", forwardWheel, { passive: true });
+        footMirror.addEventListener("wheel", panWheel, { passive: false });
         footMirror.append(document.createElement("div"));
       }
       if (footMirror.previousElementSibling !== wrap) wrap.after(footMirror);
@@ -346,9 +373,11 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
 
     measure();
     wrap.addEventListener("scroll", syncScroll, { passive: true });
+    wrap.addEventListener("wheel", panWheel, { passive: false });
     return () => {
       if (frame) cancelAnimationFrame(frame);
       wrap.removeEventListener("scroll", syncScroll);
+      wrap.removeEventListener("wheel", panWheel);
       wrap.removeEventListener("change", onInteract);
       ro.disconnect();
       mo.disconnect();
