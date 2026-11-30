@@ -89,9 +89,9 @@ test("a renamed-case user still matches the pool entry", () => {
   assert.deepEqual(resolveAssignmentPool(cfg, TEAM), ["Sam"]);
 });
 
-test("new leads go to Project Managers only, or to everyone when nobody has the role", () => {
+test("new leads can go to every user, whatever the role", () => {
   const u = (name: string, role: string) => ({ name, role, email: `${name}@example.test` }) as UserProfile;
-  assert.deepEqual(leadAssignableUserNames([u("Tomi", "Project Manager"), u("Eva", "Employee"), u("Zoli", "project manager")]), ["Tomi", "Zoli"]);
+  assert.deepEqual(leadAssignableUserNames([u("Tomi", "Project Manager"), u("Eva", "Employee"), u("Zoli", "project manager")]), ["Tomi", "Eva", "Zoli"]);
   assert.deepEqual(leadAssignableUserNames([u("Eva", "Employee"), u("Adam", "Admin")]), ["Eva", "Adam"]);
   assert.deepEqual(leadAssignableUserNames([]), []);
 });

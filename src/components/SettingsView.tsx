@@ -135,7 +135,7 @@ const LeadAssignmentCard: React.FC<{
 }> = ({ users, leadAssignment, setLeadAssignment, canEdit, userLanguage }) => {
   const t = (en: string, sk: string, hu: string) =>
     userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
-  // Project Managers only (everyone when nobody has the role): a lead's owner is its Project Manager.
+  // Every user, whatever the role (utils/projectEmployees.ts).
   const userNames = leadAssignableUserNames(users);
   const pool = resolveAssignmentPool(leadAssignment, userNames);
   const [panel, setPanel] = React.useState<LeadAssignmentPanel>(() =>

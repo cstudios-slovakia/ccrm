@@ -2620,9 +2620,8 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
               );
             })()}
 
-            {/* The one Project Manager, edited in place: only users with the Project Manager role are offered
-                (Settings -> Users), plus a name saved before that rule. Choosing someone who is among the
-                employees takes them off that list. */}
+            {/* The one Project Manager, edited in place: every user is offered, whatever the role, plus a saved
+                name that is not a user. Choosing someone who is among the employees takes them off that list. */}
             <div>
               <label className="block type-overline text-slate-400 mb-1">{t("Project Manager", "Projektový manažér", "Projektmenedzser")}</label>
               {canEdit ? (() => {
@@ -2636,9 +2635,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                       setSelectedManagers(name ? [name] : []);
                       if (name) setSelectedEmployees(prev => prev.filter(e => e !== name));
                     }}
-                    placeholder={names.length === 0
-                      ? t("No user has the Project Manager role", "Žiadny používateľ nemá rolu projektového manažéra", "Egyik felhasználónak sincs projektmenedzser szerepköre")
-                      : t("Assign a manager...", "Priradiť manažéra...", "Menedzser kijelölése...")}
+                    placeholder={t("Assign a manager...", "Priradiť manažéra...", "Menedzser kijelölése...")}
                     options={[
                       { value: "", label: t("Unassigned", "Nepriradený", "Nincs kijelölve") },
                       ...names.map(name => ({

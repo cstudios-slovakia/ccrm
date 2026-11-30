@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
 import type { Lead, ProjectAttribute, UserProfile } from "../../types";
-import { projectEmployeeUserNames, projectManagerUserNames } from "../../utils/projectEmployees";
+import { userPickerNames } from "../../utils/projectEmployees";
 import { useListMultiFilter, usePinnedFilterOptions } from "../../hooks/useListFilter";
 import { applyFacets, withCounts, type FacetOption } from "../../utils/facetedFilters";
 import { leadMatchesCustomFieldQuery } from "../../utils/leadAttributes";
@@ -200,8 +200,8 @@ export function useLeadFacets(input: Input) {
     leadStates.filter((s) => !placed.has(s)).forEach((s) => place(s, 1));
     const out: Record<LeadFacetId, FacetOption[]> = {
       state: withCounts(stateRows, counts.state),
-      owner: withCounts(named([...projectManagerUserNames(input.users), ...leads.map((l) => l.owner || "")]), counts.owner),
-      employees: withCounts(named([...projectEmployeeUserNames(input.users), ...leads.flatMap((l) => l.assignedEmployees || [])]), counts.employees),
+      owner: withCounts(named([...userPickerNames(input.users), ...leads.map((l) => l.owner || "")]), counts.owner),
+      employees: withCounts(named([...userPickerNames(input.users), ...leads.flatMap((l) => l.assignedEmployees || [])]), counts.employees),
       source: withCounts(named(input.leadSources), counts.source),
       division: withCounts(
         [{ value: "none", label: getTranslation(systemLanguage, "filters.no_division") }, ...named(input.divisions)],

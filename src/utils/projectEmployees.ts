@@ -1,30 +1,24 @@
 import type { UserProfile } from "../types";
 
-/** The built-in Project Manager role (a protected role name, see PROTECTED_ROLE_NAMES), any letter case. */
-export const isProjectManagerRole = (role: string | null | undefined): boolean =>
-  (role || "").trim().toLowerCase() === "project manager";
+/*
+ * Who can be a Project Manager or an employee on a lead, client or project: every user.
+ *
+ * Never filter these by role. "Project Manager" is an ordinary role name that a company may rename,
+ * delete or never use (many installs give everyone Admin or Employee), so a role-based picker came out
+ * empty there. The 1.14.21 rule that did that was rolled back; the people are stored by name, the same
+ * kind of id as `Project.managers`, `Project.employees`, `Lead.owner` and `Lead.assignedEmployees`.
+ */
 
-const uniqueNames = (users: ReadonlyArray<UserProfile>): string[] =>
-  Array.from(new Set(users.map((u) => (u.name || "").trim()).filter(Boolean)));
-
-/** Users with the Project Manager role: the projects list's PM filter. */
-export const projectManagerUserNames = (users: ReadonlyArray<UserProfile> | null | undefined): string[] =>
-  uniqueNames((users ?? []).filter((u) => isProjectManagerRole(u.role)));
+/** Every user's name, once each, in the users' order: the options of a PM or Employees picker and filter. */
+export const userPickerNames = (users: ReadonlyArray<UserProfile> | null | undefined): string[] =>
+  Array.from(new Set((users ?? []).map((u) => (u.name || "").trim()).filter(Boolean)));
 
 /**
- * Options for a Project Manager picker: the users with the role, plus the saved name when it is not one
- * (data from before the rule, or a user whose role changed), so it never silently disappears.
+ * Options for a Project Manager picker: every user, plus the saved name when it is not a user (an imported
+ * name, or a user deleted since), so it never silently disappears.
  */
 export const projectManagerPickerNames = (users: ReadonlyArray<UserProfile> | null | undefined, current?: string | null): string[] => {
-  const names = projectManagerUserNames(users);
+  const names = userPickerNames(users);
   const saved = (current || "").trim();
   return saved && saved.toLowerCase() !== "unassigned" && !names.includes(saved) ? [...names, saved] : names;
 };
-
-/**
- * Everyone who is not a Project Manager counts as an employee for a project's "Employees" (an employee,
- * a contractor or an admin alike): the project detail's picker and the projects list's Employees filter.
- * Stored by user name, the same kind of id as `Project.managers`.
- */
-export const projectEmployeeUserNames = (users: ReadonlyArray<UserProfile> | null | undefined): string[] =>
-  uniqueNames((users ?? []).filter((u) => !isProjectManagerRole(u.role)));

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { displayEmployeeName } from "../utils/nameOrder";
-import { projectEmployeeUserNames, projectManagerUserNames } from "../utils/projectEmployees";
+import { userPickerNames } from "../utils/projectEmployees";
 import { SectionIcon } from "./icons/SectionIcon";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
@@ -330,10 +330,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   /* Who the list can be narrowed to. Projects store manager NAMES, not ids (see
      ProjectDetailsView), so the options are names too: everyone who is already
      managing something, plus every user who could be given a project. */
-  const managerOptions = useMemo(() => projectManagerUserNames(users).sort((a, b) => a.localeCompare(b)), [users]);
+  const managerOptions = useMemo(() => userPickerNames(users).sort((a, b) => a.localeCompare(b)), [users]);
 
-  // The Employees filter: every user who is not a Project Manager (see utils/projectEmployees.ts).
-  const employeeOptions = useMemo(() => projectEmployeeUserNames(users).sort((a, b) => a.localeCompare(b)), [users]);
+  // The Employees filter: every user, whatever the role (see utils/projectEmployees.ts).
+  const employeeOptions = useMemo(() => userPickerNames(users).sort((a, b) => a.localeCompare(b)), [users]);
 
   /* Status, type, division, manager and rating: multi-select and faceted (each one's
      counts follow the others). See projects/useProjectFacets.ts. */

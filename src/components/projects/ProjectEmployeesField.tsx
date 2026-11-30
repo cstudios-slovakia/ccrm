@@ -3,13 +3,13 @@ import { displayEmployeeName } from "../../utils/nameOrder";
 import { User as UserIcon, X } from "lucide-react";
 import { CustomSelect } from "../ui/CustomSelect";
 import type { UserProfile } from "../../types";
-import { projectEmployeeUserNames } from "../../utils/projectEmployees";
+import { userPickerNames } from "../../utils/projectEmployees";
 import type { Language } from "../../utils/translations";
 
 /**
  * "Employees" in the project detail's left card, under the project manager: the people working on the
  * project, any number of them (the manager stays the one accountable). Stored as the same kind of id
- * as `Project.managers` (the person's name). Offers every user who is not a Project Manager. The dropdown adds one at a time and the chosen ones sit
+ * as `Project.managers` (the person's name). Offers every user, whatever the role. The dropdown adds one at a time and the chosen ones sit
  * above it as coloured chips with a cross; people already on the project as manager are not offered
  * again. Read-only for people who cannot edit the project.
  */
@@ -23,7 +23,7 @@ export const ProjectEmployeesField: React.FC<{
 }> = ({ userLanguage, users, value, managers, canEdit, onChange }) => {
   const t = (en: string, sk: string, hu: string) => (userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en);
   const colorOf = (name: string) => users.find(u => u.name === name)?.color || "#64748b";
-  const pool = projectEmployeeUserNames(users);
+  const pool = userPickerNames(users);
   const available = pool.filter(name => !value.includes(name) && !managers.includes(name));
   return (
     <div>
