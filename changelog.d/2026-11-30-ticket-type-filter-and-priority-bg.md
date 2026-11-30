@@ -1,1 +1,0 @@
-- **Ticket Type filter, priority backgrounds, and quick task creation** (`useTicketFacets.ts`, `TicketsView.tsx`): add an All Types multi-select filter to Tickets, highlight high-priority rows/cards in yellow and critical-priority rows/cards in red across table and Kanban views, and add one-click task creation directly from ticket messages with an assignee picker.

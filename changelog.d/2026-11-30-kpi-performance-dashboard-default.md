@@ -1,1 +1,0 @@
-- **KPI Performance Dashboard enabled by default** (`src/utils/dashboardSection.ts`): turn on the KPI Performance Dashboard (`NEW_DASHBOARD_EDITION = true`) as the default Dashboard experience on `1.14-orange`.

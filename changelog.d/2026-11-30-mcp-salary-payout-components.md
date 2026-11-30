@@ -1,1 +1,0 @@
-- **MCP multi-component salary payouts** (`public/api/mcp.php`, `public/api/mcp_ext_writes.php`): extend `record_salary_payout` to accept component-level `items` breakdowns or update `total_paid` on existing multi-component payroll records by preserving components and allocating payments across them.
