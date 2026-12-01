@@ -449,6 +449,13 @@ HTACCESS
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
         $stmt->execute([$id, $workerId, $eventType, $title, $description, $metaJson, $ts, $createdBy]);
+        if (strpos($title . ' ' . $description, '@') !== false) {
+            require_once __DIR__ . '/notifications_lib.php';
+            $wNameStmt = $pdo->prepare("SELECT `full_name` FROM `agency_workers` WHERE `id` = ? LIMIT 1");
+            $wNameStmt->execute([$workerId]);
+            $wName = (string)($wNameStmt->fetchColumn() ?: $workerId);
+            ccrm_notify_mentions($pdo, 'agency_worker', $workerId, $wName, '/#agency/' . rawurlencode($workerId), $createdBy, '', $title . ' ' . $description, 'mention');
+        }
         return [
             'id' => $id,
             'workerId' => $workerId,

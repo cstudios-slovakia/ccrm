@@ -31,6 +31,20 @@ Check the installed version: `grep VERSION src/utils/version.ts` or `git log -1 
 Agents: if the instance is older, stop and ask the user to update it (or to let you run `php kprnq update`);
 re-run every preview after the update, never reuse one taken before it.
 
+## 0. Update the instance first (required)
+
+**Before anything else, update the instance to the latest version** (v1.14.23-Orange or newer, the first with
+the hotfix): `php kprnq update` in the app folder. Do not start step 1 on an older version, and do not skip this
+step because the instance "looks fine" or the marker says nothing was moved.
+
+Why: on 1.14.21 and 1.14.22 the migration is still live (an instance that has not run it yet will run it on its
+next request) and the PM/Employees pickers still filter by the "Project Manager" role, so the restored managers
+are not offered in them. From the hotfix on, the migration is a no-op and the pickers offer every user again.
+
+Check the installed version: `grep VERSION src/utils/version.ts` or `git log -1 --format=%s` in the app folder.
+Agents: if the instance is older, stop and ask the user to update it (or to let you run `php kprnq update`);
+re-run every preview after the update, never reuse one taken before it.
+
 ## 1. Does this instance need it?
 
 ```sql

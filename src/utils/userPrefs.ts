@@ -273,6 +273,8 @@ export interface UserPrefs {
   taskCalendarExpanded: boolean;
   /** Whether the TaskEditDrawer right-hand Activity & Chat panel is expanded on desktop. */
   taskDrawerChatExpanded: boolean;
+  /** Whether the persistent right-hand Notification Sidebar is open. */
+  notificationSidebarOpen: boolean;
   /** Dashboard overview: last selected quick-period switch ("week" | "month" | "quarter" | "year"). */
   dashboardPeriodPreset: "week" | "month" | "quarter" | "year";
 }
@@ -337,6 +339,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   taskCalendarActiveLens: "tasks",
   taskCalendarExpanded: false,
   taskDrawerChatExpanded: true,
+  notificationSidebarOpen: false,
   dashboardPeriodPreset: "month",
 };
 

@@ -161,6 +161,30 @@ test("tasks.view_all is off when the role cannot see tasks at all", () => {
   assert.equal(buildAccess(user("R"), [role]).can("tasks.view_all"), false);
 });
 
+test("projects.view_all and tickets.view_all default on for new roles and depend on module view access", () => {
+  const defs = newRolePermissions();
+  assert.equal(defs["projects.view_all"], "edit");
+  assert.equal(defs["tickets.view_all"], "edit");
+
+  const assignedOnly: RolePermission = {
+    name: "R",
+    permissions: { ...defs, projects: "view", "projects.view_all": "nothing", tickets: "view", "tickets.view_all": "nothing" },
+  };
+  const accessAssigned = buildAccess(user("R"), [assignedOnly]);
+  assert.equal(accessAssigned.can("projects"), true);
+  assert.equal(accessAssigned.can("projects.view_all"), false);
+  assert.equal(accessAssigned.can("tickets"), true);
+  assert.equal(accessAssigned.can("tickets.view_all"), false);
+
+  const noModule: RolePermission = {
+    name: "R",
+    permissions: { ...defs, projects: "nothing", "projects.view_all": "edit", tickets: "nothing", "tickets.view_all": "edit" },
+  };
+  const accessNone = buildAccess(user("R"), [noModule]);
+  assert.equal(accessNone.can("projects.view_all"), false);
+  assert.equal(accessNone.can("tickets.view_all"), false);
+});
+
 test("settings access opens on any settings category", () => {
   const none = buildAccess(user("R"), [{ name: "R", permissions: newRolePermissions() }]);
   assert.equal(none.hasSettingsAccess, false);

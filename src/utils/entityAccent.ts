@@ -81,6 +81,7 @@ export function resolveSectionId(entityOrRoute: string | undefined | null): Sect
   if (base.startsWith("lead-")) return "leads";
   if (base.startsWith("client-")) return "clients";
   if (base.startsWith("project-")) return "projects";
+  if (base.startsWith("task-")) return "tasks";
   if (base.startsWith("ticket-")) return "tickets";
   if (base.startsWith("employee-")) return "employees";
   if (base.startsWith("order-")) return "orders";

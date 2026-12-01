@@ -143,7 +143,8 @@ function ccrm_task_reminder_message(array $task, array $schedule, string $lang, 
         $html .= '<p style="font-size:14px;line-height:1.5;margin:0 0 16px">' . nl2br($esc($task['description'])) . '</p>';
     }
     if ($appUrl !== '') {
-        $html .= '<p style="margin:0 0 16px"><a href="' . $esc($appUrl) . '" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-size:14px;font-weight:bold">'
+        $taskHref = $esc($appUrl) . (!empty($task['id']) ? '#task-' . rawurlencode((string)$task['id']) : '#tasks');
+        $html .= '<p style="margin:0 0 16px"><a href="' . $taskHref . '" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-size:14px;font-weight:bold">'
             . $esc($t(('Open ' . KOPERNIQ_PRODUCT_NAME), ('Otvoriť ' . KOPERNIQ_PRODUCT_NAME), (KOPERNIQ_PRODUCT_NAME . ' megnyitása'))) . '</a></p>';
     }
     $html .= '<p style="font-size:12px;color:#94a3b8;margin:0">'
@@ -425,7 +426,8 @@ function ccrm_send_task_assigned_email_notification(PDO $pdo, array $task, ?stri
                     . nl2br($esc($task['description'])) . '</div>';
             }
             if ($appUrl !== '') {
-                $html .= '<p style="margin:0 0 16px"><a href="' . $esc($appUrl) . '#tasks" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
+                $taskHref = $esc($appUrl) . (!empty($task['id']) ? '#task-' . rawurlencode((string)$task['id']) : '#tasks');
+                $html .= '<p style="margin:0 0 16px"><a href="' . $taskHref . '" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
                     . $esc($t(('Open in ' . KOPERNIQ_PRODUCT_NAME), ('Otvoriť v ' . KOPERNIQ_PRODUCT_NAME), ('Megnyitás a ' . KOPERNIQ_PRODUCT_NAME . '-ben'))) . '</a></p>';
             }
             $html .= '</div>';
@@ -533,7 +535,8 @@ function ccrm_send_task_completed_email_notification(PDO $pdo, array $task, ?str
             . '<tr><td style="padding:6px 12px 6px 0;color:#64748b">' . $esc($t('Completed at', 'Čas dokončenia', 'Befejezés ideje')) . '</td><td style="padding:6px 0;font-weight:bold">' . $esc($task['completedAt'] ?? date('Y-m-d H:i')) . '</td></tr>'
             . '</table>';
         if ($appUrl !== '') {
-            $html .= '<p style="margin:0 0 16px"><a href="' . $esc($appUrl) . '#tasks" style="display:inline-block;background:#10b981;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
+            $taskHref = $esc($appUrl) . (!empty($task['id']) ? '#task-' . rawurlencode((string)$task['id']) : '#tasks');
+            $html .= '<p style="margin:0 0 16px"><a href="' . $taskHref . '" style="display:inline-block;background:#10b981;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
                 . $esc($t(('View in ' . KOPERNIQ_PRODUCT_NAME), ('Zobraziť v ' . KOPERNIQ_PRODUCT_NAME), ('Megtekintés a ' . KOPERNIQ_PRODUCT_NAME . '-ben'))) . '</a></p>';
         }
         $html .= '</div>';

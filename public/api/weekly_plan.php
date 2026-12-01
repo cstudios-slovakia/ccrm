@@ -183,8 +183,13 @@ try {
         $color = substr(trim((string)($body['color'] ?? '')), 0, 32);
         $refs = isset($body['refs']) && is_array($body['refs']) ? $body['refs'] : [];
 
+        $oldCardContent = '';
         if ($id === '') {
             $id = 'wpc_' . bin2hex(random_bytes(8));
+        } else {
+            $oldQ = $pdo->prepare("SELECT `content` FROM `weekly_plan_cards` WHERE `id` = ? LIMIT 1");
+            $oldQ->execute([$id]);
+            $oldCardContent = (string)($oldQ->fetchColumn() ?: '');
         }
         if ($date === null || $content === '') {
             http_response_code(400);
@@ -206,6 +211,10 @@ try {
                `updated_at` = CURRENT_TIMESTAMP"
         );
         $stmt->execute([$id, $date, $content, $position, $completed, $color, $refsJson, $actorId]);
+        if (strpos($content, '@') !== false) {
+            require_once __DIR__ . '/notifications_lib.php';
+            ccrm_notify_mentions($pdo, 'task', $id, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldCardContent, $content, 'mention');
+        }
 
         $sel = $pdo->prepare(
             "SELECT `id`, `date`, `content`, `position`, `completed`, `color`, `refs_json`, `created_by`, `created_at`, `updated_at`
@@ -312,6 +321,9 @@ try {
             $del = $pdo->prepare("DELETE FROM `weekly_plan_day_notes` WHERE `date` = ?");
             $del->execute([$date]);
         } else {
+            $oldNQ = $pdo->prepare("SELECT `note` FROM `weekly_plan_day_notes` WHERE `date` = ? LIMIT 1");
+            $oldNQ->execute([$date]);
+            $oldDayNote = (string)($oldNQ->fetchColumn() ?: '');
             $stmt = $pdo->prepare(
                 "INSERT INTO `weekly_plan_day_notes` (`date`, `note`, `updated_by`)
                  VALUES (?, ?, ?)
@@ -321,6 +333,10 @@ try {
                    `updated_at` = CURRENT_TIMESTAMP"
             );
             $stmt->execute([$date, $note, $actorId]);
+            if (strpos($note, '@') !== false) {
+                require_once __DIR__ . '/notifications_lib.php';
+                ccrm_notify_mentions($pdo, 'task', $date, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldDayNote, $note, 'mention');
+            }
         }
         echo json_encode(['ok' => true, 'date' => $date, 'note' => $note], JSON_UNESCAPED_UNICODE);
         exit;
