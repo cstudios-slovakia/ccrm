@@ -185,6 +185,8 @@ export function fixtureSql() {
     'clients.delete': 'edit',
     projects: 'edit',
     'projects.delete': 'edit',
+    'projects.view_all': 'edit',
+    'tickets.view_all': 'edit',
     invoices: 'edit',
     'invoices.delete': 'edit',
     warehouse: 'edit',
@@ -217,6 +219,8 @@ export function fixtureSql() {
     tasks: 'edit',
     'tasks.view_all': 'edit',
     projects: 'edit',
+    'projects.view_all': 'edit',
+    'tickets.view_all': 'edit',
     leads: 'edit',
     general_config: 'edit',
   };

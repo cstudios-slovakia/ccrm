@@ -96,7 +96,7 @@ if ($taskId === '' || strlen($taskId) > 50 || !preg_match('/^[A-Za-z0-9._\-]+$/'
 
 // Verify real task exists (never recurring template) and user can view it.
 $taskStmt = $pdo->prepare(
-    "SELECT `id`, `comment_count`, `reactions_json`
+    "SELECT `id`, `title`, `comment_count`, `reactions_json`
        FROM `tasks`
       WHERE `id` = ? AND " . ccrm_sql_real_tasks() . "
       LIMIT 1"
@@ -424,11 +424,15 @@ if ($action === 'edit_comment') {
     $meta['editedAt'] = gmdate('Y-m-d\TH:i:s\Z');
     $metaJson = json_encode($meta, JSON_UNESCAPED_UNICODE);
 
+    $oldBody = (string)($row['body'] ?? '');
     $pdo->prepare("UPDATE `task_activities` SET `body` = ?, `meta_json` = ? WHERE `id` = ? AND `task_id` = ?")
         ->execute([$body, $metaJson, $activityId, $taskId]);
 
     $stmt->execute([$activityId, $taskId]);
     $updatedRow = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    require_once __DIR__ . '/notifications_lib.php';
+    ccrm_notify_mentions($pdo, 'task', $taskId, (string)($taskRow['title'] ?? 'Task'), '/#task-' . rawurlencode($taskId), $userName, $oldBody, $body, 'chat_mention');
 
     echo json_encode([
         'success' => true,

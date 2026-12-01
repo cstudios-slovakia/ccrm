@@ -86,6 +86,7 @@ import { QuickAddClientProvider } from "./components/ui/QuickAddClient";
 import FilePreviewPane from "./components/FilePreviewPane";
 import { FloatingCopilotOrb, type CopilotCorner } from "./components/executive/FloatingCopilotOrb";
 import { CopilotSidebar } from "./components/executive/CopilotSidebar";
+import { NotificationSidebar, useNotifications } from "./components/notifications/NotificationSidebar";
 import { AuroraBackground } from "./components/ui/AuroraBackground";
 import { EntityScope } from "./components/tremor/EntityScope";
 import { resolveRouteEntityHex } from "./utils/entityAccent";
@@ -791,7 +792,6 @@ function App() {
   const whatsappDemoDirectory = useMemo(() => buildDemoDirectory(leads, projects), [leads, projects]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [recurringTasks, setRecurringTasks] = useState<RecurringTaskTemplate[]>([]);
-  const lastKnownTasksRef = useRef<Task[] | null>(null);
   const lastKnownRecurringTasksRef = useRef<RecurringTaskTemplate[] | null>(null);
 
   const [unifiedEntries, setUnifiedEntries] = useState<UnifiedEntryRegistry[]>([]);
@@ -2367,6 +2367,12 @@ ${log.payload || ''}
   );
 
   const errorSidebarEnabled = userPrefs.errorSidebarEnabled;
+  const isNotificationSidebarOpen = userPrefs.notificationSidebarOpen;
+  const setNotificationSidebarOpen = (open: boolean) => {
+    setUserPref("notificationSidebarOpen", open);
+    if (open) setIsCopilotOpen(false);
+  };
+  const notificationsFeed = useNotifications(currentUser, userLanguage);
 
   // The appearance and the palette live in two places on purpose: localStorage,
   // which index.html can read before the first frame, and the user's DB row,
@@ -2776,12 +2782,26 @@ ${log.payload || ''}
     }, 700);
   }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings]);
 
-  // Layout Hash change listener
+  // Layout Hash change listener (+ Service Worker notification-click navigation)
   useEffect(() => {
     const handleHashChange = () => {
       setActiveTab(getTabFromHash());
     };
+    const handleSwNavigate = (ev: MessageEvent) => {
+      if (ev.data?.type !== "ccrm-navigate" || typeof ev.data.url !== "string") return;
+      try {
+        const parsed = new URL(ev.data.url, window.location.origin);
+        if (parsed.origin !== window.location.origin) return;
+        const nextHash = parsed.hash.replace(/^#/, "");
+        if (!nextHash) return;
+        if (window.location.hash.replace(/^#/, "") !== nextHash) {
+          window.location.hash = nextHash;
+        }
+        setActiveTab(getTabFromHash());
+      } catch { /* ignore malformed URL */ }
+    };
     window.addEventListener("hashchange", handleHashChange);
+    navigator.serviceWorker?.addEventListener("message", handleSwNavigate);
 
     if (!window.location.hash) {
       if (typeof window !== "undefined" && (window.location.search.includes("embed=tasks") || window.location.search.includes("embed=true"))) {
@@ -2792,7 +2812,10 @@ ${log.payload || ''}
       }
     }
 
-    return () => window.removeEventListener("hashchange", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+      navigator.serviceWorker?.removeEventListener("message", handleSwNavigate);
+    };
   }, []);
 
   // Server data poller.
@@ -2896,68 +2919,6 @@ ${log.payload || ''}
         setLeads((prev) => JSON.stringify(prev) === JSON.stringify(data.leads) ? prev : data.leads);
       }
       if (data.tasks && Array.isArray(data.tasks)) {
-        const incomingTasks = data.tasks as Task[];
-        const prevTasks = lastKnownTasksRef.current;
-
-        if (prevTasks !== null && currentUser) {
-          const myName = (currentUser.name || "").trim().toLowerCase();
-          const myEmail = (currentUser.email || "").trim().toLowerCase();
-
-          const isUserMe = (userStr?: string | null): boolean => {
-            if (!userStr) return false;
-            const u = userStr.trim().toLowerCase();
-            return u === myName || u === myEmail || (myName !== "" && u.length > 2 && (myName.includes(u) || u.includes(myName)));
-          };
-
-          const checkAssignedToMe = (t: Task): boolean => {
-            if (isUserMe(t.owner)) return true;
-            if (Array.isArray(t.assignedUsers) && t.assignedUsers.some((u) => isUserMe(u))) return true;
-            return false;
-          };
-
-          const prevMap = new Map<string, Task>(prevTasks.map((t) => [t.id, t]));
-          const currentStates = Array.isArray(data.settings?.taskStates) ? data.settings.taskStates : taskStates;
-
-          incomingTasks.forEach((task) => {
-            if (task.externalSource === "clickup") return;
-            const old = prevMap.get(task.id);
-
-            // 1. Newly created or reassigned task assigned to current user (and not created by me)
-            const isAssignedToMe = checkAssignedToMe(task);
-            const wasAssignedToMe = old ? checkAssignedToMe(old) : false;
-            const createdByMe = isUserMe(task.createdBy);
-
-            if (isAssignedToMe && (!old || !wasAssignedToMe) && !createdByMe) {
-              sendTaskPushNotification({
-                title: t("New Task Assigned", "Priradená nová úloha", "Új feladat kijelölve"),
-                body: `${task.title} (${task.createdBy || t("System", "Systém", "Rendszer")})`,
-                onClickUrl: "tasks",
-                type: "assigned",
-              });
-            }
-
-            // 2. Task created by me or previously assigned to me has been marked as completed/done by someone else
-            // Archiving is not finishing: only the status says whether a task is done.
-            const isDone = isDoneTaskState(task.status, currentStates);
-            const wasDone = old ? isDoneTaskState(old.status, currentStates) : false;
-
-            if (old && !wasDone && isDone) {
-              const completer = task.completedBy || task.owner || task.assignedUsers?.[0] || t("Team member", "Člen tímu", "Csapattag");
-              const completedByMe = isUserMe(task.completedBy);
-
-              if (!completedByMe && (createdByMe || wasAssignedToMe || isAssignedToMe)) {
-                sendTaskPushNotification({
-                  title: t("Task Completed", "Úloha dokončená", "Feladat befejezve"),
-                  body: `${task.title} · ${t("Completed by", "Dokončil", "Befejezte")}: ${completer}`,
-                  onClickUrl: "tasks",
-                  type: "done",
-                });
-              }
-            }
-          });
-        }
-
-        lastKnownTasksRef.current = incomingTasks;
         setTasks((prev) => JSON.stringify(prev) === JSON.stringify(data.tasks) ? prev : data.tasks);
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
@@ -4697,7 +4658,9 @@ ${log.payload || ''}
         };
         const routeTaskId = activeRoute.startsWith("tasks/")
           ? decodeURIComponent(activeRoute.slice("tasks/".length))
-          : activeRoute.startsWith("task-") ? decodeURIComponent(activeRoute.slice("task-".length)) : "";
+          : activeRoute.startsWith("task-")
+            ? decodeURIComponent(activeRoute.slice("task-".length))
+            : (routeParams.get("task") || "");
         return routeTaskId ? (
           <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
         ) : (
@@ -4800,8 +4763,10 @@ ${log.payload || ''}
           // A deep link the user arrived with (installed-app shortcut, share, "New
           // task" link) outranks the default landing page: signing in is the
           // detour, not the destination. The Tasks view picks the params up.
-          if (hasLaunchIntent(window.location.hash) && userAccess.canOpenRoute("tasks")) {
-            setActiveTab(getTabFromHash());
+          const incomingTab = getTabFromHash();
+          const isEntityDeepLink = /^(task-|tasks\/|tasks\?.*task=|ticket-|tickets\/|project-|projects\/|client-|lead-)/i.test(incomingTab);
+          if ((hasLaunchIntent(window.location.hash) && userAccess.canOpenRoute("tasks")) || (isEntityDeepLink && userAccess.canOpenRoute(incomingTab))) {
+            setActiveTab(incomingTab);
             return;
           }
           const preferred = getDefaultPageForUser(user) || "dashboard";
@@ -5062,6 +5027,9 @@ ${log.payload || ''}
             canCreateMeeting={access.canEdit("meetings")}
             canRunWorkflows={access.canEdit("automation")}
             timeDeps={timeEnabled ? timeDeps : null}
+            unreadNotifications={notificationsFeed.unreadCount}
+            isNotificationSidebarOpen={isNotificationSidebarOpen}
+            onToggleNotificationSidebar={() => setNotificationSidebarOpen(!isNotificationSidebarOpen)}
           />
           {quickTaskOpen && taskAccess.create && (
             <QuickTaskModal
@@ -5196,13 +5164,33 @@ ${log.payload || ''}
             setupRequired={isModuleSetupPending("rag_ai") ? ragAiSetupCard : undefined}
           />
         )}
+
+        {/* Persistent Right Notification Sidebar */}
+        {currentUser && !isEmbeddedTasks && (
+          <NotificationSidebar
+            isOpen={isNotificationSidebarOpen}
+            onClose={() => setNotificationSidebarOpen(false)}
+            items={notificationsFeed.items}
+            unreadCount={notificationsFeed.unreadCount}
+            loading={notificationsFeed.loading}
+            unreadOnly={notificationsFeed.unreadOnly}
+            onSetUnreadOnly={notificationsFeed.setUnreadOnly}
+            onMarkRead={notificationsFeed.markRead}
+            onMarkAllRead={notificationsFeed.markAllRead}
+            language={userLanguage}
+            currentUser={currentUser}
+          />
+        )}
       </div>
 
       {/* Global Floating Copilot Orb (Draggable to any of the 4 corners) */}
       {currentUser && !isEmbeddedTasks && access.can("rag_ai") && (
         <FloatingCopilotOrb
           isOpen={isCopilotOpen}
-          onOpen={() => setIsCopilotOpen(true)}
+          onOpen={() => {
+            setNotificationSidebarOpen(false);
+            setIsCopilotOpen(true);
+          }}
           systemLanguage={userLanguage}
           screenTitle={currentScreenContext.title}
           corner={copilotCorner}

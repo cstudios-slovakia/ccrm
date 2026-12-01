@@ -496,6 +496,17 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [taskComposerOrigin, setTaskComposerOrigin] = useState<ComposerOrigin | undefined>(undefined);
   const [taskComposerDictate, setTaskComposerDictate] = useState(false);
   const [taskComposerReturned, setTaskComposerReturned] = useState(false);
+  const [quickTaskAssignee, setQuickTaskAssignee] = useState<string>(
+    () => currentUser?.name || "",
+  );
+  useEffect(() => {
+    setQuickTaskAssignee(
+      selectedTicket?.assignedUsers?.[0] ||
+        currentUser?.name ||
+        assigneeOptions[0]?.value ||
+        "",
+    );
+  }, [selectedTicket?.id]);
 
   // Time entry form & admin edit state
   const [logMinutes, setLogMinutes] = useState<string>("0:30");
@@ -611,6 +622,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       };
     }),
     priorityOptions: [...priorityOptions].reverse().map((o) => ({ value: o.value, label: o.label })),
+    typeOptions: ticketTypeOptions.map((o) => ({ value: o.value, label: o.label, color: ticketTypeColor(o.value) })),
     projectOptions: projects.map((p) => ({ value: p.id, label: getProjectName(p.id) || p.id })),
     agentOptions: users.map((u) => ({ value: u.name, label: u.name })),
     unassignedLabel: t("Unassigned", "Nepriradené", "Nincs felelős"),
@@ -1103,6 +1115,57 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     updateSelectedTicket({
       taskLinks: [...(selectedTicket.taskLinks || []), ...newLinks],
     });
+  };
+
+  const handleQuickCreateTaskFromTicket = (descriptionHtml: string) => {
+    if (!selectedTicket || !canEdit) return;
+    const plainDesc = (descriptionHtml || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    const chosenAssignee =
+      quickTaskAssignee ||
+      selectedTicket.assignedUsers?.[0] ||
+      currentUser?.name ||
+      "";
+    const newTask: Task = {
+      id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title: (
+        selectedTicket.subject ||
+        selectedTicket.ticketNumber ||
+        t("Ticket task", "Úloha z tiketu", "Jegy feladat")
+      ).trim(),
+      description: plainDesc,
+      status: taskStates[0] || "New",
+      priority:
+        selectedTicket.priority === "critical" ||
+        selectedTicket.priority === "high"
+          ? "high"
+          : selectedTicket.priority === "low"
+            ? "low"
+            : "medium",
+      deadline: todayLocal(),
+      owner: chosenAssignee,
+      createdBy: currentUser?.name || "",
+      assignedUsers: chosenAssignee ? [chosenAssignee] : [],
+      relatedProjectId: selectedTicket.projectId || undefined,
+      relatedLeadId:
+        selectedTicket.leadId || selectedTicket.clientId || undefined,
+      relatedAgencyWorkerId: selectedTicket.agencyWorkerId || undefined,
+      relatedTicketId: selectedTicket.id,
+    };
+    handleCreateTasksFromTicket([newTask]);
+    (window as any).showToast?.(
+      t(
+        `Task created & linked to ${selectedTicket.ticketNumber}.`,
+        `Úloha vytvorená a prepojená s ${selectedTicket.ticketNumber}.`,
+        `Feladat létrehozva és összekapcsolva: ${selectedTicket.ticketNumber}.`,
+      ),
+      "success",
+    );
   };
 
   const handleLogTime = (
@@ -1849,6 +1912,46 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         </span>
                       )}
                     </button>
+                  )}
+                  {canEdit && !isEditingDescription && (
+                    <div
+                      style={entityAccentStyle("tasks")}
+                      className="pt-2 flex items-center gap-2"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <CustomSelect
+                          size="sm"
+                          value={quickTaskAssignee}
+                          onChange={setQuickTaskAssignee}
+                          options={[
+                            {
+                              value: "",
+                              label: t("Unassigned", "Nepriradené", "Nincs felelős"),
+                            },
+                            ...assigneeOptions.map((opt) => ({
+                              value: opt.value,
+                              label: opt.label,
+                            })),
+                          ]}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="ticket-quick-create-task"
+                        onClick={() => handleQuickCreateTaskFromTicket(effectiveDescription)}
+                        className="h-8 px-3 rounded-md bg-entity-solid hover:opacity-90 text-white text-micro font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs transition-opacity"
+                        title={t(
+                          "Quickly create a linked task from this ticket",
+                          "Rýchlo vytvoriť prepojenú úlohu z tohto tiketu",
+                          "Gyors kapcsolt feladat létrehozása ebből a jegyből",
+                        )}
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {t("Quick Task", "Rýchla úloha", "Gyors feladat")}
+                        </span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -3016,6 +3119,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               attachments={replyAttachments}
                               onAttachmentsChange={setReplyAttachments}
                               userLanguage={userLanguage}
+                              mentionUsers={users}
                               tone={
                                 timelineEventType === "internal_note"
                                   ? "internal"
@@ -4377,6 +4481,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           [
             ["status", t("All Statuses", "Všetky stavy", "Minden állapot")],
             ["priority", t("All Priorities", "Všetky priority", "Minden prioritás")],
+            ["type", t("All Types", "Všetky typy", "Minden típus")],
             ["project", t("All Projects", "Všetky projekty", "Minden projekt")],
             ["assignee", t("All Agents", "Všetci agenti", "Minden felelős")],
           ] as const
@@ -4475,8 +4580,16 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                   return (
                     <div
                       key={tk.id}
+                      data-testid={`ticket-row-${tk.id}`}
+                      data-priority={tk.priority}
                       onClick={() => handleSelectTicket(tk.id)}
-                      className="p-4 transition-all cursor-pointer hover:bg-slate-50/90 flex flex-col gap-2"
+                      className={`p-4 transition-all cursor-pointer flex flex-col gap-2 ${
+                        tk.priority === "critical"
+                          ? "bg-rose-50/90 hover:bg-rose-100/80"
+                          : tk.priority === "high"
+                            ? "bg-amber-50/85 hover:bg-amber-100/75"
+                            : "hover:bg-slate-50/90"
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
@@ -4675,6 +4788,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       return (
                         <div
                           key={tk.id}
+                          data-testid={`ticket-card-${tk.id}`}
+                          data-priority={tk.priority}
                           draggable={canEdit}
                           onDragStart={(e) => {
                             if (!canEdit) return;
@@ -4687,14 +4802,18 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             setDragOverStatusKey(null);
                           }}
                           onClick={() => handleSelectTicket(tk.id)}
-                          className={`p-3 rounded-md bg-white border shadow-2xs transition-all space-y-1.5 ${
+                          className={`p-3 rounded-md border shadow-2xs transition-all space-y-1.5 ${
                             canEdit
                               ? "cursor-grab active:cursor-grabbing"
                               : "cursor-pointer"
                           } ${
                             isDragging
                               ? "opacity-50 border-entity-solid ring-2 ring-entity-ring"
-                              : "border-gray-200 hover:border-entity-border"
+                              : tk.priority === "critical"
+                                ? "bg-rose-50/90 border-rose-200 hover:border-rose-300"
+                                : tk.priority === "high"
+                                  ? "bg-amber-50/85 border-amber-200 hover:border-amber-300"
+                                  : "bg-white border-gray-200 hover:border-entity-border"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1 flex-wrap">

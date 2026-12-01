@@ -153,9 +153,21 @@ try {
                 $deny("Permission '{$module}' at level 'edit' required.");
             }
             $at = ccrm_notes_stamp($body['at'] ?? null);
+            $oldContent = (string)($note['content'] ?? '');
             $pdo->prepare("UPDATE `notes` SET `content` = ?, `updated_at` = ? WHERE `id` = ?")->execute([$content, $at, $id]);
             $note['content'] = $content;
             $note['updated_at'] = $at;
+            if (strpos($content, '@') !== false) {
+                require_once __DIR__ . '/notifications_lib.php';
+                $eTbl = $note['entity_type'] === 'project' ? 'projects' : 'leads';
+                $tQ = $pdo->prepare("SELECT `name` FROM `{$eTbl}` WHERE `id` = ? LIMIT 1");
+                $tQ->execute([$note['entity_id']]);
+                $eTitle = (string)($tQ->fetchColumn() ?: $note['entity_id']);
+                $isCl = strpos((string)$note['entity_id'], 'client-') === 0;
+                $nEType = $note['entity_type'] === 'project' ? 'project' : ($isCl ? 'client' : 'lead');
+                $nUrl = $note['entity_type'] === 'project' ? '/#project-' . rawurlencode((string)$note['entity_id']) : ($isCl ? '/#' . rawurlencode((string)$note['entity_id']) : '/#lead-' . rawurlencode((string)$note['entity_id']));
+                ccrm_notify_mentions($pdo, $nEType, (string)$note['entity_id'], $eTitle, $nUrl, (string)($scope['sessionUserName'] ?? ''), $oldContent, $content, 'mention');
+            }
             echo json_encode(['note' => ccrm_notes_row_json($note)]);
             exit;
         }
@@ -178,6 +190,17 @@ try {
         $pdo->prepare(
             "INSERT INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `author`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?)"
         )->execute([$id, $entityType, $entityId, $content, $author !== '' ? $author : null, $at, $at]);
+        if (strpos($content, '@') !== false) {
+            require_once __DIR__ . '/notifications_lib.php';
+            $eTbl = $entityType === 'project' ? 'projects' : 'leads';
+            $tQ = $pdo->prepare("SELECT `name` FROM `{$eTbl}` WHERE `id` = ? LIMIT 1");
+            $tQ->execute([$entityId]);
+            $eTitle = (string)($tQ->fetchColumn() ?: $entityId);
+            $isCl = strpos($entityId, 'client-') === 0;
+            $nEType = $entityType === 'project' ? 'project' : ($isCl ? 'client' : 'lead');
+            $nUrl = $entityType === 'project' ? '/#project-' . rawurlencode($entityId) : ($isCl ? '/#' . rawurlencode($entityId) : '/#lead-' . rawurlencode($entityId));
+            ccrm_notify_mentions($pdo, $nEType, $entityId, $eTitle, $nUrl, $author, '', $content, 'mention');
+        }
         $created = $pdo->prepare("SELECT * FROM `notes` WHERE `id` = ?");
         $created->execute([$id]);
         echo json_encode(['note' => ccrm_notes_row_json($created->fetch(\PDO::FETCH_ASSOC))]);

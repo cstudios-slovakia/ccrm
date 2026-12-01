@@ -518,6 +518,118 @@ function ccrm_visible_task_ids(\PDO $pdo, array $scope, array $taskIds): array {
 }
 
 /**
+ * Whether the caller may view a project when projects.view_all is off
+ * (assigned via project_managers or project_employees).
+ */
+function ccrm_can_view_project(array $project, array $scope): bool {
+    if (!empty($scope['isAdmin']) || ccrm_can($scope, 'projects.view_all')) {
+        return true;
+    }
+    $needles = array_values(array_filter([
+        trim((string)($scope['sessionUserId'] ?? '')),
+        trim((string)($scope['sessionUserName'] ?? '')),
+        trim((string)($scope['sessionUserEmail'] ?? '')),
+    ], fn($v) => $v !== ''));
+    if (!$needles) return false;
+    $managers = array_map('strval', (array)($project['managers'] ?? []));
+    $employees = array_map('strval', (array)($project['assignedEmployees'] ?? []));
+    foreach ($needles as $n) {
+        if (in_array($n, $managers, true) || in_array($n, $employees, true)) return true;
+    }
+    return false;
+}
+
+/** Filter fetched projects list when projects.view_all is revoked. */
+function ccrm_filter_projects_by_scope(array $projects, array $scope): array {
+    if (!empty($scope['isAdmin']) || ccrm_can($scope, 'projects.view_all')) {
+        return $projects;
+    }
+    return array_values(array_filter($projects, fn($p) => ccrm_can_view_project($p, $scope)));
+}
+
+/** Stored project ids visible to the caller (for POST write/delete scope checks). */
+function ccrm_visible_project_ids(\PDO $pdo, array $scope, array $projectIds): array {
+    $ids = array_values(array_unique(array_map('strval', $projectIds)));
+    $visible = [];
+    if (!$ids) return $visible;
+    foreach (array_chunk($ids, 500) as $chunk) {
+        $in = implode(',', array_fill(0, count($chunk), '?'));
+        $mgrs = [];
+        $mStmt = $pdo->prepare("SELECT `project_id`, `user_id` FROM `project_managers` WHERE `project_id` IN ($in)");
+        $mStmt->execute($chunk);
+        while ($r = $mStmt->fetch(\PDO::FETCH_ASSOC)) $mgrs[$r['project_id']][] = $r['user_id'];
+        $emps = [];
+        try {
+            $eStmt = $pdo->prepare("SELECT `project_id`, `user_id` FROM `project_employees` WHERE `project_id` IN ($in)");
+            $eStmt->execute($chunk);
+            while ($r = $eStmt->fetch(\PDO::FETCH_ASSOC)) $emps[$r['project_id']][] = $r['user_id'];
+        } catch (\Throwable $e) {}
+        foreach ($chunk as $pid) {
+            if (ccrm_can_view_project(['managers' => $mgrs[$pid] ?? [], 'assignedEmployees' => $emps[$pid] ?? []], $scope)) {
+                $visible[$pid] = true;
+            }
+        }
+    }
+    return $visible;
+}
+
+/**
+ * Whether the caller may view a ticket when tickets.view_all is off
+ * (assigned via assigneeId, assigneeName, assignedUser, assignedUsers, or watchers).
+ */
+function ccrm_can_view_ticket(array $ticket, array $scope): bool {
+    if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tickets.view_all')) {
+        return true;
+    }
+    $needles = array_values(array_filter([
+        trim((string)($scope['sessionUserId'] ?? '')),
+        trim((string)($scope['sessionUserName'] ?? '')),
+        trim((string)($scope['sessionUserEmail'] ?? '')),
+    ], fn($v) => $v !== ''));
+    if (!$needles) return false;
+    $pool = array_merge(
+        [(string)($ticket['assigneeId'] ?? ''), (string)($ticket['assigneeName'] ?? ''), (string)($ticket['assignedUser'] ?? '')],
+        array_map('strval', (array)($ticket['assignedUsers'] ?? [])),
+        array_map('strval', (array)($ticket['watchers'] ?? []))
+    );
+    foreach ($needles as $n) {
+        if (in_array($n, $pool, true)) return true;
+    }
+    return false;
+}
+
+/** Filter fetched tickets list when tickets.view_all is revoked. */
+function ccrm_filter_tickets_by_scope(array $tickets, array $scope): array {
+    if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tickets.view_all')) {
+        return $tickets;
+    }
+    return array_values(array_filter($tickets, fn($tk) => ccrm_can_view_ticket($tk, $scope)));
+}
+
+/** Stored ticket ids visible to the caller (for POST write/delete scope checks). */
+function ccrm_visible_ticket_ids(\PDO $pdo, array $scope, array $ticketIds): array {
+    $ids = array_values(array_unique(array_map('strval', $ticketIds)));
+    $visible = [];
+    if (!$ids) return $visible;
+    foreach (array_chunk($ids, 500) as $chunk) {
+        $in = implode(',', array_fill(0, count($chunk), '?'));
+        $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json` FROM `tickets` WHERE `id` IN ($in)");
+        $stmt->execute($chunk);
+        while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+            $watchers = !empty($r['watchers_json']) ? (json_decode((string)$r['watchers_json'], true) ?: []) : [];
+            if (ccrm_can_view_ticket([
+                'assigneeId' => $r['assignee_id'] ?? '',
+                'assigneeName' => $r['assignee_name'] ?? '',
+                'watchers' => $watchers,
+            ], $scope)) {
+                $visible[(string)$r['id']] = true;
+            }
+        }
+    }
+    return $visible;
+}
+
+/**
  * The projects a caller WORKS ON, as id => name: ones they manage, ones a task they
  * see points at, and ones they have already logged time on. The time-tracking picker
  * offers exactly these to someone without the projects module — an Employee could

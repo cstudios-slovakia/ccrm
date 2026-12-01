@@ -6,12 +6,44 @@ rename or never use. The hotfix after 1.14.22 turns the migration into a no-op a
 picker offer every user again. **Data the migration already moved is not put back by the hotfix.** This runbook
 restores it per instance from a database backup taken **before** that instance was updated to 1.14.21.
 
-## What the migration did (only where at least one user had the role "Project Manager")
+## What the migration did
 
-1. **Projects with several managers** kept one (the first by name with the role, else the first by name).
-   The others were deleted from `project_managers` and inserted into `project_employees`.
-2. **Leads and clients** owned by a user *without* that role: `owner` was set to `''` and the trimmed name was
-   added to `leads.assigned_employees` (JSON array).
+1. **Projects with several managers, on every instance, whatever its roles**: each kept one manager (the first
+   by name with the role "Project Manager", else simply the first by name) and the others were deleted from
+   `project_managers` and inserted into `project_employees`. An instance where nobody has that role was hit
+   too (democrm and the HU demo both lost managers that way).
+2. **Leads and clients, only where at least one user had the role "Project Manager"**: a lead owned by a user
+   *without* that role got `owner = ''`, and the trimmed name was added to `leads.assigned_employees` (JSON array).
+
+So every instance that ran 1.14.21 or 1.14.22 needs step 1, even one without a "Project Manager" user.
+
+## 0. Update the instance first (required)
+
+**Before anything else, update the instance to the latest version** (v1.14.23-Orange or newer, the first with
+the hotfix): `php kprnq update` in the app folder. Do not start step 1 on an older version, and do not skip this
+step because the instance "looks fine" or the marker says nothing was moved.
+
+Why: on 1.14.21 and 1.14.22 the migration is still live (an instance that has not run it yet will run it on its
+next request) and the PM/Employees pickers still filter by the "Project Manager" role, so the restored managers
+are not offered in them. From the hotfix on, the migration is a no-op and the pickers offer every user again.
+
+Check the installed version: `grep VERSION src/utils/version.ts` or `git log -1 --format=%s` in the app folder.
+Agents: if the instance is older, stop and ask the user to update it (or to let you run `php kprnq update`);
+re-run every preview after the update, never reuse one taken before it.
+
+## 0. Update the instance first (required)
+
+**Before anything else, update the instance to the latest version** (v1.14.23-Orange or newer, the first with
+the hotfix): `php kprnq update` in the app folder. Do not start step 1 on an older version, and do not skip this
+step because the instance "looks fine" or the marker says nothing was moved.
+
+Why: on 1.14.21 and 1.14.22 the migration is still live (an instance that has not run it yet will run it on its
+next request) and the PM/Employees pickers still filter by the "Project Manager" role, so the restored managers
+are not offered in them. From the hotfix on, the migration is a no-op and the pickers offer every user again.
+
+Check the installed version: `grep VERSION src/utils/version.ts` or `git log -1 --format=%s` in the app folder.
+Agents: if the instance is older, stop and ask the user to update it (or to let you run `php kprnq update`);
+re-run every preview after the update, never reuse one taken before it.
 
 ## 1. Does this instance need it?
 
