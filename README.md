@@ -239,10 +239,42 @@ unset CCRM_DEPLOY_BRANCH                   # clear the current shell too
 php kprnq update      # -> Deploy branch: main (git config ccrm.deployBranch)
 ```
 
-The pull is **fast-forward only**. A deployment checkout has no history of its
-own, so anything else means the checkout and the branch have genuinely diverged
-— the update stops and says which branch it is on versus which one it was told
-to pull, instead of merging an unrelated branch into a live site.
+#### What the update fixes by itself
+
+A deployment checkout holds no work of its own: git is the source of truth. So
+`php kprnq update` never merges anything local into the new code. It **saves**
+whatever stands in the way and sets it aside, then carries on
+(`src-php/UpdateGit.php`):
+
+| On the server | What the update does |
+|---|---|
+| Publish output differs from git (`index.html`, `dist/`, root copies of `public/` files) | Discarded; the publish step writes it again |
+| Edits to other tracked files | Saved to `.git/kprnq-backups/<time>/local-changes.patch`, then discarded |
+| Untracked files at paths the new code adds | Moved to `.git/kprnq-backups/<time>/untracked/` |
+| Checkout on another branch's history (e.g. you changed `ccrm.deployBranch`) | Switched to `origin/<branch>` |
+| Commits that exist only on the server | Kept in branch `kprnq-backup/<time>`, then switched |
+| Deploy branch retired upstream | Follows its successor and rewrites `ccrm.deployBranch` (below) |
+| `.git/gc.log` from a git cleanup the host killed (`pack-objects died of signal 9`) | Removed; cleanup re-runs at the end of the update with small memory limits |
+| The pull brought a newer update tool | The rest of the update runs with the new one |
+
+`.git/` is never served (the docroot `.htaccess` answers 404 for it).
+
+It still **stops** in two cases, because no automatic answer is safe:
+
+- The target has an **older version** than the checkout runs. Migrations only go
+  forward. `CCRM_UPDATE_ALLOW_DOWNGRADE=1 php kprnq update` overrides it once.
+- The branch comes from **`CCRM_DEPLOY_BRANCH`** and is not a fast-forward. The
+  variable may fast-forward but never moves a checkout to other history, since a
+  stale export would otherwise move a live site. Use `git config ccrm.deployBranch`.
+
+#### Retiring a branch
+
+To move every install off a branch (as `1.14-css` was folded into `1.14-orange`),
+commit `deploy/branch-successor.txt` on the **retired** branch. It holds one line,
+the successor's name; lines starting with `#` are comments. At its next update
+each install on the old branch switches to the successor and records it in
+`ccrm.deployBranch`. Never put the file on a live branch, and never merge the
+retired branch into its successor.
 
 ### Licensing
 
