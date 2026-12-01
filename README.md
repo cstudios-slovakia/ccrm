@@ -257,15 +257,24 @@ whatever stands in the way and sets it aside, then carries on
 | `.git/gc.log` from a git cleanup the host killed (`pack-objects died of signal 9`) | Removed; cleanup re-runs at the end of the update with small memory limits |
 | The pull brought a newer update tool | The rest of the update runs with the new one |
 
-`.git/` is never served (the docroot `.htaccess` answers 404 for it).
+The bundled docroot `.htaccess` answers 404 for `.git/`. Everything that can refuse
+(the fetch, the successor chain, the checks below) runs first, so a refused update
+has changed nothing on disk.
 
-It still **stops** in two cases, because no automatic answer is safe:
+It still **stops** in three cases, because no automatic answer is safe:
 
 - The target has an **older version** than the checkout runs. Migrations only go
   forward. `CCRM_UPDATE_ALLOW_DOWNGRADE=1 php kprnq update` overrides it once.
 - The branch comes from **`CCRM_DEPLOY_BRANCH`** and is not a fast-forward. The
   variable may fast-forward but never moves a checkout to other history, since a
   stale export would otherwise move a live site. Use `git config ccrm.deployBranch`.
+- **Detached HEAD** with no deploy branch configured: an install pinned to a commit
+  is not moved to `main`. Set `git config ccrm.deployBranch <branch>`.
+
+An install gets this behaviour from the first update that pulls it. That one pull
+is still done by the old tool, which only fast-forwards. A checkout the old tool
+cannot fast-forward needs one manual move (`git fetch origin <branch> && git checkout
+-f -B <branch> origin/<branch>`), and later updates handle it themselves.
 
 #### Retiring a branch
 

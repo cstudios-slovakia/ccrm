@@ -422,6 +422,9 @@ function ccrm_current_branch() {
 
 function ccrm_update() {
     echo "Starting " . KOPERNIQ_PRODUCT_NAME . " Update Process...\n";
+    // Every git and composer call below means THIS checkout, also when cron runs
+    // `php /path/to/kprnq update` from another directory.
+    chdir(__DIR__);
 
     // Which branch this install tracks. See ccrm_deploy_branch() for where the
     // answer comes from and why the checked-out branch is the sane default.
@@ -503,7 +506,7 @@ function ccrm_update() {
         $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
         passthru(escapeshellarg($php) . ' ' . escapeshellarg(__FILE__) . ' '
             . implode(' ', array_map('escapeshellarg', array_slice($argv, 1))), $rerun);
-        exit($rerun);
+        exit(is_int($rerun) ? $rerun : 1);
     }
 
     // 2b. Report (but do not block on) backend copies that drifted apart in the

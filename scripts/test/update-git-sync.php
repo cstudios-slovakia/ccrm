@@ -306,6 +306,71 @@ test('tool fingerprint changes when kprnq changes', function () {
     check('fingerprint differs', ccrm_update_tool_fingerprint($server) !== $a);
 });
 
+test('a refusal changes nothing: local edits and stray files stay where they are', function () {
+    list($origin, $server) = setup('refuse-untouched');
+    origin_commit($origin, 'old', ['src/utils/version.ts' => version_file('0.9.0'), 'stray.php' => "<?php // tracked on old\n"], 'old line', 'main');
+    origin_commit($origin, 'main', ['src/utils/version.ts' => version_file('1.5.0')], 'v1.5');
+    sh('git pull -q --ff-only origin main', $server);
+    write_file("$server/app.php", "<?php // hot fix on the server\n");
+    write_file("$server/stray.php", "<?php // untracked here\n");
+
+    list($branch, $error, $out) = run_sync($server, 'old');
+    check('refused (downgrade)', $error !== null && strpos($error, 'older') !== false, (string) $error . "\n" . $out);
+    check('local edit still on disk', file_get_contents("$server/app.php") === "<?php // hot fix on the server\n");
+    check('stray file still in place', file_get_contents("$server/stray.php") === "<?php // untracked here\n");
+    check('no backup folder', !is_dir(sh('git rev-parse --absolute-git-dir', $server) . '/kprnq-backups'), $out);
+
+    list($branch, $error, $out) = run_sync($server, 'no-such-branch');
+    check('refused (fetch)', $error !== null, $out);
+    check('local edit still on disk after a failed fetch', file_get_contents("$server/app.php") === "<?php // hot fix on the server\n");
+});
+
+test('a successor that does not exist is not recorded in git config', function () {
+    list($origin, $server) = setup('bad-successor');
+    sh('git config ccrm.deployBranch main', $server);
+    origin_commit($origin, 'main', ['deploy/branch-successor.txt' => "typo-branch\n"], 'retire main (typo)');
+    list($branch, $error, $out) = run_sync($server, 'main');
+    check('refused', $error !== null && strpos($error, 'typo-branch') !== false, (string) $error . "\n" . $out);
+    check('config still main', sh('git config ccrm.deployBranch', $server) === 'main');
+});
+
+test('detached HEAD with no configured branch is refused', function () {
+    list($origin, $server) = setup('detached');
+    origin_commit($origin, 'main', ['app.php' => "<?php // v2\n"], 'v2');
+    sh('git checkout -q --detach HEAD', $server);
+    $before = head_of($server);
+    list($branch, $error, $out) = run_sync($server, 'main', 'default');
+    check('refused', $error !== null && strpos($error, 'detached HEAD') !== false, (string) $error . "\n" . $out);
+    check('checkout untouched', head_of($server) === $before);
+});
+
+test('a local branch named like the target keeps its unpublished commits', function () {
+    list($origin, $server) = setup('local-branch');
+    write_file("$server/hotfix.php", "<?php\n");
+    sh('git add hotfix.php && git commit -q -m "hotfix on local main"', $server);
+    $hotfix = head_of($server);
+    sh('git checkout -q -b other origin/main', $server);   // HEAD: other, at origin/main
+    $new = origin_commit($origin, 'main', ['app.php' => "<?php // v2\n"], 'v2');
+
+    list($branch, $error, $out) = run_sync($server, 'main');
+    check('no error', $error === null, (string) $error . "\n" . $out);
+    check('main is origin/main', head_of($server) === $new && branch_of($server) === 'main', $out);
+    $backups = sh('git for-each-ref --format="%(objectname)" "refs/heads/kprnq-backup/*"', $server);
+    check('old local main kept in a backup branch', strpos($backups, $hotfix) !== false, $backups . "\n" . $out);
+});
+
+test('unusual file names are saved and restored', function () {
+    list($origin, $server) = setup('unicode');
+    origin_commit($origin, 'main', ['café é.php' => "<?php // v1\n"], 'unicode file');
+    sh('git pull -q --ff-only origin main', $server);
+    write_file("$server/café é.php", "<?php // edited\n");
+    list($branch, $error, $out) = run_sync($server, 'main');
+    check('no error', $error === null, (string) $error . "\n" . $out);
+    check('file restored', file_get_contents("$server/café é.php") === "<?php // v1\n");
+    $patches = glob(sh('git rev-parse --absolute-git-dir', $server) . '/kprnq-backups/*/local-changes.patch');
+    check('edit saved', $patches && strpos(file_get_contents($patches[0]), 'edited') !== false, $out);
+});
+
 // ---- done -------------------------------------------------------------------------
 
 exec('rm -rf ' . escapeshellarg($base));
