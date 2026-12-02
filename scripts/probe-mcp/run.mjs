@@ -790,6 +790,8 @@ async function writeChecks() {
   check('create_ticket returns ticket number', Boolean(tckCreated.id && tckCreated.ticket_number), JSON.stringify(tckCreated));
   const tckMsg = await call(TOKENS.editor, 'add_ticket_message', { ticket_id: tckCreated.id, body: 'Public reply from agent', is_internal: false, status: 'open' });
   check('add_ticket_message logs reply', tckMsg.success === true, JSON.stringify(tckMsg));
+  const tckClosed = await call(TOKENS.editor, 'add_ticket_message', { ticket_id: tckCreated.id, body: 'Closing note', is_internal: false, status: 'closed' });
+  check('add_ticket_message with status closed also stamps closed_at', tckClosed.success === true && Boolean((await call(TOKENS.editor, 'get_ticket', { id: tckCreated.id })).closed_at), JSON.stringify(tckClosed));
   await call(TOKENS.editor, 'update_ticket', { id: tckCreated.id, priority: 'critical' });
   const tckGot = await call(TOKENS.editor, 'get_ticket', { id: tckCreated.id });
   check('get_ticket reflects updated priority and messages', tckGot.priority === 'critical' && Array.isArray(tckGot.messages) && tckGot.messages.length >= 2, JSON.stringify(tckGot));
@@ -805,10 +807,11 @@ async function writeChecks() {
     items: [{ name: 'Probe Widget', quantity: 2, unit_price: 50, tax_rate: 20 }],
   });
   check('create_order computes totals', ordCreated.success === true && ordCreated.total_gross_amount === 120, JSON.stringify(ordCreated));
-  const ordUpd = await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'confirmed', payment_status: 'paid' });
+  const ordUpd = await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'processing', payment_status: 'paid' });
   check('update_order succeeds', ordUpd.success === true, JSON.stringify(ordUpd));
   const ordGot = await call(TOKENS.editor, 'get_order', { id: ordCreated.id });
-  check('get_order returns line items and updated status', ordGot.status === 'confirmed' && ordGot.items?.length === 1, JSON.stringify(ordGot));
+  check('get_order returns line items and updated status', ordGot.status === 'processing' && ordGot.items?.length === 1, JSON.stringify(ordGot));
+  check('update_order refuses a status the order settings do not have', isErr(await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'confirmed_bogus' }), /configured order statuses/), '');
   const ordList = await call(TOKENS.editor, 'list_orders', { search: ordCreated.order_number });
   check('list_orders finds created order', Array.isArray(ordList) && ordList.some((o) => o.id === ordCreated.id));
 
@@ -1382,8 +1385,17 @@ async function changeMoneyChecks() {
   const rec = list(await call(A, 'list_recurring_movements', {})).find((x) => x.id === 'cm-rec1');
   check('list_recurring_movements returns the amount history', rec?.amount_history?.length === 1 && rec.amount_history[0].until === '2026-03-31' && rec.amount_history[0].amountPlanned === 10, JSON.stringify(rec));
 
+  // ---- MCP-vs-app parity: money tools
+  const paidInc = await call(A, 'record_income_movement', { title: 'CMProbe paid income', amount: 40, issue_date: today, status: 'paid' });
+  check('record_income_movement accepts status paid (stores amount_real and paid_date)', paidInc.success === true && paidInc.status === 'paid', JSON.stringify(paidInc));
+  const parRec = await call(A, 'create_recurring_movement', { type: 'expense', title: 'CMProbe parity rule', amount_planned: 5, frequency: 'monthly', start_date: shift(today, -40), end_date: shift(today, 400) });
+  const parRes = await call(A, 'update_recurring_movement', { id: parRec.id, paused: false });
+  const parGot = list(await call(A, 'list_recurring_movements', { include_paused: true })).find((x) => x.id === parRec.id);
+  check('update_recurring_movement paused=false on a running rule keeps its end date', parRes.success === true && String(JSON.stringify(parGot)).includes(shift(today, 400)), JSON.stringify(parGot));
+  check('update_financial_category refuses a parent of the other type', isErr(await call(A, 'update_financial_category', { id: (await call(A, 'create_financial_category', { type: 'income', name: 'CMProbe inc cat' })).id, parent_id: (await call(A, 'create_financial_category', { type: 'expense', name: 'CMProbe exp cat' })).id }), /does not match/), '');
+
   // ---- forecast: overdue block
-  const fc = await call(A, 'get_cash_flow_forecast', { months: 3, include_items: true });
+  const fc =await call(A, 'get_cash_flow_forecast', { months: 3, include_items: true });
   const od = fc.overdue || {};
   const odItem = (id) => (od.items || []).find((i) => i.record_id === id);
   check('get_cash_flow_forecast keeps as_of and has an overdue block with totals and items', fc.as_of === today && Array.isArray(od.items) && od.truncated === false && od.totals && od.count === od.items.length, JSON.stringify(od).slice(0, 300));

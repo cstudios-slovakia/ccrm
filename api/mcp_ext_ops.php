@@ -458,9 +458,10 @@ function mcp_ext_ops_execute(\PDO $pdo, array $user, string $tool, array $args) 
             $added = [];
             $linkedAny = false;
             foreach ($args['tags'] as $t) {
-                $name = trim((string)$t);
+                // Same normalisation and id as sync.php: no leading '#', md5 of the lowercased name.
+                $name = ltrim(trim((string)$t), '#');
                 if ($name === '' || mb_strlen($name) > 100) throw new \InvalidArgumentException('Tag names must be 1-100 characters.');
-                $insTag->execute(['tag-' . substr(sha1(strtolower($name)), 0, 16), $name]);
+                $insTag->execute(['tag-' . substr(md5(strtolower($name)), 0, 16), $name]);
                 $insLink->execute([$taskId, $name]);
                 if ($insLink->rowCount() > 0) $linkedAny = true;
                 $added[] = $name;
