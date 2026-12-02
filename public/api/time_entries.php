@@ -2173,6 +2173,19 @@ if ($action === 'update') {
         ccrm_te_fail($time, 422);
     }
     [$startUtc, $endUtc, $duration, $entryDate] = $time;
+    // A running timer whose start is moved by hand: not into the future, not more than 24 h back.
+    if ($wasRunning && $endUtc === null && $startUtc !== null && $startUtc !== $row['start_at']) {
+        [$checkedStart, $startError] = ccrm_tt_check_running_start($startUtc, ccrm_tt_now_utc());
+        if ($startError !== null) {
+            ccrm_te_fail($startError, 422);
+        }
+        if ($checkedStart !== $startUtc) { // clamped to now: the day follows, unless the caller named one
+            $startUtc = $checkedStart;
+            if (!($has('entryDate') && ccrm_tt_valid_date((string)$body['entryDate']))) {
+                $entryDate = ccrm_tt_local_date($startUtc);
+            }
+        }
+    }
     // "Require a task on every entry": reject only a request that removes the task/ticket of a linked entry, or that finishes a
     // running one without any. An entry that predates the rule (never had a task) stays editable in its other fields.
     if (!empty($settings['requireTask']) && ($startUtc === null || $endUtc !== null) && !$isLinkedNow && ($wasLinked || $wasRunning)) {

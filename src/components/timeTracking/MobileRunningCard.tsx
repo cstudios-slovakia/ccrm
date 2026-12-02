@@ -1,6 +1,7 @@
-import { CheckSquare, Euro } from "lucide-react";
+import { CheckSquare, Euro, Pencil } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { clockTime, elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
+import { elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
+import { StartTimeButton } from "./StartTimeButton";
 import { ClockDigits } from "./ClockDigits";
 import { CycleRing } from "./CycleRing";
 import { RoundTimerButton, roundButtonClass, roundButtonRadius } from "./RoundTimerButton";
@@ -30,10 +31,20 @@ export function MobileRunningCard({ deps, editing, onToggleEdit, onAdd }: Props)
   const chip = "inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full px-3 text-ui font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity";
   return (
     <div data-testid="mobile-running-card" className="rounded-lg border border-rose-200 bg-white p-4 text-center shadow-sm ws-sm:hidden">
-      <span className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3 py-1 type-overline text-rose-600">
-        <span className="size-2 animate-pulse rounded-full bg-rose-600 motion-reduce:animate-none" aria-hidden />
-        {t(`Running since ${clockTime(running.startAt)}`, `Beží od ${clockTime(running.startAt)}`, `Fut ${clockTime(running.startAt)} óta`)}
-      </span>
+      <StartTimeButton
+        entry={running}
+        align="center"
+        touch
+        data-testid="mobile-running-start-time"
+        className="inline-flex min-h-10 items-center gap-2 rounded-full bg-rose-50 px-3 py-1 type-overline text-rose-600 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity"
+        label={(time) => (
+          <>
+            <span className="size-2 animate-pulse rounded-full bg-rose-600 motion-reduce:animate-none" aria-hidden />
+            {t(`Running since ${time}`, `Beží od ${time}`, `Fut ${time} óta`)}
+            <Pencil className="size-3 shrink-0" aria-hidden />
+          </>
+        )}
+      />
       <p className="mt-2 truncate type-card-title text-gray-900" data-testid="mobile-running-title">{running.title || t("No title", "Bez názvu", "Nincs cím")}</p>
       <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
         <button type="button" onClick={onToggleEdit} aria-expanded={editing} data-testid="mobile-running-project" className={`${chip} bg-gray-100 text-gray-700`} title={client ? `${project} · ${client}` : project}>

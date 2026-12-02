@@ -20,6 +20,7 @@ import { ProjectLabel } from "./ProjectLabel";
 import { ProjectPicker } from "./ProjectPicker";
 import { projectClientName } from "./projectClient";
 import { RoundTimerButton, roundButtonClass, roundButtonRadius } from "./RoundTimerButton";
+import { StartTimeButton } from "./StartTimeButton";
 import { StopReportPopover } from "./StopReportDialog";
 import { TimerContainer } from "./TimerContainer";
 import { canRenameTitle, renameHint, useTimeLookups, type TimeDeps } from "./shared";
@@ -457,6 +458,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         <>
           {live && (
             <>
+              <StartTimeButton entry={live} data-testid="timer-start-time" />
               <ClockDigits value={formatDuration(elapsedSeconds(live.startAt, nowMs), true)} className="justify-end text-title font-bold text-rose-600" data-testid="timer-elapsed" />
               <CycleRing swap radius={roundButtonRadius("lg")} buttonClass={roundButtonClass("lg")}>
                 <RoundTimerButton kind="stop" label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
@@ -496,6 +498,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         </>
       ) : (
         <>
+          {running && <StartTimeButton entry={running} data-testid="timer-start-time" />}
           <ClockDigits value={formatDuration(elapsed, true)} className={`min-w-24 justify-end text-title font-bold ${running ? "text-rose-600" : "text-gray-500"}`} data-testid="timer-elapsed" />
           {running && onAddTimer && (
             <button

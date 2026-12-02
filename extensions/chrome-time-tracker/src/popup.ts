@@ -599,11 +599,31 @@ function renderMainView(opts: {
     const note = (app.querySelector("#edit-note") as HTMLInputElement | null)?.value ?? "";
     const billable = Boolean((app.querySelector("#edit-billable") as HTMLInputElement | null)?.checked);
     const descEl = app.querySelector("#edit-desc") as HTMLInputElement | null;
+    const startEl = app.querySelector("#edit-start") as HTMLInputElement | null;
+    let startAt: string | undefined;
+    if (startEl && startEl.value && startEl.value !== startEl.dataset.original) {
+      const picked = pickRunningStart(startEl.value, Date.now() + extras.offsetMs);
+      if (!picked) {
+        showNotice(errorMessage("bad_time"));
+        return;
+      }
+      startAt = new Date(picked.ms).toISOString();
+    }
     void updateRunningEntry(editingEntryId, {
       note,
       billable,
       ...(descEl ? { description: descEl.value.trim() } : {}),
+      ...(startAt ? { startAt } : {}),
     });
+  });
+
+  app.querySelector("#edit-start")?.addEventListener("input", (e) => {
+    const field = e.target as HTMLInputElement;
+    const hint = app.querySelector("#edit-start-hint") as HTMLElement | null;
+    if (!hint) return;
+    const picked = field.value && field.value !== field.dataset.original ? pickRunningStart(field.value, Date.now() + extras.offsetMs) : null;
+    hint.hidden = !picked;
+    if (picked) hint.textContent = picked.yesterday ? t("Yesterday, at that time", "Včera, v tomto čase", "Tegnap, ekkor") : t("Today, at that time", "Dnes, v tomto čase", "Ma, ekkor");
   });
 
   app.querySelector("#open-start")?.addEventListener("click", () => {
@@ -916,12 +936,40 @@ function wireTasksView(items: any[], ccrmUrl: string, opts: Parameters<typeof re
   });
 }
 
+/** "HH:MM" in the computer's own 24-hour clock (what a time input takes). */
+function clock24(iso: string | null | undefined): string {
+  const at = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(at)) return "";
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * The instant a typed "HH:MM" means for a running timer: that time today, or yesterday when it has
+ * not happened yet today (a timer cannot start in the future). The server allows at most 24 hours back.
+ */
+function pickRunningStart(hhmm: string, nowMs: number): { ms: number; yesterday: boolean } | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return null;
+  const day = new Date(nowMs);
+  day.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  const yesterday = day.getTime() - nowMs > 60_000;
+  const ms = yesterday ? day.getTime() - 86_400_000 : day.getTime();
+  return Number.isFinite(ms) ? { ms, yesterday } : null;
+}
+
 function editFormHtml(entry: any): string {
   const canRename = !entry.taskId && !entry.ticketId;
   return `
     <div class="edit-drawer">
       ${canRename ? `<input id="edit-desc" value="${esc(entry.title || "")}" placeholder="${esc(t("Description", "Popis", "Leírás"))}" />` : ""}
       <input id="edit-note" value="${esc(entry.note || "")}" placeholder="${esc(t("Add note…", "Pridať poznámku…", "Megjegyzés…"))}" />
+      ${entry.startAt ? `
+      <div class="spread">
+        <label class="muted" for="edit-start">${esc(t("Started at", "Začiatok o", "Kezdés ideje"))}</label>
+        <input id="edit-start" type="time" value="${esc(clock24(entry.startAt))}" data-original="${esc(clock24(entry.startAt))}" style="width:auto" />
+      </div>
+      <p id="edit-start-hint" class="muted" hidden></p>` : ""}
       <div class="spread">
         <label class="check"><input id="edit-billable" type="checkbox" ${entry.billable ? "checked" : ""} /> ${esc(t("Billable", "Fakturovateľné", "Számlázható"))}</label>
         <button id="save-edit" class="tiny primary" type="button" style="color:white">${esc(t("Save", "Uložiť", "Mentés"))}</button>
@@ -1068,7 +1116,7 @@ async function pauseTimer(id: string): Promise<void> {
   await showTracker();
 }
 
-async function updateRunningEntry(id: string, patch: { note?: string; billable?: boolean; description?: string }): Promise<void> {
+async function updateRunningEntry(id: string, patch: { note?: string; billable?: boolean; description?: string; startAt?: string }): Promise<void> {
   const state = await loadLocal();
   try {
     await trackerCall(state.ccrmUrl, state.deviceKey, "POST", "update", { id, ...patch });

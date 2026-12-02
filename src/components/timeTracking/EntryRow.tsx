@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Building2, CheckSquare, ChevronRight, Euro, Link2, MoreHorizontal, Play } from "lucide-react";
+import { Building2, CheckSquare, ChevronRight, Euro, Link2, MoreHorizontal, Pencil, Play } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import {
   clockTime,
@@ -15,6 +15,7 @@ import { ClockDigits } from "./ClockDigits";
 import { ProjectLabel } from "./ProjectLabel";
 import { RoundTimerButton } from "./RoundTimerButton";
 import { RunningBadge } from "./RunningBadge";
+import { StartTimeButton } from "./StartTimeButton";
 import { projectClientName } from "./projectClient";
 import { OfYourTime } from "./WorkedLine";
 import { initials, useMoney, useTimeLookups, type TimeDeps } from "./shared";
@@ -159,7 +160,23 @@ export function EntryRow({ entry, members, expanded, onToggleGroup, nested, deps
         </span>
       ))}
       <Euro className={`size-4 shrink-0 ${entry.billable ? "text-emerald-600" : "text-gray-300"}`} aria-label={entry.billable ? t("Billable", "Fakturovateľné", "Számlázható") : t("Not billable", "Nefakturovateľné", "Nem számlázható")} />
-      <span className="w-28 shrink-0 text-right tabular-nums text-gray-500">{range}</span>
+      {entry.running && count === 1 && !nested && entry.userId === myUserId ? (
+        <span className="flex w-28 shrink-0 justify-end text-gray-500">
+          <StartTimeButton
+            entry={entry}
+            data-testid="time-entry-start-time"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 tabular-nums text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity"
+            label={(time) => (
+              <>
+                {time}–…
+                <Pencil className="size-3 shrink-0 text-gray-400" aria-hidden />
+              </>
+            )}
+          />
+        </span>
+      ) : (
+        <span className="w-28 shrink-0 text-right tabular-nums text-gray-500">{range}</span>
+      )}
       <span className="flex w-18 shrink-0 flex-col items-end">
         <ClockDigits value={formatDuration(sec, true)} className="justify-end font-semibold text-gray-900" data-testid="time-entry-duration" />
         <OfYourTime entries={group} />

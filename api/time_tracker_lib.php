@@ -911,7 +911,7 @@ function ccrm_ttx_pause(\PDO $pdo, array $user, array $body, array $settings, ar
 }
 
 /**
- * Quick-update description, note, or billable flag on a running timer from the extension popup.
+ * Quick-update description, note, billable flag or start time on a running timer from the extension popup.
  */
 function ccrm_ttx_update_running(\PDO $pdo, array $user, array $body, array $scope): array {
     $userId = (string)$user['id'];
@@ -940,8 +940,53 @@ function ccrm_ttx_update_running(\PDO $pdo, array $user, array $body, array $sco
         ? (int)(bool)$body['billable']
         : (int)($row['billable'] ?? 0);
 
-    $pdo->prepare("UPDATE `time_entries` SET `note` = ?, `description` = ?, `title_snapshot` = ?, `billable` = ? WHERE `id` = ?")
-        ->execute([$note, $desc, $titleSnapshot, $billable, $id]);
+    // A running timer's start moved by hand (not into the future, not more than 24 h back).
+    $moveStart = null;
+    if (array_key_exists('startAt', $body)) {
+        if ($row['start_at'] === null || $row['end_at'] !== null) {
+            return ['ok' => false, 'code' => 'not_running', 'status' => 409];
+        }
+        $given = ccrm_tt_to_utc($body['startAt']);
+        if ($given === null) {
+            return ['ok' => false, 'code' => 'bad_time', 'status' => 422];
+        }
+        [$given, $startError] = ccrm_tt_check_running_start($given, ccrm_tt_now_utc());
+        if ($startError !== null) {
+            return ['ok' => false, 'code' => $startError, 'status' => 422];
+        }
+        if ($given !== $row['start_at']) {
+            $moveStart = $given;
+        }
+    }
+
+    if ($moveStart === null) {
+        $pdo->prepare("UPDATE `time_entries` SET `note` = ?, `description` = ?, `title_snapshot` = ?, `billable` = ? WHERE `id` = ?")
+            ->execute([$note, $desc, $titleSnapshot, $billable, $id]);
+    } else {
+        ccrm_tt_lock_prepare($pdo, $userId);
+        try {
+            $pdo->beginTransaction();
+            ccrm_tt_lock_user($pdo, $userId);
+            $fresh = $pdo->prepare("SELECT `end_at`, `deleted_at` FROM `time_entries` WHERE `id` = ? FOR UPDATE");
+            $fresh->execute([$id]);
+            $freshRow = $fresh->fetch(\PDO::FETCH_ASSOC);
+            if (!$freshRow || $freshRow['deleted_at'] !== null || $freshRow['end_at'] !== null) {
+                $pdo->rollBack();
+                return ['ok' => false, 'code' => 'not_running', 'status' => 409];
+            }
+            $entryDate = ccrm_tt_local_date($moveStart);
+            $pdo->prepare("UPDATE `time_entries` SET `note` = ?, `description` = ?, `title_snapshot` = ?, `billable` = ?, `start_at` = ?, `entry_date` = ? WHERE `id` = ? AND `end_at` IS NULL")
+                ->execute([$note, $desc, $titleSnapshot, $billable, $moveStart, $entryDate, $id]);
+            ccrm_tt_settle_rows($pdo, [$row, ['id' => $id, 'user_id' => $userId, 'start_at' => $moveStart, 'end_at' => null, 'duration_sec' => null, 'entry_date' => $entryDate]]);
+            ccrm_tt_presence_touch($pdo, $userId, ccrm_tt_now_utc()); // editing a running entry: anchor = now (TT2 C6)
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
 
     $viewer = ccrm_ttx_viewer($scope, $userId);
     return ['ok' => true, 'entry' => ccrm_ttx_entry($pdo, $id, $viewer)];

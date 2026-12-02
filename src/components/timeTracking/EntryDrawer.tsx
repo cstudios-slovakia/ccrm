@@ -22,6 +22,7 @@ import {
   type TimeEntry,
 } from "../../utils/timeTracking.ts";
 import { duplicateInput } from "./entryDuplicate";
+import { localInstantMs, runningStartProblem } from "../../utils/runningStart.ts";
 import { TimeApiError, createEntry, timeErrorMessage, updateEntry, type EntryInput } from "../../utils/timeTrackingApi.ts";
 import type { Task } from "../../types";
 import { ProjectPicker } from "./ProjectPicker";
@@ -127,7 +128,11 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
 
   const buildTimes = (): Partial<EntryInput> | string => {
     if (entry.running) {
-      return start ? { startAt: isoFromLocal(date, start), entryDate: date } : { entryDate: date };
+      // The start moves only when it was edited (an untouched one would lose its seconds), and only to a time the timer can have.
+      if (!start || (start === clockTime(entry.startAt) && date === entry.entryDate)) return { entryDate: date };
+      const problem = runningStartProblem(localInstantMs(date, start), tt.nowMs);
+      if (problem) return problem;
+      return { startAt: isoFromLocal(date, start), entryDate: date };
     }
     const seconds = parseDurationInput(dur);
     if (start && end) {

@@ -298,6 +298,26 @@ if (!function_exists('ccrm_tt_default_settings')) {
         return max(0, (int)(strtotime($endUtc . ' UTC') - strtotime($startUtc . ' UTC')));
     }
 
+    /**
+     * A running timer's start moved by hand ("I forgot to press start"). It may go earlier or later,
+     * never into the future and never more than 24 h back (the same window a back-dated start has).
+     * A client clock a couple of minutes ahead of the server is clamped to now, not refused.
+     *
+     * @return array{0: string, 1: ?string} [start (UTC 'Y-m-d H:i:s', clamped), error code or null]
+     */
+    function ccrm_tt_check_running_start(string $startUtc, string $nowUtc): array {
+        if ($startUtc > $nowUtc) {
+            if (ccrm_tt_seconds_between($nowUtc, $startUtc) <= 120) {
+                return [$nowUtc, null];
+            }
+            return [$startUtc, 'start_in_future'];
+        }
+        if (ccrm_tt_seconds_between($startUtc, $nowUtc) > 86400) {
+            return [$startUtc, 'start_too_old'];
+        }
+        return [$startUtc, null];
+    }
+
     function ccrm_tt_new_id(): string {
         return 'te-' . bin2hex(random_bytes(12));
     }

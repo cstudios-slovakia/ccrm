@@ -642,6 +642,14 @@ export async function installTimeTrackingMock(page: Page, ctx: MockContext) {
       if ('startAt' in body) startAt = body.startAt;
       if ('endAt' in body) endAt = body.endAt;
       if ('durationSec' in body) durationSec = body.durationSec;
+      // A running timer whose start is moved by hand (ccrm_tt_check_running_start): not into the future, not more than 24 h back;
+      // a clock up to two minutes ahead is clamped to now.
+      if (existing && existing.startAt && !existing.endAt && !endAt && startAt && startAt !== existing.startAt) {
+        const ahead = Date.parse(startAt) - Date.now();
+        if (ahead > 120_000) return route.fulfill(fail('start_in_future', 422));
+        if (-ahead > 86_400_000) return route.fulfill(fail('start_too_old', 422));
+        if (ahead > 0) startAt = new Date().toISOString();
+      }
       if (startAt && endAt) {
         if (Date.parse(endAt) < Date.parse(startAt)) return route.fulfill(fail('end_before_start', 422));
         durationSec = Math.round((Date.parse(endAt) - Date.parse(startAt)) / 1000);
@@ -656,7 +664,7 @@ export async function installTimeTrackingMock(page: Page, ctx: MockContext) {
         return route.fulfill(fail('task_required', 422));
       }
       if ('entryDate' in body && body.entryDate) entryDate = body.entryDate;
-      else if (startAt && !existing) entryDate = ymd(new Date(startAt));
+      else if (startAt && (!existing || 'startAt' in body)) entryDate = ymd(new Date(startAt)); // the server derives the day from a start it was given
       const next: Json = {
         ...(existing ?? { id: `te-mock-${++idSeq}`, recordedByUserId: caller, ticketId: null, legacyNote: null, originType: null, originId: null, approvalStatus: null, createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19) }),
         userId: owner, projectId: links.projectId, taskId: links.taskId, ticketId: links.ticketId, description, titleSnapshot: links.titleSnapshot,
