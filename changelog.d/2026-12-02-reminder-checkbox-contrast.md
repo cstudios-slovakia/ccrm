@@ -1,0 +1,1 @@
+- **Task reminders: checkboxes are easier to see** (`src/components/TaskEmailReminderField.tsx`): the unchecked box in the "Remind me" card now has a light indigo fill and a thicker indigo border that darkens on hover.

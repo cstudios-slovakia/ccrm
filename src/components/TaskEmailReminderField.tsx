@@ -365,12 +365,12 @@ export const TaskEmailReminderField: React.FC<TaskEmailReminderFieldProps> = ({
             data-testid={testId}
             disabled={off}
             onClick={onToggle}
-            className={`flex-1 min-w-0 flex items-start gap-2 text-left rounded-md transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:active:scale-100 ${focusRing}`}
+            className={`group flex-1 min-w-0 flex items-start gap-2 text-left rounded-md transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:active:scale-100 ${focusRing}`}
         >
             <span
                 aria-hidden="true"
                 className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                    on ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-300"
+                    on ? "bg-indigo-600 border-indigo-600 text-white" : "bg-indigo-50 border-2 border-indigo-400 group-hover:border-indigo-600"
                 }`}
             >
                 {on && <Check className="h-3 w-3" strokeWidth={3} />}
