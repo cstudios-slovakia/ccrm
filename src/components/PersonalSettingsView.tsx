@@ -5,6 +5,7 @@ import { User, Mail, Settings, Save, RefreshCw, CheckCircle2, AlertCircle, Alert
 import { PasswordInput } from "./PasswordInput";
 import { PasskeySettings } from "./PasskeySettings";
 import { McpAssistantSettings } from "./McpAssistantSettings";
+import { NotificationPreferencesPanel } from "./notifications/NotificationPreferencesPanel";
 import type { UserProfile } from "../types";
 import { getTranslation, type Language } from "../utils/translations";
 import type { Appearance, ThemeMode } from "../utils/theme";
@@ -58,7 +59,7 @@ interface PersonalSettingsViewProps {
   canChangeAccount?: boolean;
 }
 
-const SUB_TABS = ["profile", "email", "mcp", "errors"] as const;
+const SUB_TABS = ["profile", "notifications", "email", "mcp", "errors"] as const;
 type SubTab = (typeof SUB_TABS)[number];
 
 export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
@@ -423,6 +424,17 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               }`}
             >
               <User className="h-4 w-4" /> {t("My Profile", "Základný profil", "Saját profil")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("notifications")}
+              className={`w-full text-left px-4 py-3 rounded-lg type-overline transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === "notifications"
+                  ? "bg-entity-solid text-white shadow-xs border border-indigo-700"
+                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50 border border-transparent"
+              }`}
+            >
+              <Bell className="h-4 w-4" /> {t("Notifications", "Upozornenia", "Értesítések")}
             </button>
             <button
               type="button"
@@ -1039,6 +1051,8 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               )}
             </div>
           )}
+
+          {activeSubTab === "notifications" && <NotificationPreferencesPanel currentUser={currentUser} activeLang={activeLang} />}
 
           {/* TAB 3: MCP (Model Context Protocol) AI Integration */}
           {activeSubTab === "mcp" && <McpAssistantSettings currentUser={currentUser} activeLang={activeLang} />}

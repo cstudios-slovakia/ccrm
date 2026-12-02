@@ -13,7 +13,7 @@ Part C. A package that needs something outside its file list stops and reports.
 |---|---|---|
 | WP1 | Backend: preferences, event dispatcher, e-mail queue, new events, daily jobs | done |
 | WP2 | Reminder card (multi-select, start/deadline, custom, last custom) + reminder scheduler | done |
-| WP3 | Personal settings → Notifications tab, sidebar labels for new kinds | planned |
+| WP3 | Personal settings → Notifications tab, sidebar labels for new kinds | done |
 
 After merging: `npm run check`, scoped QA on the changed components, `ccrm-reviewer` over the diff.
 
@@ -232,14 +232,14 @@ sent at shutdown, and only if its in-app row was committed.
 
 ### WP3: settings UI (files: new `src/components/notifications/NotificationPreferencesPanel.tsx`, `src/components/PersonalSettingsView.tsx` (sub-tab wiring only), `src/utils/notifications.ts` (kind labels + API client), `src/components/notifications/NotificationSidebar.tsx` (icons/labels for new kinds))
 
-- [ ] Personal settings sub-tab `notifications` (add to `SUB_TABS`, route `#personal-settings/notifications`, nav).
-- [ ] Preset cards (Recommended, Focused, All, Minimal; "Custom" shown when edited), each with a
+- [x] Personal settings sub-tab `notifications` (add to `SUB_TABS`, route `#personal-settings/notifications`, nav).
+- [x] Preset cards (Recommended, Focused, All, Minimal; "Custom" shown when edited), each with a
       one-line description.
-- [ ] Matrix grouped by C5 `group`: rows = events with a short explanation, columns In-app /
+- [x] Matrix grouped by C5 `group`: rows = events with a short explanation, columns In-app /
       Push / E-mail as toggles; channels an event does not support are blank.
-- [ ] Options of C3 (smart e-mail, low-priority assignments, digest time + weekdays, auto-follow).
-- [ ] Status line: push permission (reuse the existing enable-push action), "no e-mail address"
+- [x] Options of C3 (smart e-mail, low-priority assignments, digest time + weekdays, auto-follow).
+- [x] Status line: push permission (reuse the existing enable-push action), "no e-mail address"
       and "no outgoing mail server" warnings from the API.
-- [ ] Save on change (debounced) with a toast on failure; works with View size rules
+- [x] Save on change (debounced) with a toast on failure; works with View size rules
       (`docs/VIEW-SIZE.md`); en/sk/hu strings.
-- [ ] `notificationKindLabel` + sidebar icons for every event id in C1.
+- [x] `notificationKindLabel` + sidebar icons for every event id in C1.
