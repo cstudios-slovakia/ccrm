@@ -66,7 +66,11 @@ $mapRow = static function (array $r): array {
         'body' => (string)$r['body'],
         'url' => (string)$r['url'],
         'isRead' => (int)$r['is_read'] === 1,
-        'createdAt' => (string)$r['created_at'],
+        // ISO-8601 UTC with a "Z": a bare DATETIME is read as browser-local time, which made a
+        // notification from a minute ago show "1h" for anyone east of UTC.
+        'createdAt' => isset($r['created_ts']) && $r['created_ts'] !== null
+            ? gmdate('Y-m-d\TH:i:s\Z', (int)$r['created_ts'])
+            : (string)$r['created_at'],
     ];
 };
 
@@ -112,7 +116,7 @@ try {
             $where[] = "`is_read` = 0";
         }
 
-        $sql = "SELECT `id`, `actor_name`, `kind`, `entity_type`, `entity_id`, `title`, `body`, `url`, `is_read`, `created_at`
+        $sql = "SELECT `id`, `actor_name`, `kind`, `entity_type`, `entity_id`, `title`, `body`, `url`, `is_read`, `created_at`, UNIX_TIMESTAMP(`created_at`) AS `created_ts`
                   FROM `notifications`
                  WHERE " . implode(' AND ', $where) . "
                  ORDER BY `id` DESC
