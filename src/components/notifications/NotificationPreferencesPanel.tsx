@@ -68,7 +68,7 @@ const EVENT_TEXT: Record<string, (t: Tr) => { label: string; desc: string }> = {
   task_due_today: (t) => ({ label: t("Due today", "Termín dnes", "Ma esedékes"), desc: t("Once on the morning of the deadline.", "Raz ráno v deň termínu.", "Egyszer a határidő reggelén.") }),
   task_overdue: (t) => ({ label: t("Overdue", "Po termíne", "Lejárt"), desc: t("Once when a deadline passes.", "Raz, keď termín uplynie.", "Egyszer, amikor a határidő lejár.") }),
   task_reminder: (t) => ({ label: t("My reminders", "Moje pripomienky", "Saját emlékeztetők"), desc: t("Reminders you set on a task.", "Pripomienky, ktoré ste nastavili pri úlohe.", "A feladaton beállított emlékeztetők.") }),
-  daily_digest: (t) => ({ label: t("Morning digest", "Ranný prehľad", "Reggeli összefoglaló"), desc: t("One e-mail with your overdue and due-today tasks.", "Jeden e-mail s úlohami po termíne a so súčasným termínom.", "Egy e-mail a lejárt és mai határidős feladatokról.") }),
+  daily_digest: (t) => ({ label: t("Morning digest", "Ranný prehľad", "Reggeli összefoglaló"), desc: t("One e-mail with your overdue and due-today tasks.", "Jeden e-mail s úlohami po termíne a s termínom dnes.", "Egy e-mail a lejárt és mai határidős feladatokról.") }),
 };
 
 const CHANNEL_TEXT: Record<NotificationChannel, (t: Tr) => string> = {
