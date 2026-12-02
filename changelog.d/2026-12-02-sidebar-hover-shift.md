@@ -1,0 +1,1 @@
+- **Sidebar: buttons no longer jump when it expands on hover** (`src/components/Sidebar.tsx`): group separators now take the same fixed height collapsed and expanded, so the items stay under the cursor.

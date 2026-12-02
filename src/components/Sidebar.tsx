@@ -932,7 +932,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const list: Array<
       | { type: "item"; item: any; group: SidebarGroup; indexInGroup: number; totalInGroup: number }
       | { type: "header"; title: string; groupId: string; groupIndex: number }
-      | { type: "divider"; groupId: string }
+      | { type: "divider"; groupId: string; hidden?: boolean }
     > = [];
 
     sidebarGroups.forEach((group, gIdx) => {
@@ -942,12 +942,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       if (groupItemObjs.length === 0) return;
 
-      if (!isExpanded && gIdx > 0) {
-        list.push({ type: "divider", groupId: group.id });
+      // One separator row per group in BOTH states, with the same fixed height, so the
+      // buttons below never move when the sidebar expands on hover.
+      if (!isExpanded && (gIdx > 0 || group.title)) {
+        list.push({ type: "divider", groupId: group.id, hidden: gIdx === 0 });
       }
 
-      if (isExpanded && group.title) {
-        list.push({ type: "header", title: group.title, groupId: group.id, groupIndex: gIdx });
+      if (isExpanded && (gIdx > 0 || group.title)) {
+        list.push({ type: "header", title: group.title || "", groupId: group.id, groupIndex: gIdx });
       }
 
       groupItemObjs.forEach((item, iIdx) => {
@@ -1139,14 +1141,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return (
                 <div
                   key={`div_${entry.groupId}_${idx}`}
-                  className="w-8 h-px bg-slate-200/80 my-2 mx-auto shrink-0"
-                />
+                  className="h-8 shrink-0 flex items-center justify-center"
+                >
+                  {!entry.hidden && <div className="w-8 h-px bg-slate-200/80" />}
+                </div>
               );
             }
 
             if (entry.type === "header") {
               return (
-                <div key={`hdr_${entry.groupId}_${idx}`} className="px-3 pt-3 pb-1 select-none">
+                <div key={`hdr_${entry.groupId}_${idx}`} className="h-8 shrink-0 px-3 pb-1 flex items-end select-none">
                   <span className="text-[10px] font-semibold text-slate-500 truncate block">{entry.title}</span>
                 </div>
               );
