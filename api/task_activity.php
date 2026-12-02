@@ -432,7 +432,8 @@ if ($action === 'edit_comment') {
     $updatedRow = $stmt->fetch(PDO::FETCH_ASSOC);
 
     require_once __DIR__ . '/notifications_lib.php';
-    ccrm_notify_mentions($pdo, 'task', $taskId, (string)($taskRow['title'] ?? 'Task'), '/#task-' . rawurlencode($taskId), $userName, $oldBody, $body, 'chat_mention');
+    // Newly @mentioned users get a `mention` through the dispatcher (their preferences).
+    ccrm_task_notify_mentions($pdo, $taskId, (string)($taskRow['title'] ?? 'Task'), $oldBody, $body, $userName);
 
     echo json_encode([
         'success' => true,

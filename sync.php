@@ -739,6 +739,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             fastcgi_finish_request();
         }
         ccrm_maybe_process_task_reminders($pdo);
+        ccrm_task_notify_maybe_run($pdo); // task notification e-mail queue + due/overdue/digest (api/task_notify.php)
         ccrm_maybe_process_recurring_tasks($pdo);
     });
 
@@ -5214,7 +5215,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $isNewTask = !isset($dbTasks[$taskId]);
                 $oldTaskStatus = null;
-                $oldTaskOwner = null;
                 $oldTaskPriority = null;
                 $oldTaskDeadline = null;
                 $oldTaskArchived = false;
@@ -5223,12 +5223,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $oldRelatedTicketId = null;
                 $oldRelatedAgencyWorkerId = null;
                 if (!$isNewTask) {
-                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
+                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description`, `start_date`, `deadline_time` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
                     $oldStatusStmt->execute([$taskId]);
                     $oldRow = $oldStatusStmt->fetch(PDO::FETCH_ASSOC);
                     if ($oldRow) {
                         $oldTaskStatus = $oldRow['status'] ?? null;
-                        $oldTaskOwner = $oldRow['owner'] ?? null;
                         $oldTaskPriority = $oldRow['priority'] ?? null;
                         $oldTaskDeadline = $oldRow['deadline'] ?? null;
                         $oldTaskArchived = intval($oldRow['archived'] ?? 0) === 1;
@@ -5318,19 +5317,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // Workflow Triggers & Task Email/Push Notifications
+                // Workflow triggers (notifications are sent once, after the tags below)
                 require_once __DIR__ . '/api/workflows_engine.php';
-                require_once __DIR__ . '/api/webpush.php';
-                ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow ?? null, $incomingConclusion, $isNewTask, $sessionUserName);
                 if ($isNewTask) {
                     ccrm_trigger_workflow('task_created', array_merge($t, $workflowActor), $pdo);
-                    ccrm_send_task_assigned_email_notification($pdo, $t, $sessionUserName);
-                    ccrm_send_task_assigned_push_notification($pdo, $t, $sessionUserName);
                 } else {
-                    if ($isClosedNow && !$wasClosedBefore) {
-                        ccrm_send_task_completed_email_notification($pdo, $t, $sessionUserName);
-                        ccrm_send_task_completed_push_notification($pdo, $t, $sessionUserName);
-                    }
                     $newTaskStatus = $t['status'] ?? null;
                     if ($oldTaskStatus !== null && $newTaskStatus !== null && $oldTaskStatus !== $newTaskStatus) {
                         $triggerPayload = array_merge($t, $workflowActor, [
@@ -5451,21 +5442,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // If existing task was re-assigned to new users, notify the newly added users
-                if (!$isNewTask) {
-                    $newAssignees = isset($t['assignedUsers']) && is_array($t['assignedUsers']) ? $t['assignedUsers'] : [];
-                    $addedAssignees = array_values(array_diff($newAssignees, $oldAssignees));
-                    $newOwner = $t['owner'] ?? null;
-                    if ($newOwner && $newOwner !== $oldTaskOwner && !in_array($newOwner, $addedAssignees, true)) {
-                        $addedAssignees[] = $newOwner;
-                    }
-                    if (!empty($addedAssignees)) {
-                        $reassignedTask = array_merge($t, ['assignedUsers' => $addedAssignees, 'owner' => null]);
-                        ccrm_send_task_assigned_email_notification($pdo, $reassignedTask, $sessionUserName);
-                        ccrm_send_task_assigned_push_notification($pdo, $reassignedTask, $sessionUserName);
-                    }
-                }
-
                 // Record task creation or field diffs into the lightweight ClickUp-style activity timeline
                 require_once __DIR__ . '/api/task_activity_lib.php';
                 if ($isNewTask) {
@@ -5518,6 +5494,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (\Throwable $e) {
                     ccrm_log_exception($e);
                 }
+                // Every task notification (mentions, assigned/unassigned, status, completed, priority, dates, tags), per user prefs.
+                ccrm_task_notify_after_save($pdo, $t, $isNewTask, $isNewTask ? null : ($oldRow ?? null), $oldAssignees, $oldTags, $newTags, $incomingConclusion, $sessionUserName);
 
                 // Assignees and tags live in their own tables, so changing only them
                 // leaves tasks.updated_at untouched and the task never shows up as

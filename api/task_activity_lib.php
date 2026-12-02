@@ -300,7 +300,8 @@ if (!function_exists('ccrm_delete_task_activities')) {
 
 if (!function_exists('ccrm_notify_task_comment')) {
     /**
-     * Notify task followers and @mentioned users via Sidebar + Web Push (no email).
+     * Notify task followers (task_comment) and @mentioned users (mention) through the task
+     * notification dispatcher: in-app, push and e-mail as each recipient's preferences allow.
      */
     function ccrm_notify_task_comment(PDO $pdo, string $taskId, string $authorName, string $body, array $images = []): void {
         require_once __DIR__ . '/notifications_lib.php';

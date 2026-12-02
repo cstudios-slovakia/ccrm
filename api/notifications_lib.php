@@ -34,6 +34,15 @@ if (!function_exists('ccrm_migrate_notifications')) {
                   PRIMARY KEY (`task_id`, `user_id`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
+            // Task notification prefs, e-mail queue and once-only log (api/task_notify.php):
+            // the CREATE TABLEs live in ccrm_schema_statements(); run them here too.
+            if (function_exists('ccrm_schema_statements')) {
+                foreach (ccrm_schema_statements() as $sql) {
+                    if (preg_match('/CREATE TABLE IF NOT EXISTS `notification_(prefs|email_queue|event_log)`/', $sql)) {
+                        $pdo->exec($sql);
+                    }
+                }
+            }
         } catch (\Throwable $e) {
             error_log('[ccrm schema] notifications migration skipped: ' . $e->getMessage());
         }
@@ -361,6 +370,14 @@ if (!function_exists('ccrm_notif_push_title')) {
             'task_completed' => $t('Task Completed', 'Úloha dokončená', 'Feladat befejezve'),
             'task_comment' => $t('New comment on task', 'Nový komentár k úlohe', 'Új hozzászólás a feladathoz'),
             'chat_mention' => $t('Tagged in chat', 'Označenie v chate', 'Megjelölés a csevegésben'),
+            'task_unassigned' => $t('Removed from task', 'Odobratí z úlohy', 'Eltávolítva a feladatról'),
+            'task_status' => $t('Status changed', 'Zmenený stav', 'Állapot módosult'),
+            'task_priority' => $t('Priority changed', 'Zmenená priorita', 'Prioritás módosult'),
+            'task_dates' => $t('Dates changed', 'Zmenené termíny', 'Dátumok módosultak'),
+            'task_tags' => $t('Tags changed', 'Zmenené štítky', 'Címkék módosultak'),
+            'task_due_today' => $t('Due today', 'Termín dnes', 'Ma esedékes'),
+            'task_overdue' => $t('Overdue', 'Po termíne', 'Lejárt határidő'),
+            'task_reminder' => $t('Reminder', 'Pripomienka', 'Emlékeztető'),
             default => $t('You were mentioned', 'Spomenuli vás', 'Megemlítettek'),
         };
         return trim($entityTitle) !== '' ? ($prefix . ': ' . trim($entityTitle)) : $prefix;
@@ -487,31 +504,29 @@ if (!function_exists('ccrm_notify_mentions')) {
 
 if (!function_exists('ccrm_notify_task_comment_event')) {
     /**
-     * Notify task followers and @mentioned users of a new task comment (Sidebar + Push, no email).
-     * Deduplicates so anyone both following AND @mentioned receives a single chat_mention notification.
+     * A new task comment, delivered through the task notification dispatcher (api/task_notify.php):
+     * @mentioned users get one `mention`, the other followers a `task_comment`; each follows the
+     * recipient's preferences. The author follows the task per autoFollowCommented.
      */
     function ccrm_notify_task_comment_event(PDO $pdo, string $taskId, string $authorName, string $body, array $images = []): void {
         try {
             $tStmt = $pdo->prepare(
-                "SELECT `id`, `title`, `owner`, `created_by` FROM `tasks` WHERE `id` = ? AND `task_kind` IS NULL LIMIT 1" /* recurring-template: comment notification */
+                "SELECT `id`, `title` FROM `tasks` WHERE `id` = ? AND `task_kind` IS NULL LIMIT 1" /* recurring-template: comment notification */
             );
             $tStmt->execute([$taskId]);
             $taskRow = $tStmt->fetch(PDO::FETCH_ASSOC);
             if (!$taskRow) return;
 
-            $dir = ccrm_notif_load_users($pdo);
-            if ($authorUser = ccrm_notif_resolve_user($dir, $authorName)) {
-                ccrm_task_auto_follow($pdo, $taskId, $authorUser['id']);
-            }
+            $dir = ccrm_task_notify_directory($pdo);
+            ccrm_task_notify_auto_follow($pdo, $taskId, ccrm_notif_resolve_user($dir, $authorName), 'autoFollowCommented');
 
             $mentioned = ccrm_extract_mentioned_users($body, $dir['list'], $authorName);
             foreach ($mentioned as $mu) {
                 ccrm_task_auto_follow($pdo, $taskId, $mu['id']);
             }
 
-            $followerIds = ccrm_task_resolve_follower_ids($pdo, $taskId, $dir);
             $followerUsers = [];
-            foreach ($followerIds as $fid) {
+            foreach (ccrm_task_resolve_follower_ids($pdo, $taskId, $dir) as $fid) {
                 if (isset($mentioned[$fid]) || !isset($dir['byId'][$fid])) continue;
                 $followerUsers[$fid] = $dir['byId'][$fid];
             }
@@ -520,134 +535,20 @@ if (!function_exists('ccrm_notify_task_comment_event')) {
             if ($preview === '' && !empty($images)) {
                 $preview = '[Image]';
             }
-            $url = '/#task-' . rawurlencode($taskId);
-            $taskTitle = (string)($taskRow['title'] ?? 'Task');
-
+            $event = [
+                'taskId' => $taskId,
+                'title' => (string)($taskRow['title'] ?? 'Task'),
+                'body' => $preview,
+                'actorName' => $authorName,
+            ];
             if (!empty($mentioned)) {
-                ccrm_create_notifications($pdo, $mentioned, [
-                    'kind' => 'chat_mention',
-                    'entityType' => 'task',
-                    'entityId' => $taskId,
-                    'title' => $taskTitle,
-                    'body' => $preview,
-                    'url' => $url,
-                    'actorName' => $authorName,
-                ], true);
+                ccrm_task_notify_users($pdo, array_values($mentioned), $event + ['kind' => 'mention']);
             }
             if (!empty($followerUsers)) {
-                ccrm_create_notifications($pdo, $followerUsers, [
-                    'kind' => 'task_comment',
-                    'entityType' => 'task',
-                    'entityId' => $taskId,
-                    'title' => $taskTitle,
-                    'body' => $preview,
-                    'url' => $url,
-                    'actorName' => $authorName,
-                ], true);
+                ccrm_task_notify_users($pdo, array_values($followerUsers), $event + ['kind' => 'task_comment']);
             }
         } catch (\Throwable $e) {
             error_log('[ccrm notifications] task_comment failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('ccrm_notify_task_assigned_event')) {
-    /**
-     * Persist task_assigned Sidebar notifications, auto-follow assignees, and send Push
-     * for ALL priorities (low, medium, high). Email remains handled separately for medium/high.
-     */
-    function ccrm_notify_task_assigned_event(PDO $pdo, array $task, ?string $actorName = null): void {
-        try {
-            $taskId = trim((string)($task['id'] ?? ''));
-            $dir = ccrm_notif_load_users($pdo);
-            $actor = trim((string)($actorName ?: ($task['createdBy'] ?? 'Team')));
-
-            if ($actorUser = ccrm_notif_resolve_user($dir, $actor)) {
-                ccrm_task_auto_follow($pdo, $taskId, $actorUser['id']);
-            }
-
-            $recipients = [];
-            $candidates = [];
-            if (!empty($task['owner'])) $candidates[] = trim((string)$task['owner']);
-            if (!empty($task['assignedUsers']) && is_array($task['assignedUsers'])) {
-                foreach ($task['assignedUsers'] as $u) {
-                    $c = trim((string)$u);
-                    if ($c !== '') $candidates[] = $c;
-                }
-            }
-            foreach (array_unique($candidates) as $cand) {
-                $u = ccrm_notif_resolve_user($dir, $cand);
-                if ($u) {
-                    ccrm_task_auto_follow($pdo, $taskId, $u['id']);
-                    $recipients[$u['id']] = $u;
-                }
-            }
-            if (empty($recipients)) return;
-
-            $taskTitle = (string)($task['title'] ?? 'Task');
-            $deadline = !empty($task['deadline']) ? (' · ' . (string)$task['deadline']) : '';
-            $body = ccrm_notif_excerpt((string)($task['description'] ?? ''), 180);
-            if ($body === '') {
-                $body = trim($taskTitle . $deadline);
-            } elseif ($deadline !== '') {
-                $body = trim($body . $deadline);
-            }
-
-            $url = $taskId !== '' ? ('/#task-' . rawurlencode($taskId)) : '/#tasks';
-            ccrm_create_notifications($pdo, $recipients, [
-                'kind' => 'task_assigned',
-                'entityType' => 'task',
-                'entityId' => $taskId,
-                'title' => $taskTitle,
-                'body' => $body,
-                'url' => $url,
-                'actorName' => $actor,
-            ], true);
-        } catch (\Throwable $e) {
-            error_log('[ccrm notifications] task_assigned failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('ccrm_notify_task_completed_event')) {
-    /**
-     * Persist task_completed Sidebar notification for all effective task followers
-     * (creator, owner, assignees, manual/comment followers, excluding explicit unfollows
-     * and the actor who closed the task) and send Web Push.
-     */
-    function ccrm_notify_task_completed_event(PDO $pdo, array $task, ?string $completerName = null): void {
-        try {
-            $taskId = trim((string)($task['id'] ?? ''));
-            $completer = trim((string)($completerName ?: ($task['completedBy'] ?? 'Someone')));
-            $dir = ccrm_notif_load_users($pdo);
-
-            $recipients = [];
-            if ($taskId !== '') {
-                foreach (ccrm_task_resolve_follower_ids($pdo, $taskId, $dir) as $fid) {
-                    if (isset($dir['byId'][$fid])) {
-                        $recipients[$fid] = $dir['byId'][$fid];
-                    }
-                }
-            }
-            if (empty($recipients) && !empty($task['createdBy'])) {
-                if ($cu = ccrm_notif_resolve_user($dir, (string)$task['createdBy'])) {
-                    $recipients[$cu['id']] = $cu;
-                }
-            }
-            if (empty($recipients)) return;
-
-            $url = $taskId !== '' ? ('/#task-' . rawurlencode($taskId)) : '/#tasks';
-            ccrm_create_notifications($pdo, $recipients, [
-                'kind' => 'task_completed',
-                'entityType' => 'task',
-                'entityId' => $taskId,
-                'title' => (string)($task['title'] ?? 'Task'),
-                'body' => !empty($task['conclusion']) ? (string)$task['conclusion'] : (string)($task['title'] ?? ''),
-                'url' => $url,
-                'actorName' => $completer,
-            ], true);
-        } catch (\Throwable $e) {
-            error_log('[ccrm notifications] task_completed failed: ' . $e->getMessage());
         }
     }
 }
@@ -722,11 +623,17 @@ if (!function_exists('ccrm_notif_sync_ticket_messages')) {
 }
 
 if (!function_exists('ccrm_notif_sync_task_mentions')) {
-    /** Notify users newly @mentioned across task title, description, or conclusion on save. */
+    /**
+     * Users newly @mentioned across task title, description or conclusion on save get a `mention`
+     * through the dispatcher (their preferences decide in-app / push / e-mail).
+     */
     function ccrm_notif_sync_task_mentions(PDO $pdo, string $taskId, array $t, ?array $oldRow, string $incomingConclusion, bool $isNewTask, ?string $actorName): void {
         $oldConclusion = $oldRow['conclusion'] ?? '';
         $before = $isNewTask ? '' : trim(($oldRow['title'] ?? '') . ' ' . ($oldRow['description'] ?? '') . ' ' . $oldConclusion);
         $after = trim(($t['title'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . $incomingConclusion);
-        ccrm_notify_mentions($pdo, 'task', $taskId, (string)($t['title'] ?? 'Task'), '/#task-' . rawurlencode($taskId), $actorName, $before, $after, 'mention');
+        ccrm_task_notify_mentions($pdo, $taskId, (string)($t['title'] ?? 'Task'), $before, $after, $actorName);
     }
 }
+
+// The task notification dispatcher (prefs, queue, events) builds on this file.
+require_once __DIR__ . '/task_notify.php';

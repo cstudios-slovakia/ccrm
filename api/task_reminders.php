@@ -305,150 +305,19 @@ function ccrm_task_priority_mail_headers(?string $priority): array {
     return [];
 }
 
-/**
- * Only mid ("medium") or higher ("high") priority tasks trigger delegation
- * email and push notifications; "low" priority stays quiet.
+/*
+ * Task assigned / completed notifications (e-mail, push, sidebar) are delivered by the
+ * dispatcher in api/task_notify.php, which follows each user's notification preferences
+ * (docs/TASK-NOTIFICATIONS.md). The old direct senders that lived here are gone.
  */
-function ccrm_task_priority_notifies_assignee(?string $priority): bool {
-    return strtolower(trim((string)($priority ?? 'medium'))) !== 'low';
-}
+require_once __DIR__ . '/task_notify.php';
 
 /**
- * Send an email notification when a task is assigned/delegated to a user
- * with medium or higher priority. Silently skipped if outgoing mail is not configured.
- *
- * The priority is shown as a coloured badge in the body and set as the
- * message's importance through the mail headers, never written into the
- * subject.
- */
-function ccrm_send_task_assigned_email_notification(PDO $pdo, array $task, ?string $actorName = null): bool {
-    try {
-        if (!ccrm_task_priority_notifies_assignee($task['priority'] ?? null)) {
-            return false;
-        }
-        $config = ccrm_load_integrations_config($pdo);
-        if (!ccrm_system_mail_configured($config)) {
-            return false;
-        }
-
-        $assignees = [];
-        if (!empty($task['owner'])) $assignees[] = trim((string)$task['owner']);
-        if (!empty($task['assignedUsers']) && is_array($task['assignedUsers'])) {
-            foreach ($task['assignedUsers'] as $u) {
-                $u = trim((string)$u);
-                if ($u !== '') $assignees[] = $u;
-            }
-        }
-        $assignees = array_unique($assignees);
-        if (!$assignees) return false;
-
-        $settings = [];
-        foreach ($pdo->query("SELECT `key`, `value` FROM `system_settings` WHERE `key` = 'SYSTEM_LANGUAGE'") as $row) {
-            $settings[$row['key']] = $row['value'];
-        }
-        $systemLang = $settings['SYSTEM_LANGUAGE'] ?? 'sk';
-
-        // Load users map: name/email -> [name, email, lang]
-        $usersStmt = $pdo->query("SELECT `name`, `email`, `metadata_json` FROM `users`");
-        $users = [];
-        foreach ($usersStmt as $u) {
-            $meta = json_decode((string)($u['metadata_json'] ?? ''), true);
-            $lang = is_array($meta) ? ($meta['language'] ?? null) : null;
-            $userEntry = [
-                'name' => (string)$u['name'],
-                'email' => (string)$u['email'],
-                'lang' => in_array($lang, ['en', 'sk', 'hu'], true) ? $lang : $systemLang
-            ];
-            $users[mb_strtolower(trim($u['name']))] = $userEntry;
-            $users[mb_strtolower(trim($u['email']))] = $userEntry;
-        }
-
-        $appUrl = ccrm_app_base_url($pdo);
-        $leadName = null;
-        if (!empty($task['relatedLeadId'])) {
-            $lStmt = $pdo->prepare("SELECT `name` FROM `leads` WHERE `id` = ? LIMIT 1");
-            $lStmt->execute([$task['relatedLeadId']]);
-            $leadName = $lStmt->fetchColumn() ?: null;
-        }
-
-        $creator = trim((string)($actorName ?: ($task['createdBy'] ?? 'System')));
-        $actorLower = mb_strtolower($creator);
-
-        $sentCount = 0;
-        foreach ($assignees as $assignee) {
-            $assigneeLower = mb_strtolower(trim($assignee));
-            // Do not send notification to the creator if they assigned to themselves
-            if ($assigneeLower === $actorLower) continue;
-
-            $recipient = $users[$assigneeLower] ?? null;
-            if (!$recipient || !filter_var($recipient['email'], FILTER_VALIDATE_EMAIL)) continue;
-
-            $lang = $recipient['lang'] ?? 'sk';
-            $t = function (string $en, string $sk, string $hu) use ($lang) {
-                return $lang === 'sk' ? $sk : ($lang === 'hu' ? $hu : $en);
-            };
-            $esc = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
-
-            $priorityKey = (string)($task['priority'] ?? 'medium');
-            $subject = $t('New Task Assigned', 'Priradená nová úloha', 'Új feladat kijelölve') . ': ' . $task['title'];
-
-            $deadlineStr = !empty($task['deadline']) ? $task['deadline'] : $t('No deadline', 'Bez termínu', 'Nincs határidő');
-            if (!empty($task['deadlineTime'])) $deadlineStr .= ' ' . $task['deadlineTime'];
-
-            $priority = [
-                'high' => $t('High', 'Vysoká', 'Magas'),
-                'medium' => $t('Medium', 'Stredná', 'Közepes'),
-                'low' => $t('Low', 'Nízka', 'Alacsony'),
-            ][$priorityKey] ?? $priorityKey;
-            // Status colours, as in the app: rose for high, amber for medium.
-            $badgeStyle = [
-                'high' => 'background:#ffe4e6;color:#be123c;border:1px solid #fecdd3',
-                'medium' => 'background:#fef3c7;color:#b45309;border:1px solid #fde68a',
-            ][$priorityKey] ?? 'background:#f1f5f9;color:#475569;border:1px solid #e2e8f0';
-            $priorityHtml = '<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:bold;' . $badgeStyle . '">'
-                . $esc($priority) . '</span>';
-
-            $html = '<div style="font-family:Arial,Helvetica,sans-serif;max-width:540px;margin:0 auto;padding:24px;color:#1e293b;border:1px solid #e2e8f0;border-radius:12px">'
-                . '<p style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#4f46e5;font-weight:bold;margin:0 0 8px">'
-                . $esc($t('Task Assignment', 'Priradenie úlohy', 'Feladat kijelölés')) . '</p>'
-                . '<h2 style="font-size:20px;margin:0 0 12px;color:#0f172a">' . $esc($task['title']) . '</h2>'
-                . '<p style="font-size:14px;color:#475569;margin:0 0 16px">'
-                . $esc($t('A task has been assigned to you by', 'Bola vám priradená nová úloha používateľom', 'Új feladatot jelölt ki Önnek')) . ' <strong>' . $esc($creator) . '</strong>.</p>'
-                . '<table style="font-size:14px;border-collapse:collapse;margin:0 0 16px;width:100%">'
-                . '<tr><td style="padding:6px 12px 6px 0;color:#64748b">' . $esc($t('Deadline', 'Termín', 'Határidő')) . '</td><td style="padding:6px 0;font-weight:bold">' . $esc($deadlineStr) . '</td></tr>'
-                . '<tr><td style="padding:6px 12px 6px 0;color:#64748b">' . $esc($t('Priority', 'Priorita', 'Prioritás')) . '</td><td style="padding:6px 0">' . $priorityHtml . '</td></tr>';
-            if ($leadName) {
-                $html .= '<tr><td style="padding:6px 12px 6px 0;color:#64748b">' . $esc($t('Client / Lead', 'Klient / Lead', 'Ügyfél / Lead')) . '</td><td style="padding:6px 0;font-weight:bold">' . $esc($leadName) . '</td></tr>';
-            }
-            $html .= '</table>';
-            if (!empty($task['description'])) {
-                $html .= '<div style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #f1f5f9;margin:0 0 16px;font-size:13px;line-height:1.5">'
-                    . nl2br($esc($task['description'])) . '</div>';
-            }
-            if ($appUrl !== '') {
-                $taskHref = $esc($appUrl) . (!empty($task['id']) ? '#task-' . rawurlencode((string)$task['id']) : '#tasks');
-                $html .= '<p style="margin:0 0 16px"><a href="' . $taskHref . '" style="display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
-                    . $esc($t(('Open in ' . KOPERNIQ_PRODUCT_NAME), ('Otvoriť v ' . KOPERNIQ_PRODUCT_NAME), ('Megnyitás a ' . KOPERNIQ_PRODUCT_NAME . '-ben'))) . '</a></p>';
-            }
-            $html .= '</div>';
-
-            ccrm_send_system_mail($config, $recipient['email'], $subject, $html, ccrm_task_priority_mail_headers($priorityKey));
-            $sentCount++;
-        }
-        return $sentCount > 0;
-    } catch (\Throwable $e) {
-        error_log('[ccrm task assignment mail] ' . $e->getMessage());
-        return false;
-    }
-}
-
-/**
- * Tell the owner and assignees of a task that was just created, by e-mail and
- * push, whatever created it: a workflow, the voice assistant, an MCP client or
- * the integration API. sync.php and recurring_tasks.php build the task array
- * themselves and call the two senders directly; every other creator writes
- * straight to the tables and calls this with the new id, so the task is read
- * back in the shape those senders expect. A task created as already finished
+ * Tell the owner and assignees of a task that was just created, whatever created
+ * it: a workflow, the voice assistant, an MCP client or the integration API. Those
+ * creators write straight to the tables and call this with the new id, so the
+ * task is read back in the shape ccrm_task_notify_task_created() expects (sync.php
+ * and recurring_tasks.php call that directly). A task created as already finished
  * notifies nobody. Never throws: a failed notification must not fail the write.
  */
 function ccrm_notify_new_task_assignees(PDO $pdo, string $taskId, ?string $actorName = null): void {
@@ -467,7 +336,7 @@ function ccrm_notify_new_task_assignees(PDO $pdo, string $taskId, ?string $actor
         $assStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
         $assStmt->execute([$taskId]);
 
-        $task = [
+        ccrm_task_notify_task_created($pdo, [
             'id' => $row['id'],
             'title' => $row['title'],
             'description' => $row['description'],
@@ -478,74 +347,8 @@ function ccrm_notify_new_task_assignees(PDO $pdo, string $taskId, ?string $actor
             'createdBy' => $row['created_by'],
             'relatedLeadId' => $row['related_lead_id'],
             'assignedUsers' => $assStmt->fetchAll(PDO::FETCH_COLUMN) ?: [],
-        ];
-        ccrm_send_task_assigned_email_notification($pdo, $task, $actorName);
-        require_once __DIR__ . '/webpush.php';
-        ccrm_send_task_assigned_push_notification($pdo, $task, $actorName);
+        ], $actorName ?? $row['created_by']);
     } catch (\Throwable $e) {
         error_log('[ccrm new task notification] ' . $taskId . ': ' . $e->getMessage());
     }
 }
-
-/**
- * Send an email notification when a task is completed/done.
- * Silently skipped if outgoing mail is not configured.
- */
-function ccrm_send_task_completed_email_notification(PDO $pdo, array $task, ?string $actorName = null): bool {
-    try {
-        $config = ccrm_load_integrations_config($pdo);
-        if (!ccrm_system_mail_configured($config)) {
-            return false;
-        }
-
-        $creator = !empty($task['createdBy']) ? trim((string)$task['createdBy']) : '';
-        if ($creator === '') return false;
-
-        $completer = !empty($task['completedBy']) ? trim((string)$task['completedBy']) : ($actorName ?: 'A team member');
-        if (mb_strtolower($creator) === mb_strtolower($completer)) return false;
-
-        $stmt = $pdo->prepare("SELECT `name`, `email`, `metadata_json` FROM `users` WHERE `name` = ? OR `email` = ? LIMIT 1");
-        $stmt->execute([$creator, $creator]);
-        $recipient = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$recipient || !filter_var($recipient['email'], FILTER_VALIDATE_EMAIL)) return false;
-
-        $settings = [];
-        foreach ($pdo->query("SELECT `key`, `value` FROM `system_settings` WHERE `key` = 'SYSTEM_LANGUAGE'") as $row) {
-            $settings[$row['key']] = $row['value'];
-        }
-        $systemLang = $settings['SYSTEM_LANGUAGE'] ?? 'sk';
-
-        $meta = json_decode((string)($recipient['metadata_json'] ?? ''), true);
-        $lang = is_array($meta) ? ($meta['language'] ?? $systemLang) : $systemLang;
-        $t = function (string $en, string $sk, string $hu) use ($lang) {
-            return $lang === 'sk' ? $sk : ($lang === 'hu' ? $hu : $en);
-        };
-        $esc = function ($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
-
-        $appUrl = ccrm_app_base_url($pdo);
-        $subject = $t('Task Completed', 'Úloha dokončená', 'Feladat befejezve') . ': ' . $task['title'];
-
-        $html = '<div style="font-family:Arial,Helvetica,sans-serif;max-width:540px;margin:0 auto;padding:24px;color:#1e293b;border:1px solid #e2e8f0;border-radius:12px">'
-            . '<p style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#10b981;font-weight:bold;margin:0 0 8px">'
-            . $esc($t('Task Completed', 'Úloha dokončená', 'Feladat befejezve')) . '</p>'
-            . '<h2 style="font-size:20px;margin:0 0 12px;color:#0f172a">' . $esc($task['title']) . '</h2>'
-            . '<p style="font-size:14px;color:#475569;margin:0 0 16px">'
-            . $esc($t('Your task was completed by', 'Vaša úloha bola dokončená používateľom', 'A feladatot befejezte:')) . ' <strong>' . $esc($completer) . '</strong>.</p>'
-            . '<table style="font-size:14px;border-collapse:collapse;margin:0 0 16px;width:100%">'
-            . '<tr><td style="padding:6px 12px 6px 0;color:#64748b">' . $esc($t('Completed at', 'Čas dokončenia', 'Befejezés ideje')) . '</td><td style="padding:6px 0;font-weight:bold">' . $esc($task['completedAt'] ?? date('Y-m-d H:i')) . '</td></tr>'
-            . '</table>';
-        if ($appUrl !== '') {
-            $taskHref = $esc($appUrl) . (!empty($task['id']) ? '#task-' . rawurlencode((string)$task['id']) : '#tasks');
-            $html .= '<p style="margin:0 0 16px"><a href="' . $taskHref . '" style="display:inline-block;background:#10b981;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold">'
-                . $esc($t(('View in ' . KOPERNIQ_PRODUCT_NAME), ('Zobraziť v ' . KOPERNIQ_PRODUCT_NAME), ('Megtekintés a ' . KOPERNIQ_PRODUCT_NAME . '-ben'))) . '</a></p>';
-        }
-        $html .= '</div>';
-
-        ccrm_send_system_mail($config, $recipient['email'], $subject, $html);
-        return true;
-    } catch (\Throwable $e) {
-        error_log('[ccrm task completed mail] ' . $e->getMessage());
-        return false;
-    }
-}
-

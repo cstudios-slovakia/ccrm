@@ -483,24 +483,5 @@ if (!function_exists('ccrm_send_push_to_user_id')) {
     }
 }
 
-if (!function_exists('ccrm_send_task_assigned_push_notification')) {
-    /**
-     * Persists a task_assigned notification and dispatches Web Push for ALL priorities
-     * (`low`, `medium`, `high`) to newly assigned users/owner.
-     */
-    function ccrm_send_task_assigned_push_notification(PDO $pdo, array $task, ?string $authorName = null): void {
-        require_once __DIR__ . '/notifications_lib.php';
-        ccrm_notify_task_assigned_event($pdo, $task, $authorName);
-    }
-}
-
-if (!function_exists('ccrm_send_task_completed_push_notification')) {
-    /**
-     * Persists task_completed notification and dispatches Web Push to all task followers
-     * when a task is completed/closed.
-     */
-    function ccrm_send_task_completed_push_notification(PDO $pdo, array $task, ?string $completerName = null): void {
-        require_once __DIR__ . '/notifications_lib.php';
-        ccrm_notify_task_completed_event($pdo, $task, $completerName);
-    }
-}
+// Task notifications (assigned, completed, ...) are delivered by api/task_notify.php, which
+// calls ccrm_send_push_notification() per the recipient's preferences.

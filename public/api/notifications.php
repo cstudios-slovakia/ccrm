@@ -7,6 +7,8 @@
  *   POST { action: 'mark_read', id }             mark one notification read
  *   POST { action: 'mark_all_read' }             mark all notifications read
  *   POST { action: 'toggle_follow', taskId }     toggle current user's follow state on a task
+ *   GET  ?action=prefs                           task notification preferences + catalog (task_notify.php)
+ *   POST { action: 'save_prefs', prefs }         store the session user's own preferences
  */
 
 require_once __DIR__ . '/brand.php';
@@ -82,6 +84,21 @@ try {
             exit;
         }
 
+        if ($action === 'prefs') {
+            $emailStmt = $pdo->prepare("SELECT `email` FROM `users` WHERE `id` = ? LIMIT 1");
+            $emailStmt->execute([$userId]);
+            echo json_encode([
+                'success' => true,
+                'prefs' => ccrm_task_notify_load_prefs($pdo, $userId),
+                'defaults' => ccrm_task_notify_default_prefs(),
+                'presets' => ccrm_task_notify_presets(),
+                'events' => ccrm_task_notify_events(),
+                'mailConfigured' => ccrm_task_notify_mail_config($pdo) !== null,
+                'hasEmail' => (bool)filter_var(trim((string)$emailStmt->fetchColumn()), FILTER_VALIDATE_EMAIL),
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         $afterId = max(0, (int)($_GET['after_id'] ?? 0));
         $limit = max(1, min(100, (int)($_GET['limit'] ?? 50)));
         $unreadOnly = !empty($_GET['unread_only']) && $_GET['unread_only'] !== '0' && $_GET['unread_only'] !== 'false';
@@ -153,6 +170,18 @@ try {
             }
             $following = ccrm_task_toggle_follow($pdo, $taskId, $userId);
             echo json_encode(['success' => true, 'following' => $following]);
+            exit;
+        }
+
+        if ($postAction === 'save_prefs') {
+            try {
+                $saved = ccrm_task_notify_save_prefs($pdo, $userId, $body['prefs'] ?? null);
+            } catch (\InvalidArgumentException $e) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+                exit;
+            }
+            echo json_encode(['success' => true, 'prefs' => $saved], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
