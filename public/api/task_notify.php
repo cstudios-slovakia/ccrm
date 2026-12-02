@@ -30,8 +30,6 @@ if (!defined('CCRM_TASK_NOTIFY_THROTTLE')) {
     define('CCRM_TASK_NOTIFY_HISTORY_DAYS', 30);
     /** Hours after digestTime during which a missed digest is still sent (cron down, nobody online). */
     define('CCRM_TASK_NOTIFY_DIGEST_WINDOW_HOURS', 4);
-    /** The digest lists overdue tasks only with deadlines this many days back, not years of backlog. */
-    define('CCRM_TASK_NOTIFY_DIGEST_OVERDUE_DAYS', 14);
 }
 
 /* ------------------------------------------------------------------ catalog & preferences */
@@ -50,7 +48,7 @@ if (!function_exists('ccrm_task_notify_catalog')) {
             'mention' => ['me', $all, [true, true, true]],
             'task_comment' => ['watching', $all, [true, true, false]],
             'task_status' => ['watching', $all, [true, false, false]],
-            'task_completed' => ['watching', $all, [true, true, false]],
+            'task_completed' => ['watching', $all, [true, true, true]],
             'task_priority' => ['watching', $all, [true, false, false]],
             'task_dates' => ['watching', $all, [true, false, false]],
             'task_tags' => ['watching', $all, [true, false, false]],
@@ -1028,14 +1026,12 @@ if (!function_exists('ccrm_task_notify_digest_html')) {
         $section = static function (string $heading, array $tasks, string $color) use ($esc, $appUrl, $lang): string {
             if (!$tasks) return '';
             $out = '<h3 style="font-size:15px;margin:16px 0 8px;color:' . $color . '">' . $esc($heading) . ' (' . count($tasks) . ')</h3><ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6">';
-            foreach (array_slice($tasks, 0, 25) as $tk) {
+            // Every task is listed: old overdue work must stay visible, not hide behind "…and N more".
+            foreach ($tasks as $tk) {
                 $label = $esc($tk['title']);
                 $when = $esc(trim($tk['deadline'] . ' ' . substr((string)($tk['deadline_time'] ?? ''), 0, 5)));
                 $out .= '<li>' . ($appUrl !== '' ? '<a href="' . $esc($appUrl . '#task-' . rawurlencode((string)$tk['id'])) . '" style="color:#0f172a">' . $label . '</a>' : $label)
                     . ' <span style="color:#64748b">· ' . $when . '</span></li>';
-            }
-            if (count($tasks) > 25) {
-                $out .= '<li style="color:#64748b">' . $esc(ccrm_task_notify_t($lang, '…and ' . (count($tasks) - 25) . ' more', '…a ďalšie: ' . (count($tasks) - 25), '…és még ' . (count($tasks) - 25))) . '</li>';
             }
             return $out . '</ul>';
         };
@@ -1122,7 +1118,6 @@ if (!function_exists('ccrm_task_notify_daily')) {
 
             // Daily digest.
             $weekend = (int)date('N', strtotime($today)) >= 6;
-            $digestFrom = date('Y-m-d', strtotime($today . ' -' . CCRM_TASK_NOTIFY_DIGEST_OVERDUE_DAYS . ' days'));
             $config = ccrm_task_notify_mail_config($pdo);
             if ($config !== null) {
                 $appUrl = ccrm_task_notify_app_url($pdo);
@@ -1146,10 +1141,10 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     $q = $pdo->prepare(
                         "SELECT DISTINCT t.`id`, t.`title`, t.`status`, t.`deadline`, t.`deadline_time`
                            FROM `tasks` t LEFT JOIN `task_assignees` a ON a.`task_id` = t.`id` /* recurring-template: digest of real tasks */
-                          WHERE {$base} AND t.`deadline` BETWEEN ? AND ? AND (t.`owner` IN ({$ph}) OR a.`user_name` IN ({$ph}))
+                          WHERE {$base} AND t.`deadline` <= ? AND (t.`owner` IN ({$ph}) OR a.`user_name` IN ({$ph}))
                           ORDER BY t.`deadline`, t.`deadline_time`"
                     );
-                    $q->execute(array_merge([$digestFrom, $today], $names, $names));
+                    $q->execute(array_merge([$today], $names, $names));
                     $overdue = [];
                     $due = [];
                     foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {

@@ -46,14 +46,14 @@ value, ≤ 24 chars):
 | `mention` | user @mentioned in a task comment, description or conclusion | on / on / on |
 | `task_comment` | followers of the task | on / on / off |
 | `task_status` | followers (status changed, not to done) | on / off / off |
-| `task_completed` | followers (task moved to done) | on / on / off |
+| `task_completed` | followers (task moved to done) | on / on / on |
 | `task_priority` | followers | on / off / off |
 | `task_dates` | followers (start date, deadline or deadline time changed) | on / off / off |
 | `task_tags` | followers (tags added/removed) | on / off / off |
 | `task_due_today` | owner + assignees, once on the morning of the deadline | on / on / off |
 | `task_overdue` | owner + assignees, once when the deadline passes | on / off / off |
 | `task_reminder` | the user who set a reminder on the task (WP2) | on / on / on |
-| `daily_digest` | e-mail only: one mail per morning with my overdue + due-today tasks | – / – / on |
+| `daily_digest` | e-mail only: one mail per morning with all my overdue tasks (no age limit, every task listed) + due-today tasks | – / – / on |
 
 Followers = `ccrm_task_resolve_follower_ids()` (creator, owner, assignees, commenters, explicit
 follows, minus explicit unfollows). The existing `ccrm_task_auto_follow()` stays.

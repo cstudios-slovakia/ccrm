@@ -25,6 +25,7 @@ $check($def['preset'] === 'recommended', 'default preset is recommended');
 $check($def['events']['task_assigned'] === ['inapp' => true, 'push' => true, 'email' => true], 'task_assigned on/on/on');
 $check($def['events']['task_unassigned'] === ['inapp' => true, 'push' => false, 'email' => false], 'task_unassigned on/off/off');
 $check($def['events']['task_comment'] === ['inapp' => true, 'push' => true, 'email' => false], 'task_comment on/on/off');
+$check($def['events']['task_completed'] === ['inapp' => true, 'push' => true, 'email' => true], 'completion e-mail on by default');
 $check($def['events']['daily_digest'] === ['inapp' => false, 'push' => false, 'email' => true], 'digest is e-mail only');
 $check($def['options']['digestTime'] === '08:00' && $def['options']['smartEmail'] === true && $def['options']['emailLowPriorityAssigned'] === false, 'default options');
 
