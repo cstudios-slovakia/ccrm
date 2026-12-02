@@ -196,6 +196,8 @@ interface TaskEditDrawerProps {
     canDelete?: boolean;
     /** False when no outgoing mail server is set up; the e-mail reminder then warns. */
     mailConfigured?: boolean;
+    /** Every task, for the reminder card's "last custom reminder" suggestion. */
+    knownTasks?: ReadonlyArray<Pick<Task, "emailReminders">>;
     /** True when the opt-in Agency & Workforce Leasing module is enabled. */
     agencyEnabled?: boolean;
     existingTags?: string[];
@@ -239,6 +241,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     canArchive: canArchiveProp = false,
     canDelete: canDeleteProp = false,
     mailConfigured,
+    knownTasks,
     agencyEnabled = false,
     existingTags = [],
     leadStageGroups,
@@ -1333,6 +1336,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                                 t={t}
                                 disabled={!canEdit}
                                 mailConfigured={mailConfigured}
+                                knownTasks={knownTasks}
                             />
                         )}
 

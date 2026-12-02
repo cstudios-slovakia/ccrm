@@ -6041,7 +6041,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 <TaskEditDrawer
                     key={editingTask.id}
                     task={editingTask}
-                    recurringTemplates={recurringTasks}
+                    recurringTemplates={recurringTasks} knownTasks={tasks}
                     leads={leads}
                     projects={projects}
                     tickets={tickets}

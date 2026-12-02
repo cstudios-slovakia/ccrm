@@ -398,10 +398,7 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
                     [$subject, $html] = ccrm_task_reminder_message($task, $schedule, $recipient['lang'], $task['lead_name'] ?? null, $appUrl, $today);
                     $logStatus = 'sent';
                     if ($dispatch) {
-                        // Called by name: api/task_notify.php may be absent on an
-                        // older checkout, and $dispatch already checked it exists.
-                        $notify = 'ccrm_task_notify_user';
-                        $result = $notify($pdo, $recipient, [
+                        $result = ccrm_task_notify_user($pdo, $recipient, [
                             'kind' => 'task_reminder',
                             'taskId' => (string)$task['id'],
                             'title' => (string)$task['title'],
