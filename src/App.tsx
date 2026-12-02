@@ -42,7 +42,7 @@ import {
   getBrowserNotificationPermission,
   registerWebPushSubscription,
 } from "./utils/browserNotifications";
-import { isDoneTaskState } from "./utils/projectTasks";
+import { isDoneTaskState, serverStampToLocal } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
@@ -2919,7 +2919,10 @@ ${log.payload || ''}
         setLeads((prev) => JSON.stringify(prev) === JSON.stringify(data.leads) ? prev : data.leads);
       }
       if (data.tasks && Array.isArray(data.tasks)) {
-        setTasks((prev) => JSON.stringify(prev) === JSON.stringify(data.tasks) ? prev : data.tasks);
+        const incomingTasks = data.tasks.map((t: Task) =>
+          t.createdAt ? { ...t, createdAt: serverStampToLocal(t.createdAt) as string } : t,
+        );
+        setTasks((prev) => JSON.stringify(prev) === JSON.stringify(incomingTasks) ? prev : incomingTasks);
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
         lastKnownRecurringTasksRef.current = data.recurringTasks;

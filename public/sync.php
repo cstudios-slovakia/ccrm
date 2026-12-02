@@ -991,7 +991,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
         } catch (\Throwable $e) {}
 
-        $tasksStmt = $pdo->query("SELECT * FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
+        $tasksStmt = $pdo->query("SELECT *, UNIX_TIMESTAMP(`created_at`) AS `created_ts` FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
         while ($row = $tasksStmt->fetch()) {
             $taskId = $row['id'];
             $assignedUsers = $assigneesByTask[$taskId] ?? [];
@@ -1015,7 +1015,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'status' => $row['status'],
                 'owner' => $row['owner'],
                 'createdBy' => $row['created_by'] ?? null,
-                'createdAt' => $row['created_at'] ?? null,
+                // UTC with a "Z": `created_at` is stamped by the database clock, and a bare DATETIME
+                // is read as browser-local time (the activity timeline showed a fresh task 1h old).
+                'createdAt' => isset($row['created_ts']) && $row['created_ts'] !== null
+                    ? gmdate('Y-m-d\TH:i:s\Z', (int)$row['created_ts'])
+                    : ($row['created_at'] ?? null),
                 'relatedLeadId' => $row['related_lead_id'] ?? null,
                 'relatedProjectId' => $row['related_project_id'] ?? null,
                 'relatedTicketId' => $relTicketId,

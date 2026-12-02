@@ -72,6 +72,17 @@ export const localDateStr = (d: Date): string =>
 export const localStampStr = (d: Date): string =>
   `${localDateStr(d)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
+/**
+ * The server sends `createdAt` as UTC ("2026-12-02T11:55:00Z"); every reader of it expects the
+ * local "YYYY-MM-DD HH:MM:SS" shape a client-made task has. Anything else passes through.
+ */
+export const serverStampToLocal = (v: string | null | undefined): string | null | undefined => {
+  if (!v || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(v)) return v;
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return v;
+  return `${localStampStr(d)}:${String(d.getSeconds()).padStart(2, "0")}`;
+};
+
 // A list marker someone pasted along with the line: "- ", "* ", "• ", "1. ",
 // "2) ", or a checkbox "[ ] " / "[x] ". Only the marker goes, never the text.
 const LIST_MARKER = /^(?:[-*•–]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]?\]\s+)?/;

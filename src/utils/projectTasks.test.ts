@@ -8,6 +8,7 @@ import {
   isDoneTaskState,
   isTaskInDateRange,
   parseTaskLines,
+  serverStampToLocal,
   splitFilteredTasks,
   splitProjectTasks,
   toggleTaskDone,
@@ -255,3 +256,15 @@ test("splitFilteredTasks: sorts tasks newest created first when dateBasis is 'cr
   assert.deepEqual(byCreated.open.map((t) => t.id), ["t-new", "t-mid", "t-old"]);
 });
 
+
+test("serverStampToLocal: UTC Z stamp becomes the local stamp, anything else passes through", () => {
+  const d = new Date("2026-12-02T11:55:30Z");
+  const p = (n: number) => String(n).padStart(2, "0");
+  assert.equal(
+    serverStampToLocal("2026-12-02T11:55:30Z"),
+    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`,
+  );
+  assert.equal(serverStampToLocal("2026-12-02 11:55:30"), "2026-12-02 11:55:30");
+  assert.equal(serverStampToLocal(null), null);
+  assert.equal(serverStampToLocal(undefined), undefined);
+});
