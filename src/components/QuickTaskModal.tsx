@@ -906,7 +906,9 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
     ];
 
     /* ------------------------------- options ------------------------------ */
-    const mine = currentUserName ? emailReminders?.[currentUserName] : undefined;
+    // The composer offers one deadline preset, so it only ever holds the legacy string.
+    const mineValue = currentUserName ? emailReminders?.[currentUserName] : undefined;
+    const mine = typeof mineValue === "string" ? mineValue : undefined;
     const myEmail = users.find((u) => u.name === currentUserName)?.email || "";
     const reminderInfo = taskEmailReminderHint({
         task: { deadline, deadlineTime },

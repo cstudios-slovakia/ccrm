@@ -12,7 +12,7 @@ Part C. A package that needs something outside its file list stops and reports.
 | Package | Scope | Status |
 |---|---|---|
 | WP1 | Backend: preferences, event dispatcher, e-mail queue, new events, daily jobs | done |
-| WP2 | Reminder card (multi-select, start/deadline, custom, last custom) + reminder scheduler | planned |
+| WP2 | Reminder card (multi-select, start/deadline, custom, last custom) + reminder scheduler | done |
 | WP3 | Personal settings → Notifications tab, sidebar labels for new kinds | planned |
 
 After merging: `npm run check`, scoped QA on the changed components, `ccrm-reviewer` over the diff.
@@ -165,6 +165,13 @@ Sent once per `(task, user, spec key, computed send time)`, so moving a date re-
 "before" reminder is skipped when its anchor has passed; an "after" reminder is skipped when it is
 more than 24 h late. Done, archived and ClickUp-mirrored tasks are skipped as today.
 
+As built (WP2): a start date counts from 08:00 but is "passed" only at the end of its day, like a
+timeless deadline (otherwise "in the morning" of the start could never fire). The dedupe key in
+`task_reminder_log` stays `(task, user, send time)` with no schema change: two of one user's specs
+that land on the same minute send one message. Custom amounts are 1-99 in any unit. The composer
+(`QuickTaskModal`) still writes the legacy single string; the card writes spec lists; the server
+keeps whichever shape it receives (`ccrm_encode_task_reminders()`).
+
 ## Part D: work packages
 
 ### WP1: backend (files: `public/api/task_notify.php` new, `notifications_lib.php`, `notifications.php`, `task_reminders.php` lines from `ccrm_task_email_priority_*` to the end (assigned/completed mails), `webpush.php` task helpers, `task_activity*.php`, `cron.php`, `schema.php`, `public/sync.php` (must not grow: `scripts/agent/file-size-baseline.json`), `entities_overview.md`, mirrors via `npm run sync:backend`)
@@ -205,9 +212,9 @@ sent at shutdown, and only if its in-app row was committed.
 
 ### WP2: reminder card (files: `src/components/TaskEmailReminderField.tsx`, `src/utils/taskReminders.ts` + test, `src/types/index.ts` (the reminder types only), the three hosts `TaskEditDrawer.tsx`, `TaskDetailView.tsx`, `QuickTaskModal.tsx` only as far as props need, `public/api/task_reminders.php` lines 1 to before the assigned-mail helpers, MCP/recurring code that reads or writes `emailReminders`)
 
-- [ ] Types and normalisation of C7 in TS and PHP (`ccrm_task_reminder_specs()`), mirrored
+- [x] Types and normalisation of C7 in TS and PHP (`ccrm_task_reminder_specs()`), mirrored
       schedule with unit tests for every rule.
-- [ ] Card: a multi-select list, one row per option. Rows 1-3 are the presets (In the morning /
+- [x] Card: a multi-select list, one row per option. Rows 1-3 are the presets (In the morning /
       1 hour before / 1 day before), each with a small Start | Deadline switch (Start disabled
       with a tooltip when the task has no start date). Below: the user's custom reminders as rows
       with a remove button, then "+ Add custom reminder" opening an inline editor (amount, unit,
@@ -215,12 +222,12 @@ sent at shutdown, and only if its in-app row was committed.
       user set on any task (localStorage `ccrm.lastCustomReminder.<user>`, else the first custom
       spec found on any task for this user), shown with a dashed border and reduced opacity; one
       click adds it. Hidden when already on this task.
-- [ ] Each selected row shows when it fires ("Tue 3. 12. at 08:00") or why it will not, and the
+- [x] Each selected row shows when it fires ("Tue 3. 12. at 08:00") or why it will not, and the
       existing warnings (no e-mail, no mail server) stay. Others' reminders line stays.
-- [ ] Copy says "Remind me", delivery follows the user's notification settings (`task_reminder`).
-- [ ] Scheduler in `task_reminders.php` handles every spec, dedupes per C7, delivers through
+- [x] Copy says "Remind me", delivery follows the user's notification settings (`task_reminder`).
+- [x] Scheduler in `task_reminders.php` handles every spec, dedupes per C7, delivers through
       `ccrm_task_notify_user` when it exists (C6), else mails directly.
-- [ ] `TaskEmailReminder` stays exported for compatibility; every writer of `emailReminders`
+- [x] `TaskEmailReminder` stays exported for compatibility; every writer of `emailReminders`
       (quick task composer, MCP tools, recurring task copies) keeps working with both shapes.
 
 ### WP3: settings UI (files: new `src/components/notifications/NotificationPreferencesPanel.tsx`, `src/components/PersonalSettingsView.tsx` (sub-tab wiring only), `src/utils/notifications.ts` (kind labels + API client), `src/components/notifications/NotificationSidebar.tsx` (icons/labels for new kinds))

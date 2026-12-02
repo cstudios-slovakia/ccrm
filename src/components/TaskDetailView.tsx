@@ -896,6 +896,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 t={t}
                 disabled={!canEdit}
                 mailConfigured={mailConfigured}
+                knownTasks={tasks}
               />
             )}
 
