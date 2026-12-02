@@ -1,5 +1,0 @@
-- **A rename no longer loses e-mails or other timeline entries** (`api/lead_save_guards.php`, `sync.php`, `api/auth.php`):
-  - Saving a lead from an older copy (renaming it, for example) used to delete timeline entries another writer had added since, such as an e-mail logged through MCP, a WhatsApp message or a voice note. The save now only replaces entries that browser had already seen (new column `timeline_events.written_at`).
-  - Renaming a lead, or renaming a client anywhere but the Clients page, no longer moves name-matched leads (and their timeline, e-mails included) away from the client: they are linked to it by `client_id`.
-  - An admin saving a colleague's account (to rename it, for example) can no longer disconnect that colleague's mailbox from an older copy of the users list: only the account owner changes their mailbox settings.
-- **Tests**: `npm run test:lead-save-guards`.

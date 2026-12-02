@@ -1,2 +1,0 @@
-- **Personal settings → Notifications** (`NotificationPreferencesPanel.tsx`, `PersonalSettingsView.tsx`, `utils/notificationPrefs.ts`, `utils/notifications.ts`): choose a preset (Recommended, Focused, All, Minimal) or fine-tune an in-app / push / e-mail matrix per event, plus options for smart e-mail, the daily digest and auto-follow. Saves on change. Sidebar labels and icons for the new notification kinds (en/sk/hu).
-- **Tests**: `notificationPrefs.test.ts` (preset detection, matrix edits, diff).

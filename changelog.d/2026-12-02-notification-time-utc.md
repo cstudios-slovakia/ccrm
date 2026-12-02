@@ -1,1 +1,0 @@
-- **Notifications: "1h" no longer shown for a minute-old item** (`public/api/notifications.php`): the API now sends the creation time as UTC with a "Z" instead of a bare database time that the browser read as local time.

@@ -1,1 +1,0 @@
-- **Sidebar: buttons no longer jump on hover in any density** (`src/components/Sidebar.tsx`): every item has a fixed height per density (a badge taller than the icon used to resize rows in Compact), and the group separator rows are smaller. A new spec covers overlay, dock and pinned rail at all three densities.
