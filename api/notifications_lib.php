@@ -34,15 +34,6 @@ if (!function_exists('ccrm_migrate_notifications')) {
                   PRIMARY KEY (`task_id`, `user_id`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
             );
-            // Task notification prefs, e-mail queue and once-only log (api/task_notify.php):
-            // the CREATE TABLEs live in ccrm_schema_statements(); run them here too.
-            if (function_exists('ccrm_schema_statements')) {
-                foreach (ccrm_schema_statements() as $sql) {
-                    if (preg_match('/CREATE TABLE IF NOT EXISTS `notification_(prefs|email_queue|event_log)`/', $sql)) {
-                        $pdo->exec($sql);
-                    }
-                }
-            }
         } catch (\Throwable $e) {
             error_log('[ccrm schema] notifications migration skipped: ' . $e->getMessage());
         }
@@ -625,13 +616,14 @@ if (!function_exists('ccrm_notif_sync_ticket_messages')) {
 if (!function_exists('ccrm_notif_sync_task_mentions')) {
     /**
      * Users newly @mentioned across task title, description or conclusion on save get a `mention`
-     * through the dispatcher (their preferences decide in-app / push / e-mail).
+     * through the dispatcher (their preferences decide in-app / push / e-mail). $excludeIds
+     * (keyed by user id): people who get task_assigned in the same save.
      */
-    function ccrm_notif_sync_task_mentions(PDO $pdo, string $taskId, array $t, ?array $oldRow, string $incomingConclusion, bool $isNewTask, ?string $actorName): void {
+    function ccrm_notif_sync_task_mentions(PDO $pdo, string $taskId, array $t, ?array $oldRow, string $incomingConclusion, bool $isNewTask, ?string $actorName, array $excludeIds = []): void {
         $oldConclusion = $oldRow['conclusion'] ?? '';
         $before = $isNewTask ? '' : trim(($oldRow['title'] ?? '') . ' ' . ($oldRow['description'] ?? '') . ' ' . $oldConclusion);
         $after = trim(($t['title'] ?? '') . ' ' . ($t['description'] ?? '') . ' ' . $incomingConclusion);
-        ccrm_task_notify_mentions($pdo, $taskId, (string)($t['title'] ?? 'Task'), $before, $after, $actorName);
+        ccrm_task_notify_mentions($pdo, $taskId, (string)($t['title'] ?? 'Task'), $before, $after, $actorName, $excludeIds);
     }
 }
 

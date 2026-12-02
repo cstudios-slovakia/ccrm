@@ -98,6 +98,8 @@ export function NotificationPreferencesPanel({
   const latest = useRef<NotificationPrefs | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedFlash = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlight = useRef<NotificationPrefs | null>(null);
+  const mounted = useRef(false);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -113,10 +115,18 @@ export function NotificationPreferencesPanel({
   }, []);
 
   useEffect(() => {
+    mounted.current = true;
     load();
     return () => {
+      mounted.current = false;
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
       if (savedFlash.current) clearTimeout(savedFlash.current);
+      // Leaving the tab must not drop an edit still waiting for its debounced save.
+      const pending = latest.current;
+      if (pending && pending !== lastSaved.current && pending !== inFlight.current) {
+        saveNotificationPrefs(pending, { keepalive: true }).catch(() => {});
+      }
     };
   }, [load]);
 
@@ -126,10 +136,13 @@ export function NotificationPreferencesPanel({
     return () => window.removeEventListener("focus", update);
   }, []);
 
-  const flush = useCallback(async () => {
+  // One save in flight at a time; edits made meanwhile are saved (latest only) once it completes.
+  const flush = async () => {
     timer.current = null;
+    if (inFlight.current) return;
     const toSave = latest.current;
-    if (!toSave) return;
+    if (!toSave || toSave === lastSaved.current) return;
+    inFlight.current = toSave;
     setSaveState("saving");
     try {
       const saved = await saveNotificationPrefs(toSave);
@@ -143,26 +156,32 @@ export function NotificationPreferencesPanel({
       if (savedFlash.current) clearTimeout(savedFlash.current);
       savedFlash.current = setTimeout(() => setSaveState("idle"), 1800);
     } catch {
-      (window as any).showToast?.(
-        t("Could not save notification settings.", "Nastavenia upozornení sa nepodarilo uložiť.", "Az értesítési beállításokat nem sikerült menteni."),
-        "error"
-      );
-      latest.current = lastSaved.current;
-      setPrefs(lastSaved.current);
-      setSaveState("idle");
+      // Revert only when nothing newer was edited; otherwise the latest edit is saved below.
+      if (latest.current === toSave && mounted.current) {
+        (window as any).showToast?.(
+          t("Could not save notification settings.", "Nastavenia upozornení sa nepodarilo uložiť.", "Az értesítési beállításokat nem sikerült menteni."),
+          "error"
+        );
+        latest.current = lastSaved.current;
+        setPrefs(lastSaved.current);
+        setSaveState("idle");
+      }
+    } finally {
+      inFlight.current = null;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLang]);
+    if (mounted.current && !timer.current && latest.current !== toSave && latest.current !== lastSaved.current) {
+      void flushRef.current();
+    }
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
 
-  const update = useCallback(
-    (next: NotificationPrefs) => {
-      latest.current = next;
-      setPrefs(next);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
-    },
-    [flush]
-  );
+  const update = useCallback((next: NotificationPrefs) => {
+    latest.current = next;
+    setPrefs(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS);
+  }, []);
 
   const detected = useMemo(
     () => (prefs && data ? detectPreset(prefs.events, data.presets, data.events) : "custom"),

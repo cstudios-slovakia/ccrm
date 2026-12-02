@@ -78,10 +78,15 @@ export async function fetchNotificationPrefs(signal?: AbortSignal): Promise<Noti
   };
 }
 
-export async function saveNotificationPrefs(prefs: NotificationPrefs): Promise<NotificationPrefs> {
+export async function saveNotificationPrefs(
+  prefs: NotificationPrefs,
+  opts: { keepalive?: boolean } = {}
+): Promise<NotificationPrefs> {
   const res = await fetch("/api/notifications.php", {
     method: "POST",
     credentials: "same-origin",
+    // keepalive lets the request finish after the panel unmounts or the page unloads.
+    keepalive: opts.keepalive === true,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "save_prefs", prefs }),
   });

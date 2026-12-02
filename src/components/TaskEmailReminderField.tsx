@@ -122,16 +122,16 @@ const specStatus = (
 const deliveryWarning = (myEmail: string, mailConfigured: boolean, t: Translate): string | null => {
     if (!myEmail) {
         return t(
-            "Your profile has no e-mail address, so no reminder e-mail can be sent.",
-            "Váš profil nemá e-mailovú adresu, preto nie je kam poslať pripomienku e-mailom.",
-            "A profiljában nincs e-mail-cím, így nem lehet e-mailben emlékeztetni.",
+            "Your profile has no e-mail address, so the e-mail part can't be sent. You'll still get the reminder in the app, and as a push if enabled.",
+            "Váš profil nemá e-mailovú adresu, preto sa e-mail neodošle. Pripomienku však dostanete v aplikácii a ako push, ak ho máte zapnutý.",
+            "A profiljában nincs e-mail-cím, így az e-mail nem küldhető el. Az emlékeztetőt így is megkapja az alkalmazásban, és push-értesítésként, ha be van kapcsolva.",
         );
     }
     if (!mailConfigured) {
         return t(
-            "No outgoing mail server is set up (Settings → Email Server), so no reminder e-mail can be sent yet.",
-            "Nie je nastavený server odchádzajúcej pošty (Nastavenia → E-mailový server), preto sa zatiaľ žiadny e-mail neodošle.",
-            "Nincs beállítva kimenő levelezőszerver (Beállítások → E-mail szerver), ezért egyelőre nem küldhető e-mail.",
+            "No outgoing mail server is set up (Settings → Email Server), so the e-mail part can't be sent yet. You'll still get the reminder in the app, and as a push if enabled.",
+            "Nie je nastavený server odchádzajúcej pošty (Nastavenia → E-mailový server), preto sa e-mail zatiaľ neodošle. Pripomienku však dostanete v aplikácii a ako push, ak ho máte zapnutý.",
+            "Nincs beállítva kimenő levelezőszerver (Beállítások → E-mail szerver), ezért az e-mail egyelőre nem küldhető el. Az emlékeztetőt így is megkapja az alkalmazásban, és push-értesítésként, ha be van kapcsolva.",
         );
     }
     return null;

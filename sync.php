@@ -7606,7 +7606,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Defensive: a statement that sneaks DDL back into the block would have ended
         // the transaction already; committing nothing must not turn into a 500.
         if ($pdo->inTransaction()) {
-            $pdo->commit();
+            $pdo->commit(); ccrm_task_notify_mark_committed(); // deferred task pushes may go out at shutdown
         }
 
         // Immediately process pending workflow queue items

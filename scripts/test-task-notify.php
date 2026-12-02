@@ -65,6 +65,13 @@ $layout = ccrm_task_notify_email_layout(['<p>a</p>', '<p>b</p>'], 'en', 'https:/
 $check(strpos($layout, 'https://crm.example.test/#personal-settings/notifications') !== false, 'footer links the notifications settings');
 $check(substr_count($layout, '<hr') === 1, 'two fragments, one separator');
 
+// Deferred pushes: only jobs collected before a commit become ready.
+$GLOBALS['ccrm_task_notify_push_jobs'] = [['uid' => 'u1']];
+ccrm_task_notify_mark_committed();
+$GLOBALS['ccrm_task_notify_push_jobs'][] = ['uid' => 'u2'];
+$check(array_column($GLOBALS['ccrm_task_notify_push_ready'], 'uid') === ['u1'] && array_column($GLOBALS['ccrm_task_notify_push_jobs'], 'uid') === ['u2'], 'mark_committed readies only earlier jobs');
+$GLOBALS['ccrm_task_notify_push_ready'] = $GLOBALS['ccrm_task_notify_push_jobs'] = [];
+
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} check(s) failed\n");
     exit(1);

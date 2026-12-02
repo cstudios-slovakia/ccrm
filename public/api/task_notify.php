@@ -30,6 +30,8 @@ if (!defined('CCRM_TASK_NOTIFY_THROTTLE')) {
     define('CCRM_TASK_NOTIFY_HISTORY_DAYS', 30);
     /** Hours after digestTime during which a missed digest is still sent (cron down, nobody online). */
     define('CCRM_TASK_NOTIFY_DIGEST_WINDOW_HOURS', 4);
+    /** The digest lists overdue tasks only with deadlines this many days back, not years of backlog. */
+    define('CCRM_TASK_NOTIFY_DIGEST_OVERDUE_DAYS', 14);
 }
 
 /* ------------------------------------------------------------------ catalog & preferences */
@@ -463,25 +465,42 @@ if (!function_exists('ccrm_task_notify_send_push_now')) {
     }
 }
 
+if (!function_exists('ccrm_task_notify_mark_committed')) {
+    /**
+     * Called by sync.php right after its transaction commits: the push jobs deferred so far
+     * belong to committed data and may go out at shutdown.
+     */
+    function ccrm_task_notify_mark_committed(): void {
+        $GLOBALS['ccrm_task_notify_push_ready'] = array_merge($GLOBALS['ccrm_task_notify_push_ready'] ?? [], $GLOBALS['ccrm_task_notify_push_jobs'] ?? []);
+        $GLOBALS['ccrm_task_notify_push_jobs'] = [];
+    }
+}
+
 if (!function_exists('ccrm_task_notify_flush_push')) {
     /**
      * Push jobs collected while a transaction was open (the sync save path) go out at shutdown,
-     * after the response. A job whose notification row is gone (the transaction rolled back), or
-     * any job while the transaction is still open, is dropped.
+     * after the response. Jobs marked committed (ccrm_task_notify_mark_committed()) are sent.
+     * An unmarked job is sent only when its notification row exists (another writer committed);
+     * one without a row (rolled back, or in-app off so there never was one) is dropped, and so is
+     * everything while a transaction is still open.
      */
     function ccrm_task_notify_flush_push(PDO $pdo): void {
+        $ready = $GLOBALS['ccrm_task_notify_push_ready'] ?? [];
         $jobs = $GLOBALS['ccrm_task_notify_push_jobs'] ?? [];
+        $GLOBALS['ccrm_task_notify_push_ready'] = [];
         $GLOBALS['ccrm_task_notify_push_jobs'] = [];
-        if (!$jobs) return;
+        if (!$ready && !$jobs) return;
         try {
             if ($pdo->inTransaction()) return;
+            foreach ($ready as $job) {
+                ccrm_task_notify_send_push_now($pdo, $job);
+            }
             $exists = $pdo->prepare("SELECT 1 FROM `notifications` WHERE `id` = ? LIMIT 1");
             foreach ($jobs as $job) {
                 $nid = (int)($job['extra']['notificationId'] ?? 0);
-                if ($nid > 0) {
-                    $exists->execute([$nid]);
-                    if (!$exists->fetchColumn()) continue;
-                }
+                if ($nid <= 0) continue;
+                $exists->execute([$nid]);
+                if (!$exists->fetchColumn()) continue;
                 ccrm_task_notify_send_push_now($pdo, $job);
             }
         } catch (\Throwable $e) {
@@ -603,8 +622,11 @@ if (!function_exists('ccrm_task_notify_user')) {
                     && empty($prefs['options']['emailLowPriorityAssigned']);
                 if (!$lowGate) {
                     [$subject, $inner] = ccrm_task_notify_email_content($pdo, $userRow, $event);
-                    $immediate = !empty($event['immediateEmail']) || in_array($kind, ['task_reminder', 'daily_digest'], true);
-                    $out['email'] = ccrm_task_notify_enqueue_email($pdo, $userRow, $kind, $taskId, $notifId, $subject, $inner, $immediate, !empty($prefs['options']['smartEmail']));
+                    // Reminders send at once; a digest is queued due now (no smart delay; the queue
+                    // sender runs right after the daily job) so the request does no SMTP work.
+                    $immediate = !empty($event['immediateEmail']) || $kind === 'task_reminder';
+                    $smart = !empty($prefs['options']['smartEmail']) && $kind !== 'daily_digest';
+                    $out['email'] = ccrm_task_notify_enqueue_email($pdo, $userRow, $kind, $taskId, $notifId, $subject, $inner, $immediate, $smart);
                 }
             }
         } catch (\Throwable $e) {
@@ -651,10 +673,14 @@ if (!function_exists('ccrm_task_notify_users')) {
 
 if (!function_exists('ccrm_task_notify_mentions')) {
     /** Users @mentioned in $after but not in $before get a `mention` (task description, comment edit, ...). */
-    function ccrm_task_notify_mentions(PDO $pdo, string $taskId, string $taskTitle, ?string $before, ?string $after, ?string $actorName): int {
+    function ccrm_task_notify_mentions(PDO $pdo, string $taskId, string $taskTitle, ?string $before, ?string $after, ?string $actorName, array $excludeIds = []): int {
         try {
             if (strpos((string)$after, '@') === false) return 0;
             $mentioned = ccrm_extract_new_mentions($before, $after, ccrm_task_notify_directory($pdo)['list'], $actorName);
+            if ($excludeIds) {
+                // Users getting task_assigned in the same save need no separate mention.
+                $mentioned = array_diff_key($mentioned, $excludeIds);
+            }
             if (!$mentioned) return 0;
             return ccrm_task_notify_users($pdo, array_values($mentioned), [
                 'kind' => 'mention',
@@ -791,22 +817,23 @@ if (!function_exists('ccrm_task_notify_after_save')) {
             $taskId = trim((string)($t['id'] ?? ''));
             if ($taskId === '') return;
             $oldRow = is_array($oldRow) ? $oldRow : null;
-            ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow, $incomingConclusion, $isNew, $actorName);
             $isDone = ccrm_task_notify_is_done_fn($pdo);
             $closedNow = $isDone($t['status'] ?? '') || !empty($t['completedAt']);
-            if ($isNew) {
-                if (!$closedNow) {
+            $newAssignees = is_array($t['assignedUsers'] ?? null) ? $t['assignedUsers'] : [];
+            $after = ccrm_task_notify_people_ids($pdo, $t['owner'] ?? null, $newAssignees);
+            if ($isNew || $oldRow === null) {
+                // Owner + assignees of a new task get task_assigned instead of a mention.
+                ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow, $incomingConclusion, $isNew, $actorName, $isNew && !$closedNow ? $after : []);
+                if ($isNew && !$closedNow) {
                     ccrm_task_notify_task_created($pdo, $t, $actorName);
                 }
                 return;
             }
-            if ($oldRow === null) return;
 
-            $newAssignees = is_array($t['assignedUsers'] ?? null) ? $t['assignedUsers'] : [];
             $before = ccrm_task_notify_people_ids($pdo, $oldRow['owner'] ?? null, $oldAssignees);
-            $after = ccrm_task_notify_people_ids($pdo, $t['owner'] ?? null, $newAssignees);
             $added = array_diff_key($after, $before);
             $removed = array_diff_key($before, $after);
+            ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow, $incomingConclusion, $isNew, $actorName, $added);
             if ($added) {
                 ccrm_task_notify_assigned($pdo, $t, array_values($added), $actorName);
             }
@@ -1048,6 +1075,25 @@ if (!function_exists('ccrm_task_notify_daily')) {
                 $a->execute($ids);
                 foreach ($a->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) $assignees[(string)$r['task_id']][] = (string)$r['user_name'];
             }
+            // Once-keys already claimed, loaded in one SELECT so a run that has nothing new to send
+            // does no INSERT IGNORE per task and person.
+            $plan = [];
+            foreach ($tasks as $tk) {
+                $tid = (string)$tk['id'];
+                $time = substr((string)($tk['deadline_time'] ?? ''), 0, 5);
+                $passed = $tk['deadline'] < $today || ($tk['deadline'] === $today && $time !== '' && $hm >= $time);
+                foreach (ccrm_task_notify_people_ids($pdo, $tk['owner'] ?? null, $assignees[$tid] ?? []) as $uid => $u) {
+                    $key = $passed ? 'overdue:' . $tid . ':' . $uid . ':' . $tk['deadline'] . ' ' . $time : 'due:' . $tid . ':' . $uid . ':' . $today;
+                    $plan[$tid][$uid] = substr($key, 0, 191);
+                }
+            }
+            $claimed = [];
+            $allKeys = array_values(array_merge([], ...array_values(array_map('array_values', $plan))));
+            foreach (array_chunk($allKeys, 500) as $chunk) {
+                $c = $pdo->prepare("SELECT `dedupe_key` FROM `notification_event_log` WHERE `dedupe_key` IN (" . implode(',', array_fill(0, count($chunk), '?')) . ")");
+                $c->execute($chunk);
+                foreach ($c->fetchAll(PDO::FETCH_COLUMN) ?: [] as $k) $claimed[(string)$k] = true;
+            }
             foreach ($tasks as $tk) {
                 $tid = (string)$tk['id'];
                 $time = substr((string)($tk['deadline_time'] ?? ''), 0, 5);
@@ -1055,6 +1101,7 @@ if (!function_exists('ccrm_task_notify_daily')) {
                 $passed = $tk['deadline'] < $today || ($tk['deadline'] === $today && $time !== '' && $hm >= $time);
                 $ev = ['taskId' => $tid, 'title' => (string)$tk['title'], 'priority' => (string)$tk['priority'], 'deadline' => (string)$tk['deadline'], 'deadlineTime' => $time];
                 foreach ($people as $uid => $u) {
+                    if (isset($claimed[$plan[$tid][$uid] ?? ''])) continue;
                     if ($passed) {
                         if (ccrm_task_notify_once($pdo, 'overdue:' . $tid . ':' . $uid . ':' . $tk['deadline'] . ' ' . $time)) {
                             $lang = (string)($u['lang'] ?? 'sk');
@@ -1075,9 +1122,14 @@ if (!function_exists('ccrm_task_notify_daily')) {
 
             // Daily digest.
             $weekend = (int)date('N', strtotime($today)) >= 6;
+            $digestFrom = date('Y-m-d', strtotime($today . ' -' . CCRM_TASK_NOTIFY_DIGEST_OVERDUE_DAYS . ' days'));
             $config = ccrm_task_notify_mail_config($pdo);
             if ($config !== null) {
                 $appUrl = ccrm_task_notify_app_url($pdo);
+                $claimedDigests = [];
+                $dk = $pdo->prepare("SELECT `dedupe_key` FROM `notification_event_log` WHERE `dedupe_key` LIKE ?");
+                $dk->execute(['digest:%:' . $today]);
+                foreach ($dk->fetchAll(PDO::FETCH_COLUMN) ?: [] as $k) $claimedDigests[(string)$k] = true;
                 foreach ($dir['list'] as $u) {
                     $uid = (string)$u['id'];
                     if (!filter_var((string)$u['email'], FILTER_VALIDATE_EMAIL)) continue;
@@ -1087,23 +1139,27 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     $at = (string)$prefs['options']['digestTime'];
                     $windowEnd = date('H:i', strtotime($today . ' ' . $at . ' +' . CCRM_TASK_NOTIFY_DIGEST_WINDOW_HOURS . ' hours'));
                     if ($hm < $at || ($windowEnd > $at && $hm > $windowEnd)) continue;
-                    if (!ccrm_task_notify_once($pdo, 'digest:' . $uid . ':' . $today)) continue;
+                    $digestKey = 'digest:' . $uid . ':' . $today;
+                    if (isset($claimedDigests[$digestKey])) continue;
                     $names = array_values(array_filter([(string)$u['name'], (string)$u['email']], static fn($x) => $x !== ''));
                     $ph = implode(',', array_fill(0, count($names), '?'));
                     $q = $pdo->prepare(
                         "SELECT DISTINCT t.`id`, t.`title`, t.`status`, t.`deadline`, t.`deadline_time`
                            FROM `tasks` t LEFT JOIN `task_assignees` a ON a.`task_id` = t.`id` /* recurring-template: digest of real tasks */
-                          WHERE {$base} AND t.`deadline` <= ? AND (t.`owner` IN ({$ph}) OR a.`user_name` IN ({$ph}))
+                          WHERE {$base} AND t.`deadline` BETWEEN ? AND ? AND (t.`owner` IN ({$ph}) OR a.`user_name` IN ({$ph}))
                           ORDER BY t.`deadline`, t.`deadline_time`"
                     );
-                    $q->execute(array_merge([$today], $names, $names));
+                    $q->execute(array_merge([$digestFrom, $today], $names, $names));
                     $overdue = [];
                     $due = [];
                     foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
                         if ($isDone($r['status'])) continue;
                         if ($r['deadline'] < $today) $overdue[] = $r; else $due[] = $r;
                     }
+                    // Nothing to report: leave the key unclaimed, so a task assigned later this
+                    // morning still makes it into a digest within the window.
                     if (!$overdue && !$due) continue;
+                    if (!ccrm_task_notify_once($pdo, $digestKey)) continue;
                     $lang = (string)($u['lang'] ?? 'sk');
                     $subject = ccrm_task_notify_kind_label('daily_digest', $lang) . ': '
                         . ccrm_task_notify_t($lang, count($overdue) . ' overdue, ' . count($due) . ' due today', 'po termíne ' . count($overdue) . ', dnes ' . count($due), count($overdue) . ' lejárt, ' . count($due) . ' ma esedékes');
@@ -1112,7 +1168,6 @@ if (!function_exists('ccrm_task_notify_daily')) {
                         'title' => $subject,
                         'emailSubject' => $subject,
                         'emailHtml' => ccrm_task_notify_digest_html($overdue, $due, $lang, $appUrl),
-                        'immediateEmail' => true,
                         'url' => '/#tasks',
                     ]);
                     if ($res['email']) $summary['digests']++;
