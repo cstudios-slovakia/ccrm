@@ -170,7 +170,7 @@ const DateRangeCalendarFilter: React.FC<{
     const year = viewDate.getFullYear();
     const month = viewDate.getMonth();
     const fmt = (d: Date | null) => (d ? toLocalDateStr(d) : "");
-    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US";
+    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB";
 
     const handleSelect = (date: Date) => {
         if (!start || (start && end)) {
@@ -712,9 +712,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     );
 
     // Locale for native date/time display — driven by the language/region setting.
-    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US";
+    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB";
 
-    // Formats a stored "HH:MM" string as a regional time (24h for sk/hu, AM/PM for en-US).
+    // Formats a stored "HH:MM" string as a regional time (24h everywhere, British style for English).
     const formatTimeDisplay = (timeStr?: string) => {
         if (!timeStr) return "";
         const [h, min] = timeStr.split(":").map(Number);
@@ -752,7 +752,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             ? "sk-SK"
             : systemLanguage === "hu"
               ? "hu-HU"
-              : "en-US";
+              : "en-GB";
 
     // Renders a "YYYY-MM-DD" task date as a short, region-formatted string (e.g. "23 Jul 2026").
     const formatTaskDate = (dateStr: string) => {

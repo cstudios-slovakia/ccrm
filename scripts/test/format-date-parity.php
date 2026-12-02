@@ -20,7 +20,7 @@ $check = function (string $label, $actual, $expected) use (&$fail): void {
 
 $check('sk', ccrm_format_date('2026-12-03', 'sk'), '3. 12. 2026');
 $check('hu', ccrm_format_date('2026-12-03', 'hu'), '2026. 12. 03.');
-$check('en', ccrm_format_date('2026-12-03', 'en'), '12/3/2026');
+$check('en', ccrm_format_date('2026-12-03', 'en'), '03/12/2026');
 $check('sk with time', ccrm_format_date('2026-12-03 09:30:45', 'sk'), '3. 12. 2026 09:30');
 $check('hu with T time', ccrm_format_date('2026-12-03T09:30', 'hu'), '2026. 12. 03. 09:30');
 $check('not a date', ccrm_format_date('soon', 'sk'), 'soon');
@@ -30,7 +30,7 @@ $check('empty', ccrm_format_date(null, 'sk'), '');
 $body = 'qqqq · ' . ccrm_notif_date_token('2026-12-03');
 $check('token body sk', ccrm_notif_localize_text($body, 'sk'), 'qqqq · 3. 12. 2026');
 $check('token body hu', ccrm_notif_localize_text($body, 'hu'), 'qqqq · 2026. 12. 03.');
-$check('token body en', ccrm_notif_localize_text($body, 'en'), 'qqqq · 12/3/2026');
+$check('token body en', ccrm_notif_localize_text($body, 'en'), 'qqqq · 03/12/2026');
 $check('plain text untouched', ccrm_notif_localize_text('wrote 2026-12-03 in the text', 'sk'), 'wrote 2026-12-03 in the text');
 $check('empty token', ccrm_notif_date_token(''), '');
 

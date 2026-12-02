@@ -109,7 +109,7 @@ export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
 }) => {
   const t: Translate = (en, sk, hu) => (userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en);
   const recurringTemplates = useRecurringTemplates();
-  const locale = userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-US";
+  const locale = userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-GB";
 
   const userNames = users.map((u) => u.name).filter(Boolean);
   const myName = currentUser?.name || userNames[0] || "";

@@ -1074,7 +1074,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                      <CalendarPane 
                       title={(() => {
                         const d = new Date();
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={new Date().getFullYear()}
                       month={new Date().getMonth()}
@@ -1088,7 +1088,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       title={(() => {
                         const d = new Date();
                         d.setMonth(d.getMonth() + 1);
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={(() => {
                         const d = new Date();

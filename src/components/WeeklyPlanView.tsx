@@ -126,7 +126,7 @@ export const WeeklyPlanView: React.FC<WeeklyPlanViewProps> = ({
     );
 
     const dateLocale =
-        systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US";
+        systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB";
 
     const todayIso = useMemo(() => formatIsoDate(new Date()), []);
 

@@ -1801,7 +1801,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
         const m = parseInt(mStr, 10) - 1;
         const d = new Date(y, isNaN(m) ? 0 : m, 1);
         const monthName = d.toLocaleDateString(
-          userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-US",
+          userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-GB",
           {
             month: "long",
             year: "numeric"

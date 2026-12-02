@@ -323,7 +323,7 @@ export const formatLocalizedDate = (
   lang: 'en' | 'sk' | 'hu' = 'en'
 ): string => {
   try {
-    const locale = lang === 'sk' ? 'sk-SK' : lang === 'hu' ? 'hu-HU' : 'en-US';
+    const locale = lang === 'sk' ? 'sk-SK' : lang === 'hu' ? 'hu-HU' : 'en-GB';
     return new Intl.DateTimeFormat(locale, {
       weekday: 'long',
       year: 'numeric',

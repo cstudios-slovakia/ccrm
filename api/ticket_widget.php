@@ -531,14 +531,14 @@ $configJson = json_encode([
     if (code.indexOf('hu') === 0) return 'hu';
     return 'en';
   })();
-  // "2026-10-14 09:30:00" in the visitor's regional format (same as the app: sk 14. 10. 2026, hu 2026. 10. 14., en 10/14/2026).
+  // "2026-10-14 09:30:00" in the visitor's regional format (same as the app: sk 14. 10. 2026, hu 2026. 10. 14., en 14/10/2026).
   const fmtStamp = function (raw) {
     const m = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
     if (!m) return String(raw || '');
     const y = +m[1], mo = +m[2], d = +m[3];
     const day = uiLang === 'sk' ? d + '. ' + mo + '. ' + y
       : uiLang === 'hu' ? y + '. ' + m[2] + '. ' + m[3] + '.'
-      : mo + '/' + d + '/' + y;
+      : m[3] + '/' + m[2] + '/' + y;
     return m[4] ? day + ' ' + m[4] : day;
   };
   const UI = ({

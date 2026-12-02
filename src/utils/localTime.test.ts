@@ -7,7 +7,7 @@ import { formatDateLocalized, formatTimestampLocalized } from "./localTime.ts";
 test("formatDateLocalized gives each UI language its regional format", () => {
   assert.equal(formatDateLocalized("2026-12-03", "sk"), "3. 12. 2026");
   assert.equal(formatDateLocalized("2026-12-03", "hu"), "2026. 12. 03.");
-  assert.equal(formatDateLocalized("2026-12-03", "en"), "12/3/2026");
+  assert.equal(formatDateLocalized("2026-12-03", "en"), "03/12/2026");
 });
 
 test("formatDateLocalized leaves what is not a date alone", () => {
@@ -19,6 +19,6 @@ test("formatDateLocalized leaves what is not a date alone", () => {
 test("formatTimestampLocalized localizes the date and keeps HH:MM", () => {
   assert.equal(formatTimestampLocalized("2026-12-03 09:30", "sk"), "3. 12. 2026 09:30");
   assert.equal(formatTimestampLocalized("2026-12-03T09:30:45", "hu"), "2026. 12. 03. 09:30");
-  assert.equal(formatTimestampLocalized("2026-12-03 09:30:45", "en"), "12/3/2026 09:30");
+  assert.equal(formatTimestampLocalized("2026-12-03 09:30:45", "en"), "03/12/2026 09:30");
   assert.equal(formatTimestampLocalized("2026-12-03", "sk"), "3. 12. 2026");
 });

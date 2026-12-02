@@ -370,7 +370,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
   // Start → End gives the duration; a typed duration shows instead until those times are filled in.
   const spanSeconds = from && to ? Math.round((new Date(isoFromLocal(date, to)).getTime() - new Date(isoFromLocal(date, from)).getTime()) / 1000) : 0;
   const durShown = dur !== "" ? dur : spanSeconds > 0 ? formatDuration(spanSeconds, true) : "";
-  const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-US";
+  const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const dateLabel = date === todayIso() ? t("Today", "Dnes", "Ma") : new Date(`${date}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" });
   const timeInput = "h-9 w-24 rounded-md border border-gray-200 bg-white px-2 text-center text-ui tabular-nums";
 

@@ -416,7 +416,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
   const startRecording = async () => {
     // Automatically set title if empty or default
     if (viewState === "new" && (!newTitle.trim() || newTitle === "Untitled Note" || newTitle === "Nepomenovaný zápis" || newTitle === "Névtelen jegyzet")) {
-      const todayStr = new Date().toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", {
+      const todayStr = new Date().toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",

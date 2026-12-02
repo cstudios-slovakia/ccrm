@@ -60,7 +60,7 @@ if (!function_exists('ccrm_format_date')) {
     /**
      * "YYYY-MM-DD" (or "YYYY-MM-DD HH:MM", the time part is kept) in the regional format of a UI
      * language, the same output as formatDateLocalized() in src/utils/localTime.ts:
-     * sk 3. 12. 2026, hu 2026. 12. 03., en 12/3/2026. Anything that is not a date comes back as is.
+     * sk 3. 12. 2026, hu 2026. 12. 03., en 03/12/2026 (British). Anything that is not a date comes back as is.
      */
     function ccrm_format_date(?string $value, string $lang): string {
         $value = trim((string)$value);
@@ -70,7 +70,7 @@ if (!function_exists('ccrm_format_date')) {
         [$y, $mo, $d] = [(int)$m[1], (int)$m[2], (int)$m[3]];
         if (!checkdate($mo, $d, $y)) return $value;
         $date = $lang === 'sk' ? "$d. $mo. $y"
-            : ($lang === 'hu' ? sprintf('%d. %02d. %02d.', $y, $mo, $d) : "$mo/$d/$y");
+            : ($lang === 'hu' ? sprintf('%d. %02d. %02d.', $y, $mo, $d) : sprintf('%02d/%02d/%d', $d, $mo, $y));
         return isset($m[4]) ? $date . ' ' . $m[4] : $date;
     }
 }

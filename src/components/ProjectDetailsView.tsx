@@ -3909,7 +3909,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                                   className="text-slate-500 hover:text-indigo-600 hover:bg-indigo-50/50 font-bold px-2 py-0.5 rounded-xl border border-slate-200 transition-all text-micro cursor-pointer"
                                 >
                                   {row.endDate ? (
-                                    new Date(row.endDate).toLocaleDateString(userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-US", { month: "short", day: "numeric" })
+                                    new Date(row.endDate).toLocaleDateString(userLanguage === "sk" ? "sk-SK" : userLanguage === "hu" ? "hu-HU" : "en-GB", { month: "short", day: "numeric" })
                                   ) : (
                                     <Icons.Calendar className="h-3.5 w-3.5 text-slate-400" />
                                   )}

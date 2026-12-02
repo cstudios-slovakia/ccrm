@@ -713,7 +713,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const data = monthsMap[key];
       const revPerClient = data.clientCount > 0 ? data.revenue / data.clientCount : 0;
       const date = new Date(key + "-01");
-      const label = date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      const label = date.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
       return {
         label,
         revenue: data.revenue,
@@ -983,7 +983,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                      <CalendarPane 
                       title={(() => {
                         const d = new Date();
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={new Date().getFullYear()}
                       month={new Date().getMonth()}
@@ -997,7 +997,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       title={(() => {
                         const d = new Date();
                         d.setMonth(d.getMonth() + 1);
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={(() => {
                         const d = new Date();

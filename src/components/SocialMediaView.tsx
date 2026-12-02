@@ -1351,7 +1351,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                 </div>
               ) : (
                 groupedByDayPosts.map(({ date, posts: dayPosts }) => {
-                  const displayDate = new Date(date).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", {
+                  const displayDate = new Date(date).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", {
                     weekday: 'long',
                     year: 'numeric',
                     month: 'long',
@@ -1496,7 +1496,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                 <div className="flex items-center gap-3">
                   <Calendar className="h-6 w-6 text-indigo-600" />
                   <h2 className="text-title font-heading font-bold text-gray-900">
-                    {calendarDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: 'long', year: 'numeric' })}
+                    {calendarDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: 'long', year: 'numeric' })}
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1544,7 +1544,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                     key={idx}
                     onClick={() => {
                       if (day.posts.length > 0) {
-                        const displayDateStr = new Date(day.dateStr).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                        const displayDateStr = new Date(day.dateStr).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
                         setSelectedCalendarDay({ dateStr: day.dateStr, displayDate: displayDateStr, posts: day.posts });
                       }
                     }}
@@ -1576,7 +1576,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                             key={p.id}
                             onClick={(e) => {
                               e.stopPropagation();
-                              const displayDateStr = new Date(day.dateStr).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                              const displayDateStr = new Date(day.dateStr).toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
                               setSelectedCalendarDay({ dateStr: day.dateStr, displayDate: displayDateStr, posts: day.posts });
                             }}
                             className={`p-1.5 rounded-md text-micro font-bold truncate cursor-pointer transition-all ${platMeta.bg} ${platMeta.text} hover:opacity-90 shadow-sm`}

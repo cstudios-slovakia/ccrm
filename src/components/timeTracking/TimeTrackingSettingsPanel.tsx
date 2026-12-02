@@ -68,7 +68,7 @@ export function TimeTrackingSettingsPanel({ language, canEdit, isAdmin, currency
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [country, year, enabled]);
 
-  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-US";
+  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-GB";
   const money = (n: number) => formatMoney(n, currency, language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const set = <K extends keyof TimeTrackingSettings>(key: K, value: TimeTrackingSettings[K]) => setDraft((d) => ({ ...d, [key]: value }));

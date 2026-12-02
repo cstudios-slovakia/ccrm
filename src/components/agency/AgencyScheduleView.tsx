@@ -617,7 +617,7 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
                     const dayNum = Number(iso.slice(8, 10));
                     const d = new Date(`${iso}T00:00:00`);
                     const wkLabel = d.toLocaleDateString(
-                      lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-US",
+                      lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-GB",
                       { weekday: "narrow" }
                     );
                     return (
