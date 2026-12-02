@@ -237,6 +237,15 @@ function mcp_timer_stop(\PDO $pdo, array $user, string $uid, array $args, array 
         }
     }
 
+    $canPick = null;
+    $canPickProject = function () use ($pdo, $user, &$canPick): bool {
+        if ($canPick === null) {
+            $scope = ccrm_read_scope($pdo, $user);
+            $canPick = ccrm_can($scope, 'projects') || (bool)ccrm_workable_projects($pdo, $scope);
+        }
+        return $canPick;
+    };
+
     // One item: the overrides (and "require a project / task") apply to it, as before. All: each item is checked as it is.
     $links = null;
     $note = null;
@@ -252,10 +261,12 @@ function mcp_timer_stop(\PDO $pdo, array $user, string $uid, array $args, array 
         if (!$links['ok']) {
             throw new \InvalidArgumentException("Invalid timer link: {$links['code']}");
         }
-        if (!empty($settings['requireProjectToStop']) && empty($links['task_id']) && empty($links['project_id'])) {
+        // As the app: only someone who can pick a project is asked for one (an Employee without the projects module could never stop).
+        if (!empty($settings['requireProjectToStop']) && empty($links['task_id']) && empty($links['project_id']) && $canPickProject()) {
             throw new \InvalidArgumentException('Workspace settings require a project_id before stopping a timer.');
         }
-        if (!empty($settings['requireTask']) && empty($links['task_id'])) {
+        // A ticket link satisfies "require a task", as in the app.
+        if (!empty($settings['requireTask']) && empty($links['task_id']) && empty($links['ticket_id'])) {
             throw new \InvalidArgumentException('Workspace settings require a task_id before stopping a timer.');
         }
         if (array_key_exists('note', $args)) {
@@ -266,10 +277,10 @@ function mcp_timer_stop(\PDO $pdo, array $user, string $uid, array $args, array 
         $needProject = [];
         $needTask = [];
         foreach ($rows as $r) {
-            if (!empty($settings['requireProjectToStop']) && empty($r['task_id']) && empty($r['project_id'])) {
+            if (!empty($settings['requireProjectToStop']) && empty($r['task_id']) && empty($r['project_id']) && $canPickProject()) {
                 $needProject[] = $r;
             }
-            if (!empty($settings['requireTask']) && empty($r['task_id'])) {
+            if (!empty($settings['requireTask']) && empty($r['task_id']) && empty($r['ticket_id'])) {
                 $needTask[] = $r;
             }
         }

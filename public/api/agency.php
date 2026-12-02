@@ -343,12 +343,6 @@ try {
                 ? floatval($w['defaultBillRate'] ?? ($existing['default_bill_rate'] ?? 0))
                 : floatval($existing['default_bill_rate'] ?? 0);
 
-            $stageGroupMap = [];
-            foreach ($settings['stages'] ?? [] as $stDef) {
-                if (is_array($stDef) && !empty($stDef['id'])) {
-                    $stageGroupMap[(string)$stDef['id']] = (string)($stDef['group'] ?? '');
-                }
-            }
             $stageId = trim((string)($w['stageId'] ?? ($existing['stage_id'] ?? 'sourced'))) ?: 'sourced';
             $hasExplicitStatus = array_key_exists('workerStatus', $w);
             $workerStatus = trim((string)($w['workerStatus'] ?? ($existing['worker_status'] ?? 'candidate')));
@@ -358,19 +352,7 @@ try {
             if (!in_array($workerStatus, ['candidate', 'rented', 'bench', 'archived'], true)) {
                 $workerStatus = 'candidate';
             }
-            if ($existing && (string)$existing['stage_id'] !== $stageId && !$hasExplicitStatus) {
-                $stGroup = $stageGroupMap[$stageId] ?? ($stageId === 'placed' ? 'placed' : '');
-                if ($stGroup === 'placed' || $stageId === 'placed') {
-                    $workerStatus = 'rented';
-                } elseif ($workerStatus === 'rented') {
-                    $workerStatus = 'candidate';
-                }
-            } elseif (!$existing && !$hasExplicitStatus) {
-                $stGroup = $stageGroupMap[$stageId] ?? ($stageId === 'placed' ? 'placed' : '');
-                if ($stGroup === 'placed' || $stageId === 'placed') {
-                    $workerStatus = 'rented';
-                }
-            }
+            $workerStatus = ccrm_agency_derive_worker_status($settings, $existing ? (string)$existing['stage_id'] : null, $stageId, $workerStatus, $hasExplicitStatus);
             $workerCode = trim((string)($w['workerCode'] ?? ($existing['worker_code'] ?? '')));
             if ($workerCode === '') {
                 $workerCode = 'AGW-' . strtoupper(substr(md5($id), 0, 5));
