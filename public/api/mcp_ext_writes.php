@@ -640,23 +640,11 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
     if ($catWrite) $add('category', $category);
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
-    // `assignees` replaces the whole list (sync.php deletes and re-inserts it); the owner always stays on it,
-    // because the list is the visibility rule. Without it, a new owner takes the previous owner's place.
-    $replaceAssignees = null;
-    if (array_key_exists('assignees', $args)) {
-        if (!is_array($args['assignees'])) throw new \InvalidArgumentException("'assignees' must be an array of user names.");
-        $replaceAssignees = [];
-        foreach ($args['assignees'] as $an) { if (trim((string)$an) !== '') $replaceAssignees[] = mcp_user_exists($pdo, (string)$an); }
-        $effOwner = $newOwner ?? (string)($row['owner'] ?? '');
-        if ($effOwner !== '') $replaceAssignees[] = $effOwner;
-        $replaceAssignees = array_values(array_unique($replaceAssignees));
-    }
-    $dropOwner = ($replaceAssignees === null && $newOwner !== null && (string)($row['owner'] ?? '') !== '' && (string)$row['owner'] !== $newOwner) ? (string)$row['owner'] : null;
-    if (!$sets && $ticketId === null && !$hasTags && $replaceAssignees === null) return ['success' => true, 'message' => 'No fields updated'];
+    if (!$sets && $ticketId === null && !$hasTags) return ['success' => true, 'message' => 'No fields updated'];
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $replaceAssignees, $dropOwner) {
+    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user) {
         if ($sets) {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
         }
@@ -667,19 +655,9 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
                 if (function_exists('ccrm_log_exception')) ccrm_log_exception($e);
             }
         }
-        // The assignee list is the visibility rule, so a new owner must be on it.
-        if ($replaceAssignees !== null) {
-            $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ?")->execute([$id]);
-            $insA = $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)");
-            foreach ($replaceAssignees as $an) $insA->execute([$id, $an]);
-        } else {
-            if ($dropOwner !== null) $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?")->execute([$id, $dropOwner]);
-            if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
-        }
-        if ($replaceAssignees !== null || $dropOwner !== null) {
-            // Assignees live in their own table: bump updated_at so "changed since" sees the edit.
-            $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND " . ccrm_sql_real_tasks())->execute([$id]);
-        }
+        // The assignee list is the visibility rule, so a new owner must be on it. The previous owner stays:
+        // the MCP adds people and never removes anyone (no DELETE in MCP files, a probe invariant).
+        if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
         if ($hasTags) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");
             $insLink = $pdo->prepare("INSERT IGNORE INTO task_tags (task_id, tag_name) VALUES (?, ?)");
@@ -693,12 +671,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
                 ->execute([$ticketId, $id]);
         }
         $afterAssMcp = $oldAssMcp;
-        if ($replaceAssignees !== null) {
-            $afterAssMcp = $replaceAssignees;
-        } else {
-            if ($dropOwner !== null) $afterAssMcp = array_values(array_diff($afterAssMcp, [$dropOwner]));
-            if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
-        }
+        if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
         ccrm_record_task_changes($pdo, $id, [
             'status' => $row['status'] ?? null,
             'priority' => $row['priority'] ?? null,

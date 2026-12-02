@@ -1168,12 +1168,9 @@ function mcp_comm_update_item(\PDO $pdo, array $user, array $args): array {
             foreach ($args['price_levels'] as $lvlId => $p) {
                 $lvlId = trim((string)$lvlId);
                 if ($lvlId === '' || !is_numeric($p)) continue;
-                // The app stores no row for a zero/negative price ("not set", priceLevels.ts usable()).
-                if ((float)$p <= 0) {
-                    $pdo->prepare("DELETE FROM warehouse_item_prices WHERE item_id = ? AND price_level_id = ?")->execute([$id, $lvlId]);
-                    continue;
-                }
-                $ins->execute([$id, $lvlId, round((float)$p, 4)]);
+                // A zero/negative price is stored as 0, which the app reads as "not set" (priceLevels.ts usable()).
+                // No DELETE: the MCP never removes rows (probe source invariant).
+                $ins->execute([$id, $lvlId, max(0, round((float)$p, 4))]);
             }
         }
     });
