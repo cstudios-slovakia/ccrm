@@ -825,7 +825,7 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'add_task_comment',
-            'description' => 'Add a comment or progress note to a task.',
+            'description' => 'Post a comment to the task chat (the comments under the task in the app); works on every task, linked to a client/project or not. Followers and @mentioned users are notified.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [

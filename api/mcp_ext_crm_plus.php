@@ -1132,33 +1132,38 @@ function mcp_crm_plus_add_task_comment(\PDO $pdo, array $user, array $args): arr
     $taskId = mcp_require_string($args, 'task_id');
     $comment = mcp_require_string($args, 'comment');
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $tStmt = $pdo->prepare("SELECT title, related_lead_id, related_project_id FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    if (mb_strlen($comment, 'UTF-8') > 4000) throw new \InvalidArgumentException('Comment is too long (maximum 4000 characters).');
+    $tStmt = $pdo->prepare("SELECT id FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $tStmt->execute(array_merge([$taskId], $scopeParams));
-    $task = $tStmt->fetch(\PDO::FETCH_ASSOC);
-    if (!$task) throw new \Exception("Task not found with ID: {$taskId}");
+    if (!$tStmt->fetch(\PDO::FETCH_ASSOC)) throw new \Exception("Task not found with ID: {$taskId}");
 
-    if (!empty($task['related_lead_id'])) {
-        mcp_ensure_task_link($pdo);
+    // The task's own chat, exactly as the comment box under a task writes it (api/task_activity.php post_comment),
+    // so every task takes a comment, linked to a client/project or not.
+    require_once __DIR__ . '/task_activity_lib.php';
+    ccrm_migrate_task_activities($pdo);
+    $author = mb_substr((string)$user['name'], 0, 100, 'UTF-8');
+    $newId = 0;
+    $commentCount = 0;
+    mcp_tx($pdo, function () use ($pdo, $taskId, $author, $comment, &$newId, &$commentCount) {
         $pdo->prepare(
-            "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author, task_id)
-             VALUES (?, ?, 'note', ?, ?, ?, ?, ?)"
-        )->execute([mcp_new_id('ev_'), $task['related_lead_id'], mcp_now_local(), 'Comment on task: ' . $task['title'], $comment, $user['name'], $taskId]);
-        mcp_audit($pdo, $user, 'task_comment', "Commented on task $taskId");
-        return ['success' => true, 'task_id' => $taskId, 'comment' => $comment];
+            "INSERT INTO `task_activities` (`task_id`, `kind`, `event_type`, `author_name`, `body`, `meta_json`)
+             VALUES (?, 'comment', NULL, ?, ?, NULL)"
+        )->execute([$taskId, $author, $comment]);
+        $newId = (int)$pdo->lastInsertId();
+        // updated_at stays as it is so an open task form in the app is not reported as stale.
+        $pdo->prepare("UPDATE `tasks` SET `comment_count` = `comment_count` + 1, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
+            ->execute([$taskId]);
+        $c = $pdo->prepare("SELECT `comment_count` FROM `tasks` WHERE `id` = ? LIMIT 1");
+        $c->execute([$taskId]);
+        $commentCount = (int)$c->fetchColumn();
+    });
+    try {
+        ccrm_notify_task_comment($pdo, $taskId, $author, $comment, []);
+    } catch (\Throwable $e) {
+        error_log('[ccrm mcp] task comment notification failed: ' . $e->getMessage());
     }
-
-    if (!empty($task['related_project_id']) && mcp_can('projects')) {
-        $typeId = mcp_crm_plus_project_type_for($pdo, (string)$task['related_project_id']);
-        $tlTbl = mcp_crm_plus_safe_project_table($typeId, 'proj_timeline_');
-        if ($pdo->query("SHOW TABLES LIKE " . $pdo->quote($tlTbl))->rowCount() > 0) {
-            $pdo->prepare("INSERT INTO `{$tlTbl}` (`id`, `project_id`, `type`, `timestamp`, `title`, `content`, `author`) VALUES (?, ?, 'note', ?, ?, ?, ?)")
-                ->execute([mcp_new_id('ptl_'), $task['related_project_id'], mcp_now_local(), 'Comment on task: ' . $task['title'], $comment, $user['name']]);
-            $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$task['related_project_id']]);
-            mcp_audit($pdo, $user, 'task_comment', "Commented on project task $taskId");
-            return ['success' => true, 'task_id' => $taskId, 'project_id' => $task['related_project_id'], 'comment' => $comment];
-        }
-    }
-    throw new \Exception('This task is not linked to a lead or client (or project timeline), so the comment has nowhere to be stored. Link it first with update_task (client_id).');
+    mcp_audit($pdo, $user, 'task_comment', "Commented on task $taskId");
+    return ['success' => true, 'task_id' => $taskId, 'comment_id' => $newId, 'comment_count' => $commentCount, 'comment' => $comment];
 }
 
 function mcp_crm_plus_create_milestone(\PDO $pdo, array $user, array $args): array {

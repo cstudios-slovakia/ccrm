@@ -682,7 +682,9 @@ async function writeChecks() {
   check('activity_from leaves out a task with no activity since', !(await actIn('2021-01-01')), '');
   r = await call(A, 'add_task_comment', { task_id: ta, comment: 'Probe comment' });
   check('add_task_comment on a linked task succeeds', r.success === true, JSON.stringify(r));
-  check('the comment note carries the task id', rows(`SELECT COUNT(*) FROM timeline_events WHERE task_id=${sq(ta)}`)[0][0] === '1', '');
+  check('the comment lands in the task chat', rows(`SELECT COUNT(*) FROM task_activities WHERE task_id=${sq(ta)} AND kind='comment' AND body='Probe comment'`)[0][0] === '1', '');
+  check('the comment bumps comment_count', rows(`SELECT comment_count FROM tasks WHERE id=${sq(ta)}`)[0][0] === '1', '');
+  check('the comment is not copied to the client timeline', rows(`SELECT COUNT(*) FROM timeline_events WHERE task_id=${sq(ta)}`)[0][0] === '0', '');
   const afterComment = await actRow();
   check('a comment does not move updated_at', afterComment.updated_at === base.updated_at, JSON.stringify(afterComment));
   check('a comment moves last_activity_at to now', Date.parse(afterComment.last_activity_at) > Date.parse('2026-01-01'), JSON.stringify(afterComment));
@@ -700,7 +702,8 @@ async function writeChecks() {
 
   // small guards
   r = await call(A, 'create_task', { title: 'Unlinked', deadline: '2030-01-01' });
-  check('add_task_comment refuses a task with no linked lead (nothing would be stored)', isErr(await call(A, 'add_task_comment', { task_id: r.id, comment: 'hi' }), /not linked to a lead/), '');
+  check('add_task_comment works on a task with no linked client or project', (await call(A, 'add_task_comment', { task_id: r.id, comment: 'hi' })).success === true, '');
+  check('get_task_chat shows that comment', ((await call(A, 'get_task_chat', { task_id: r.id })).messages ?? []).some((m) => m.kind === 'comment' && m.body === 'hi'), '');
   check('create_contact refuses an unknown client', isErr(await call(A, 'create_contact', { client_id: 'nope', name: 'X' }), /not found/), '');
   check('create_inventory_item refuses a duplicate SKU', isErr(await call(A, 'create_inventory_item', { sku: 'PI-1', name: 'Dup' }), /already exists/), '');
 
