@@ -360,11 +360,13 @@ export interface ClientPdfRow {
 export const clientPdfRows = (
   report: BuiltReport,
   label: { person: (userId: string) => string; project: (projectId: string | null) => string },
+  /** Shows the entry date in the reader's regional format; the ISO date when left out. */
+  formatDate: (isoDate: string) => string = (isoDate) => isoDate,
 ): ClientPdfRow[] =>
   report.lines
     .filter((l) => l.billable && l.seconds > 0)
     .map((l) => ({
-      date: l.entryDate,
+      date: formatDate(l.entryDate),
       person: label.person(l.userId),
       project: label.project(l.projectId),
       title: l.title,

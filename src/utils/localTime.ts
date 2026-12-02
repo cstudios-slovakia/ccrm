@@ -56,7 +56,8 @@ export function formatDateLocalized(
 // as-is (it isn't locale-dependent in this app — always 24h wall-clock time).
 export function formatTimestampLocalized(timestampStr: string | undefined | null, lang: Language): string {
   if (!timestampStr) return "";
-  const [datePart, timePart] = timestampStr.split(" ");
+  // "YYYY-MM-DD HH:MM[:SS]" or the ISO "YYYY-MM-DDTHH:MM[:SS]": seconds are dropped.
+  const [datePart, timePart] = timestampStr.trim().split(/[ T]/);
   const formattedDate = formatDateLocalized(datePart, lang);
-  return timePart ? `${formattedDate} ${timePart}` : formattedDate;
+  return timePart ? `${formattedDate} ${timePart.slice(0, 5)}` : formattedDate;
 }

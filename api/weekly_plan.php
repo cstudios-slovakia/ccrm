@@ -213,7 +213,7 @@ try {
         $stmt->execute([$id, $date, $content, $position, $completed, $color, $refsJson, $actorId]);
         if (strpos($content, '@') !== false) {
             require_once __DIR__ . '/notifications_lib.php';
-            ccrm_notify_mentions($pdo, 'task', $id, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldCardContent, $content, 'mention');
+            ccrm_notify_mentions($pdo, 'task', $id, 'Weekly Plan (' . ccrm_notif_date_token($date) . ')', '/#tasks', $actorId, $oldCardContent, $content, 'mention');
         }
 
         $sel = $pdo->prepare(
@@ -335,7 +335,7 @@ try {
             $stmt->execute([$date, $note, $actorId]);
             if (strpos($note, '@') !== false) {
                 require_once __DIR__ . '/notifications_lib.php';
-                ccrm_notify_mentions($pdo, 'task', $date, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldDayNote, $note, 'mention');
+                ccrm_notify_mentions($pdo, 'task', $date, 'Weekly Plan (' . ccrm_notif_date_token($date) . ')', '/#tasks', $actorId, $oldDayNote, $note, 'mention');
             }
         }
         echo json_encode(['ok' => true, 'date' => $date, 'note' => $note], JSON_UNESCAPED_UNICODE);

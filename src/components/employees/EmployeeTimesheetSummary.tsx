@@ -1,3 +1,4 @@
+import { formatDateLocalized, localeCodeFor } from "../../utils/localTime";
 import React, { useState, useMemo, useEffect } from "react";
 import { StickyHScrollbar } from "../ui/StickyHScrollbar";
 import { useStickyTableHead } from "../../hooks/useStickyTableHead";
@@ -151,8 +152,8 @@ export const EmployeeTimesheetSummary: React.FC<EmployeeTimesheetSummaryProps> =
   // Month formatted title
   const monthDate = useMemo(() => new Date(togglYear, togglMonth - 1, 1), [togglYear, togglMonth]);
   const monthName = useMemo(() => {
-    return monthDate.toLocaleString("en-US", { month: "long" });
-  }, [monthDate]);
+    return monthDate.toLocaleString(localeCodeFor(lang), { month: "long" });
+  }, [monthDate, lang]);
 
   // Derived calendar weeks if not returned by backend
   const calendarWeeks: CalendarWeekData[] = useMemo(() => {
@@ -692,7 +693,7 @@ export const EmployeeTimesheetSummary: React.FC<EmployeeTimesheetSummaryProps> =
                             {isHovered && day.projects && Object.keys(day.projects).length > 0 && (
                               <div className="absolute z-30 bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 p-3 rounded-lg bg-gray-900/95 text-white text-caption shadow-xl border border-gray-700/80  pointer-events-none animate-in fade-in zoom-in-95 duration-100">
                                 <div className="font-bold text-[#d4af7a] mb-1.5 border-b border-gray-800 pb-1.5 flex justify-between">
-                                  <span>{day.date}</span>
+                                  <span>{formatDateLocalized(day.date, lang)}</span>
                                   <span className="font-mono text-emerald-400 font-bold">
                                     {formatDurationHoursMinutes(day.hours)}
                                   </span>

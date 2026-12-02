@@ -64,7 +64,9 @@ describe("notifications utils", () => {
     assert.equal(formatRelativeNotificationTime("2026-11-30 07:45:00", "sk", base), "15m");
     assert.equal(formatRelativeNotificationTime("2026-11-30 05:00:00", "hu", base), "3h");
     assert.equal(formatRelativeNotificationTime("2026-11-28 08:00:00", "en", base), "2d");
-    assert.equal(formatRelativeNotificationTime("2026-11-01 08:00:00", "en", base), "2026-11-01");
+    assert.equal(formatRelativeNotificationTime("2026-11-01 08:00:00", "en", base), "11/1/2026");
+    assert.equal(formatRelativeNotificationTime("2026-11-01 08:00:00", "sk", base), "1. 11. 2026");
+    assert.equal(formatRelativeNotificationTime("2026-11-01 08:00:00", "hu", base), "2026. 11. 01.");
     // The API sends UTC with a "Z": a minute-old item must read "1m" in any browser timezone.
     const utcNow = Date.parse("2026-12-02T11:25:30Z");
     assert.equal(formatRelativeNotificationTime("2026-12-02T11:24:30Z", "en", utcNow), "1m");

@@ -50,7 +50,7 @@ import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
 import { materializeDueCharges } from "./utils/recurringRuleDeletion";
-import { todayLocal } from "./utils/localTime";
+import { todayLocal, formatTimestampLocalized } from "./utils/localTime";
 import { parseAppHash, workspaceResetKey } from "./utils/hash";
 import { isClientRecord, recordHref } from "./utils/clientRecord";
 import { hasLaunchIntent } from "./utils/launchIntent";
@@ -5396,7 +5396,7 @@ ${log.payload || ''}
                   className="p-3 bg-white hover:bg-red-50/10 rounded-2xl border border-slate-200 hover:border-red-200/60 transition-all cursor-pointer shadow-sm flex flex-col gap-1.5 text-micro"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-micro text-slate-400">{log.created_at}</span>
+                    <span className="font-mono text-micro text-slate-400">{formatTimestampLocalized(log.created_at, userLanguage)}</span>
                     <span className={`px-1.5 py-0.5 rounded-md type-overline ${
                       log.request_method === 'POST' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'
                     }`}>
@@ -5449,7 +5449,7 @@ ${log.payload || ''}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <span className="type-overline text-slate-400 block">{t("Date & Time", "Dátum a čas", "Dátum és idő")}</span>
-                  <span className="font-mono text-micro text-slate-700 font-bold">{selectedLog.created_at}</span>
+                  <span className="font-mono text-micro text-slate-700 font-bold">{formatTimestampLocalized(selectedLog.created_at, userLanguage)}</span>
                 </div>
                 <div>
                   <span className="type-overline text-slate-400 block">{t("Method & URI", "Metóda a URI", "Metódus és URI")}</span>

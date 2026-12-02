@@ -56,6 +56,48 @@ if (!function_exists('ccrm_notif_system_language')) {
     }
 }
 
+if (!function_exists('ccrm_format_date')) {
+    /**
+     * "YYYY-MM-DD" (or "YYYY-MM-DD HH:MM", the time part is kept) in the regional format of a UI
+     * language, the same output as formatDateLocalized() in src/utils/localTime.ts:
+     * sk 3. 12. 2026, hu 2026. 12. 03., en 12/3/2026. Anything that is not a date comes back as is.
+     */
+    function ccrm_format_date(?string $value, string $lang): string {
+        $value = trim((string)$value);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/', $value, $m)) {
+            return $value;
+        }
+        [$y, $mo, $d] = [(int)$m[1], (int)$m[2], (int)$m[3]];
+        if (!checkdate($mo, $d, $y)) return $value;
+        $date = $lang === 'sk' ? "$d. $mo. $y"
+            : ($lang === 'hu' ? sprintf('%d. %02d. %02d.', $y, $mo, $d) : "$mo/$d/$y");
+        return isset($m[4]) ? $date . ' ' . $m[4] : $date;
+    }
+}
+
+if (!function_exists('ccrm_notif_date_token')) {
+    /**
+     * A notification body is written once but read by people with different UI languages. Callers
+     * put a date into the text through this token; ccrm_notif_localize_text() turns it into the
+     * recipient's format when the notification, push or e-mail is built for that recipient.
+     */
+    function ccrm_notif_date_token(?string $iso): string {
+        $iso = trim((string)$iso);
+        return $iso === '' ? '' : '[[date:' . $iso . ']]';
+    }
+}
+
+if (!function_exists('ccrm_notif_localize_text')) {
+    function ccrm_notif_localize_text(string $text, string $lang): string {
+        if (strpos($text, '[[date:') === false) return $text;
+        return (string)preg_replace_callback(
+            '/\[\[date:([0-9: T-]{10,16})\]\]/',
+            static fn(array $m): string => ccrm_format_date($m[1], $lang),
+            $text
+        );
+    }
+}
+
 if (!function_exists('ccrm_notif_load_users')) {
     /**
      * Load all users indexed by lowercase name, lowercase email, and id.
@@ -427,14 +469,16 @@ if (!function_exists('ccrm_create_notifications')) {
             $seen[$uid] = true;
 
             try {
-                $ins->execute([$uid, $actorName, $kind, $entityType, $entityId, $title, $body, $url]);
+                $lang = (string)($u['lang'] ?? 'sk');
+                $uTitle = ccrm_notif_localize_text($title, $lang);
+                $uBody = ccrm_notif_localize_text($body, $lang);
+                $ins->execute([$uid, $actorName, $kind, $entityType, $entityId, $uTitle, $uBody, $url]);
                 $notifId = (int)$pdo->lastInsertId();
                 $created++;
 
                 if ($sendPush) {
-                    $lang = (string)($u['lang'] ?? 'sk');
-                    $pushTitle = ccrm_notif_push_title($kind, $title, $lang);
-                    $pushBody = ($actorName !== '' ? $actorName . ': ' : '') . ($body !== '' ? $body : $title);
+                    $pushTitle = ccrm_notif_push_title($kind, $uTitle, $lang);
+                    $pushBody = ($actorName !== '' ? $actorName . ': ' : '') . ($uBody !== '' ? $uBody : $uTitle);
                     $pushExtra = [
                         'notificationId' => $notifId,
                         'entityType' => $entityType,

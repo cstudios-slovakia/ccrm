@@ -99,6 +99,7 @@ import { projectDisplayName } from "../utils/projects";
 import {
   nowLocalStamp,
   todayLocal,
+  formatDateLocalized,
   formatTimestampLocalized,
 } from "../utils/localTime";
 import { EntityHeader, PageHeader, Tabs } from "./layout";
@@ -2186,7 +2187,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                 {em.subject || t("(No Subject)", "(Bez predmetu)", "(Nincs tárgy)")}
                               </div>
                               <div className="text-gray-500 truncate mt-0.5">
-                                {[em.fromName || em.fromAddress, em.date ? em.date.slice(0, 16) : ""].filter(Boolean).join(" · ")}
+                                {[em.fromName || em.fromAddress, em.date ? formatTimestampLocalized(em.date, userLanguage) : ""].filter(Boolean).join(" · ")}
                               </div>
                             </button>
                             {canEdit && (
@@ -2430,8 +2431,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             )}
                           </span>
                           <span className="font-mono">
-                            {projRetainer.periodStart} →{" "}
-                            {projRetainer.nextResetDate}
+                            {formatDateLocalized(projRetainer.periodStart, userLanguage)} →{" "}
+                            {formatDateLocalized(projRetainer.nextResetDate, userLanguage)}
                           </span>
                         </div>
                       </div>
@@ -3414,7 +3415,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         "T",
                         " ",
                       );
-                      const datePart = stamp.slice(0, 10) || "—";
+                      const datePart = formatDateLocalized(stamp.slice(0, 10), userLanguage) || "—";
                       const timePart = stamp.slice(11, 16) || "";
 
                       let iconNode = <Send className="h-4 w-4" />;
@@ -3932,7 +3933,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                               {tsk?.deadline && (
                                 <span className="text-micro text-gray-400 font-semibold">
                                   {t("Due:", "Termín:", "Határidő:")}{" "}
-                                  {tsk.deadline}
+                                  {formatDateLocalized(tsk.deadline, userLanguage)}
                                 </span>
                               )}
                             </div>
@@ -4251,7 +4252,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                     </p>
                                     <span className="text-micro text-gray-400 font-semibold">
                                       {te.userName || "Agent"} •{" "}
-                                      {stamp.slice(0, 16) || "—"}
+                                      {formatTimestampLocalized(stamp, userLanguage) || "—"}
                                     </span>
                                   </div>
                                 </div>

@@ -531,6 +531,16 @@ $configJson = json_encode([
     if (code.indexOf('hu') === 0) return 'hu';
     return 'en';
   })();
+  // "2026-10-14 09:30:00" in the visitor's regional format (same as the app: sk 14. 10. 2026, hu 2026. 10. 14., en 10/14/2026).
+  const fmtStamp = function (raw) {
+    const m = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
+    if (!m) return String(raw || '');
+    const y = +m[1], mo = +m[2], d = +m[3];
+    const day = uiLang === 'sk' ? d + '. ' + mo + '. ' + y
+      : uiLang === 'hu' ? y + '. ' + m[2] + '. ' + m[3] + '.'
+      : mo + '/' + d + '/' + y;
+    return m[4] ? day + ' ' + m[4] : day;
+  };
   const UI = ({
     en: {
       button: 'Support',
@@ -1500,7 +1510,7 @@ $configJson = json_encode([
           <div class="ktw-msg ${msgClass}">
             <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8;margin-bottom:3px;">
               <strong>${escapeHtml(headerLabel)}</strong>
-              <span>${escapeHtml((m.createdAt || '').slice(0, 16))}</span>
+              <span>${escapeHtml(fmtStamp(m.createdAt))}</span>
             </div>
             <div style="white-space:pre-wrap;font-weight:${isStatusUpdate ? '700' : '400'};">${formatMessageBody(m.body)}</div>
           </div>
@@ -1590,7 +1600,7 @@ $configJson = json_encode([
           <div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(t.subject)}</div>
           <div style="font-size:11px;color:#64748b;margin-top:4px;display:flex;justify-content:space-between;">
             <span>💬 ${escapeHtml(UI.msgCount((t.messages || []).length))}</span>
-            <span>${escapeHtml((t.updatedAt || '').slice(0, 16))}</span>
+            <span>${escapeHtml(fmtStamp(t.updatedAt))}</span>
           </div>
         </div>
       `;

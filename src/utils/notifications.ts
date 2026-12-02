@@ -1,5 +1,6 @@
 import type { Language } from "./translations.ts";
 import type { NotificationPrefs, NotificationPrefsResponse } from "./notificationPrefs.ts";
+import { formatDateLocalized, formatTimestampLocalized } from "./localTime.ts";
 
 export type NotificationKind =
   | "task_assigned"
@@ -217,7 +218,7 @@ export function formatRelativeNotificationTime(
   nowMs = Date.now()
 ): string {
   const parsed = Date.parse(iso.replace(" ", "T"));
-  if (Number.isNaN(parsed)) return iso.slice(0, 16);
+  if (Number.isNaN(parsed)) return formatTimestampLocalized(iso, lang);
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 60) return lang === "sk" ? "teraz" : lang === "hu" ? "most" : "now";
   const mins = Math.floor(diffSec / 60);
@@ -226,5 +227,5 @@ export function formatRelativeNotificationTime(
   if (hrs < 24) return `${hrs}h`;
   const days = Math.floor(hrs / 24);
   if (days < 7) return `${days}d`;
-  return iso.slice(0, 10);
+  return formatDateLocalized(iso, lang);
 }

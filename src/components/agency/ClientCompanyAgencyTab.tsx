@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Building2, ExternalLink, MapPin, Plus, Trash2, UserCheck } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import type { AgencyBootstrapPayload } from "../../types/agency";
+import { formatDateLocalized } from "../../utils/localTime";
 import { deleteAgencyWorkplace, fetchAgencyBootstrap, saveAgencyWorkplace } from "../../utils/agencyApi";
 import type { AgencyRights } from "../../utils/agencyRights";
 import { entityAccentStyle } from "../../utils/entityAccent";
@@ -131,7 +132,7 @@ export const ClientCompanyAgencyTab: React.FC<ClientCompanyAgencyTabProps> = ({
                     )}
                   </div>
                   <div className="text-caption text-gray-600">
-                    {pl.jobRole || t("Worker", "Pracovník", "Dolgozó")} · {pl.startDate}
+                    {pl.jobRole || t("Worker", "Pracovník", "Dolgozó")} · {formatDateLocalized(pl.startDate, lang)}
                   </div>
                   {wp && (
                     <div className="text-micro text-gray-500 flex items-center gap-1">

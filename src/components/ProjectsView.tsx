@@ -700,7 +700,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           clientName: pairedLead?.name || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : undefined,
+          date: p.createdAt ? formatDateLocalized(p.createdAt, userLanguage) : undefined,
           totalBudget: fin.totalBudget,
           invoiced: fin.invoiced,
           invoicable: fin.invoicable,

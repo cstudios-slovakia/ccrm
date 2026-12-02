@@ -1,3 +1,5 @@
+import { localeCodeFor } from "../../utils/localTime";
+import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo } from "react";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import {
@@ -801,7 +803,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                         <p className="text-ui font-semibold text-gray-900 truncate">{file.name}</p>
                         <p className="text-micro text-gray-400">
                           {file.size ? `${(file.size / 1024).toFixed(1)} KB` : ""} •{" "}
-                          {file.uploadedAt ? new Date(file.uploadedAt).toLocaleDateString() : ""}
+                          {file.uploadedAt ? new Date(file.uploadedAt).toLocaleDateString(localeCodeFor(systemLanguage as Language)) : ""}
                         </p>
                       </div>
                     </div>

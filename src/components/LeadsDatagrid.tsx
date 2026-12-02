@@ -4687,7 +4687,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     clientName: displayContactPerson(l) || l.name,
                     manager: l.owner,
                     division: l.division,
-                    date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : undefined,
+                    date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage) : undefined,
                     totalBudget: lVal,
                     invoiced: 0,
                     invoicable: lVal,

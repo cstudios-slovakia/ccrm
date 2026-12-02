@@ -1,3 +1,4 @@
+import { formatDueDate } from "../lib/dueDate.ts";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Surface } from "../../layout";
@@ -111,7 +112,7 @@ export const TasksTab = ({
             <div className="min-w-0 flex-1">
               <p className="type-body font-semibold text-slate-800">{task.title}</p>
               <p className="type-meta text-slate-500">
-                {[task.assignee, task.conversation_title, task.due_at?.slice(0, 10)].filter(Boolean).join(" · ")}
+                {[task.assignee, task.conversation_title, task.due_at ? formatDueDate(task.due_at, language) : undefined].filter(Boolean).join(" · ")}
               </p>
               {task.crm_error ? <p className="type-meta text-rose-600">{task.crm_error}</p> : null}
               {task.crm_linked ? <p className="type-meta text-slate-400">{t.tasks.linked}</p> : null}

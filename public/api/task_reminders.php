@@ -31,6 +31,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/task_done.php';
 require_once __DIR__ . '/mail_broker.php';
+require_once __DIR__ . '/notifications_lib.php';
 if (is_file(__DIR__ . '/task_notify.php')) {
     require_once __DIR__ . '/task_notify.php';
 }
@@ -230,7 +231,7 @@ function ccrm_task_reminder_message(array $task, array $schedule, string $lang, 
     $isStart = ($schedule['anchor'] ?? 'deadline') === 'start';
     $anchorDate = (string)($schedule['anchorDate'] ?? $task['deadline']);
     $dueDate = DateTimeImmutable::createFromFormat('Y-m-d', $anchorDate);
-    $dateLabel = $dueDate ? $dueDate->format('j. n. Y') : $anchorDate;
+    $dateLabel = $dueDate ? ccrm_format_date($anchorDate, $lang) : $anchorDate;
     $tomorrow = date('Y-m-d', strtotime($today . ' +1 day'));
     $yesterday = date('Y-m-d', strtotime($today . ' -1 day'));
     if ($anchorDate === $today) {

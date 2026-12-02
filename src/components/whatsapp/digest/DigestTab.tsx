@@ -1,3 +1,4 @@
+import { formatDueDate } from "../lib/dueDate.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Circle, Loader2, Pause, RefreshCw, Sparkles, Volume2 } from "lucide-react";
 import type { ConversationsResponse } from "../api/contract.ts";
@@ -173,7 +174,7 @@ export const DigestTab = ({ client, language }: { client: WaaiClient; language: 
 
       {/* Tasks */}
       {digest && digest.tasks.length > 0 ? (
-        <DigestTasks client={client} tasks={digest.tasks} t={t} onChanged={(next) => setDigest((d) => (d ? { ...d, tasks: next } : d))} />
+        <DigestTasks client={client} tasks={digest.tasks} t={t} language={language} onChanged={(next) => setDigest((d) => (d ? { ...d, tasks: next } : d))} />
       ) : hasContent ? (
         <div>
           <SectionHeader title={t.digest.tasks} />
@@ -224,11 +225,13 @@ const DigestTasks = ({
   client,
   tasks,
   t,
+  language,
   onChanged,
 }: {
   client: WaaiClient;
   tasks: HomeTask[];
   t: ReturnType<typeof homeCopy>;
+  language: string;
   onChanged: (tasks: HomeTask[]) => void;
 }) => {
   const [toggling, setToggling] = useState<string | null>(null);
@@ -261,7 +264,7 @@ const DigestTasks = ({
               </button>
               <div className="min-w-0 flex-1">
                 <p className={`type-body font-medium ${done ? "text-slate-400 line-through" : "text-slate-800"}`}>{task.title}</p>
-                <p className="type-meta mt-0.5 text-slate-400">{[task.assignee, task.due_at?.slice(0, 10)].filter(Boolean).join(" · ")}</p>
+                <p className="type-meta mt-0.5 text-slate-400">{[task.assignee, task.due_at ? formatDueDate(task.due_at, language) : undefined].filter(Boolean).join(" · ")}</p>
               </div>
               {task.conversation_id ? (
                 <a href={`#whatsapp/c/${task.conversation_id}`} title={t.digest.openChat} className="type-meta max-w-40 shrink-0 truncate font-semibold text-green-700 hover:opacity-70">

@@ -385,7 +385,7 @@ if (!function_exists('ccrm_task_notify_email_content')) {
         }
         $rows = [];
         if (in_array($kind, ['task_assigned', 'task_due_today', 'task_overdue', 'task_dates'], true) && !empty($event['deadline'])) {
-            $rows[] = [ccrm_task_notify_t($lang, 'Deadline', 'Termín', 'Határidő'), $esc(trim((string)$event['deadline'] . ' ' . (string)($event['deadlineTime'] ?? '')))];
+            $rows[] = [ccrm_task_notify_t($lang, 'Deadline', 'Termín', 'Határidő'), $esc(trim(ccrm_format_date((string)$event['deadline'], $lang) . ' ' . (string)($event['deadlineTime'] ?? '')))];
         }
         if (in_array($kind, ['task_assigned', 'task_priority'], true) && $priorityKey !== '') {
             $badgeStyle = [
@@ -404,7 +404,7 @@ if (!function_exists('ccrm_task_notify_email_content')) {
             }
             $html .= '</table>';
         }
-        $body = trim((string)($event['body'] ?? ''));
+        $body = trim(ccrm_notif_localize_text((string)($event['body'] ?? ''), $lang));
         if ($body !== '' && $body !== $title) {
             $html .= '<div style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #f1f5f9;margin:0 0 16px;font-size:13px;line-height:1.5">' . nl2br($esc($body)) . '</div>';
         }
@@ -589,7 +589,8 @@ if (!function_exists('ccrm_task_notify_user')) {
 
             $taskId = substr(trim((string)($event['taskId'] ?? '')), 0, 80);
             $title = mb_substr(trim((string)($event['title'] ?? '')) !== '' ? trim((string)$event['title']) : 'Task', 0, 255, 'UTF-8');
-            $body = ccrm_notif_excerpt((string)($event['body'] ?? ''), 300);
+            $recipientLang = (string)($userRow['lang'] ?? 'sk');
+            $body = ccrm_notif_excerpt(ccrm_notif_localize_text((string)($event['body'] ?? ''), $recipientLang), 300);
             $url = substr(trim((string)($event['url'] ?? '')) !== '' ? trim((string)$event['url']) : ($taskId !== '' ? '/#task-' . rawurlencode($taskId) : '/#tasks'), 0, 255);
             $actorName = mb_substr(trim((string)($event['actorName'] ?? '')), 0, 100, 'UTF-8');
 
@@ -731,7 +732,7 @@ if (!function_exists('ccrm_task_notify_assigned')) {
         $title = (string)($task['title'] ?? 'Task');
         $deadline = !empty($task['deadline']) ? (string)$task['deadline'] : '';
         $body = ccrm_notif_excerpt((string)($task['description'] ?? ''), 180);
-        $body = trim(($body !== '' ? $body : $title) . ($deadline !== '' ? ' · ' . $deadline : ''));
+        $body = trim(($body !== '' ? $body : $title) . ($deadline !== '' ? ' · ' . ccrm_notif_date_token($deadline) : ''));
         ccrm_task_notify_users($pdo, array_values($recipients), [
             'kind' => 'task_assigned',
             'taskId' => $taskId,
@@ -860,10 +861,10 @@ if (!function_exists('ccrm_task_notify_after_save')) {
             $norm = static fn($v, int $len): string => substr(trim((string)$v), 0, $len);
             $dateParts = [];
             if ($norm($oldRow['start_date'] ?? '', 10) !== $norm($t['startDate'] ?? '', 10)) {
-                $dateParts[] = ccrm_task_notify_t($lang, 'Start', 'Začiatok', 'Kezdés') . ': ' . ($norm($t['startDate'] ?? '', 10) ?: '—');
+                $dateParts[] = ccrm_task_notify_t($lang, 'Start', 'Začiatok', 'Kezdés') . ': ' . (ccrm_notif_date_token($norm($t['startDate'] ?? '', 10)) ?: '—');
             }
             if ($norm($oldRow['deadline'] ?? '', 10) !== $norm($t['deadline'] ?? '', 10) || $norm($oldRow['deadline_time'] ?? '', 5) !== $norm($t['deadlineTime'] ?? '', 5)) {
-                $dateParts[] = ccrm_task_notify_t($lang, 'Deadline', 'Termín', 'Határidő') . ': ' . trim($norm($t['deadline'] ?? '', 10) . ' ' . $norm($t['deadlineTime'] ?? '', 5));
+                $dateParts[] = ccrm_task_notify_t($lang, 'Deadline', 'Termín', 'Határidő') . ': ' . trim(ccrm_notif_date_token($norm($t['deadline'] ?? '', 10)) . ' ' . $norm($t['deadlineTime'] ?? '', 5));
             }
             if ($dateParts) {
                 $events[] = ['kind' => 'task_dates', 'body' => implode(' · ', $dateParts), 'deadline' => $norm($t['deadline'] ?? '', 10), 'deadlineTime' => $norm($t['deadlineTime'] ?? '', 5)];
@@ -1029,7 +1030,7 @@ if (!function_exists('ccrm_task_notify_digest_html')) {
             // Every task is listed: old overdue work must stay visible, not hide behind "…and N more".
             foreach ($tasks as $tk) {
                 $label = $esc($tk['title']);
-                $when = $esc(trim($tk['deadline'] . ' ' . substr((string)($tk['deadline_time'] ?? ''), 0, 5)));
+                $when = $esc(trim(ccrm_format_date((string)$tk['deadline'], $lang) . ' ' . substr((string)($tk['deadline_time'] ?? ''), 0, 5)));
                 $out .= '<li>' . ($appUrl !== '' ? '<a href="' . $esc($appUrl . '#task-' . rawurlencode((string)$tk['id'])) . '" style="color:#0f172a">' . $label . '</a>' : $label)
                     . ' <span style="color:#64748b">· ' . $when . '</span></li>';
             }
@@ -1111,7 +1112,7 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     if ($passed) {
                         if (ccrm_task_notify_once($pdo, 'overdue:' . $tid . ':' . $uid . ':' . $tk['deadline'] . ' ' . $time)) {
                             $lang = (string)($u['lang'] ?? 'sk');
-                            ccrm_task_notify_user($pdo, $u, $ev + ['kind' => 'task_overdue', 'body' => ccrm_task_notify_t($lang, 'Deadline passed', 'Termín uplynul', 'A határidő lejárt') . ': ' . trim($tk['deadline'] . ' ' . $time)]);
+                            ccrm_task_notify_user($pdo, $u, $ev + ['kind' => 'task_overdue', 'body' => ccrm_task_notify_t($lang, 'Deadline passed', 'Termín uplynul', 'A határidő lejárt') . ': ' . trim(ccrm_notif_date_token($tk['deadline']) . ' ' . $time)]);
                             $summary['overdue']++;
                         }
                     } elseif ($tk['deadline'] === $today) {

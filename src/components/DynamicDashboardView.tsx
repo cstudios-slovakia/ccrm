@@ -60,7 +60,7 @@ import {
   type StatusStatItem,
   type StatusStatDetailRow,
 } from "./GroupedStatusValueEquationStats";
-import { localeCodeFor } from "../utils/localTime";
+import { localeCodeFor, formatDateLocalized } from "../utils/localTime";
 import { chartTheme, useAppearance } from "../utils/theme";
 import { chartFonts, useViewSize } from "../utils/viewSize";
 import { useDragAutoScroll } from "../hooks/useDragAutoScroll";
@@ -658,7 +658,7 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
           clientName: displayContactPerson(l) || l.name,
           manager: l.owner,
           division: l.division,
-          date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : undefined,
+          date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage as Language) : undefined,
           totalBudget: lVal,
           invoiced: 0,
           invoicable: lVal,
@@ -747,7 +747,7 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
           clientName: leadName || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : undefined,
+          date: p.createdAt ? formatDateLocalized(p.createdAt, systemLanguage as Language) : undefined,
           totalBudget: pVal,
           invoiced: pInvoiced,
           invoicedOpen: pInvoicedOpen,

@@ -1,3 +1,4 @@
+import { formatDueDate } from "../../lib/dueDate.ts";
 import { useState } from "react";
 import {
   Calendar,
@@ -240,7 +241,7 @@ export const ChatTasks = ({
                     {task.due_at && (
                       <span className="type-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600">
                         <Calendar className="size-3 text-slate-400" />
-                        {t.dueOn(task.due_at.slice(0, 10))}
+                        {t.dueOn(formatDueDate(task.due_at, language))}
                       </span>
                     )}
 

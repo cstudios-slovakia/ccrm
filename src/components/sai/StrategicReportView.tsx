@@ -4,6 +4,8 @@ import type {
   SwarmAgentProfile, 
   SwarmPost 
 } from '../../utils/swarm/types';
+import { localeCodeFor } from '../../utils/localTime';
+import type { Language } from '../../utils/translations';
 import { Markdown } from '../../utils/markdown';
 import { QaAssistantDrawer } from './QaAssistantDrawer';
 import { 
@@ -88,7 +90,7 @@ export const StrategicReportView: React.FC<StrategicReportViewProps> = ({
                   {t('Validated Executive Briefing', 'Validovaný manažérsky briefing', 'Hitelesített vezetői összefoglaló')}
                 </span>
                 <span className="text-ui text-gray-400 font-mono">
-                  {new Date(report.generatedAt).toLocaleDateString()}
+                  {new Date(report.generatedAt).toLocaleDateString(localeCodeFor(systemLanguage as Language))}
                 </span>
               </div>
 

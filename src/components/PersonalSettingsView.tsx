@@ -8,6 +8,7 @@ import { McpAssistantSettings } from "./McpAssistantSettings";
 import { NotificationPreferencesPanel } from "./notifications/NotificationPreferencesPanel";
 import type { UserProfile } from "../types";
 import { getTranslation, type Language } from "../utils/translations";
+import { formatTimestampLocalized } from "../utils/localTime";
 import type { Appearance, ThemeMode } from "../utils/theme";
 import { CustomSelect } from "./ui/CustomSelect";
 import { ThemeSettings } from "./ThemeSettings";
@@ -1196,7 +1197,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               <div className="grid grid-cols-1 ws-md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
                 <div>
                   <span className="type-overline text-gray-400 block">{t("Date & Time", "Dátum a čas", "Dátum és idő")}</span>
-                  <span className="font-mono text-micro text-gray-700 font-bold">{selectedLog.created_at}</span>
+                  <span className="font-mono text-micro text-gray-700 font-bold">{formatTimestampLocalized(selectedLog.created_at, activeLang)}</span>
                 </div>
                 <div>
                   <span className="type-overline text-gray-400 block">{t("Method & URI", "Metóda & URI", "Metódus és URI")}</span>

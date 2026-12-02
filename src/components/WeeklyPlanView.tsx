@@ -23,6 +23,7 @@ import { projectDisplayName } from "../utils/projects";
 import { isClientRecord } from "../utils/clientRecord";
 import { useTimeTracking } from "../hooks/useTimeTracking";
 import { holidayName, type HolidayLanguage } from "../utils/holidays";
+import { formatDateLocalized } from "../utils/localTime";
 import {
     type WeeklyPlanCard,
     type WeeklyPlanDayNote,
@@ -279,7 +280,7 @@ export const WeeklyPlanView: React.FC<WeeklyPlanViewProps> = ({
                 id: task.id,
                 name: task.title,
                 type: "task",
-                detail: task.status || (task.deadline ? `${t("Due", "Termín", "Határidő")} ${task.deadline}` : t("Task", "Úloha", "Feladat")),
+                detail: task.status || (task.deadline ? `${t("Due", "Termín", "Határidő")} ${formatDateLocalized(task.deadline, systemLanguage)}` : t("Task", "Úloha", "Feladat")),
             });
         });
 
