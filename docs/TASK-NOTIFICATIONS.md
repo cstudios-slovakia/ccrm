@@ -11,7 +11,7 @@ Part C. A package that needs something outside its file list stops and reports.
 
 | Package | Scope | Status |
 |---|---|---|
-| WP1 | Backend: preferences, event dispatcher, e-mail queue, new events, daily jobs | planned |
+| WP1 | Backend: preferences, event dispatcher, e-mail queue, new events, daily jobs | done |
 | WP2 | Reminder card (multi-select, start/deadline, custom, last custom) + reminder scheduler | planned |
 | WP3 | Personal settings → Notifications tab, sidebar labels for new kinds | planned |
 
@@ -169,29 +169,39 @@ more than 24 h late. Done, archived and ClickUp-mirrored tasks are skipped as to
 
 ### WP1: backend (files: `public/api/task_notify.php` new, `notifications_lib.php`, `notifications.php`, `task_reminders.php` lines from `ccrm_task_email_priority_*` to the end (assigned/completed mails), `webpush.php` task helpers, `task_activity*.php`, `cron.php`, `schema.php`, `public/sync.php` (must not grow: `scripts/agent/file-size-baseline.json`), `entities_overview.md`, mirrors via `npm run sync:backend`)
 
-- [ ] Tables of C4 in `schema.php` CREATE + idempotent migration; none is written by `sync.php`
+- [x] Tables of C4 in `schema.php` CREATE + idempotent migration; none is written by `sync.php`
       so no column healing, but document them in `entities_overview.md`.
-- [ ] `task_notify.php`: event catalog, defaults, presets, prefs load/merge/validate/save,
+- [x] `task_notify.php`: event catalog, defaults, presets, prefs load/merge/validate/save,
       `ccrm_task_notify_user(s)` (C6). In-app via the existing `notifications` insert, push via
       the existing push sender, e-mail via the queue (or immediate send for `immediateEmail`).
-- [ ] E-mail queue processor: due rows grouped per user into one mail (subject "N task updates"
+- [x] E-mail queue processor: due rows grouped per user into one mail (subject "N task updates"
       when more than one), skip rows whose `notification_id` is read when `smartEmail`, max 3
       attempts, keep 30 days of history. Runs from `cron.php` and opportunistically from sync,
       throttled like the reminder runner.
-- [ ] Route every existing task notification through the dispatcher: assigned (keep low-priority
+- [x] Route every existing task notification through the dispatcher: assigned (keep low-priority
       gate via `emailLowPriorityAssigned`), completed (now followers, not only the creator),
       comments, mentions. No double sends: remove the old direct mail/push calls they replace.
-- [ ] New events in the task save path: `task_unassigned`, `task_status`, `task_priority`,
+- [x] New events in the task save path: `task_unassigned`, `task_status`, `task_priority`,
       `task_dates`, `task_tags`. Put the diff logic in `task_notify.php` and call ONE function
       from `sync.php` (replace the current block of assigned/completed calls so the file shrinks).
       Same for MCP/integration task writers that already call `ccrm_notify_new_task_assignees`.
-- [ ] Daily job (cron + opportunistic): `task_due_today` and `task_overdue` (once per task/user,
+- [x] Daily job (cron + opportunistic): `task_due_today` and `task_overdue` (once per task/user,
       via `notification_event_log`) and `daily_digest` at each user's `digestTime`.
-- [ ] Auto-follow respects `autoFollowCreated` / `autoFollowCommented`.
-- [ ] API of C5. E-mails in the system language (en/sk/hu) with a footer: "Change what you get
+- [x] Auto-follow respects `autoFollowCreated` / `autoFollowCommented`.
+- [x] API of C5. E-mails in the system language (en/sk/hu) with a footer: "Change what you get
       by e-mail: Personal settings → Notifications" + link `/#personal-settings/notifications`
       (the route WP3 adds: `PersonalSettingsView` sub-tab `notifications`).
-- [ ] Unit/guard tests where the repo has PHP test patterns (`scripts/**/*.test.mjs`).
+- [x] Unit/guard tests where the repo has PHP test patterns (`scripts/**/*.test.mjs`).
+
+WP1 as built: `task_notify.php` is loaded by `notifications_lib.php` and `task_reminders.php`.
+`$event['emailHtml']` is the mail's inner HTML; the frame and the settings footer are added
+by the dispatcher (also for WP2's reminders). `task_reminder` / `daily_digest` (or
+`immediateEmail`) mail is sent at once and logged in the queue; a failed one is retried by it.
+Comment @mentions now arrive as kind `mention` (was `chat_mention`). Mail language: the
+recipient's own language, else the system language. The save path calls
+`ccrm_task_notify_after_save()`; creators outside sync use `ccrm_task_notify_task_created()`
+(directly or through `ccrm_notify_new_task_assignees()`). Push raised inside a transaction is
+sent at shutdown, and only if its in-app row was committed.
 
 ### WP2: reminder card (files: `src/components/TaskEmailReminderField.tsx`, `src/utils/taskReminders.ts` + test, `src/types/index.ts` (the reminder types only), the three hosts `TaskEditDrawer.tsx`, `TaskDetailView.tsx`, `QuickTaskModal.tsx` only as far as props need, `public/api/task_reminders.php` lines 1 to before the assigned-mail helpers, MCP/recurring code that reads or writes `emailReminders`)
 
