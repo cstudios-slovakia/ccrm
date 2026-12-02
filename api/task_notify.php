@@ -1041,6 +1041,16 @@ if (!function_exists('ccrm_task_notify_digest_html')) {
     }
 }
 
+if (!function_exists('ccrm_task_notify_digest_counts')) {
+    /** "7 overdue, 2 due today" for the digest subject; a list with nothing in it is left out. */
+    function ccrm_task_notify_digest_counts(int $overdue, int $due, string $lang): string {
+        $parts = [];
+        if ($overdue > 0) $parts[] = ccrm_task_notify_t($lang, $overdue . ' overdue', 'po termíne ' . $overdue, $overdue . ' lejárt');
+        if ($due > 0) $parts[] = ccrm_task_notify_t($lang, $due . ' due today', 'dnes ' . $due, $due . ' ma esedékes');
+        return implode(', ', $parts);
+    }
+}
+
 if (!function_exists('ccrm_task_notify_daily')) {
     /**
      * task_due_today (owner + assignees, once, from each user's digestTime on the deadline day),
@@ -1157,7 +1167,7 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     if (!ccrm_task_notify_once($pdo, $digestKey)) continue;
                     $lang = (string)($u['lang'] ?? 'sk');
                     $subject = ccrm_task_notify_kind_label('daily_digest', $lang) . ': '
-                        . ccrm_task_notify_t($lang, count($overdue) . ' overdue, ' . count($due) . ' due today', 'po termíne ' . count($overdue) . ', dnes ' . count($due), count($overdue) . ' lejárt, ' . count($due) . ' ma esedékes');
+                        . ccrm_task_notify_digest_counts(count($overdue), count($due), $lang);
                     $res = ccrm_task_notify_user($pdo, $u, [
                         'kind' => 'daily_digest',
                         'title' => $subject,
