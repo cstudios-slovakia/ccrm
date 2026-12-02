@@ -798,7 +798,8 @@ function mcp_core_tool_definitions(): array {
                     'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set to a done status.'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name. A new owner takes the previous owner\'s place on the assignee list (unless assignees is passed).'],
+                    'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names; REPLACES the whole assignee list (the owner always stays on it). Omit to leave the list as it is.'],
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID; empty string unlinks'],
                     'client_id' => ['type' => 'string', 'description' => 'Linked client / lead ID (from list_clients, list_leads or search_entities); empty string unlinks'],
                     'related_agency_worker_id' => ['type' => 'string', 'description' => 'Linked agency worker ID; empty string unlinks'],
@@ -1193,7 +1194,7 @@ function mcp_core_tool_definitions(): array {
                 'type' => 'object',
                 'properties' => [
                     'lead_id' => ['type' => 'string', 'description' => 'Lead or client ID'],
-                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, appointment (default note)'],
+                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, offer, appointment (default note); other values are refused'],
                     'title' => ['type' => 'string', 'description' => 'Short summary or subject'],
                     'content' => ['type' => 'string', 'description' => 'Detailed conversation content or note'],
                     'is_outgoing' => ['type' => 'boolean', 'description' => 'True if initiated by team, false if received (default true)'],

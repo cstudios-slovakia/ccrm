@@ -102,6 +102,8 @@ function mcp_create_project_row(\PDO $pdo, array $a): string {
     if ($clientId !== null) mcp_row_exists($pdo, 'leads', $clientId, 'Client/lead');
     $status = isset($a['status']) && $a['status'] !== '' ? mcp_project_status_check($pdo, (string)$a['status']) : ccrm_default_project_status($pdo);
     $budget = mcp_number($a, 'budget', false, 0);
+    // The app treats a budget that is not positive as "no budget set" (sync.php); value keeps an explicit 0 there too.
+    if ($budget !== null && (float)$budget <= 0) $budget = null;
     $value = mcp_number($a, 'value', false, 0);
     $start = mcp_optional_date($a, 'start_date') ?? mcp_today();
     $invoiceDate = mcp_optional_date($a, 'invoice_date');
@@ -162,7 +164,12 @@ function mcp_do_update_project(\PDO $pdo, array $user, array $args): array {
         $add('finished_at', mcp_finished_at_for_status($pdo, $status, $row['finished_at']));
     }
     foreach (['budget', 'value'] as $f) {
-        if (array_key_exists($f, $args)) $add($f, $args[$f] === null || $args[$f] === '' ? null : mcp_number($args, $f, true, 0));
+        if (array_key_exists($f, $args)) {
+            $num = $args[$f] === null || $args[$f] === '' ? null : mcp_number($args, $f, true, 0);
+            // Same as sync.php: a budget that is not positive means "no budget set".
+            if ($f === 'budget' && $num !== null && (float)$num <= 0) $num = null;
+            $add($f, $num);
+        }
     }
     foreach (['start_date', 'invoice_date', 'completion_deadline'] as $f) {
         if (array_key_exists($f, $args)) $add($f, $args[$f] === null || $args[$f] === '' ? null : mcp_require_date($args, $f));
@@ -477,6 +484,59 @@ function mcp_task_status_timer(\PDO $pdo, array $user, string $taskId, string $o
     }
 }
 
+/** Names currently on a task's assignee list and tag list (the "before" half of the save notifications). */
+function mcp_task_people_and_tags(\PDO $pdo, string $id): array {
+    $a = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?");
+    $a->execute([$id]);
+    $t = $pdo->prepare("SELECT tag_name FROM task_tags WHERE task_id = ?");
+    $t->execute([$id]);
+    return [$a->fetchAll(\PDO::FETCH_COLUMN) ?: [], $t->fetchAll(\PDO::FETCH_COLUMN) ?: []];
+}
+
+/** Closing an occurrence of a recurring template makes the engine create the next one (sync.php does this after the save). */
+function mcp_task_process_recurring_source(\PDO $pdo, $sourceId): void {
+    if (!$sourceId) return;
+    try {
+        require_once __DIR__ . '/recurring_tasks.php';
+        ccrm_process_recurring_tasks($pdo, (string)$sourceId);
+    } catch (\Throwable $e) {
+        error_log('[ccrm mcp recurring_tasks post-save] ' . $e->getMessage());
+    }
+}
+
+/**
+ * After a committed task update: the notifications the app's save path sends (sync.php calls
+ * ccrm_task_notify_after_save with the stored row before the save) and the task_status_changed
+ * workflow trigger. A failure here never fails the write that already committed.
+ */
+function mcp_task_after_save(\PDO $pdo, array $user, string $id, array $oldRow, array $oldAssignees, array $oldTags, string $incomingConclusion): void {
+    try {
+        $st = $pdo->prepare("SELECT id, title, description, priority, start_date, deadline, deadline_time, status, owner, completed_at, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
+        $st->execute([$id]);
+        $n = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$n) return;
+        [$newAssignees, $newTags] = mcp_task_people_and_tags($pdo, $id);
+        $t = [
+            'id' => $n['id'], 'title' => $n['title'], 'description' => $n['description'], 'priority' => $n['priority'],
+            'startDate' => $n['start_date'], 'deadline' => $n['deadline'], 'deadlineTime' => $n['deadline_time'],
+            'status' => $n['status'], 'owner' => $n['owner'], 'completedAt' => $n['completed_at'],
+            'conclusion' => $n['conclusion'], 'assignedUsers' => $newAssignees, 'tags' => $newTags,
+        ];
+        require_once __DIR__ . '/task_notify.php';
+        ccrm_task_notify_after_save($pdo, $t, false, $oldRow, $oldAssignees, $oldTags, $newTags, $incomingConclusion, (string)$user['name']);
+        $oldStatus = (string)($oldRow['status'] ?? '');
+        if ($oldStatus !== '' && $oldStatus !== (string)$n['status']) {
+            require_once __DIR__ . '/workflows_engine.php';
+            ccrm_trigger_workflow('task_status_changed', array_merge($t, [
+                'changedBy' => (string)$user['name'], 'changedByEmail' => (string)($user['email'] ?? ''),
+                'oldStatus' => $oldStatus, 'newStatus' => (string)$n['status'],
+            ]), $pdo);
+        }
+    } catch (\Throwable $e) {
+        error_log('[ccrm mcp] task save notifications failed for ' . $id . ': ' . $e->getMessage());
+    }
+}
+
 function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     require_once __DIR__ . '/task_done.php';
     $id = mcp_require_string($args, 'id');
@@ -489,7 +549,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     // only touch their own, created and assigned tasks (judged on the stored row,
     // like sync.php's visibleTaskIds check).
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $cur = $pdo->prepare("SELECT status, priority, deadline, archived, completed_at, requires_conclusion, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $cur = $pdo->prepare("SELECT title, description, owner, start_date, deadline_time, recurring_source_id, status, priority, deadline, archived, completed_at, requires_conclusion, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $cur->execute(array_merge([$id], $scopeParams));
     $row = $cur->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
@@ -497,6 +557,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     $assStmtBefore = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?");
     $assStmtBefore->execute([$id]);
     $oldAssMcp = $assStmtBefore->fetchAll(\PDO::FETCH_COLUMN) ?: [];
+    [, $oldTagsMcp] = mcp_task_people_and_tags($pdo, $id);
 
     $sets = []; $params = []; $newOwner = null; $becameDone = false; $reopened = false;
     $add = function (string $col, $val) use (&$sets, &$params) { $sets[] = "`{$col}` = ?"; $params[] = $val; };
@@ -506,7 +567,15 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     if (array_key_exists('start_date', $args)) {
         $add('start_date', $args['start_date'] === null || $args['start_date'] === '' ? null : mcp_require_date($args, 'start_date'));
     }
-    if (array_key_exists('deadline', $args)) $add('deadline', mcp_require_date($args, 'deadline'));
+    if (array_key_exists('deadline', $args)) {
+        $newDeadline = mcp_require_date($args, 'deadline');
+        // Deadline history as sync.php keeps it: a later date is one postponement and pins the original.
+        if ($row['deadline'] !== null && substr((string)$newDeadline, 0, 10) > substr((string)$row['deadline'], 0, 10)) {
+            $sets[] = "`original_deadline` = COALESCE(`original_deadline`, ?)"; $params[] = substr((string)$row['deadline'], 0, 10);
+            $sets[] = "`deadline_moves` = COALESCE(`deadline_moves`, 0) + 1";
+        }
+        $add('deadline', $newDeadline);
+    }
     if (array_key_exists('deadline_time', $args)) {
         $t = $args['deadline_time'] === null || $args['deadline_time'] === '' ? null : (string)$args['deadline_time'];
         if ($t !== null && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) throw new \InvalidArgumentException("'deadline_time' must be HH:MM.");
@@ -571,11 +640,23 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
     if ($catWrite) $add('category', $category);
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
-    if (!$sets && $ticketId === null && !$hasTags) return ['success' => true, 'message' => 'No fields updated'];
+    // `assignees` replaces the whole list (sync.php deletes and re-inserts it); the owner always stays on it,
+    // because the list is the visibility rule. Without it, a new owner takes the previous owner's place.
+    $replaceAssignees = null;
+    if (array_key_exists('assignees', $args)) {
+        if (!is_array($args['assignees'])) throw new \InvalidArgumentException("'assignees' must be an array of user names.");
+        $replaceAssignees = [];
+        foreach ($args['assignees'] as $an) { if (trim((string)$an) !== '') $replaceAssignees[] = mcp_user_exists($pdo, (string)$an); }
+        $effOwner = $newOwner ?? (string)($row['owner'] ?? '');
+        if ($effOwner !== '') $replaceAssignees[] = $effOwner;
+        $replaceAssignees = array_values(array_unique($replaceAssignees));
+    }
+    $dropOwner = ($replaceAssignees === null && $newOwner !== null && (string)($row['owner'] ?? '') !== '' && (string)$row['owner'] !== $newOwner) ? (string)$row['owner'] : null;
+    if (!$sets && $ticketId === null && !$hasTags && $replaceAssignees === null) return ['success' => true, 'message' => 'No fields updated'];
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user) {
+    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $replaceAssignees, $dropOwner) {
         if ($sets) {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
         }
@@ -587,7 +668,18 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             }
         }
         // The assignee list is the visibility rule, so a new owner must be on it.
-        if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
+        if ($replaceAssignees !== null) {
+            $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ?")->execute([$id]);
+            $insA = $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)");
+            foreach ($replaceAssignees as $an) $insA->execute([$id, $an]);
+        } else {
+            if ($dropOwner !== null) $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?")->execute([$id, $dropOwner]);
+            if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
+        }
+        if ($replaceAssignees !== null || $dropOwner !== null) {
+            // Assignees live in their own table: bump updated_at so "changed since" sees the edit.
+            $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND " . ccrm_sql_real_tasks())->execute([$id]);
+        }
         if ($hasTags) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");
             $insLink = $pdo->prepare("INSERT IGNORE INTO task_tags (task_id, tag_name) VALUES (?, ?)");
@@ -601,8 +693,11 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
                 ->execute([$ticketId, $id]);
         }
         $afterAssMcp = $oldAssMcp;
-        if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) {
-            $afterAssMcp[] = $newOwner;
+        if ($replaceAssignees !== null) {
+            $afterAssMcp = $replaceAssignees;
+        } else {
+            if ($dropOwner !== null) $afterAssMcp = array_values(array_diff($afterAssMcp, [$dropOwner]));
+            if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
         }
         ccrm_record_task_changes($pdo, $id, [
             'status' => $row['status'] ?? null,
@@ -623,6 +718,8 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         if ($becameDone && function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);
     });
     mcp_audit($pdo, $user, 'task_update', "Updated task $id");
+    if ($becameDone) mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
+    mcp_task_after_save($pdo, $user, $id, $row, $oldAssMcp, $oldTagsMcp, array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : trim((string)($row['conclusion'] ?? '')));
     $out = ['success' => true, 'id' => $id];
     if (isset($status) && $status !== (string)$row['status']) {
         $timer = mcp_task_status_timer($pdo, $user, $id, (string)$row['status'], $status);
@@ -642,7 +739,7 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     // Judged on the stored row, like sync.php: without tasks.view_all only the
     // caller's own, created and assigned tasks may be completed.
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $chk = $pdo->prepare("SELECT status, requires_conclusion, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $chk = $pdo->prepare("SELECT title, description, owner, priority, deadline, start_date, deadline_time, completed_at, recurring_source_id, status, requires_conclusion, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $chk->execute(array_merge([$id], $scopeParams));
     $row = $chk->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
@@ -651,7 +748,8 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     mcp_require_conclusion_to_finish($row, $conclusion);
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    $stmt = $pdo->prepare("UPDATE tasks SET status = ?, completed_by = ?, completed_at = ?, conclusion = COALESCE(?, conclusion) WHERE id = ? AND " . ccrm_sql_real_tasks());
+    [$oldAssC, $oldTagsC] = mcp_task_people_and_tags($pdo, $id);
+    $stmt = $pdo->prepare("UPDATE tasks SET status = ?, completed_by = ?, completed_at = ?, first_started_at = COALESCE(first_started_at, NOW()), conclusion = COALESCE(?, conclusion) WHERE id = ? AND " . ccrm_sql_real_tasks());
     $stmt->execute([$done, $user['name'], date('Y-m-d H:i'), $conclusion === '' ? null : mb_substr($conclusion, 0, 5000), $id]);
     ccrm_record_task_changes($pdo, $id, [
         'status' => $row['status'] ?? null,
@@ -663,6 +761,8 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     if (function_exists('mcp_crm_plus_bump_locking_projects')) mcp_crm_plus_bump_locking_projects($pdo, $id);
     if (function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);
     mcp_audit($pdo, $user, 'task_complete', "Marked task $id as done");
+    mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
+    mcp_task_after_save($pdo, $user, $id, $row, $oldAssC, $oldTagsC, $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? '')));
     $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name']];
     $timer = mcp_task_status_timer($pdo, $user, $id, (string)($row['status'] ?? ''), $done);
     if ($timer !== null) $out['timer'] = $timer;

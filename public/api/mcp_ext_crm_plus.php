@@ -90,15 +90,14 @@ function mcp_ext_crm_plus_tool_definitions(): array {
                     'start_date' => ['type' => 'string', 'description' => 'Start date YYYY-MM-DD'],
                     'end_date' => ['type' => 'string', 'description' => 'End date YYYY-MM-DD'],
                     'progress' => ['type' => 'number', 'description' => 'Completion percentage 0-100 (default 0)'],
-                    'status' => ['type' => 'string', 'description' => 'Row status (default pending)'],
-                    'color' => ['type' => 'string', 'description' => 'Hex color'],
+                    'contact_id' => ['type' => 'string', 'description' => 'Optional linked contact ID'],
                 ],
                 'required' => ['project_id', 'title'],
             ],
         ],
         [
             'name' => 'update_project_gantt_item',
-            'description' => 'Update dates, progress, status, title, or color of an existing project Gantt row.',
+            'description' => 'Update dates, progress, title, or linked contact of an existing project Gantt row.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -108,8 +107,7 @@ function mcp_ext_crm_plus_tool_definitions(): array {
                     'start_date' => ['type' => 'string', 'description' => 'Start date YYYY-MM-DD (empty string clears)'],
                     'end_date' => ['type' => 'string', 'description' => 'End date YYYY-MM-DD (empty string clears)'],
                     'progress' => ['type' => 'number', 'description' => 'Completion 0-100'],
-                    'status' => ['type' => 'string', 'description' => 'Row status (e.g. pending, in_progress, done, completed)'],
-                    'color' => ['type' => 'string', 'description' => 'Hex color'],
+                    'contact_id' => ['type' => 'string', 'description' => 'Linked contact ID (empty string clears)'],
                 ],
                 'required' => ['project_id', 'item_id'],
             ],
@@ -141,7 +139,7 @@ function mcp_ext_crm_plus_tool_definitions(): array {
                     'owner' => ['type' => 'string', 'description' => 'Default owner'],
                     'frequency' => ['type' => 'string', 'enum' => ['daily', 'weekly', 'monthly', 'yearly']],
                     'interval' => ['type' => 'integer', 'description' => 'Repeat interval >= 1'],
-                    'days_of_week' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Weekly days 0=Sun..6=Sat'],
+                    'days_of_week' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Weekly day 0=Sun..6=Sat (the engine supports one weekday: the first value is used)'],
                     'day_of_month' => ['type' => 'integer', 'description' => 'Monthly day 1-31'],
                     'time' => ['type' => 'string', 'description' => 'Deadline time HH:MM'],
                     'active' => ['type' => 'boolean', 'description' => 'true enables generation, false pauses it'],
@@ -571,8 +569,6 @@ function mcp_crm_plus_create_gantt_item(\PDO $pdo, array $user, array $args): ar
     $end = mcp_optional_date($args, 'end_date');
     if ($start && $end && $end < $start) throw new \InvalidArgumentException("'end_date' cannot be before 'start_date'.");
     $progress = max(0, min(100, (float)($args['progress'] ?? 0)));
-    $status = trim((string)($args['status'] ?? 'pending')) ?: 'pending';
-    $color = !empty($args['color']) ? trim((string)$args['color']) : null;
     $id = 'gantt_' . bin2hex(random_bytes(8));
 
     $colsStmt = $pdo->query("SHOW COLUMNS FROM `{$table}`");
@@ -586,8 +582,7 @@ function mcp_crm_plus_create_gantt_item(\PDO $pdo, array $user, array $args): ar
         'start_date' => $start,
         'end_date' => $end,
         'progress' => $progress,
-        'status' => $status,
-        'color' => $color,
+        'contact_id' => !empty($args['contact_id']) ? trim((string)$args['contact_id']) : null,
     ];
     foreach ($candidates as $c => $v) {
         if (in_array($c, $colNames, true)) {
@@ -630,11 +625,8 @@ function mcp_crm_plus_update_gantt_item(\PDO $pdo, array $user, array $args): ar
         $sets[] = '`progress` = ?';
         $params[] = max(0, min(100, (float)$args['progress']));
     }
-    if (array_key_exists('status', $args) && in_array('status', $colNames, true)) {
-        $sets[] = '`status` = ?'; $params[] = trim((string)$args['status']) ?: 'pending';
-    }
-    if (array_key_exists('color', $args) && in_array('color', $colNames, true)) {
-        $sets[] = '`color` = ?'; $params[] = trim((string)$args['color']) ?: null;
+    if (array_key_exists('contact_id', $args) && in_array('contact_id', $colNames, true)) {
+        $sets[] = '`contact_id` = ?'; $params[] = trim((string)$args['contact_id']) ?: null;
     }
     if (!$sets) return ['success' => true, 'id' => $itemId, 'message' => 'No fields updated'];
     $params[] = $itemId;
@@ -671,6 +663,18 @@ function mcp_crm_plus_log_project_timeline(\PDO $pdo, array $user, array $args):
     $pdo->prepare("INSERT INTO `{$table}` (`id`, `project_id`, `type`, `timestamp`, `title`, `content`, `author`) VALUES (?, ?, ?, ?, ?, ?, ?)")
         ->execute([$id, $projectId, $entryType, $when, $title, $args['content'] ?? null, $user['name']]);
     $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+    if (isset($noteText) && strpos($noteText, '@') !== false) {
+        // @mentions in a project note notify the people named, as api/notes.php does.
+        try {
+            require_once __DIR__ . '/notifications_lib.php';
+            $pn = $pdo->prepare("SELECT `name` FROM `projects` WHERE `id` = ? LIMIT 1");
+            $pn->execute([$projectId]);
+            $pTitle = (string)($pn->fetchColumn() ?: $projectId);
+            ccrm_notify_mentions($pdo, 'project', $projectId, $pTitle, '/#project-' . rawurlencode($projectId), (string)$user['name'], '', $noteText, 'mention');
+        } catch (\Throwable $e) {
+            error_log('[ccrm mcp] project note mention notification failed: ' . $e->getMessage());
+        }
+    }
     mcp_audit($pdo, $user, 'project_timeline_log', "Logged note '$loggedTitle' on project $projectId");
     return ['success' => true, 'id' => $id, 'project_id' => $projectId];
 }
@@ -682,14 +686,23 @@ function mcp_crm_plus_update_recurring_task(\PDO $pdo, array $user, array $args)
     $row = $stmt->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Recurring task template not found with ID: {$id}");
 
-    $rule = json_decode((string)($row['recurrence_json'] ?? '{}'), true) ?: [];
+    $stored = json_decode((string)($row['recurrence_json'] ?? '{}'), true) ?: [];
+    $rule = $stored;
+    if (!isset($rule['config']) || !is_array($rule['config'])) $rule['config'] = [];
     if (array_key_exists('frequency', $args)) $rule['frequency'] = mcp_enum($args, 'frequency', ['daily', 'weekly', 'monthly', 'yearly'], 'weekly');
     if (array_key_exists('interval', $args)) $rule['interval'] = max(1, (int)$args['interval']);
+    // The engine reads config.dayOfWeek (one weekday), config.monthlyType/dayOfMonth and `paused`.
     if (array_key_exists('days_of_week', $args) && is_array($args['days_of_week'])) {
-        $rule['daysOfWeek'] = array_values(array_filter(array_map('intval', $args['days_of_week']), fn($d) => $d >= 0 && $d <= 6));
+        $days = array_values(array_filter(array_map('intval', $args['days_of_week']), fn($d) => $d >= 0 && $d <= 6));
+        if ($days) $rule['config']['dayOfWeek'] = $days[0];
     }
-    if (array_key_exists('day_of_month', $args)) $rule['dayOfMonth'] = max(1, min(31, (int)$args['day_of_month']));
-    if (array_key_exists('active', $args)) $rule['active'] = !empty($args['active']);
+    if (array_key_exists('day_of_month', $args)) {
+        $rule['config']['monthlyType'] = 'day_of_month';
+        $rule['config']['dayOfMonth'] = max(1, min(31, (int)$args['day_of_month']));
+    }
+    if (array_key_exists('active', $args)) $rule['paused'] = empty($args['active']);
+    require_once __DIR__ . '/recurring_tasks.php';
+    $rule = ccrm_recurring_validate_json($rule, $stored);
 
     $sets = ['`recurrence_json` = ?'];
     $params = [json_encode($rule, JSON_UNESCAPED_UNICODE)];
@@ -734,8 +747,9 @@ function mcp_crm_plus_update_recurring_task(\PDO $pdo, array $user, array $args)
             }
         }
     }
+    if (empty($rule['paused']) && empty($row['archived'])) ccrm_process_recurring_tasks($pdo, $id);
     mcp_audit($pdo, $user, 'recurring_task_update', "Updated recurring task template $id");
-    return ['success' => true, 'id' => $id, 'active' => (bool)($rule['active'] ?? true)];
+    return ['success' => true, 'id' => $id, 'active' => empty($rule['paused']), 'paused' => !empty($rule['paused'])];
 }
 
 function mcp_crm_plus_list_tags(\PDO $pdo, array $args): array {
@@ -964,6 +978,9 @@ function mcp_crm_plus_convert_lead(\PDO $pdo, array $user, array $args): array {
         $projectId = null;
         if (!empty($args['create_project'])) {
             $projArgs = ['name' => $projectName, 'client_id' => $id];
+            // The lead's phone and e-mail become the project's contact, as "Convert to project" does (leadToProject.ts).
+            if (trim((string)($lead['phone'] ?? '')) !== '') $projArgs['contact_phone'] = $lead['phone'];
+            if (trim((string)($lead['email'] ?? '')) !== '') $projArgs['contact_email'] = $lead['email'];
             if (!empty($args['project_type_id'])) $projArgs['project_type_id'] = $args['project_type_id'];
             $projectId = mcp_create_project_row($pdo, $projArgs);
             $ptStmt = $pdo->prepare("SELECT project_type_id FROM projects WHERE id = ?");
@@ -1176,12 +1193,26 @@ function mcp_crm_plus_create_milestone(\PDO $pdo, array $user, array $args): arr
     $openStatus = (is_array($states) && $states) ? (string)$states[0] : 'todo';
 
     $id = 'tsk_' . bin2hex(random_bytes(8));
-    $pdo->prepare(
-        "INSERT INTO tasks (id, title, description, priority, deadline, status, owner, created_by, related_project_id, is_locking)
-         VALUES (?, ?, 'Project Milestone', ?, ?, ?, ?, ?, ?, 1)" /* recurring-template: milestone is a normal task */
-    )->execute([$id, $title, $priority, $deadline, $openStatus, $user['name'], $user['name'], $projId]);
-    $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$projId]);
+    mcp_tx($pdo, function () use ($pdo, $id, $title, $priority, $deadline, $openStatus, $user, $projId) {
+        $pdo->prepare(
+            "INSERT INTO tasks (id, title, description, priority, deadline, status, owner, created_by, related_project_id, is_locking)
+             VALUES (?, ?, 'Project Milestone', ?, ?, ?, ?, ?, ?, 1)" /* recurring-template: milestone is a normal task */
+        )->execute([$id, $title, $priority, $deadline, $openStatus, $user['name'], $user['name'], $projId]);
+        // The assignee list is the visibility rule, so the owner is on it, as create_task does.
+        $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $user['name']]);
+        $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$projId]);
+    });
     mcp_audit($pdo, $user, 'milestone_create', "Created milestone '$title' for project $projId");
+    try {
+        require_once __DIR__ . '/task_activity_lib.php';
+        ccrm_migrate_task_activities($pdo);
+        ccrm_record_task_created($pdo, $id, $user['name']);
+        // After the commit, so a rolled-back create never mails anyone.
+        require_once __DIR__ . '/task_reminders.php';
+        ccrm_notify_new_task_assignees($pdo, $id, $user['name']);
+    } catch (\Throwable $e) {
+        error_log('[ccrm mcp] milestone activity/notification failed for ' . $id . ': ' . $e->getMessage());
+    }
     return ['success' => true, 'id' => $id, 'project_id' => $projId, 'title' => $title, 'status' => $openStatus, 'deadline' => $deadline];
 }
 
@@ -1249,7 +1280,11 @@ function mcp_crm_plus_log_communication(\PDO $pdo, array $user, array $args): ar
     $needPerm = mcp_is_client_record($row) ? 'clients' : 'leads';
     if (!mcp_can_edit($needPerm)) throw new \Exception("Editing communication on this record requires '{$needPerm}' edit permission.");
 
-    $type = in_array($args['type'] ?? '', ['phone', 'email', 'note', 'appointment'], true) ? $args['type'] : 'note';
+    // The manual types the client's log form offers; anything else is refused instead of turned into a note.
+    $type = trim((string)($args['type'] ?? '')) === '' ? 'note' : (string)$args['type'];
+    if (!in_array($type, ['phone', 'email', 'note', 'offer', 'appointment'], true)) {
+        throw new \InvalidArgumentException("'type' must be one of: phone, email, note, offer, appointment.");
+    }
     $title = mcp_require_string($args, 'title');
     $ts = mcp_now_local();
     if (!empty($args['timestamp'])) {

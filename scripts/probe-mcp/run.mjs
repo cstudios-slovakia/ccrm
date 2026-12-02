@@ -637,8 +637,18 @@ async function writeChecks() {
   r = await call(A, 'set_task_assignees', { task_id: t1, assignees: ['probe admin'] });
   check('set_task_assignees adds (case-insensitive) and removes nobody', r.success && ['Probe Admin', 'Probe Editor', 'Probe Viewer'].every((n) => r.assignees.includes(n)), JSON.stringify(r));
   check('set_task_tags adds tags', (await call(A, 'set_task_tags', { task_id: t1, tags: ['urgent', 'client'] })).success === true, '');
+  // MCP-vs-app parity: a later deadline is a postponement, `assignees` replaces the list, complete_task stamps first_started_at.
+  await call(A, 'update_task', { id: t1, deadline: '2033-01-01' });
+  await call(A, 'update_task', { id: t1, deadline: '2033-02-01' });
+  check('update_task: a later deadline pins original_deadline and counts moves', cell(`SELECT CONCAT(original_deadline IS NOT NULL, ':', deadline_moves) FROM tasks WHERE id=${sq(t1)}`) === '1:2', '');
+  await call(A, 'update_task', { id: t1, assignees: ['Probe Viewer'] });
+  check('update_task: assignees replaces the list and keeps the owner', cell(`SELECT GROUP_CONCAT(user_name ORDER BY user_name) FROM task_assignees WHERE task_id=${sq(t1)}`) === 'Probe Editor,Probe Viewer', '');
+  await call(A, 'update_task', { id: t1, owner: 'Probe Viewer' });
+  check('update_task: a new owner takes the previous owner off the list', cell(`SELECT GROUP_CONCAT(user_name) FROM task_assignees WHERE task_id=${sq(t1)}`) === 'Probe Viewer', '');
+  await call(A, 'update_task', { id: t1, owner: 'Probe Editor', assignees: ['Probe Admin', 'Probe Editor', 'Probe Viewer'] }); // restore the list the checks below expect
   r = await call(A, 'complete_task', { id: t1 });
   check('complete_task uses the configured done state', r.success && r.status === 'Done', JSON.stringify(r));
+  check('complete_task stamps first_started_at', cell(`SELECT first_started_at IS NOT NULL FROM tasks WHERE id=${sq(t1)}`) === '1', '');
   check('bucket=done finds it', (await call(A, 'list_tasks', { bucket: 'done', search: 'Bucket' })).some?.((t) => t.id === t1), '');
   check('complete_task on an unknown id fails', isErr(await call(A, 'complete_task', { id: 'missing' }), /not found/), '');
 
@@ -826,6 +836,8 @@ async function writeChecks() {
   check('create_recurring_task creates template', recTask.success === true && Boolean(recTask.id), JSON.stringify(recTask));
   const recList = await call(TOKENS.editor, 'list_recurring_tasks', { search: 'Weekly Probe Check' });
   check('list_recurring_tasks finds template', Array.isArray(recList) && recList.some((t) => t.id === recTask.id), JSON.stringify(recList));
+  const recUpd = await call(TOKENS.editor, 'update_recurring_task', { id: recTask.id, active: false, days_of_week: [3] });
+  check('update_recurring_task: active=false stores paused and the weekday in config', recUpd.success === true && recUpd.active === false && cell(`SELECT CONCAT(JSON_EXTRACT(recurrence_json,'$.paused'), ':', JSON_EXTRACT(recurrence_json,'$.config.dayOfWeek')) FROM tasks WHERE id=${sq(recTask.id)}`) === 'true:3', JSON.stringify(recUpd));
 }
 
 // ----------------------------------------------------------------------------- 4. client & project intelligence
@@ -909,6 +921,7 @@ async function intelChecks() {
 
   // 4. milestones
   const ms = await call(A, 'create_milestone', { project_id: 'pv1', title: 'Go-live', deadline: '2031-05-01' });
+  check('create_milestone: the owner is on the assignee list and the activity log has a created entry', cell(`SELECT COUNT(*) FROM task_assignees WHERE task_id=${sq(ms.id)}`) === '1' && Number(cell(`SELECT COUNT(*) FROM task_activities WHERE task_id=${sq(ms.id)}`)) >= 1, JSON.stringify(ms));
   let lm = await call(A, 'list_milestones', { project_id: 'pv1' });
   check('list_milestones: Gantt rows and milestone tasks', ['pvg1', 'pvg2', ms.id].every((id) => lm.milestones?.some((m) => m.id === id)) && lm.milestones.find((m) => m.id === 'pvg1').done === true && lm.milestones.find((m) => m.id === ms.id).source === 'task', JSON.stringify(lm));
   lm = await call(A, 'list_milestones', { project_id: 'pv1', open_only: true });
