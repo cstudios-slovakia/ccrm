@@ -503,6 +503,10 @@ database. All three run in `npm test`.
 The fake cannot run `ON DELETE CASCADE`, `GET_LOCK` or `DROP TABLE` the way MySQL does. A change to the
 wipe, the re-seed or a module's SQL should also be run once with `test:demo-seed:db` where a MySQL exists.
 
+### 5f-4. Lead save guards (`npm run test:lead-save-guards`)
+
+`scripts/test-lead-save-guards.php`, no database: a lead save from an older browser copy only deletes timeline rows written up to its snapshot (`api/lead_save_guards.php`), a renamed lead or client keeps the name-matched leads on the client by `client_id`, and an admin's save of a colleague's account keeps the colleague's mailbox settings (`ccrm_merge_user_metadata()`). No local PHP: run it in the `crm` container (copy `public/api` and the script under one directory).
+
 ### 5g. Module screenshots (`npm run shots:modules`)
 
 The module setup wizard shows a real screenshot of every module. They are

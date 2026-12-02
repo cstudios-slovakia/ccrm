@@ -22,6 +22,7 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
+require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/project_scope.php';
 require_once __DIR__ . '/api/github_pushes.php';
 require_once __DIR__ . '/api/clickup_lib.php';
@@ -3180,6 +3181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ccrm_heal_project_breakdown_columns($pdo);
         }
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
+            ccrm_ensure_timeline_written_at($pdo); // rows another writer added survive a stale lead save
             if (!ccrm_column_exists($pdo, 'timeline_events', 'external_url')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)'");
             }
@@ -3966,7 +3968,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $metaJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE);
                 }
                 // Keep the stored IMAP/SMTP password when the client sent it masked.
-                $metaJson = ccrm_merge_user_metadata($metaJson, $existingMeta[$userId] ?? null);
+                $metaJson = ccrm_merge_user_metadata($metaJson, $existingMeta[$userId] ?? null, !$isSelf);
 
                 // Password handling:
                 //  - a new, non-empty, non-hashed password is bcrypt-hashed;
@@ -4705,6 +4707,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
+                ccrm_apply_rename_links($pdo, $l, $dbLeads[$leadId] ?? null, $dbLeads); // a rename keeps the lead on its client
                 $address = $l['address'] ?? [];
 
                 $isNew = !isset($dbLeads[$leadId]);
@@ -4933,8 +4936,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $existingTaskLinks[$r['id']] = $r['task_id'];
                 }
                 $oldTimelineTexts = ccrm_notif_old_timeline($pdo, (string)$leadId);
-                $delTimeline = $pdo->prepare("DELETE FROM `timeline_events` WHERE `lead_id` = ? AND `id` NOT LIKE 'email-%'");
-                $delTimeline->execute([$leadId]);
+                ccrm_timeline_prune_for_save($pdo, (string)$leadId, $baseSyncedAt); // keeps rows written after this browser's snapshot
 
                 if (isset($l['timeline']) && is_array($l['timeline'])) {
                     $insTimeline = $pdo->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`, `amount`, `file_name`, `file_size`, `file_type`, `attachments_json`, `extra_time`, `is_outgoing`, `author`, `audio_file`, `transcription`, `external_url`, `task_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");

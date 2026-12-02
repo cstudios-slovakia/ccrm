@@ -2689,18 +2689,40 @@ HTACCESS;
     /**
      * Merge masked email secrets in an inbound metadata_json against the stored
      * one, so a save that left the password masked keeps the stored password.
+     *
+     * The mailbox is the account owner's alone. Only they connect, change or disconnect it
+     * (Personal settings), so $notOwner (an admin saving a colleague's account, for example to
+     * rename it) keeps the stored mailbox whatever the admin's copy holds. That copy may predate
+     * the colleague connecting it, and writing it back disconnected the mailbox. A save that sends
+     * no `emailSettings` at all keeps the stored one too: no screen removes the key, it disconnects
+     * by sending it with isValidated false.
      */
-    function ccrm_merge_user_metadata($incomingJson, $existingJson) {
+    function ccrm_merge_user_metadata($incomingJson, $existingJson, bool $notOwner = false) {
         if (!is_string($incomingJson) || $incomingJson === '') {
             return $incomingJson;
         }
         $incoming = json_decode($incomingJson, true);
-        if (!is_array($incoming) || !isset($incoming['emailSettings']) || !is_array($incoming['emailSettings'])) {
+        if (!is_array($incoming)) {
             return $incomingJson;
         }
         $existing = is_string($existingJson) && $existingJson !== '' ? json_decode($existingJson, true) : [];
         $existingEmail = (is_array($existing) && isset($existing['emailSettings']) && is_array($existing['emailSettings']))
-            ? $existing['emailSettings'] : [];
+            ? $existing['emailSettings'] : null;
+        $sentEmail = isset($incoming['emailSettings']) && is_array($incoming['emailSettings']);
+        if (!$sentEmail && $existingEmail === null) {
+            return $incomingJson;
+        }
+        if ($notOwner || !$sentEmail) {
+            // Stored as it is (already encrypted), or left out when there is none stored.
+            if ($existingEmail !== null) {
+                $incoming['emailSettings'] = $existingEmail;
+            } else {
+                unset($incoming['emailSettings']);
+            }
+            $encoded = json_encode($incoming, JSON_INVALID_UTF8_SUBSTITUTE);
+            return $encoded === false ? $incomingJson : $encoded;
+        }
+        $existingEmail = $existingEmail ?? [];
         $incoming['emailSettings'] = ccrm_merge_secrets($incoming['emailSettings'], $existingEmail, ccrm_email_secret_keys());
         // A Microsoft 365 sign-in is made and undone on the server (graph_oauth.php). A browser copy
         // loaded before either must not switch a signed-in mailbox back, nor revive a removed one.
