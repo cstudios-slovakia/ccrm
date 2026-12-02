@@ -244,6 +244,34 @@ if (!function_exists('ccrm_schema_statements')) {
               FOREIGN KEY (`task_id`) REFERENCES `tasks` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
+            // Task notifications (api/task_notify.php, docs/TASK-NOTIFICATIONS.md C4): per-user
+            // preferences (no row = recommended defaults), the event e-mail queue and once-only keys.
+            "CREATE TABLE IF NOT EXISTS `notification_prefs` (
+              `user_id` VARCHAR(64) NOT NULL PRIMARY KEY,
+              `prefs_json` MEDIUMTEXT NOT NULL,
+              `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+            "CREATE TABLE IF NOT EXISTS `notification_email_queue` (
+              `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              `user_id` VARCHAR(64) NOT NULL,
+              `email` VARCHAR(255) NOT NULL,
+              `kind` VARCHAR(24) NOT NULL,
+              `entity_id` VARCHAR(80) NOT NULL DEFAULT '',
+              `notification_id` BIGINT UNSIGNED NULL COMMENT 'in-app row; read = skipped (smartEmail)',
+              `subject` VARCHAR(255) NOT NULL,
+              `body_html` MEDIUMTEXT NOT NULL,
+              `send_after` DATETIME NOT NULL,
+              `status` VARCHAR(12) NOT NULL DEFAULT 'pending' COMMENT 'pending | sent | skipped | failed',
+              `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+              `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              `sent_at` DATETIME NULL,
+              INDEX `idx_neq_status_after` (`status`, `send_after`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+            "CREATE TABLE IF NOT EXISTS `notification_event_log` (
+              `dedupe_key` VARCHAR(191) NOT NULL PRIMARY KEY,
+              `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+
             // Tags
             "CREATE TABLE IF NOT EXISTS `tags` (
               `id` VARCHAR(50) NOT NULL,

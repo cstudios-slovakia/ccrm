@@ -1274,7 +1274,7 @@ Persistent per-user notification feed for task assignments, completions, followe
 * `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
 * `user_id` VARCHAR(64)
 * `actor_name` VARCHAR(100)
-* `kind` VARCHAR(24) (`task_assigned`, `task_comment`, `task_completed`, `chat_mention`, `mention`)
+* `kind` VARCHAR(24) (task events of `api/task_notify.php`: `task_assigned`, `task_unassigned`, `mention`, `task_comment`, `task_status`, `task_completed`, `task_priority`, `task_dates`, `task_tags`, `task_due_today`, `task_overdue`, `task_reminder`; plus `chat_mention` for tickets and older rows)
 * `entity_type` VARCHAR(24)
 * `entity_id` VARCHAR(80)
 * `title` VARCHAR(255)
@@ -1282,6 +1282,34 @@ Persistent per-user notification feed for task assignments, completions, followe
 * `url` VARCHAR(255)
 * `is_read` TINYINT(1)
 * `created_at` DATETIME(3)
+
+### `notification_prefs`
+Per-user task notification preferences (`api/task_notify.php`, `GET/POST api/notifications.php?action=prefs|save_prefs`; docs/TASK-NOTIFICATIONS.md C4). A missing row means the recommended defaults. Not written by `sync.php`.
+* `user_id` VARCHAR(64) [PK] (`users.id`)
+* `prefs_json` MEDIUMTEXT (`{version, preset, events: {<event id>: {inapp, push, email}}, options: {smartEmail, digestTime, digestWeekdaysOnly, emailLowPriorityAssigned, autoFollowCreated, autoFollowCommented}}`, stored merged and validated)
+* `updated_at` DATETIME
+
+### `notification_email_queue`
+Task notification e-mails waiting to be sent, plus 30 days of history (`api/task_notify.php`, processed by `api/cron.php` and opportunistically after `sync.php` requests). Rows due for one user are sent as one mail. Rows are inserted inside the sync transaction; nothing here is network I/O.
+* `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
+* `user_id` VARCHAR(64)
+* `email` VARCHAR(255)
+* `kind` VARCHAR(24) (event id, as `notifications.kind`, or `daily_digest`)
+* `entity_id` VARCHAR(80) (task id, '' for the digest)
+* `notification_id` BIGINT UNSIGNED [NULLable] (the in-app `notifications` row; read before `send_after` = skipped when the user has smart e-mail on)
+* `subject` VARCHAR(255)
+* `body_html` MEDIUMTEXT (inner HTML; the frame and settings footer are added at send time)
+* `send_after` DATETIME (server-local time; now + 10 min with smart e-mail)
+* `status` VARCHAR(12) (`pending`, `sent`, `skipped`, `failed`)
+* `attempts` TINYINT UNSIGNED (max 3)
+* `created_at` DATETIME
+* `sent_at` DATETIME [NULLable]
+* INDEX `idx_neq_status_after` (`status`, `send_after`)
+
+### `notification_event_log`
+Once-only keys for the task notification daily job: `due:<task>:<user>:<date>`, `overdue:<task>:<user>:<deadline>`, `digest:<user>:<date>`. Pruned after 60 days.
+* `dedupe_key` VARCHAR(191) [PK]
+* `created_at` DATETIME
 
 ### `task_followers`
 Explicit follow/mute overrides per task (`following = 1` subscribed, `following = 0` muted; overrides implicit creator/owner/assignee follow).
