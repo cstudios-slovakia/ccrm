@@ -312,3 +312,26 @@ test("duplicateOffer falls back to a 30-day term when the original had none", ()
   const copy = duplicateOffer(original, { id: "io-2", documentNumber: "CP-2", todayIso: "2026-12-03", status: "draft" });
   assert.equal(copy.validUntil, "2027-01-02");
 });
+
+test("a duplicated offer opened as a new draft builds a new, not-yet-issued document with the copy's term", () => {
+  const original = {
+    id: "io-1", documentNumber: "CP-1", mode: "external", externalProvider: "superfaktura",
+    externalId: "sf-77", externalPdfUrl: "https://example.test/sf-77.pdf", leadId: "lead-1", title: "Cenová ponuka",
+    items: [{ id: "ioi-a", name: "Krytina", quantity: 1, unitPrice: 100, discount: 0, vatRate: 23, total: 100 }],
+    uspCards: [], status: "accepted", issuedAt: "2026-08-01", validUntil: "2026-08-15"
+  } as unknown as InvoiceOffer;
+  const copy = duplicateOffer(original, { id: "io-2", documentNumber: "CP-2", todayIso: "2026-12-03", status: "draft" });
+  const draft = draftFromOffer(copy, { defaultTitle: "Cenová ponuka", todayIso: "2026-12-03", fallbackTemplateId: "" });
+  const doc = buildOfferFromDraft(draft, { ...baseOptions, copyOf: copy })!;
+  assert.equal(doc.id, "io-2");
+  assert.equal(doc.documentNumber, "CP-2");
+  assert.equal(doc.status, "draft");
+  assert.equal(doc.externalId, null, "not issued upstream yet, so issuing it from the editor sends it like a new offer");
+  assert.equal(doc.externalPdfUrl, null);
+  assert.equal(doc.validUntil, "2026-12-17", "keeps the copy's 14-day term");
+  // Moving the issue date in the editor moves the term with it.
+  const later = buildOfferFromDraft({ ...draft, issuedAt: "2026-12-10" }, { ...baseOptions, copyOf: copy })!;
+  assert.equal(later.validUntil, "2026-12-24");
+  // Without a copy a new offer gets the default 30 days.
+  assert.equal(buildOfferFromDraft(draft, baseOptions)!.validUntil, "2027-01-02");
+});

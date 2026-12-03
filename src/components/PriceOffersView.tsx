@@ -128,6 +128,8 @@ interface EditorSession {
   templateId?: string;
   /** The saved offer being edited; null for a new one. */
   offerId: string | null;
+  /** A new offer pre-filled from this unsaved copy (Duplicate). */
+  copyOf?: InvoiceOffer;
 }
 
 export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
@@ -476,11 +478,12 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     openEditor({ mode: offer.mode, templateId: offer.customTemplateId || undefined, offerId: offer.id });
 
   // ------------------------------------------------------------------- actions
-  /** Issues a copy of the offer right away, then opens it in the editor for changes. */
-  const handleDuplicateOffer = async (offer: InvoiceOffer) => {
-    if (!canEdit || isExternalLoading) return;
-    // Issuing closes the open editor, so unsaved changes are asked about first.
-    if (!(await confirmDiscard())) return;
+  /**
+   * Opens a copy of the offer in the editor as a new, unsaved offer. Nothing is
+   * saved or sent to SuperFaktúra/iDoklad until the user issues it there, the
+   * same as a brand-new offer.
+   */
+  const handleDuplicateOffer = (offer: InvoiceOffer) => {
     const copy = duplicateOffer(offer, {
       id: "io-" + Math.random().toString(36).slice(2, 11),
       documentNumber: nextDocumentNumber(),
@@ -488,27 +491,20 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
       status: defaultOfferStatus(offerStatuses),
       createdBy: currentUser?.name
     });
-    const saved = await handleSaveOffer(copy, offer.externalProvider ?? enabledProviders[0] ?? "superfaktura", true);
-    if (saved) await handleEditOffer(saved);
+    return openEditor({ mode: offer.mode, templateId: offer.customTemplateId || undefined, offerId: null, copyOf: copy });
   };
 
   /** Saves the document the editor built; for the accounting-service mode it is issued upstream first. */
   /** Returns the saved document, or null when nothing was saved. */
-  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider, asNew = false): Promise<InvoiceOffer | null> => {
+  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider): Promise<InvoiceOffer | null> => {
     if (!canEdit) return null;
-
-    // A copy is issued without the editor open, so its failure has to surface as a toast.
-    const reportError = (message: string) => {
-      setExternalError(message);
-      if (asNew) toast(message, "error");
-    };
 
     // Only issue upstream once. Re-saving an edit of an already-issued
     // document must not create a second copy in the accounting service.
     const alreadyIssuedExternally = Boolean(doc.externalId);
     if (doc.mode === "external" && !alreadyIssuedExternally) {
       if (!enabledProviders.length) {
-        reportError(
+        setExternalError(
           t(
             "No external accounting service is enabled. Configure SuperFaktúra or iDoklad in the offer settings.",
             "Nie je zapnutá žiadna externá účtovná služba. Nastavte SuperFaktúru alebo iDoklad v nastaveniach cenových ponúk.",
@@ -545,7 +541,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           );
         }
         if (!res.ok || !data?.success) {
-          reportError(data?.message || `HTTP ${res.status}`);
+          setExternalError(data?.message || `HTTP ${res.status}`);
           setIsExternalLoading(false);
           return null;
         }
@@ -557,7 +553,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
         doc.status = firstOfferStatusOf("open", offerStatuses) ?? doc.status;
       } catch (err) {
         const isAbort = err instanceof Error && err.name === "AbortError";
-        reportError(
+        setExternalError(
           isAbort
             ? t("The external service did not respond in time.", "Externá služba neodpovedala včas.", "A külső szolgáltatás nem válaszolt időben.")
             : t("External API call failed: ", "Volanie externého API zlyhalo: ", "A külső API hívása sikertelen: ") + (err instanceof Error ? err.message : String(err))
@@ -568,7 +564,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
       setIsExternalLoading(false);
     }
 
-    const isEdit = !asNew && Boolean(editorSession?.offerId);
+    const isEdit = Boolean(editorSession?.offerId);
     setInvoicesOffers(prev =>
       isEdit ? prev.map(o => (o.id === doc.id ? doc : o)) : [doc, ...prev]
     );
@@ -720,6 +716,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           mode={editorSession.mode}
           initialTemplateId={editorSession.templateId}
           existing={editingOffer}
+          copyOf={editorSession.copyOf ?? null}
           leads={leads}
           setLeads={setLeads}
           warehouseItems={warehouseItems}
