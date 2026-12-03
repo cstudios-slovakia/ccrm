@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
@@ -169,6 +169,13 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const streamEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  // The composer starts at 4 rows and grows with its text; CSS caps it at 12 lines, then it scrolls.
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draftBody]);
   const onTaskMetaChangeRef = useRef(onTaskMetaChange);
   onTaskMetaChangeRef.current = onTaskMetaChange;
   const lastMetaSigRef = useRef<string>(
@@ -913,10 +920,10 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
                 {isEditing ? (
                   <div className="space-y-1.5">
                     <textarea
-                      rows={2}
+                      rows={4}
                       value={editingBody}
                       onChange={(e) => setEditingBody(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-md border border-entity-border text-caption focus:outline-none focus:ring-2 focus:ring-entity-ring"
+                      className="w-full max-h-[12lh] resize-y px-2.5 py-1.5 rounded-md border border-entity-border text-caption focus:outline-none focus:ring-2 focus:ring-entity-ring"
                     />
                     <div className="flex justify-end gap-1.5">
                       <button
@@ -1070,7 +1077,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
           <textarea
             ref={composerRef}
             data-testid="task-activity-composer-input"
-            rows={2}
+            rows={4}
             maxLength={4000}
             value={draftBody}
             onChange={(e) => handleDraftChange(e.target.value)}
@@ -1101,7 +1108,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
               "Napíšte správu, @označte kolegu alebo vložte obrázok...",
               "Írjon üzenetet, @említsen kollégát vagy illesszen be képet..."
             )}
-            className="w-full resize-none bg-transparent text-caption text-gray-900 placeholder:text-gray-400 focus:outline-none font-normal"
+            className="w-full resize-none max-h-[12lh] overflow-y-auto bg-transparent text-caption text-gray-900 placeholder:text-gray-400 focus:outline-none font-normal"
           />
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
