@@ -476,7 +476,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     openEditor({ mode: offer.mode, templateId: offer.customTemplateId || undefined, offerId: offer.id });
 
   // ------------------------------------------------------------------- actions
-  /** Issues a copy of the offer right away, with no review step in between. */
+  /** Issues a copy of the offer right away, then opens it in the editor for changes. */
   const handleDuplicateOffer = async (offer: InvoiceOffer) => {
     if (!canEdit || isExternalLoading) return;
     // Issuing closes the open editor, so unsaved changes are asked about first.
@@ -488,12 +488,14 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
       status: defaultOfferStatus(offerStatuses),
       createdBy: currentUser?.name
     });
-    await handleSaveOffer(copy, offer.externalProvider ?? enabledProviders[0] ?? "superfaktura", true);
+    const saved = await handleSaveOffer(copy, offer.externalProvider ?? enabledProviders[0] ?? "superfaktura", true);
+    if (saved) await handleEditOffer(saved);
   };
 
   /** Saves the document the editor built; for the accounting-service mode it is issued upstream first. */
-  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider, asNew = false) => {
-    if (!canEdit) return;
+  /** Returns the saved document, or null when nothing was saved. */
+  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider, asNew = false): Promise<InvoiceOffer | null> => {
+    if (!canEdit) return null;
 
     // A copy is issued without the editor open, so its failure has to surface as a toast.
     const reportError = (message: string) => {
@@ -513,7 +515,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
             "Nincs engedélyezve külső számlázó. Állítsa be a SuperFaktúrát vagy az iDokladot az árajánlat-beállításokban."
           )
         );
-        return;
+        return null;
       }
       const provider = enabledProviders.includes(externalProvider) ? externalProvider : enabledProviders[0];
       setIsExternalLoading(true);
@@ -545,7 +547,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
         if (!res.ok || !data?.success) {
           reportError(data?.message || `HTTP ${res.status}`);
           setIsExternalLoading(false);
-          return;
+          return null;
         }
         doc.externalProvider = provider;
         doc.externalId = data.externalId ?? null;
@@ -561,7 +563,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
             : t("External API call failed: ", "Volanie externého API zlyhalo: ", "A külső API hívása sikertelen: ") + (err instanceof Error ? err.message : String(err))
         );
         setIsExternalLoading(false);
-        return;
+        return null;
       }
       setIsExternalLoading(false);
     }
@@ -607,6 +609,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     );
     setEditorSession(null);
     setEditorDirty(false);
+    return doc;
   };
 
   const handleChangeStatus = (offerId: string, status: string) => {
@@ -736,7 +739,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           nextDocumentNumber={nextDocumentNumber}
           saving={isExternalLoading}
           saveError={externalError}
-          onIssue={handleSaveOffer}
+          onIssue={async (doc, provider) => { await handleSaveOffer(doc, provider); }}
           onCancel={closeEditor}
           onDirtyChange={setEditorDirty}
         />

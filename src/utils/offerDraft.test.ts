@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { InvoiceOffer, Lead } from "../types";
 import {
-  addDays, blankUspCards, buildOfferFromDraft, customLine, daysBetween, draftFromOffer, draftSignature,
+  addDays, blankUspCards, buildOfferFromDraft, customLine, daysBetween, draftFromOffer, draftSignature, duplicateOffer,
   isBlankText, lineTotal, newOfferDraft, offerForEditing, offerTotals, patchLine, previewOfferFromDraft,
   warehouseLine
 } from "./offerDraft.ts";
@@ -239,4 +239,76 @@ test("an offer being edited keeps its own status, even one the list no longer kn
   const saved = { ...buildOfferFromDraft(seed(), baseOptions)!, status: "imported_state" } as InvoiceOffer;
   const draft = draftFromOffer(saved, { defaultTitle: "Cenová ponuka", todayIso: "2026-08-01", fallbackTemplateId: "tpl-1" });
   assert.equal(buildOfferFromDraft(draft, { ...baseOptions, existing: saved })!.status, "imported_state");
+});
+
+test("duplicateOffer keeps the content but gets its own id, number, lines, dates and no sent traces", () => {
+  const original = {
+    id: "io-1",
+    documentNumber: "CP-2026-001",
+    type: "offer",
+    mode: "external",
+    externalProvider: "superfaktura",
+    externalId: "sf-77",
+    externalPdfUrl: "https://example.test/sf-77.pdf",
+    leadId: "lead-1",
+    clientId: "client-1",
+    clientName: "Novák Stavby",
+    title: "Cenová ponuka",
+    subject: "Strecha",
+    closingNote: "Ďakujeme",
+    uspCards: [{ title: "Záruka", subtitle: "10 rokov" }],
+    items: [{ id: "ioi-a", name: "Krytina", quantity: 3, unitPrice: 100, discount: 10, vatRate: 23, total: 270 }],
+    subtotal: 270,
+    vatAmount: 62.1,
+    totalPrice: 332.1,
+    currency: "EUR",
+    categoryId: "cat-1",
+    status: "accepted",
+    statusChangedAt: "2026-08-20",
+    issuedAt: "2026-08-01",
+    validUntil: "2026-08-15",
+    fileName: "CP-2026-001.pdf",
+    filePath: "/uploads/CP-2026-001.pdf",
+    createdAt: "2026-08-01 10:00:00",
+    updatedAt: "2026-08-20 10:00:00",
+    createdBy: "Anna"
+  } as unknown as InvoiceOffer;
+
+  const copy = duplicateOffer(original, {
+    id: "io-2", documentNumber: "CP-2026-002", todayIso: "2026-12-03", status: "draft", createdBy: "Peter"
+  });
+
+  assert.equal(copy.id, "io-2");
+  assert.equal(copy.documentNumber, "CP-2026-002");
+  assert.equal(copy.status, "draft");
+  assert.equal(copy.statusChangedAt, undefined);
+  assert.equal(copy.issuedAt, "2026-12-03");
+  assert.equal(copy.validUntil, "2026-12-17", "valid-until keeps the original's 14-day term");
+  assert.equal(copy.externalId, null);
+  assert.equal(copy.externalPdfUrl, null);
+  assert.equal(copy.fileName, null);
+  assert.equal(copy.filePath, null);
+  assert.equal(copy.createdAt, undefined);
+  assert.equal(copy.updatedAt, undefined);
+  assert.equal(copy.createdBy, "Peter");
+  // Same client, content and category.
+  assert.equal(copy.leadId, "lead-1");
+  assert.equal(copy.clientId, "client-1");
+  assert.equal(copy.title, "Cenová ponuka", "offers keep their title, no copy suffix");
+  assert.equal(copy.closingNote, "Ďakujeme");
+  assert.equal(copy.categoryId, "cat-1");
+  assert.equal(copy.totalPrice, 332.1);
+  // Lines are copied with new ids, and nothing is shared with the original.
+  assert.equal(copy.items.length, 1);
+  assert.notEqual(copy.items[0].id, "ioi-a");
+  assert.deepEqual({ ...copy.items[0], id: "x" }, { ...original.items[0], id: "x" });
+  assert.notEqual(copy.items[0], original.items[0]);
+  assert.notEqual(copy.uspCards[0], original.uspCards[0]);
+  assert.equal(original.items[0].id, "ioi-a", "the original is untouched");
+});
+
+test("duplicateOffer falls back to a 30-day term when the original had none", () => {
+  const original = { id: "io-1", documentNumber: "CP-1", items: [], uspCards: [], issuedAt: "2026-08-01", validUntil: null } as unknown as InvoiceOffer;
+  const copy = duplicateOffer(original, { id: "io-2", documentNumber: "CP-2", todayIso: "2026-12-03", status: "draft" });
+  assert.equal(copy.validUntil, "2027-01-02");
 });

@@ -312,7 +312,8 @@ function finalizeOffer(draft: InvoiceOffer, o: AssembleOptions, sampleClientName
 /**
  * A saved offer copied into a new, ready-to-issue one: same content, own id
  * and number, issued today with its terms moved by as many days, and nothing
- * that ties it to what the original issued upstream.
+ * that ties it to what the original issued or sent (upstream ids, the sent
+ * PDF file, status and record timestamps).
  */
 export function duplicateOffer(
   offer: InvoiceOffer,
@@ -327,6 +328,10 @@ export function duplicateOffer(
     uspCards: (offer.uspCards || []).map(c => ({ ...c })),
     status: o.status,
     statusChangedAt: undefined,
+    fileName: null,
+    filePath: null,
+    createdAt: undefined,
+    updatedAt: undefined,
     issuedAt: o.todayIso,
     validUntil: shiftWithIssue(o.todayIso, offer.validUntil, offer.issuedAt) || addDays(o.todayIso, 30),
     externalId: null,
