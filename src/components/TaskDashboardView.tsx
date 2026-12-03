@@ -68,6 +68,7 @@ import { taskPriorityLabel, taskStateLabel } from "../utils/taskLabels";
 import { archiveTasksWithUndo, deleteTasksWithUndo } from "../utils/taskActions";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { isDoneTaskState, isTaskOverdue as isTaskOverdueShared } from "../utils/projectTasks";
+import { OVERDUE_DAY_CARD_CLASS, OVERDUE_DAY_TIME_CLASS, OVERDUE_PILL_CLASS } from "./tasks/overdueCalendarStyle";
 import { nowLocalStamp } from "../utils/localTime";
 import {
     TASK_GROUP_BY_STORAGE_KEY,
@@ -306,6 +307,8 @@ type CalendarPanelConfig = {
     emptyDayLabel: string;
     // Omitted where creating a task from a day makes no sense (the Archive).
     onAddTask?: (dateStr: string) => void;
+    // Flag unfinished tasks past their deadline (My Calendar, Global Tasks).
+    markOverdue?: boolean;
 };
 
 // Colour scheme of one time bucket in the left-hand task panel. My Calendar and
@@ -2250,6 +2253,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
     // --- RENDERING HELPERS ---
 
+    const overdueLabel = t("Overdue", "Po termíne", "Lejárt");
+
     const renderMonthGrid = (cfg: CalendarPanelConfig) => {
         const monthDays = getMonthDays(
             cfg.anchor.getFullYear(),
@@ -2323,11 +2328,17 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
                                 <div className="flex-1 space-y-1 overflow-hidden">
                                     {/* Render Tasks */}
-                                    {displayTasks.map((t) => (
+                                    {displayTasks.map((t) => {
+                                        const late = cfg.markOverdue && isTaskOverdue(t);
+                                        return (
                                         <div
                                             key={t.id}
+                                            title={late ? `${overdueLabel}: ${t.title}` : undefined}
+                                            data-overdue={late ? "" : undefined}
                                             className={`truncate text-micro font-semibold px-1 py-0.5 rounded border ${
-                                                t.priority === "high"
+                                                late
+                                                    ? OVERDUE_PILL_CLASS
+                                                    : t.priority === "high"
                                                     ? "bg-rose-50 text-rose-700 border-rose-200"
                                                     : t.priority === "medium"
                                                       ? "bg-amber-50 text-amber-700 border-amber-200"
@@ -2335,14 +2346,15 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                             }`}
                                         >
                                             {t.isLocking && (
-                                                <Lock className="inline h-2 w-2 mr-0.5 -mt-0.5 text-rose-500" />
+                                                <Lock className={`inline h-2 w-2 mr-0.5 -mt-0.5 ${late ? "text-white" : "text-rose-500"}`} />
                                             )}
                                             {t.recurringSourceId && (
-                                                <Repeat className="inline h-2 w-2 mr-0.5 -mt-0.5 text-entity-text" />
+                                                <Repeat className={`inline h-2 w-2 mr-0.5 -mt-0.5 ${late ? "text-white" : "text-entity-text"}`} />
                                             )}
                                             {t.title}
                                         </div>
-                                    ))}
+                                        );
+                                    })}
 
                                     {/* Planned Recurring Ghost Pills */}
                                     {showPlannedRecurring && plannedOccurrencesByDate.get(dateStr)?.map(({ template: tpl, occ }) => (
@@ -2438,11 +2450,17 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                         —
                                     </span>
                                 ) : (
-                                    dayTasks.map((tk) => (
+                                    dayTasks.map((tk) => {
+                                        const late = cfg.markOverdue && isTaskOverdue(tk);
+                                        return (
                                         <div
                                             key={tk.id}
+                                            title={late ? `${overdueLabel}: ${tk.title}` : undefined}
+                                            data-overdue={late ? "" : undefined}
                                             className={`text-micro font-semibold px-1.5 py-1 rounded-md border ${
-                                                tk.priority === "high"
+                                                late
+                                                    ? OVERDUE_PILL_CLASS
+                                                    : tk.priority === "high"
                                                     ? "bg-rose-50 text-rose-700 border-rose-200"
                                                     : tk.priority === "medium"
                                                       ? "bg-amber-50 text-amber-700 border-amber-200"
@@ -2456,15 +2474,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                             </span>
                                             <span className="block truncate">
                                                 {tk.isLocking && (
-                                                    <Lock className="inline h-2 w-2 mr-0.5 -mt-0.5 text-rose-500" />
+                                                    <Lock className={`inline h-2 w-2 mr-0.5 -mt-0.5 ${late ? "text-white" : "text-rose-500"}`} />
                                                 )}
                                                 {tk.recurringSourceId && (
-                                                    <Repeat className="inline h-2 w-2 mr-0.5 -mt-0.5 text-entity-text" />
+                                                    <Repeat className={`inline h-2 w-2 mr-0.5 -mt-0.5 ${late ? "text-white" : "text-entity-text"}`} />
                                                 )}
                                                 {tk.title}
                                             </span>
                                         </div>
-                                    ))
+                                        );
+                                    })
                                 )}
 
                                 {/* Planned recurring ghosts for week */}
@@ -2553,18 +2572,24 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             </span>
                         </div>
                     ) : (
-                        dayTasks.map((tk) => (
-                            <div key={tk.id} className="flex items-start gap-3">
-                                <span className="shrink-0 mt-4 w-13 text-right text-micro font-bold tabular-nums text-entity-text">
+                        dayTasks.map((tk) => {
+                            const late = cfg.markOverdue && isTaskOverdue(tk);
+                            return (
+                            <div key={tk.id} className="flex items-start gap-3" data-overdue={late ? "" : undefined}>
+                                <span
+                                    title={late ? overdueLabel : undefined}
+                                    className={`shrink-0 mt-4 w-13 text-right text-micro font-bold tabular-nums ${late ? OVERDUE_DAY_TIME_CLASS : "text-entity-text"}`}
+                                >
                                     {formatTimeDisplay(
                                         tk.deadlineTime || "23:59",
                                     )}
                                 </span>
-                                <div className="flex-1 min-w-0">
+                                <div className={`flex-1 min-w-0 ${late ? OVERDUE_DAY_CARD_CLASS : ""}`}>
                                     {cfg.renderDayItem(tk)}
                                 </div>
                             </div>
-                        ))
+                            );
+                        })
                     )}
                 </div>
             </div>
@@ -4233,6 +4258,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                     onSelectDay: setGlobalSelectedDay,
                                     tasksForDate: globalTasksForDate,
                                     renderDayItem: renderTaskCard,
+                                    markOverdue: true,
                                     emptyDayLabel: t(
                                         "No tasks scheduled.",
                                         "Žiadne úlohy.",
@@ -6023,6 +6049,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 onSelectDay: setSelectedDay,
                                 tasksForDate: myTasksForDate,
                                 renderDayItem: renderTaskCard,
+                                markOverdue: true,
                                 emptyDayLabel: t(
                                     "No tasks scheduled.",
                                     "Žiadne úlohy.",
