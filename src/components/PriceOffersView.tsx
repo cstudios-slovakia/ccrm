@@ -953,7 +953,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                     className="group hover:bg-entity-subtle/40 transition-colors cursor-pointer"
                   >
                     {columns.map(col => renderCell(offer, col.key))}
-                    <td className="p-4 align-top text-right sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-entity-subtle/40">
+                    <td className="p-4 align-top text-right sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-[linear-gradient(color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent),color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent))]">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           onClick={() => setPreviewOffer(offer)}

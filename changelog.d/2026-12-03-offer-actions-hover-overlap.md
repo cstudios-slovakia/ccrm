@@ -1,0 +1,1 @@
+- **Price offers: the Status pill no longer shows through the action buttons** on row hover: the pinned Actions column turned see-through when the row was highlighted, so on a narrow screen the Status pill scrolled underneath it overlapped the icons. The column now stays opaque and only takes the highlight tint (`PriceOffersView.tsx`).
