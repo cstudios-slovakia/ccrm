@@ -130,4 +130,34 @@ export async function protocolChecks({ endpoint, tokens, check, section }) {
   check('a modern notification is accepted with no body (202)', note.status === 202 && note.text === '', show(note));
   const badKey = await modern('nope', 'server/discover');
   check('a modern request with a bad key is still 401', badKey.status === 401, show(badKey));
+
+  // --------------------------------------------------------------------------- tool labels
+  // public/api/mcp_tool_labels.php: a title and read/write hints on every tool, in both eras.
+  section('protocol: tool labels (title, read-only and destructive hints)');
+  const tools = l.tools || [];
+  const legacyTools = legacyList.body?.result?.tools || [];
+  const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+  const hint = (name) => byName[name]?.annotations || {};
+  check('both eras list identical tool definitions, labels included', tools.length > 0 && JSON.stringify(tools) === JSON.stringify(legacyTools), `${tools.length} vs ${legacyTools.length}`);
+  const unlabelled = tools.filter((t) => typeof t.title !== 'string' || t.title === '' || /_/.test(t.title) || t.annotations?.title !== t.title || typeof t.annotations?.readOnlyHint !== 'boolean').map((t) => t.name);
+  check('every tool has a readable title and a readOnlyHint', unlabelled.length === 0, unlabelled.join(', '));
+  check('titles read as names', byName.list_leads?.title === 'List leads' && byName.validate_eu_vat?.title === 'Validate EU VAT' && byName.whatsapp_send_message?.title === 'WhatsApp send message' && byName.get_ai_usage_summary?.title === 'Get AI usage summary', JSON.stringify(['list_leads', 'validate_eu_vat', 'whatsapp_send_message', 'get_ai_usage_summary'].map((n) => byName[n]?.title)));
+
+  // The two sides of "read-only" are checked separately, so a wrong label cannot hide behind the
+  // rule that produced it: by name here, by the permission table through a view-only key below.
+  const READS = /^(list|get|search|lookup|validate|preview|calculate)_|^whatsapp_(list|read)_/;
+  const readsNotMarked = tools.filter((t) => READS.test(t.name) && t.annotations?.readOnlyHint !== true).map((t) => t.name);
+  const writesMarkedRead = tools.filter((t) => !READS.test(t.name) && t.annotations?.readOnlyHint !== false).map((t) => t.name);
+  check('every reading tool is marked read-only', readsNotMarked.length === 0, readsNotMarked.join(', '));
+  check('no writing tool is marked read-only', writesMarkedRead.length === 0, writesMarkedRead.join(', '));
+  const viewerTools = (await legacy(tokens.viewer, 'tools/list', {})).body?.result?.tools || [];
+  const viewerWrites = viewerTools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
+  check('everything a view-only key may call is marked read-only', viewerTools.length > 20 && viewerWrites.length === 0, `${viewerTools.length} tools; ${viewerWrites.join(', ')}`);
+
+  const badDestructive = tools.filter((t) => (t.annotations?.readOnlyHint ? 'destructiveHint' in t.annotations : typeof t.annotations?.destructiveHint !== 'boolean')).map((t) => t.name);
+  check('destructiveHint is set on writing tools only', badDestructive.length === 0, badDestructive.join(', '));
+  check('adding tools are not destructive, changing tools are', hint('create_task').destructiveHint === false && hint('log_communication').destructiveHint === false && hint('record_expense').destructiveHint === false
+    && hint('update_task').destructiveHint === true && hint('adjust_stock').destructiveHint === true && hint('set_financial_mode').destructiveHint === true && hint('whatsapp_send_message').destructiveHint === true,
+    JSON.stringify(['create_task', 'log_communication', 'record_expense', 'update_task', 'adjust_stock', 'set_financial_mode', 'whatsapp_send_message'].map((n) => hint(n).destructiveHint)));
+  check('labels leave the definition itself alone', byName.list_leads?.name === 'list_leads' && typeof byName.list_leads?.description === 'string' && byName.list_leads?.inputSchema?.type === 'object', JSON.stringify(Object.keys(byName.list_leads || {})));
 }

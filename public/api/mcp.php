@@ -33,6 +33,7 @@ if (file_exists($configFile)) {
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/mcp_protocol.php';
+require_once __DIR__ . '/mcp_tool_labels.php';
 require_once __DIR__ . '/mcp_ext.php';
 require_once __DIR__ . '/mcp_ext_ops.php';
 require_once __DIR__ . '/mcp_ext_writes.php';
@@ -416,10 +417,13 @@ $reply = mcp_proto_handle($rpc, [
     // no title of its own).
     'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
         . '. Use these tools to read and update its data within the signed-in user\'s permissions.',
-    'tools' => fn(): array => array_values(array_filter(
-        mcp_get_tool_definitions(),
-        fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
-    )),
+    'tools' => fn(): array => array_map(
+        fn($t) => mcp_tool_with_labels($t, mcp_tool_permissions()[$t['name']] ?? []),
+        array_values(array_filter(
+            mcp_get_tool_definitions(),
+            fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
+        ))
+    ),
     'known' => fn(string $tool): bool => array_key_exists($tool, mcp_tool_permissions()),
     'allowed' => fn(string $tool): bool => mcp_tool_allowed($tool),
     'refusal' => fn(string $tool): string => 'Forbidden: this key may not call ' . $tool

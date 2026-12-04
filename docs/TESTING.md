@@ -378,7 +378,12 @@ Four groups of checks:
    200, 204 for `notifications/initialized`, no new fields). The stateless
    2026-07-28 revision: `server/discover`, `resultType`, cache hints, the
    mirrored `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers, and the
-   `-32020` / `-32022` errors with HTTP 400 and `-32601` with 404.
+   `-32020` / `-32022` errors with HTTP 400 and `-32601` with 404. It also
+   checks the tool labels (`mcp_tool_labels.php`): every tool has a `title`
+   and a `readOnlyHint`, no writing tool is marked read-only (checked by name
+   and through a view-only key), and writing tools carry a `destructiveHint`.
+   A new tool whose name starts with a verb the label file does not know is
+   labelled as writing; if it only reads, add the verb to `MCP_READ_VERBS`.
 
 `npm run test:mcp -- --only=protocol` runs one group (`protocol`,
 `authorization`, `parity`, `write`, …; an unknown name prints the list).
