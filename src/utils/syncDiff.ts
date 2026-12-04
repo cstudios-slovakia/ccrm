@@ -125,9 +125,11 @@ const KNOWN_SKIP_COLLECTIONS = new Set([
   "leads", "tasks", "users", "roles", "meetingNotes", "customDashboards",
   "projectTypes", "projects", "warehouses", "suppliers", "warehouseItems",
   "warehouseStock", "warehouseBatches", "warehouseMovements", "financialCategories",
-  "financialRecords", "invoicesOffers", "aiCustomTemplates", "clientCategories", "offerCategories",
+  "financialRecords", "invoicesOffers", "aiCustomTemplates", "clientCategories", "clientContacts", "offerCategories",
   "employees", "employeeSalaries", "employeeVacations", "orders", "tickets",
   "supportContracts", "settings", "unifiedEntries", "unifiedEntriesData",
+  // The finance blobs: sync.php refuses them by bare name, like a collection.
+  "financialTrend", "financialMode", "financialSimplifiedTable",
 ]);
 
 /**

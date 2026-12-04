@@ -49,6 +49,23 @@ test("an untouched custom-entry map is not unsaved work", () => {
   assert.equal(skipIsLostWork("unifiedEntriesData:delete", { deleted: {} }), false);
 });
 
+test("an untouched client-contact list is not unsaved work", () => {
+  // Every push carries clientContacts (usually []), and sync.php names it for any
+  // role without edit (or delete) on Clients. Read as an unknown tag, it warned an
+  // employee on every push, starting right after login.
+  assert.equal(skipIsLostWork("clientContacts", { clientContacts: [] }), false);
+  assert.equal(skipIsLostWork("clientContacts:delete", { clientContacts: [] }), false);
+  assert.equal(skipIsLostWork("clientContacts", { clientContacts: [{ id: "c1" }] }), true);
+  assert.equal(skipIsLostWork("clientContacts:delete", { deleted: { clientContacts: ["c1"] } }), true);
+  assert.equal(skipHoldsBaseline(new Set(["clientContacts:delete"]), "clientContacts"), true);
+});
+
+test("a refused finance blob counts only when the push sent it", () => {
+  assert.equal(skipIsLostWork("financialTrend", {}), false);
+  assert.equal(skipIsLostWork("financialTrend", { financialTrend: { currentBankBalance: 5 } }), true);
+  assert.equal(skipIsLostWork("financialMode", { financialMode: "simplified" }), true);
+});
+
 test("a refused registry counts only when the push changed it", () => {
   // Every push carries the registry whole, so App.tsx drops it from the payload it
   // checks when it still matches what the server sent. Without that, a user with no
