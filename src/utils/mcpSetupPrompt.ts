@@ -70,7 +70,7 @@ Whoever has the key can act in ${PRODUCT_NAME} as ${userName}, with their permis
 ## What to do
 First work out which app you are running in and what you are able to do there.
 
-A) You can run commands or edit files on this computer (for example Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, VS Code with Copilot, Cline, Zed):
+A) You can run commands or edit files on this computer (for example Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, Antigravity, VS Code with Copilot, Cline, Zed):
 1. Tell me in one sentence which file you will change or which command you will run, then do it, the way your app documents adding a remote HTTP MCP server for the current user. Known recipes; if you know your app's current format better, use yours:
    - Claude Code: claude mcp add --transport http --scope user ${name} ${url} --header "${h}: ${k}"
    - Codex CLI, in ~/.codex/config.toml:
@@ -80,6 +80,7 @@ A) You can run commands or edit files on this computer (for example Claude Code,
    - Gemini CLI, in ~/.gemini/settings.json under "mcpServers": ${json(`"httpUrl": "${url}"`)}
    - Cursor, in ~/.cursor/mcp.json under "mcpServers": ${json(`"url": "${url}"`)}
    - Windsurf, in ~/.codeium/windsurf/mcp_config.json under "mcpServers": ${json(`"serverUrl": "${url}"`)}
+   - Antigravity, in ~/.gemini/config/mcp_config.json under "mcpServers" (it reads "serverUrl", not "url"): ${json(`"serverUrl": "${url}"`)}
    - VS Code, in the user-level mcp.json (command "MCP: Open User Configuration") under "servers": ${json(`"type": "http", "url": "${url}"`)}
    When the file already exists, merge: keep every other server and setting, and keep the file valid.
 2. Check that the server answers: send one HTTP POST to the Server URL with the headers "Content-Type: application/json" and "${h}: <the key>", body {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}. On Windows PowerShell use curl.exe or Invoke-RestMethod, not the curl alias. A JSON reply containing "serverInfo" means it works. HTTP 401 means the key is wrong or was revoked. For anything else, tell me the status code and the error, without the key.

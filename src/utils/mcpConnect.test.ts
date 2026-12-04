@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  EDITOR_APPS,
+  EDITOR_CONFIG_FILES,
   MCP_KEY_PLACEHOLDER,
   buildAgentPrompt,
   buildCliCommand,
@@ -66,6 +68,21 @@ test("with a key the real key is used and the placeholder is gone", () => {
   assert.ok(buildEditorConfig(ORIGIN, KEY).includes(KEY));
   assert.ok(buildCliCommand(ORIGIN, KEY).includes(KEY));
   assert.ok(buildStdioConfig(ORIGIN, KEY).includes(KEY));
+});
+
+test("each editor gets the URL field its own config format reads", () => {
+  const url = "https://crm.example.com/api/mcp.php";
+  const headers = { "X-API-Key": KEY };
+  assert.deepEqual(JSON.parse(buildEditorConfig(ORIGIN, KEY, "cursor")), { mcpServers: { ccrm: { url, headers } } });
+  assert.deepEqual(JSON.parse(buildEditorConfig(ORIGIN, KEY, "vscode")), { servers: { ccrm: { type: "http", url, headers } } });
+  // Windsurf and Antigravity read serverUrl; Antigravity refuses a plain url.
+  for (const app of ["windsurf", "antigravity"] as const) {
+    assert.deepEqual(JSON.parse(buildEditorConfig(ORIGIN, KEY, app)), { mcpServers: { ccrm: { serverUrl: url, headers } } });
+  }
+  for (const app of EDITOR_APPS) {
+    assert.ok(EDITOR_CONFIG_FILES[app]);
+    assert.ok(!buildEditorConfig(ORIGIN, KEY, app).includes("Bearer"));
+  }
 });
 
 test("both JSON snippets parse, and the editor one carries no transport field", () => {

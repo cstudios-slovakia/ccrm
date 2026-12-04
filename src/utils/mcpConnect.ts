@@ -32,24 +32,35 @@ export const mcpBearerHeader = (key?: string | null) => ({
   value: `Bearer ${keyOrPlaceholder(key)}`,
 });
 
+/** Editors with a JSON MCP config file. Each one names the URL field differently. */
+export const EDITOR_APPS = ["cursor", "vscode", "windsurf", "antigravity"] as const;
+export type EditorApp = (typeof EDITOR_APPS)[number];
+
+/** Where each app keeps its user-level file. VS Code's is opened with "MCP: Open User Configuration". */
+export const EDITOR_CONFIG_FILES: Record<EditorApp, string> = {
+  cursor: "~/.cursor/mcp.json",
+  vscode: "mcp.json",
+  windsurf: "~/.codeium/windsurf/mcp_config.json",
+  antigravity: "~/.gemini/config/mcp_config.json",
+};
+
 /**
- * `mcpServers` block for editors that take a remote URL (Cursor, VS Code, Windsurf,
- * Antigravity, Claude Desktop via its config file). No `transport` field: the gateway
- * answers JSON-RPC over POST, which is what current remote-URL clients use.
+ * The config entry for one editor, as its own docs spell it: Cursor takes `url` under
+ * `mcpServers`; VS Code `type: "http"` + `url` under `servers`; Windsurf and Antigravity
+ * `serverUrl` (Antigravity rejects `url`). No transport field otherwise: the gateway answers
+ * JSON-RPC over POST, which is what remote-URL clients use.
  */
-export const buildEditorConfig = (origin: string, key?: string | null): string =>
-  JSON.stringify(
-    {
-      mcpServers: {
-        ccrm: {
-          url: mcpServerUrl(origin),
-          headers: { [MCP_KEY_HEADER]: keyOrPlaceholder(key) },
-        },
-      },
-    },
-    null,
-    2,
-  );
+export const buildEditorConfig = (origin: string, key?: string | null, app: EditorApp = "cursor"): string => {
+  const url = mcpServerUrl(origin);
+  const headers = { [MCP_KEY_HEADER]: keyOrPlaceholder(key) };
+  const config =
+    app === "vscode"
+      ? { servers: { ccrm: { type: "http", url, headers } } }
+      : app === "windsurf" || app === "antigravity"
+        ? { mcpServers: { ccrm: { serverUrl: url, headers } } }
+        : { mcpServers: { ccrm: { url, headers } } };
+  return JSON.stringify(config, null, 2);
+};
 
 /** Claude Code: `claude mcp add --transport http <name> <url> --header "<Name>: <value>"`. */
 export const buildCliCommand = (origin: string, key?: string | null): string =>

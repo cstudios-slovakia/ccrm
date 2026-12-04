@@ -168,8 +168,18 @@ test.describe('AI Assistant (MCP) settings', () => {
 
     // 2. Code editors & config files
     await tabs(page).nth(1).click();
-    const editor = JSON.parse(await copyField(page, 'mcp-field-editor'));
-    expect(editor).toEqual({ mcpServers: { ccrm: { url, headers: { 'X-API-Key': FULL_KEY } } } });
+    // One snippet per editor: each reads the URL from its own field.
+    const headers = { 'X-API-Key': FULL_KEY };
+    const editorApps = page.getByTestId('mcp-editor-apps');
+    expect(JSON.parse(await copyField(page, 'mcp-field-editor'))).toEqual({ mcpServers: { ccrm: { url, headers } } });
+    await editorApps.getByRole('button', { name: 'VS Code' }).click();
+    expect(JSON.parse(await copyField(page, 'mcp-field-editor'))).toEqual({ servers: { ccrm: { type: 'http', url, headers } } });
+    await editorApps.getByRole('button', { name: 'Windsurf' }).click();
+    expect(JSON.parse(await copyField(page, 'mcp-field-editor'))).toEqual({ mcpServers: { ccrm: { serverUrl: url, headers } } });
+    await editorApps.getByRole('button', { name: 'Antigravity' }).click();
+    await expect(editorApps.getByRole('button', { name: 'Antigravity' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('~/.gemini/config/mcp_config.json')).toBeVisible();
+    expect(JSON.parse(await copyField(page, 'mcp-field-editor'))).toEqual({ mcpServers: { ccrm: { serverUrl: url, headers } } });
 
     // 3. Command line
     await tabs(page).nth(2).click();

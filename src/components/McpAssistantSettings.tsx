@@ -5,7 +5,8 @@ import type { Language } from "../utils/translations";
 import { asLang } from "../utils/undoMessages";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { useConfirmDialog } from "./ui/ConfirmDialog";
-import { MCP_KEY_PLACEHOLDER, buildAgentPrompt, buildCliCommand, buildEditorConfig, buildStdioConfig } from "../utils/mcpConnect";
+import { MCP_KEY_PLACEHOLDER, buildAgentPrompt, buildCliCommand, buildStdioConfig } from "../utils/mcpConnect";
+import { McpEditorConfigPanel } from "./mcp/McpEditorConfigPanel";
 import { PRODUCT_NAME } from "../utils/brand";
 import { CopyField, Disclosure, showToast, type T } from "./mcp/mcpUi";
 import { McpWebConnectPanel } from "./mcp/McpWebConnectPanel";
@@ -490,25 +491,12 @@ export const McpAssistantSettings: React.FC<McpAssistantSettingsProps> = ({ curr
             <>
               <p className="text-ui text-gray-600 font-medium">
                 {t(
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (through its config file) and similar apps.",
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (cez konfiguračný súbor) a podobné aplikácie.",
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (a konfigurációs fájlján keresztül) és hasonló alkalmazások."
+                  "For code editors that keep their MCP servers in a file. Each one names the fields a little differently, so pick yours.",
+                  "Pre editory kódu, ktoré majú MCP servery v súbore. Každý pomenúva polia trochu inak, preto vyberte svoj.",
+                  "Olyan kódszerkesztőkhöz, amelyek fájlban tárolják az MCP szervereket. Mindegyik kicsit másképp nevezi a mezőket, ezért válassza ki a sajátját."
                 )}
               </p>
-              <p className="text-caption text-gray-500 font-medium">
-                {t(
-                  "Add this to your app's MCP configuration file (often called mcp.json or mcp_config.json). If the file already has an mcpServers block, add only the ccrm entry.",
-                  "Pridajte to do konfiguračného súboru MCP vašej aplikácie (často sa volá mcp.json alebo mcp_config.json). Ak súbor už obsahuje blok mcpServers, pridajte iba položku ccrm.",
-                  "Adja hozzá az alkalmazás MCP konfigurációs fájljához (gyakran mcp.json vagy mcp_config.json a neve). Ha a fájlban már van mcpServers blokk, csak a ccrm bejegyzést adja hozzá."
-                )}
-              </p>
-              <CopyField
-                testId="mcp-field-editor"
-                t={t}
-                label={t("MCP configuration (JSON)", "Konfigurácia MCP (JSON)", "MCP konfiguráció (JSON)")}
-                value={buildEditorConfig(origin, newKey)}
-                placeholderWarning={replaceWarning}
-              />
+              <McpEditorConfigPanel t={t} origin={origin} newKey={newKey} replaceWarning={replaceWarning} />
             </>
           )}
 
