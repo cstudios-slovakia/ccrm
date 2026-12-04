@@ -3,7 +3,9 @@
  * CCRM Model Context Protocol (MCP) Server Gateway.
  *
  * Implements JSON-RPC 2.0 protocol for MCP clients (Antigravity, Claude Desktop, Cursor).
- * Supports both HTTP POST JSON-RPC execution and HTTP GET SSE streaming.
+ * JSON-RPC over HTTP POST, answered as plain JSON. Two spec eras share this URL: clients that open
+ * with `initialize` (2024-11-05 ... 2025-11-25) and the stateless 2026-07-28 revision; which one a
+ * request speaks, and the answer to it, is decided in mcp_protocol.php.
  * Security: every tool call is checked against the key owner's role permissions
  * (see mcp_tool_permissions). No tool deletes rows (tasks are archived via update_task). System settings are limited to the two
  * finance-mode keys (FINANCIAL_MODE, FINANCIAL_SIMPLIFIED_TABLE); nothing else is reachable.
@@ -12,7 +14,7 @@
 // 1. Headers & CORS
 require_once __DIR__ . '/brand.php';
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CCRM-MCP-KEY, X-API-Key');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CCRM-MCP-KEY, X-API-Key, MCP-Protocol-Version, Mcp-Method, Mcp-Name');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
@@ -30,6 +32,7 @@ if (file_exists($configFile)) {
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/mcp_protocol.php';
 require_once __DIR__ . '/mcp_ext.php';
 require_once __DIR__ . '/mcp_ext_ops.php';
 require_once __DIR__ . '/mcp_ext_writes.php';
@@ -368,6 +371,7 @@ if ($method === 'GET') {
         'status' => 'online',
         'server' => 'ccrm-mcp-server',
         'version' => '1.0.0',
+        'protocol_versions' => mcp_proto_supported_versions(),
         'authenticated_user' => [
             'name' => $sessionUser['name'],
             'email' => $sessionUser['email'],
@@ -400,95 +404,33 @@ if (!is_array($rpc)) {
     exit;
 }
 
-$rpcId = $rpc['id'] ?? null;
-$rpcMethod = $rpc['method'] ?? '';
-$rpcParams = $rpc['params'] ?? [];
-
 header('Content-Type: application/json');
 
-// 6. JSON-RPC Protocol Handlers
-switch ($rpcMethod) {
-    case 'initialize':
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'result' => [
-                'protocolVersion' => '2024-11-05',
-                'capabilities' => [
-                    'tools' => ['listChanged' => false]
-                ],
-                // serverInfo.name stays "ccrm-mcp-server" on purpose: it is the one identifier
-                // clients may have stored, so renaming it could force a reconnect. Everything else
-                // (instructions, tool descriptions) is plain text that is re-read on its own.
-                'serverInfo' => [
-                    'name' => 'ccrm-mcp-server',
-                    'version' => '1.0.0'
-                ],
-                // Optional MCP field, ignored by clients that do not use it: tells the assistant whose
-                // installation this is ("Lapidea (Koperniq)"; just "Koperniq" with no title of its own).
-                'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
-                    . '. Use these tools to read and update its data within the signed-in user\'s permissions.'
-            ]
-        ]);
-        exit;
-
-    case 'notifications/initialized':
-        // MCP notification from client indicating setup complete
-        if ($rpcId !== null) {
-            echo json_encode(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => new \stdClass()]);
-        } else {
-            http_response_code(204);
-        }
-        exit;
-
-    case 'ping':
-        echo json_encode(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => new \stdClass()]);
-        exit;
-
-    case 'tools/list':
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'result' => [
-                'tools' => array_values(array_filter(
-                    mcp_get_tool_definitions(),
-                    fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
-                ))
-            ]
-        ]);
-        exit;
-
-    case 'tools/call':
-        $toolName = (string)($rpcParams['name'] ?? '');
-        $toolArgs = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
-
-        if (!mcp_tool_allowed($toolName)) {
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'error' => ['code' => -32003, 'message' => 'Forbidden: this key may not call ' . $toolName
-                    . ' (' . mcp_tool_refusal_reason($toolName, $sessionUser['role'] ?? null) . ').']
-            ]);
-            exit;
-        }
-
+// 6. JSON-RPC protocol: both spec eras are answered by mcp_protocol.php; the tools come from here.
+$reply = mcp_proto_handle($rpc, [
+    'mcp-protocol-version' => $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? null,
+    'mcp-method' => $_SERVER['HTTP_MCP_METHOD'] ?? null,
+    'mcp-name' => $_SERVER['HTTP_MCP_NAME'] ?? null,
+], [
+    // Tells the assistant whose installation this is ("Lapidea (Koperniq)"; just "Koperniq" with
+    // no title of its own).
+    'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
+        . '. Use these tools to read and update its data within the signed-in user\'s permissions.',
+    'tools' => fn(): array => array_values(array_filter(
+        mcp_get_tool_definitions(),
+        fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
+    )),
+    'known' => fn(string $tool): bool => array_key_exists($tool, mcp_tool_permissions()),
+    'allowed' => fn(string $tool): bool => mcp_tool_allowed($tool),
+    'refusal' => fn(string $tool): string => 'Forbidden: this key may not call ' . $tool
+        . ' (' . mcp_tool_refusal_reason($tool, $sessionUser['role'] ?? null) . ').',
+    'call' => function (string $toolName, array $toolArgs) use ($pdo, $sessionUser): array {
         try {
             $toolResult = mcp_execute_tool($pdo, $sessionUser, $toolName, $toolArgs);
-            $responseText = is_string($toolResult) ? $toolResult : json_encode($toolResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'result' => [
-                    'content' => [
-                        [
-                            'type' => 'text',
-                            'text' => $responseText
-                        ]
-                    ],
-                    'isError' => false
-                ]
-            ]);
+            return [
+                'text' => is_string($toolResult) ? $toolResult : json_encode($toolResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE),
+                'isError' => false,
+            ];
         } catch (\Throwable $e) {
             $errRef = bin2hex(random_bytes(4));
             error_log("[mcp] {$toolName} failed (ref {$errRef}): " . $e->getMessage());
@@ -496,33 +438,17 @@ switch ($rpcMethod) {
             $safe = $e instanceof \PDOException
                 ? 'Database error (ref ' . $errRef . ')'
                 : $e->getMessage();
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'result' => [
-                    'content' => [
-                        [
-                            'type' => 'text',
-                            'text' => 'Error executing ' . $toolName . ': ' . $safe
-                        ]
-                    ],
-                    'isError' => true
-                ]
-            ]);
+            return ['text' => 'Error executing ' . $toolName . ': ' . $safe, 'isError' => true];
         }
-        exit;
-
-    default:
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'error' => [
-                'code' => -32601,
-                'message' => 'Method not found: ' . htmlspecialchars($rpcMethod)
-            ]
-        ]);
-        exit;
+    },
+]);
+if ($reply['status'] !== 200) {
+    http_response_code($reply['status']);
 }
+if ($reply['body'] !== null) {
+    echo json_encode($reply['body']);
+}
+exit;
 
 // ============================================================================
 // TOOL DEFINITIONS (core tools; the finance, operations and automation tools live in mcp_ext*.php)

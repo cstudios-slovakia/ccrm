@@ -9,7 +9,8 @@
  *                       field stripping, tasks.view_all, key revocation, no wildcard CORS,
  *                       and a source-level guarantee that no tool deletes rows;
  *   2. parity         - the PHP finance maths against the TypeScript originals on one fixture;
- *   3. write paths    - invoices, stock, payroll, leads, projects, tasks follow the app's rules.
+ *   3. write paths    - invoices, stock, payroll, leads, projects, tasks follow the app's rules;
+ *   4. protocol       - the MCP framing itself, for clients of both spec eras (protocol.mjs).
  *
  * It never touches the dev data: it clones the dev database into a scratch schema, serves a copy
  * of public/api from a scratch directory of the dev web container, and drops both when done.
@@ -26,6 +27,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATEGORIES, RECORDS, PROJECTS, LEAD, fixtureSql } from './fixture.mjs';
+import { protocolChecks } from './protocol.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
@@ -1902,20 +1904,32 @@ async function wpExpansionChecks() {
 }
 
 // ----------------------------------------------------------------------------- main
+// `--only=protocol` runs one group (the names below); without it everything runs.
+const GROUPS = {
+  protocol: () => protocolChecks({ endpoint: ENDPOINT, tokens: TOKENS, check, section }),
+  authorization: authorizationChecks,
+  employeeTimeEntry: employeeTimeEntryChecks,
+  employeeIdentity: employeeIdentityChecks,
+  parity: parityChecks,
+  write: writeChecks,
+  intel: intelChecks,
+  changeCrm: changeCrmChecks,
+  changeMoney: changeMoneyChecks,
+  changePeople: changePeopleChecks,
+  changeSync: changeSyncChecks,
+  changeReviewFix: changeReviewFixChecks,
+  wpExpansion: wpExpansionChecks,
+};
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+if (only && !GROUPS[only]) {
+  console.error(`Unknown group "${only}". Groups: ${Object.keys(GROUPS).join(', ')}`);
+  process.exit(2);
+}
 try {
   setup();
-  await authorizationChecks();
-  await employeeTimeEntryChecks();
-  await employeeIdentityChecks();
-  await parityChecks();
-  await writeChecks();
-  await intelChecks();
-  await changeCrmChecks();
-  await changeMoneyChecks();
-  await changePeopleChecks();
-  await changeSyncChecks();
-  await changeReviewFixChecks();
-  await wpExpansionChecks();
+  for (const [name, checks] of Object.entries(GROUPS)) {
+    if (!only || only === name) await checks();
+  }
 } catch (e) {
   failures++;
   console.log('\nPROBE ERROR: ' + (e && e.stack ? e.stack : e));

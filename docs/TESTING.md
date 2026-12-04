@@ -352,7 +352,7 @@ database into a scratch schema (`ccrm_mcp_probe`), serves a copy of
 four users (Admin and three roles with nothing / view / edit on every module)
 and their keys, and drops the schema and the directory when it finishes.
 
-Three groups of checks, about 130 in all:
+Four groups of checks:
 
 1. **Authorization** — which tools each role sees in `tools/list` and may call
    (`-32003` otherwise), that every tool in the source is in the permission
@@ -371,6 +371,17 @@ Three groups of checks, about 130 in all:
    orphan on failure), stock (weighted average cost, no overselling), payroll
    (ledger mirror, paid periods are final), leads (stage guard, history),
    projects (configured statuses, finish date), tasks, vacations.
+4. **Protocol** (`scripts/probe-mcp/protocol.mjs`) — the MCP framing itself, in
+   both spec eras the gateway serves on one URL (`public/api/mcp_protocol.php`).
+   Legacy clients (`initialize`, 2024-11-05 … 2025-11-25): version negotiation,
+   and that every answer they get is unchanged (`-32003`, `-32601` with HTTP
+   200, 204 for `notifications/initialized`, no new fields). The stateless
+   2026-07-28 revision: `server/discover`, `resultType`, cache hints, the
+   mirrored `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers, and the
+   `-32020` / `-32022` errors with HTTP 400 and `-32601` with 404.
+
+`npm run test:mcp -- --only=protocol` runs one group (`protocol`,
+`authorization`, `parity`, `write`, …; an unknown name prints the list).
 
 Run it after any change to `public/api/mcp*.php`, and when a formula it ports
 changes (`financialOverviewTable.ts`, `recurringExpenses.ts`,
