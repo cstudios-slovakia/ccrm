@@ -146,10 +146,18 @@ export const skippedCollection = (tag: string): string => {
   return colon === -1 ? body : body.slice(0, colon);
 };
 
+/**
+ * Payload sections a refusal of a collection also covers. sync.php refuses the
+ * recurring task templates under the `tasks` tag (same module gate), so a refused
+ * template edit used to advance its baseline and vanish with nothing said.
+ */
+const SKIP_ALSO_COVERS: { [collection: string]: string[] } = { tasks: ["recurringTasks"] };
+const sectionsOf = (col: string): string[] => [col, ...(SKIP_ALSO_COVERS[col] ?? [])];
+
 /** Keep the previous baseline for this collection: the server did not store it. */
 export const skipHoldsBaseline = (skipped: ReadonlySet<string>, key: string): boolean => {
   for (const tag of skipped) {
-    if (skippedCollection(tag) === key) return true;
+    if (sectionsOf(skippedCollection(tag)).includes(key)) return true;
   }
   return false;
 };
@@ -172,12 +180,10 @@ export const skipIsLostWork = (tag: string, payload: { [key: string]: unknown })
   if (!bare) return true;
   if (tag.endsWith(":delete")) {
     const deleted = payload.deleted;
-    const ids = deleted && typeof deleted === "object"
-      ? (deleted as { [key: string]: unknown })[col]
-      : undefined;
-    return carriesWork(ids);
+    return deleted != null && typeof deleted === "object"
+      && sectionsOf(col).some((key) => carriesWork((deleted as { [key: string]: unknown })[key]));
   }
-  return carriesWork(payload[col]);
+  return sectionsOf(col).some((key) => carriesWork(payload[key]));
 };
 
 /**

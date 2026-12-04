@@ -42,7 +42,7 @@ import {
   getBrowserNotificationPermission,
   registerWebPushSubscription,
 } from "./utils/browserNotifications";
-import { isDoneTaskState, serverStampToLocal } from "./utils/projectTasks";
+import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
@@ -2919,9 +2919,7 @@ ${log.payload || ''}
         setLeads((prev) => JSON.stringify(prev) === JSON.stringify(data.leads) ? prev : data.leads);
       }
       if (data.tasks && Array.isArray(data.tasks)) {
-        const incomingTasks = data.tasks.map((t: Task) =>
-          t.createdAt ? { ...t, createdAt: serverStampToLocal(t.createdAt) as string } : t,
-        );
+        const incomingTasks = tasksFromServer<Task>(data.tasks);
         setTasks((prev) => JSON.stringify(prev) === JSON.stringify(incomingTasks) ? prev : incomingTasks);
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
@@ -3165,7 +3163,7 @@ ${log.payload || ''}
       // pull restores an accurate picture of what the server actually holds.
       syncedRecordsRef.current = {
         leads: baselineOf(rawData.leads ?? leadsRef.current),
-        tasks: baselineOf(rawData.tasks ?? tasksRef.current),
+        tasks: baselineOf(rawData.tasks ? tasksFromServer(rawData.tasks) : tasksRef.current),
         recurringTasks: baselineOf(rawData.recurringTasks ?? recurringTasksRef.current),
         users: baselineOf(rawData.users ?? usersRef.current),
         meetingNotes: baselineOf(rawData.meetingNotes ?? meetingNotesRef.current),

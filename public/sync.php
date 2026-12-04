@@ -3649,9 +3649,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!array_key_exists($k, $storedSettingsForSkip) || (string)$storedSettingsForSkip[$k] === (string)$v) {
                         continue;
                     }
+                    // Compare values, not strings: the seeds store "Nový" and "{}" while this
+                    // encoder writes "Nový" and "[]", so an untouched echo from a role
+                    // that may not write the key looked like an edit on every push.
+                    $storedDecoded = json_decode((string)$storedSettingsForSkip[$k], true);
+                    $echoDecoded = json_decode((string)$v, true);
+                    if ($storedDecoded !== null && $echoDecoded !== null && ccrm_json_same($storedDecoded, $echoDecoded)) {
+                        continue;
+                    }
                     $skipTag = 'settings:' . $k;
                     if (!in_array($skipTag, $permissionSkipped, true)) {
                         $permissionSkipped[] = $skipTag;
+                        error_log('[ccrm] permissionSkipped: ' . $skipTag . ' (setting this role may not write differs from the stored value)');
                     }
                     continue;
                 }
@@ -3918,7 +3927,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!ccrm_can($scope, 'self.account')) {
                         $nameToStore = $storedName;
                         $emailToStore = $storedEmail;
-                        if (trim((string)$u['name']) !== $storedName || trim((string)$u['email']) !== $storedEmail) {
+                        if (trim((string)$u['name']) !== trim($storedName) || trim((string)$u['email']) !== trim($storedEmail)) {
                             $ccrm_note_out_of_scope('users:account');
                         }
                     } else {
@@ -4680,21 +4689,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // leads.edit (or the reverse) must still persist the rows it is
                 // allowed to touch, instead of skip_writes('leads') no-op'ing the
                 // whole collection with HTTP 200.
+                // Contact first / last name and the full name composed from them (C18, contact_name.php).
+                $contactName = ccrm_contact_name_for_sync($l, $dbLeads[$leadId] ?? null);
+                if ($contactName !== null) $l['contactPerson'] = $contactName[2];
+
+                // Optimization: Skip if the lead is identical to what we have in the DB.
+                // Checked before the permission refusal below: an unchanged row is not a
+                // refused write, and reporting it warned view-only roles about nothing.
+                if (isset($dbLeads[$leadId]) && ccrm_leads_are_identical($l, $dbLeads[$leadId], $defaultOwner)) {
+                    continue;
+                }
+
                 $isClientRow = (($l['clientType'] ?? 'person') !== 'person');
                 if ($isClientRow ? !$canWriteClient : !$canWriteLead) {
                     $skipTag = $isClientRow ? 'leads:clients' : 'leads';
                     if (!in_array($skipTag, $permissionSkipped, true)) {
                         $permissionSkipped[] = $skipTag;
                     }
-                    continue;
-                }
-
-                // Contact first / last name and the full name composed from them (C18, contact_name.php).
-                $contactName = ccrm_contact_name_for_sync($l, $dbLeads[$leadId] ?? null);
-                if ($contactName !== null) $l['contactPerson'] = $contactName[2];
-
-                // Optimization: Skip if the lead is identical to what we have in the DB
-                if (isset($dbLeads[$leadId]) && ccrm_leads_are_identical($l, $dbLeads[$leadId], $defaultOwner)) {
                     continue;
                 }
 

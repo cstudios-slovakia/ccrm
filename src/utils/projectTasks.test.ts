@@ -9,6 +9,7 @@ import {
   isTaskInDateRange,
   parseTaskLines,
   serverStampToLocal,
+  tasksFromServer,
   splitFilteredTasks,
   splitProjectTasks,
   toggleTaskDone,
@@ -267,4 +268,13 @@ test("serverStampToLocal: UTC Z stamp becomes the local stamp, anything else pas
   assert.equal(serverStampToLocal("2026-12-02 11:55:30"), "2026-12-02 11:55:30");
   assert.equal(serverStampToLocal(null), null);
   assert.equal(serverStampToLocal(undefined), undefined);
+});
+
+test("tasksFromServer: state and delta baseline share one shape", () => {
+  const raw = [{ id: "t1", createdAt: "2026-12-02T11:55:30Z" }, { id: "t2", createdAt: null }];
+  const out = tasksFromServer(raw);
+  assert.equal(out[0].createdAt, serverStampToLocal("2026-12-02T11:55:30Z"));
+  assert.equal(out[1], raw[1]);
+  // Running it twice changes nothing, so a baseline built from it matches the state.
+  assert.deepEqual(tasksFromServer(out), out);
 });

@@ -66,6 +66,16 @@ test("a refused finance blob counts only when the push sent it", () => {
   assert.equal(skipIsLostWork("financialMode", { financialMode: "simplified" }), true);
 });
 
+test("a tasks refusal covers the recurring templates", () => {
+  // sync.php refuses recurringTasks under the `tasks` tag.
+  assert.equal(skipIsLostWork("tasks", { tasks: [], recurringTasks: [{ id: "rt1" }] }), true);
+  assert.equal(skipIsLostWork("tasks", { tasks: [], recurringTasks: [] }), false);
+  assert.equal(skipIsLostWork("tasks:delete", { deleted: { recurringTasks: ["rt1"] } }), true);
+  assert.equal(skipHoldsBaseline(new Set(["tasks"]), "recurringTasks"), true);
+  assert.equal(skipHoldsBaseline(new Set(["tasks:outside-scope"]), "recurringTasks"), true);
+  assert.equal(skipHoldsBaseline(new Set(["leads"]), "recurringTasks"), false);
+});
+
 test("a refused registry counts only when the push changed it", () => {
   // Every push carries the registry whole, so App.tsx drops it from the payload it
   // checks when it still matches what the server sent. Without that, a user with no
