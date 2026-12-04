@@ -464,7 +464,7 @@ function mcp_require_conclusion_to_finish(array $row, $incoming): void {
     if ((int)($row['requires_conclusion'] ?? 0) !== 1) return;
     if (trim((string)($row['conclusion'] ?? '')) !== '' || trim((string)$incoming) !== '') return;
     // Written for the AI client that reads it: this is a missing argument, not a failure to report.
-    throw new \InvalidArgumentException("This task requires a conclusion before it can be completed, so it is still open. Nothing is broken: call again and pass 'conclusion' with a short note on how it was finished. Write the note yourself if you know how the task ended; if you do not, ask the user for it instead of reporting a failure.");
+    throw new \InvalidArgumentException("This task requires a conclusion before it can be completed, so it is still open. Nothing is broken: call again and pass 'conclusion' with a short note on how it was finished. Write the note yourself if you know how the task ended, and then tell the user the exact text you stored; if you do not know, ask the user for it instead of reporting a failure.");
 }
 
 /**
@@ -695,6 +695,12 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     if ($becameDone) mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssMcp, $oldTagsMcp, array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : trim((string)($row['conclusion'] ?? '')));
     $out = ['success' => true, 'id' => $id];
+    // The stored conclusion goes back whenever this call wrote one or finished the task, so the
+    // assistant has the exact text to show the user.
+    if (array_key_exists('conclusion', $args) || $becameDone) {
+        $storedConc = array_key_exists('conclusion', $args) ? mb_substr(trim((string)$args['conclusion']), 0, 5000) : trim((string)($row['conclusion'] ?? ''));
+        $out['conclusion'] = $storedConc === '' ? null : $storedConc;
+    }
     if (isset($status) && $status !== (string)$row['status']) {
         $timer = mcp_task_status_timer($pdo, $user, $id, (string)$row['status'], $status);
         if ($timer !== null) $out['timer'] = $timer;
@@ -739,7 +745,9 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     mcp_audit($pdo, $user, 'task_complete', "Marked task $id as done");
     mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssC, $oldTagsC, $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? '')));
-    $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name']];
+    // The stored conclusion goes back so the assistant has the exact text to show the user.
+    $storedConc = $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? ''));
+    $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name'], 'conclusion' => $storedConc === '' ? null : $storedConc];
     $timer = mcp_task_status_timer($pdo, $user, $id, (string)($row['status'] ?? ''), $done);
     if ($timer !== null) $out['timer'] = $timer;
     return $out;

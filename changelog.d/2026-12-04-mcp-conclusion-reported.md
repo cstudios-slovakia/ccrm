@@ -1,0 +1,2 @@
+- **MCP: a conclusion an AI assistant writes itself is reported to the user** (`public/api/mcp.php`, `public/api/mcp_ext_writes.php`): `complete_task` and `update_task` now answer with the conclusion that was stored, and their descriptions and the "conclusion required" answer tell the assistant to show the user the exact text it wrote and never to add a conclusion silently.
+- **Tests**: `scripts/probe-mcp/run.mjs` checks the returned conclusion and the wording.

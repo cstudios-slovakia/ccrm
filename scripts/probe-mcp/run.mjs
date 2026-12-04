@@ -659,6 +659,9 @@ async function writeChecks() {
   check('complete_task without a conclusion is refused and names the argument', isErr(r, /requires a conclusion.*'conclusion'/), JSON.stringify(r));
   // The wording is the only lever on what an AI client does next: it must read as "ask or write it", not as a failure.
   check('the refusal tells the client to write the conclusion or ask the user, not to report a failure', isErr(r, /still open.*Write the note yourself.*ask the user/), JSON.stringify(r));
+  // A conclusion an assistant writes on its own must reach the user: the texts say so and the answers carry the stored text.
+  const tellsUser = /tell the user the exact text/;
+  check('the refusal says to tell the user what was written', isErr(r, tellsUser), JSON.stringify(r));
   const ctDef = ((await rpc('tools/list', {}, A)).body?.result?.tools || []).find((t) => t.name === 'complete_task');
   check('complete_task and update_task say up front when a conclusion is needed and where it comes from',
     /requires_conclusion.*ask the user/.test(ctDef?.description || '') && /requires_conclusion.*ask the user/.test(utDef?.inputSchema?.properties?.conclusion?.description || ''),
@@ -666,6 +669,10 @@ async function writeChecks() {
   check('the refused task stays open', taskEnd(c1) === 'New||0', taskEnd(c1));
   r = await call(A, 'complete_task', { id: c1, conclusion: 'Shipped to the client.' });
   check('complete_task with a conclusion finishes the task and stores the text', r.success === true && taskEnd(c1) === 'Done|Shipped to the client.|1', JSON.stringify(r) + ' ' + taskEnd(c1));
+  check('complete_task answers with the stored conclusion', r.conclusion === 'Shipped to the client.', JSON.stringify(r));
+  check('both tools tell the assistant to report a conclusion it wrote itself, never to add one silently',
+    [ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description].every((d) => tellsUser.test(d || '') && /Never add a conclusion silently/.test(d || '')),
+    JSON.stringify([ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description]));
   check('get_task returns the stored conclusion', (await call(A, 'get_task', { id: c1 })).conclusion === 'Shipped to the client.', '');
   const c2 = await needsConclusion('Conclusion by note');
   r = await call(A, 'complete_task', { id: c2, note: 'Older argument name.' });
@@ -678,10 +685,13 @@ async function writeChecks() {
   check('update_task to a done status without a conclusion is refused', isErr(r, /requires a conclusion/) && taskEnd(c4) === 'New||0', JSON.stringify(r) + ' ' + taskEnd(c4));
   r = await call(A, 'update_task', { id: c4, status: 'Done', conclusion: 'Closed in one call.' });
   check('update_task to a done status with a conclusion finishes the task', r.success === true && taskEnd(c4) === 'Done|Closed in one call.|1', JSON.stringify(r) + ' ' + taskEnd(c4));
+  check('update_task answers with the stored conclusion', r.conclusion === 'Closed in one call.', JSON.stringify(r));
+  check('update_task that touches neither the conclusion nor the done status returns no conclusion', !('conclusion' in (await call(A, 'update_task', { id: c4, priority: 'high' }))), '');
   const c5 = await needsConclusion('Conclusion written first');
   await call(A, 'update_task', { id: c5, conclusion: 'Written before closing.' });
   r = await call(A, 'complete_task', { id: c5 });
   check('a conclusion stored earlier lets complete_task finish without passing it again', r.success === true && taskEnd(c5) === 'Done|Written before closing.|1', JSON.stringify(r) + ' ' + taskEnd(c5));
+  check('…and the answer still carries that earlier conclusion', r.conclusion === 'Written before closing.', JSON.stringify(r));
 
   // "what changed since": updated_at in list_tasks, updated_from/updated_to, sort_by
   // 1590998400 = 2020-06-01 10:00 in Europe/Bratislava (CEST), independent of the MySQL session zone.
