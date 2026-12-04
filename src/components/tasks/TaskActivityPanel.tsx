@@ -515,7 +515,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <TaskFollowersMenu taskId={task.id} currentUserName={currentUserName} t={t} />
+            <TaskFollowersMenu taskId={task.id} currentUserName={currentUserName} canEdit={canEdit} t={t} />
             {!hideCollapseButton && onCollapse && (
               <button
                 type="button"

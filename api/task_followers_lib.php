@@ -8,7 +8,7 @@
  *
  *  - only someone who can see the task reads its followers;
  *  - adding or removing another person needs the same right as editing the task
- *    (Admin, or tasks edit plus being its creator, owner or assignee), mirroring canEditTask();
+ *    (Admin, or tasks edit plus being its creator or assignee), mirroring canEditTask();
  *  - only a person who can see the task can be added, or they would be notified about a task
  *    they cannot open;
  *  - an assignee is not removed by someone else: they unfollow themselves.
@@ -69,7 +69,7 @@ if (!function_exists('ccrm_task_followers_can_manage')) {
         if (!ccrm_can($scope, 'tasks', 'edit')) return false;
         $me = (string)($scope['sessionUserName'] ?? '');
         if ($me === '') return false;
-        if (ccrm_task_followers_same_person($task['createdBy'], $me) || ccrm_task_followers_same_person($task['owner'], $me)) {
+        if (ccrm_task_followers_same_person($task['createdBy'], $me)) {
             return true;
         }
         foreach ($task['assignedUsers'] as $name) {

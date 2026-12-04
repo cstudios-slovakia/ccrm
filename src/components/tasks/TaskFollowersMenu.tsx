@@ -27,8 +27,10 @@ const Avatar: React.FC<{ name: string; me?: boolean }> = ({ name, me }) => (
 export const TaskFollowersMenu: React.FC<{
   taskId: string;
   currentUserName: string;
+  /** The viewer may edit the task here (false for ClickUp tasks): needed to change other followers. */
+  canEdit: boolean;
   t: Translate;
-}> = ({ taskId, currentUserName, t }) => {
+}> = ({ taskId, currentUserName, canEdit, t }) => {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<TaskFollowersState | null>(null);
@@ -61,6 +63,7 @@ export const TaskFollowersMenu: React.FC<{
   }, [open, load]);
 
   const following = state ? state.following : legacyFollowing;
+  const canManage = Boolean(state?.canManage && canEdit);
   const count = state?.followers.length ?? null;
 
   const fail = (err: unknown) =>
@@ -170,7 +173,7 @@ export const TaskFollowersMenu: React.FC<{
             )}
             {state.followers.map((f) => {
               const me = isMe(f.name);
-              const removable = state.canManage && !me && !f.assignee;
+              const removable = canManage && !me && !f.assignee;
               return (
                 <div key={f.id} data-testid="task-follower-row" className="flex min-h-9 items-center gap-2.5 rounded-md pl-2 pr-1.5 hover:bg-gray-50">
                   <Avatar name={f.name} me={me} />
@@ -202,7 +205,7 @@ export const TaskFollowersMenu: React.FC<{
           </div>
         )}
 
-        {state?.canManage && (
+        {canManage && (
           <div className="flex flex-col gap-0.5 border-t border-gray-200 px-2 pb-2 pt-2.5">
             <label className="mx-1.5 mb-1.5 flex h-8 items-center gap-2 rounded-md border border-gray-200 bg-white px-2.5 text-gray-400 focus-within:border-entity-solid focus-within:ring-2 focus-within:ring-entity-ring">
               <Search className="size-3.5 shrink-0" />

@@ -62,8 +62,10 @@ $action = trim((string)($_GET['action'] ?? ''));
 /**
  * The task a follow action names, after checking the caller can see it. Following a task one
  * cannot open would send its comments to someone outside its audience. Stops with 404 / 403.
+ * $unfollowingSelf: the caller only stops following, which is allowed even after losing access
+ * (unassigned, or the role lost task view), so nobody is stuck receiving a task's notifications.
  */
-$followTask = static function (string $taskId) use ($pdo, $sessionUser): array {
+$followTask = static function (string $taskId, bool $unfollowingSelf = false) use ($pdo, $sessionUser): array {
     $task = ccrm_task_followers_load_task($pdo, $taskId);
     if ($task === null) {
         http_response_code(404);
@@ -71,7 +73,7 @@ $followTask = static function (string $taskId) use ($pdo, $sessionUser): array {
         exit;
     }
     $scope = ccrm_read_scope($pdo, $sessionUser);
-    if (!ccrm_task_followers_can_view($task, $scope)) {
+    if (!$unfollowingSelf && !ccrm_task_followers_can_view($task, $scope)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'You do not have permission to view this task.']);
         exit;
@@ -209,7 +211,8 @@ try {
                 echo json_encode(['success' => false, 'error' => 'taskId required.']);
                 exit;
             }
-            $followTask($taskId);
+            // A toggle while following is an unfollow, which needs no view right.
+            $followTask($taskId, ccrm_task_is_following($pdo, $taskId, $userId));
             $following = ccrm_task_toggle_follow($pdo, $taskId, $userId);
             echo json_encode(['success' => true, 'following' => $following]);
             exit;
@@ -224,7 +227,14 @@ try {
                 exit;
             }
             $follow = $body['following'] === true || $body['following'] === 1 || $body['following'] === '1';
-            [$task, $scope] = $followTask($taskId);
+            $unfollowingSelf = $targetId === $userId && !$follow;
+            [$task, $scope] = $followTask($taskId, $unfollowingSelf);
+            if ($unfollowingSelf && !ccrm_task_followers_can_view($task, $scope)) {
+                // Lost access: stop the notifications, but show nothing about the task's audience.
+                ccrm_task_set_follower($pdo, $taskId, $userId, false);
+                echo json_encode(['success' => true, 'following' => false, 'canManage' => false, 'followers' => [], 'candidates' => []]);
+                exit;
+            }
             if ($targetId !== $userId) {
                 if (!ccrm_task_followers_can_manage($task, $scope)) {
                     http_response_code(403);

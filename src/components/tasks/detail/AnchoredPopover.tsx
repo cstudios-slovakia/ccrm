@@ -37,6 +37,9 @@ export function AnchoredPopover({
 } & Omit<React.HTMLAttributes<HTMLDivElement>, "children" | "className">) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<Coords | null>(null);
+  // Callers pass an inline onClose; a ref keeps the document listeners from re-binding every render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const place = useCallback(() => {
     const rect = anchorRef.current?.getBoundingClientRect();
@@ -66,12 +69,12 @@ export function AnchoredPopover({
       if (!target) return;
       if (panelRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
       if (target.closest?.("[data-dropdown-panel]")) return;
-      onClose();
+      onCloseRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      onClose();
+      onCloseRef.current();
       anchorRef.current?.focus();
     };
     // Deferred, so the click that opened the panel does not close it again.
@@ -86,7 +89,7 @@ export function AnchoredPopover({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, onClose, place, anchorRef]);
+  }, [open, place, anchorRef]);
 
   if (!open || typeof document === "undefined") return null;
 
