@@ -936,8 +936,11 @@ if (!function_exists('ccrm_int_handle_task_push')) {
             if (!ccrm_int_task_is_done((string)$row['status'], $states)) {
                 ccrm_int_task_require_conclusion($pdo, $row, $conclusion);
                 $doneState = ccrm_int_task_done_state($states);
+                // A conclusion stored here replaces one an AI assistant may have written: its mark goes with it (api/task_conclusion.php).
+                require_once __DIR__ . '/task_conclusion.php';
+                $dropAiMark = $conclusion !== '' && $conclusion !== trim((string)($row['conclusion'] ?? '')) && ccrm_tasks_have_conclusion_source($pdo);
                 $pdo->prepare(
-                    "UPDATE `tasks` SET `status` = ?, `completed_by` = ?, `completed_at` = ?, `conclusion` = COALESCE(?, `conclusion`), `updated_at` = NOW(3) WHERE `id` = ? AND " . ccrm_sql_real_tasks()
+                    "UPDATE `tasks` SET `status` = ?, `completed_by` = ?, `completed_at` = ?, `conclusion` = COALESCE(?, `conclusion`)" . ($dropAiMark ? ", `conclusion_source` = NULL" : '') . ", `updated_at` = NOW(3) WHERE `id` = ? AND " . ccrm_sql_real_tasks()
                 )->execute([$doneState, $byName, date('Y-m-d H:i'), $conclusion === '' ? null : $conclusion, $id]);
                 ccrm_record_task_changes($pdo, $id, [
                     'status' => $row['status'] ?? null,

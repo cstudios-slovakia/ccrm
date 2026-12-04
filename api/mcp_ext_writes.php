@@ -550,7 +550,8 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     // only touch their own, created and assigned tasks (judged on the stored row,
     // like sync.php's visibleTaskIds check).
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $cur = $pdo->prepare("SELECT title, description, owner, start_date, deadline_time, recurring_source_id, status, priority, deadline, archived, completed_at, requires_conclusion, conclusion FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    require_once __DIR__ . '/task_conclusion.php';
+    $cur = $pdo->prepare("SELECT title, description, owner, start_date, deadline_time, recurring_source_id, status, priority, deadline, archived, completed_at, requires_conclusion, conclusion" . (ccrm_tasks_have_conclusion_source($pdo) ? ', conclusion_source' : '') . " FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $cur->execute(array_merge([$id], $scopeParams));
     $row = $cur->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
@@ -612,9 +613,15 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     }
     if (array_key_exists('requires_conclusion', $args)) $add('requires_conclusion', !empty($args['requires_conclusion']) ? 1 : 0);
     if (array_key_exists('is_locking', $args)) $add('is_locking', !empty($args['is_locking']) ? 1 : 0);
+    $conclusionVia = null; // 'ai' once this call stores a new conclusion text (api/task_conclusion.php)
     if (array_key_exists('conclusion', $args)) {
         $c = trim((string)$args['conclusion']);
         $add('conclusion', $c === '' ? null : mb_substr($c, 0, 5000));
+        require_once __DIR__ . '/task_conclusion.php';
+        if (ccrm_tasks_have_conclusion_source($pdo)) {
+            $add('conclusion_source', ccrm_task_conclusion_source_after($row['conclusion'] ?? null, mb_substr($c, 0, 5000), $row['conclusion_source'] ?? null, 'ai'));
+            if ($c !== '' && mb_substr($c, 0, 5000) !== trim((string)($row['conclusion'] ?? ''))) $conclusionVia = 'ai';
+        }
     }
     if (array_key_exists('owner', $args)) { $newOwner = mcp_user_exists($pdo, mcp_require_string($args, 'owner')); $add('owner', $newOwner); }
     foreach (['related_project_id' => 'project_id', 'related_lead_id' => 'client_id', 'related_agency_worker_id' => 'related_agency_worker_id'] as $col => $arg) {
@@ -645,7 +652,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user) {
+    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $conclusionVia) {
         if ($sets) {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
         }
@@ -686,6 +693,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             'deadline' => array_key_exists('deadline', $args) ? (string)$args['deadline'] : ($row['deadline'] ?? null),
             'archived' => array_key_exists('archived', $args) ? (bool)filter_var($args['archived'], FILTER_VALIDATE_BOOLEAN) : !empty($row['archived']),
             'conclusion' => array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : ($row['conclusion'] ?? null),
+            'conclusion_source' => $conclusionVia,
             'assignees' => $afterAssMcp,
         ], $user['name']);
         if (function_exists('mcp_crm_plus_bump_locking_projects')) mcp_crm_plus_bump_locking_projects($pdo, $id);
@@ -731,7 +739,11 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
     [$oldAssC, $oldTagsC] = mcp_task_people_and_tags($pdo, $id);
-    $stmt = $pdo->prepare("UPDATE tasks SET status = ?, completed_by = ?, completed_at = ?, first_started_at = COALESCE(first_started_at, NOW()), conclusion = COALESCE(?, conclusion) WHERE id = ? AND " . ccrm_sql_real_tasks());
+    // A new conclusion text stored here is marked as written through an AI assistant (api/task_conclusion.php).
+    require_once __DIR__ . '/task_conclusion.php';
+    $newConclusion = $conclusion !== '' && mb_substr($conclusion, 0, 5000) !== trim((string)($row['conclusion'] ?? ''));
+    $markAi = $newConclusion && ccrm_tasks_have_conclusion_source($pdo);
+    $stmt = $pdo->prepare("UPDATE tasks SET status = ?, completed_by = ?, completed_at = ?, first_started_at = COALESCE(first_started_at, NOW()), conclusion = COALESCE(?, conclusion)" . ($markAi ? ", conclusion_source = 'ai'" : '') . " WHERE id = ? AND " . ccrm_sql_real_tasks());
     $stmt->execute([$done, $user['name'], date('Y-m-d H:i'), $conclusion === '' ? null : mb_substr($conclusion, 0, 5000), $id]);
     ccrm_record_task_changes($pdo, $id, [
         'status' => $row['status'] ?? null,
@@ -739,6 +751,7 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     ], [
         'status' => $done,
         'conclusion' => $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : ($row['conclusion'] ?? null),
+        'conclusion_source' => $markAi ? 'ai' : null,
     ], $user['name']);
     if (function_exists('mcp_crm_plus_bump_locking_projects')) mcp_crm_plus_bump_locking_projects($pdo, $id);
     if (function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);

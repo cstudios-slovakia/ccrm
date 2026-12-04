@@ -71,3 +71,26 @@ export const canUntickConclusion = (
       task.createdBy.trim().toLowerCase() === user.name.trim().toLowerCase(),
   );
 };
+
+/** True when the task's stored conclusion is one an AI assistant stored (through the MCP tools). */
+export const conclusionViaAi = (task: Pick<Task, "conclusion" | "conclusionSource">): boolean =>
+  task.conclusionSource === "ai" && hasConclusion(task);
+
+/**
+ * The same question for a text an editor currently holds: once the user rewrites or empties it, the
+ * mark no longer describes it, and the server drops it on save for the same reason. A missing text
+ * counts as emptied, never as "unchanged".
+ */
+export const conclusionTextViaAi = (
+  task: Pick<Task, "conclusion" | "conclusionSource">,
+  shownText: string | null | undefined,
+): boolean => conclusionViaAi(task) && cleanConclusion(shownText ?? "") === cleanConclusion(task.conclusion ?? "");
+
+/**
+ * The mark a task keeps locally after its conclusion is saved as `nextText`: unchanged text keeps
+ * it, a rewritten or removed conclusion loses it (the server decides the same in its task upsert).
+ */
+export const conclusionSourceAfterEdit = (
+  task: Pick<Task, "conclusion" | "conclusionSource">,
+  nextText: string | null | undefined,
+): Task["conclusionSource"] => (conclusionTextViaAi(task, nextText) ? "ai" : undefined);

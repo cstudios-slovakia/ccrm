@@ -34,9 +34,11 @@ import {
   CONCLUSION_MAX,
   cleanConclusion,
   canUntickConclusion,
+  conclusionSourceAfterEdit,
   hasConclusion,
   needsConclusionToFinish,
 } from "../utils/taskConclusion";
+import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { formatDateLocalized } from "../utils/localTime";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { isClickUpTask } from "../utils/clickupTasks";
@@ -317,6 +319,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       ...deadlineChange(task, next.deadline),
       requiresConclusion: sanitizedRequiresConclusion,
       conclusion: cleanConclusion(next.conclusion ?? ""),
+      // A rewritten conclusion loses the "via AI assistant" mark (the server decides the same on save).
+      conclusionSource: conclusionSourceAfterEdit(task, next.conclusion),
       tags: combinedTags,
     };
     setTasks((prev) => prev.map((tk) => (tk.id === nextTask.id ? nextTask : tk)));
@@ -618,7 +622,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             {showConclusion && (
               <label className="grid gap-1.5">
                 <span className="flex items-center justify-between gap-2">
-                  <span className={FIELD_LABEL}>{t("Conclusion", "Záver", "Összegzés")}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={FIELD_LABEL}>{t("Conclusion", "Záver", "Összegzés")}</span>
+                    <ConclusionAiMark task={task} shownText={draft.conclusion ?? ""} t={t} />
+                  </span>
                   {draftIsDone && canEdit && (
                     <span className="type-meta text-rose-600">{t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}</span>
                   )}

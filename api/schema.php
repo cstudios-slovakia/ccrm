@@ -193,6 +193,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `email_reminders_json` TEXT NULL COMMENT 'Per-user e-mail reminder choice, JSON: user name to morning, 1h or 1d',
               `requires_conclusion` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the task cannot be completed until conclusion is written',
               `conclusion` TEXT NULL COMMENT 'How the task was finished; written when it is completed',
+              `conclusion_source` VARCHAR(20) NULL COMMENT 'Who stored the conclusion: ai = through an AI assistant (MCP); NULL = a person in the app (api/task_conclusion.php)',
               `external_source` VARCHAR(20) NULL COMMENT 'Integration client code that pushed this task (waai)',
               `external_url` VARCHAR(255) NULL COMMENT 'Path of the source chat in the external system',
               `external_meta_json` TEXT NULL COMMENT 'Chat title, assignee label, due_inferred flag',
@@ -2543,6 +2544,9 @@ if (!function_exists('ccrm_schema_statements')) {
         ccrm_migrate_time_tracking($pdo);
         if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'category')) {
             $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `category` VARCHAR(32) NULL COMMENT 'Task category; NULL = none, bug = Bug (a string so more categories need no migration)'");
+        }
+        if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) {
+            $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL COMMENT 'Who stored the conclusion: ai = through an AI assistant (MCP); NULL = a person in the app (api/task_conclusion.php)'");
         }
         if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'reopens_json')) {
             $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `reopens_json` TEXT NULL COMMENT 'Every reopening of a finished task, JSON [{at: UTC ISO, by: name|null}] oldest first; NULL = never reopened; written only by the server'");

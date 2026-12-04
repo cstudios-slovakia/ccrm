@@ -693,6 +693,33 @@ async function writeChecks() {
   check('a conclusion stored earlier lets complete_task finish without passing it again', r.success === true && taskEnd(c5) === 'Done|Written before closing.|1', JSON.stringify(r) + ' ' + taskEnd(c5));
   check('…and the answer still carries that earlier conclusion', r.conclusion === 'Written before closing.', JSON.stringify(r));
 
+  // tasks.conclusion_source: a conclusion stored through the MCP is marked 'ai', and the mark follows the text.
+  const concSource = (id) => cell(`SELECT COALESCE(conclusion_source, 'NULL') FROM tasks WHERE id=${sq(id)}`);
+  check('complete_task marks its conclusion as stored through an AI assistant', concSource(c1) === 'ai' && concSource(c2) === 'ai', `${concSource(c1)} ${concSource(c2)}`);
+  check('update_task marks its conclusion too, with or without finishing the task', concSource(c4) === 'ai' && concSource(c5) === 'ai', `${concSource(c4)} ${concSource(c5)}`);
+  check('get_task and list_tasks return conclusion_source', (await call(A, 'get_task', { id: c1 })).conclusion_source === 'ai'
+    && (await call(A, 'list_tasks', { search: 'Conclusion by complete_task', bucket: 'done' })).find?.((t) => t.id === c1)?.conclusion_source === 'ai'
+    && (await call(A, 'get_task', { id: t1 })).conclusion_source === null, '');
+  check('the task timeline says the conclusion came through an AI assistant', (cell(`SELECT meta_json FROM task_activities WHERE task_id=${sq(c1)} AND event_type='conclusion' ORDER BY id DESC LIMIT 1`) || '').includes('"via":"ai"'), '');
+  // The app's save (the task upsert in sync.php) keeps the mark only while the text is the stored one.
+  // The fragment is read from sync.php itself, so this runs the shipped expression, not a copy of it.
+  const upsertFragment = readFileSync(root + 'public/sync.php', 'utf8').match(/`conclusion_source` = IF\([^;]*?\), `conclusion` = VALUES\(`conclusion`\)/)?.[0];
+  check('the sync.php task upsert sets conclusion_source before it overwrites the conclusion', !!upsertFragment, '');
+  const appSave = (id, text) => sql(`INSERT INTO tasks (id, title, deadline, owner, conclusion) VALUES (${sq(id)}, 'x', '2030-01-01', 'Probe Admin', ${text === null ? 'NULL' : sq(text)}) ON DUPLICATE KEY UPDATE ${upsertFragment}`);
+  appSave(c1, 'Shipped to the client.');
+  check('an app save that leaves the conclusion alone keeps the mark', concSource(c1) === 'ai', concSource(c1));
+  appSave(c1, 'shipped to the client.');
+  check('an app save that rewrites the conclusion drops the mark (even a change of case)', concSource(c1) === 'NULL' && taskEnd(c1) === 'Done|shipped to the client.|1', `${concSource(c1)} ${taskEnd(c1)}`);
+  appSave(c2, null);
+  check('an app save that removes the conclusion drops the mark', concSource(c2) === 'NULL', concSource(c2));
+  // A person's conclusion that an assistant merely repeats stays a person's; a new text becomes the assistant's.
+  await call(A, 'update_task', { id: c1, conclusion: 'shipped to the client.' });
+  check('repeating a person\'s conclusion through the MCP does not mark it', concSource(c1) === 'NULL', concSource(c1));
+  await call(A, 'update_task', { id: c1, conclusion: 'Rewritten by the assistant.' });
+  check('a new text through the MCP marks it', concSource(c1) === 'ai', concSource(c1));
+  await call(A, 'update_task', { id: c1, conclusion: '' });
+  check('clearing the conclusion through the MCP clears the mark', concSource(c1) === 'NULL' && taskEnd(c1) === 'Done||1', `${concSource(c1)} ${taskEnd(c1)}`);
+
   // "what changed since": updated_at in list_tasks, updated_from/updated_to, sort_by
   // 1590998400 = 2020-06-01 10:00 in Europe/Bratislava (CEST), independent of the MySQL session zone.
   const ageTask = (id) => sql(`UPDATE tasks SET updated_at = FROM_UNIXTIME(1590998400) WHERE id = ${sq(id)}`);

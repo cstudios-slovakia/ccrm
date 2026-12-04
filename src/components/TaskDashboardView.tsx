@@ -97,6 +97,7 @@ import { openTasksMiniWindow } from "../utils/popOut";
 import { clampDeadline, deadlineChange, taskCreatedDate, todayStr as todayDateStr } from "../utils/taskDeadline";
 import { TaskDescriptionMark } from "./TaskDescriptionMark";
 import { TaskActivityMarks } from "./tasks/TaskActivityMarks";
+import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { DeadlinePostponedBadge } from "./TaskDeadlineExtras";
 import { useListFilter } from "../hooks/useListFilter";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
@@ -3325,6 +3326,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 <span className="font-bold text-emerald-800 shrink-0">
                                     {t("Conclusion", "Záver", "Összegzés")}:
                                 </span>
+                                <ConclusionAiMark task={task} t={t} compact />
                                 <span className="truncate">
                                     <TaskPillText
                                         text={task.conclusion}
@@ -3478,6 +3480,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 <span className="font-bold text-emerald-900 shrink-0">
                                     {t("Conclusion", "Záver", "Összegzés")}:
                                 </span>
+                                <ConclusionAiMark task={task} t={t} compact />
                                 <span className="truncate">
                                     <TaskPillText
                                         text={task.conclusion}
@@ -3676,6 +3679,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 <span className="font-bold text-emerald-900 shrink-0">
                                     {t("Conclusion", "Záver", "Összegzés")}:
                                 </span>
+                                <ConclusionAiMark task={task} t={t} compact />
                                 <span className="truncate">
                                     <TaskPillText
                                         text={task.conclusion}
@@ -5089,6 +5093,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                                             <span className="font-bold text-emerald-800">
                                                                 {t("Conclusion", "Záver", "Összegzés")}:
                                                             </span>{" "}
+                                                            <ConclusionAiMark task={ev.task} t={t} className="mr-1 align-middle" />
                                                             <TaskPillText
                                                                 text={ev.task.conclusion}
                                                                 onTagClick={handleTagClick}

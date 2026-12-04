@@ -13,6 +13,7 @@
 // ============================================================================
 
 require_once __DIR__ . '/task_done.php';
+require_once __DIR__ . '/task_conclusion.php'; // tasks.conclusion_source: who stored a conclusion
 
 /** The shared "task is done" rule (task_done.php). */
 function mcp_done_task_state(string $status, array $taskStates): bool {

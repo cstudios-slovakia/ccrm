@@ -204,7 +204,11 @@ export function formatStateChange(
     const text = String(meta.text ?? "").trim();
     return {
       eventType: "conclusion",
-      label: t("updated conclusion", "aktualizoval(a) záver", "frissítette a záró összegzést"),
+      // `via: "ai"`: the MCP stored it for this user (api/task_activity_lib.php).
+      label:
+        meta.via === "ai"
+          ? t("updated conclusion via AI assistant", "aktualizoval(a) záver cez AI asistenta", "MI asszisztensen keresztül frissítette a záró összegzést")
+          : t("updated conclusion", "aktualizoval(a) záver", "frissítette a záró összegzést"),
       singleText: text,
     };
   }

@@ -411,6 +411,11 @@ export interface Task {
   requiresConclusion?: boolean;
   /** How the task was finished — a short note or report, written when it is completed. */
   conclusion?: string;
+  /**
+   * Who stored `conclusion`: "ai" = through an AI assistant (MCP), absent = a person in the app.
+   * Decided by the server (api/task_conclusion.php); read it through conclusionViaAi().
+   */
+  conclusionSource?: "ai" | null;
   /** Expected effort, in minutes. Compared with tracked time; null when unset. */
   estimateMinutes?: number | null;
   /** Task category: null / absent = none, "bug" = Bug. A string so more categories need no migration. */

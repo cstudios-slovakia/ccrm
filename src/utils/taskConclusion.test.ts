@@ -4,6 +4,9 @@ import type { Task } from "../types";
 import {
   canUntickConclusion,
   cleanConclusion,
+  conclusionSourceAfterEdit,
+  conclusionTextViaAi,
+  conclusionViaAi,
   hasConclusion,
   needsConclusionToFinish,
   normalizeTaskSettings,
@@ -107,4 +110,27 @@ test("canUntickConclusion: flagged task unticking restricted to creator or Admin
   const legacy = task({ requiresConclusion: true, createdBy: undefined });
   assert.equal(canUntickConclusion(legacy, { name: "Bob", role: "Admin" }), true);
   assert.equal(canUntickConclusion(legacy, { name: "Bob", role: "Employee" }), false);
+});
+
+test("conclusionViaAi: only the stored AI conclusion carries the mark", () => {
+  const byAi = task({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(conclusionViaAi(byAi), true);
+  // Surrounding blank space is not a rewrite.
+  assert.equal(conclusionTextViaAi(byAi, "  Shipped to the client. "), true);
+  // The user rewrote or removed the text in an editor: the mark no longer describes it.
+  assert.equal(conclusionTextViaAi(byAi, "Shipped, invoice sent."), false);
+  assert.equal(conclusionTextViaAi(byAi, ""), false);
+  assert.equal(conclusionTextViaAi(byAi, undefined), false);
+  // Written by a person, or no conclusion at all.
+  assert.equal(conclusionViaAi(task({ conclusion: "Done by hand." })), false);
+  assert.equal(conclusionViaAi(task({ conclusion: "Done by hand.", conclusionSource: null })), false);
+  assert.equal(conclusionViaAi(task({ conclusion: "  ", conclusionSource: "ai" })), false);
+});
+
+test("conclusionSourceAfterEdit: a rewritten conclusion loses the AI mark", () => {
+  const byAi = task({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(conclusionSourceAfterEdit(byAi, "Shipped to the client."), "ai");
+  assert.equal(conclusionSourceAfterEdit(byAi, "Rewritten by a person."), undefined);
+  assert.equal(conclusionSourceAfterEdit(byAi, undefined), undefined);
+  assert.equal(conclusionSourceAfterEdit(task({ conclusion: "By hand." }), "By hand."), undefined);
 });
