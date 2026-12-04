@@ -400,3 +400,63 @@ async function clipboardOfAllFields(page: Page): Promise<string> {
   }
   return values.join('\n');
 }
+
+/** `/api/oauth_grants.php`: the apps connected by sign-in, as the real endpoint answers. */
+async function mockGrants(page: Page, initial: Array<{ id: string; client_name: string }>) {
+  const store = { grants: initial.map((g) => ({ ...g, client_host: null, created_at: '2026-12-01 10:00:00', last_used_at: null })), deletes: [] as string[] };
+  await page.route('**/api/oauth_grants.php**', (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'DELETE') {
+      const id = url.searchParams.get('id') ?? '';
+      store.deletes.push(id);
+      store.grants = store.grants.filter((g) => g.id !== id);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, enabled: true, grants: store.grants }) });
+  });
+  return store;
+}
+
+test.describe('AI Assistant (MCP): connect by signing in', () => {
+  test('the sign-in card comes first: the URL, a prefilled Claude link, no key anywhere', async ({ page }) => {
+    await startSession(page);
+    await mockKeys(page, { hasKey: false });
+    await mockGrants(page, []);
+    await openMcp(page);
+
+    const card = page.getByTestId('mcp-signin');
+    await expect(card).toBeVisible();
+    // Above the key steps.
+    const [cardBox, keyBox] = [await card.boundingBox(), await page.getByTestId('mcp-step-key').boundingBox()];
+    expect(cardBox!.y).toBeLessThan(keyBox!.y);
+
+    const origin = new URL(page.url()).origin;
+    expect(await copyField(page, 'mcp-signin-url')).toBe(`${origin}/api/mcp.php`);
+    const link = new URL((await card.getByTestId('mcp-signin-claude').getAttribute('href'))!);
+    expect(link.origin + link.pathname).toBe('https://claude.ai/customize/connectors');
+    expect(link.searchParams.get('modal')).toBe('add-custom-connector');
+    expect(link.searchParams.get('connectorUrl')).toBe(`${origin}/api/mcp.php`);
+    expect(await card.getByTestId('mcp-signin-claude').getAttribute('target')).toBe('_blank');
+    await expect(card).not.toContainText('ccrm_mcp_');
+    await expect(card.getByTestId('mcp-connected-apps')).toContainText(/None yet|Zatiaľ žiadne|Még nincs/);
+  });
+
+  test('a connected app is listed and disconnecting needs a hold', async ({ page }) => {
+    await startSession(page);
+    await mockKeys(page, { hasKey: true });
+    const store = await mockGrants(page, [{ id: 'oag_1', client_name: 'Claude' }]);
+    await openMcp(page);
+
+    const row = page.getByTestId('mcp-connected-app');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Claude');
+    const disconnect = row.getByRole('button', { name: /Disconnect Claude|Odpojiť Claude|Claude leválasztása/ });
+    await disconnect.click(); // a plain click does nothing
+    expect(store.deletes).toEqual([]);
+    await holdToConfirm(disconnect);
+    await expect(row).toHaveCount(0);
+    expect(store.deletes).toEqual(['oag_1']);
+    // The personal key is untouched.
+    await expect(page.getByTestId('mcp-step-key')).toContainText(PREFIX);
+  });
+});

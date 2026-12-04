@@ -30,6 +30,7 @@ import {
   formatLocalizedClock
 } from "../utils/loginTheme";
 import { PRODUCT_NAME } from "../utils/brand";
+import { oauthContinueTarget } from "../utils/mcpOAuth";
 
 interface LoginViewProps {
   users: UserProfile[];
@@ -42,13 +43,23 @@ interface LoginViewProps {
 
 export const LoginView: React.FC<LoginViewProps> = ({
   users,
-  onLoginSuccess,
+  onLoginSuccess: onLoginSuccessProp,
   systemName,
   systemLanguage,
   isDemoMode,
   isModal
 }) => {
   const brand = PRODUCT_NAME;
+  // Login started by an AI app's OAuth consent page (?oauth_continue=): once signed in, go back
+  // to that page instead of opening the app. Every way of signing in below goes through here.
+  const onLoginSuccess = (user: UserProfile, method?: LoginMethod) => {
+    const target = oauthContinueTarget(window.location.search, window.location.origin);
+    if (target) {
+      window.location.replace(target);
+      return;
+    }
+    onLoginSuccessProp(user, method);
+  };
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);

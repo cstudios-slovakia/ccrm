@@ -9,6 +9,7 @@ import { MCP_KEY_PLACEHOLDER, buildAgentPrompt, buildCliCommand, buildEditorConf
 import { PRODUCT_NAME } from "../utils/brand";
 import { CopyField, Disclosure, showToast, type T } from "./mcp/mcpUi";
 import { McpWebConnectPanel } from "./mcp/McpWebConnectPanel";
+import { McpSignInCard } from "./mcp/McpSignInCard";
 
 interface McpKeyInfo {
   id: number;
@@ -284,6 +285,22 @@ export const McpAssistantSettings: React.FC<McpAssistantSettingsProps> = ({ curr
             <span>{t("Refresh", "Obnoviť", "Frissítés")}</span>
           </button>
         </div>
+      </div>
+
+      {/* Signing in (OAuth): no key needed */}
+      <McpSignInCard t={t} activeLang={activeLang} origin={origin} />
+
+      <div className="px-1" data-testid="mcp-key-intro">
+        <h4 className="text-ui font-bold text-gray-800">
+          {t("Or connect with a personal key", "Alebo sa pripojte osobným kľúčom", "Vagy csatlakozzon személyes kulccsal")}
+        </h4>
+        <p className="text-caption text-gray-500 font-medium mt-0.5">
+          {t(
+            "For apps that ask for an API key or a header instead of a sign-in, for config files and scripts. Connections made this way keep working.",
+            "Pre aplikácie, ktoré namiesto prihlásenia žiadajú API kľúč alebo hlavičku, pre konfiguračné súbory a skripty. Takto vytvorené pripojenia fungujú ďalej.",
+            "Olyan alkalmazásokhoz, amelyek bejelentkezés helyett API-kulcsot vagy fejlécet kérnek, valamint konfigurációs fájlokhoz és szkriptekhez. Az így létrehozott kapcsolatok továbbra is működnek."
+          )}
+        </p>
       </div>
 
       {/* Step 1 — the key */}
