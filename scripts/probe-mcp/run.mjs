@@ -657,6 +657,12 @@ async function writeChecks() {
   check('get_task says the task requires a conclusion', (await call(A, 'get_task', { id: c1 })).requires_conclusion === true, '');
   r = await call(A, 'complete_task', { id: c1 });
   check('complete_task without a conclusion is refused and names the argument', isErr(r, /requires a conclusion.*'conclusion'/), JSON.stringify(r));
+  // The wording is the only lever on what an AI client does next: it must read as "ask or write it", not as a failure.
+  check('the refusal tells the client to write the conclusion or ask the user, not to report a failure', isErr(r, /still open.*Write the note yourself.*ask the user/), JSON.stringify(r));
+  const ctDef = ((await rpc('tools/list', {}, A)).body?.result?.tools || []).find((t) => t.name === 'complete_task');
+  check('complete_task and update_task say up front when a conclusion is needed and where it comes from',
+    /requires_conclusion.*ask the user/.test(ctDef?.description || '') && /requires_conclusion.*ask the user/.test(utDef?.inputSchema?.properties?.conclusion?.description || ''),
+    JSON.stringify([ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description]));
   check('the refused task stays open', taskEnd(c1) === 'New||0', taskEnd(c1));
   r = await call(A, 'complete_task', { id: c1, conclusion: 'Shipped to the client.' });
   check('complete_task with a conclusion finishes the task and stores the text', r.success === true && taskEnd(c1) === 'Done|Shipped to the client.|1', JSON.stringify(r) + ' ' + taskEnd(c1));

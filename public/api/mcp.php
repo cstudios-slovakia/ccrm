@@ -737,7 +737,7 @@ function mcp_core_tool_definitions(): array {
                     'deadline' => ['type' => 'string', 'description' => 'Deadline in YYYY-MM-DD format'],
                     'deadline_time' => ['type' => 'string', 'description' => 'Deadline time in HH:MM format; empty string clears it'],
                     'status' => ['type' => 'string', 'description' => 'A configured task status'],
-                    'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set to a done status.'],
+                    'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set (requires_conclusion = true in get_task and list_tasks) to a done status: write it yourself when you know how the task ended, otherwise ask the user for it first.'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
                     'owner' => ['type' => 'string', 'description' => 'Primary assignee name. The new owner is added to the assignee list; nobody is removed from it.'],
@@ -754,7 +754,9 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'complete_task',
-            'description' => 'Mark a task as completed with user attribution timestamp.',
+            'description' => 'Mark a task as completed with user attribution timestamp. '
+                . 'A task with requires_conclusion = true (get_task and list_tasks return it) is completed only with a conclusion: pass it in "conclusion". '
+                . 'Write it yourself when you know how the task ended; when you do not, ask the user for it before calling.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [

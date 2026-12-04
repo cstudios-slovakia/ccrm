@@ -463,7 +463,8 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
 function mcp_require_conclusion_to_finish(array $row, $incoming): void {
     if ((int)($row['requires_conclusion'] ?? 0) !== 1) return;
     if (trim((string)($row['conclusion'] ?? '')) !== '' || trim((string)$incoming) !== '') return;
-    throw new \InvalidArgumentException("This task requires a conclusion before it can be completed. Pass 'conclusion' with a short note on how it was finished.");
+    // Written for the AI client that reads it: this is a missing argument, not a failure to report.
+    throw new \InvalidArgumentException("This task requires a conclusion before it can be completed, so it is still open. Nothing is broken: call again and pass 'conclusion' with a short note on how it was finished. Write the note yourself if you know how the task ended; if you do not, ask the user for it instead of reporting a failure.");
 }
 
 /**
