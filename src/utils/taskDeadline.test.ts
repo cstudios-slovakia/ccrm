@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   clampDeadline,
+  daysPastDeadline,
   deadlineChange,
   deadlinePostponement,
   minDeadlineFor,
@@ -81,5 +82,25 @@ describe("quick deadlines", () => {
     const sunday = new Date(2026, 10, 8, 10, 0, 0);
     const dates = quickDeadlines("", sunday).map((q) => q.date);
     assert.equal(new Set(dates).size, dates.length);
+  });
+});
+
+describe("daysPastDeadline", () => {
+  it("counts whole calendar days after the deadline", () => {
+    assert.equal(daysPastDeadline("2026-11-02", "2026-12-04"), 32);
+    assert.equal(daysPastDeadline("2026-12-03", "2026-12-04"), 1);
+  });
+  it("is 0 on the day and negative before it", () => {
+    assert.equal(daysPastDeadline("2026-12-04", "2026-12-04"), 0);
+    assert.equal(daysPastDeadline("2026-12-10", "2026-12-04"), -6);
+  });
+  it("is not thrown off by a daylight-saving switch", () => {
+    assert.equal(daysPastDeadline("2026-10-24", "2026-10-26"), 2);
+    assert.equal(daysPastDeadline("2026-03-28", "2026-03-30"), 2);
+  });
+  it("is 0 for a missing or malformed date", () => {
+    assert.equal(daysPastDeadline("", "2026-12-04"), 0);
+    assert.equal(daysPastDeadline(undefined, "2026-12-04"), 0);
+    assert.equal(daysPastDeadline("soon", "2026-12-04"), 0);
   });
 });

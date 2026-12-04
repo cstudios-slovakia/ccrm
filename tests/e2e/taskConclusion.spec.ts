@@ -253,6 +253,29 @@ test.describe('Task: requires conclusion', () => {
     expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe(CONCLUSION);
   });
 
+  test('the task detail page: Complete asks for the conclusion and shows the status change', async ({ page }) => {
+    await startSession(page);
+    await serveSettings(page, { offer: true, flagTask: true });
+    const pushes = recordPushes(page);
+    await gotoView(page, '#task-task-1');
+
+    const detail = page.getByTestId('task-detail-view');
+    await expect(detail).toBeVisible();
+    await detail.getByTestId('task-detail-complete-btn').click();
+    const dialog = page.getByTestId('task-conclusion-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('task-conclusion-transition')).toContainText(/Done|Hotovo|Kész/);
+    await dialog.locator('textarea').fill(CONCLUSION);
+    await expect(dialog).toContainText(`${CONCLUSION.length} / 5000`);
+    await page.screenshot({ path: 'test-results/task-detail-conclusion-dialog.png' });
+    await dialog.getByRole('button', { name: /Complete task|Dokončiť úlohu|Feladat befejezése/ }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.status).toBe('Done');
+    expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe(CONCLUSION);
+    // A done task offers no Complete button.
+    await expect(detail.getByTestId('task-detail-complete-btn')).toHaveCount(0);
+  });
+
   test('a task without the flag completes straight away', async ({ page }) => {
     await startSession(page);
     await serveSettings(page, { offer: true });

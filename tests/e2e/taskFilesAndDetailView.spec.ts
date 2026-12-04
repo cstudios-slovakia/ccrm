@@ -250,6 +250,33 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
 
     // Direct navigation to #task-<id> loads the detail page cleanly
     await gotoView(page, currentHash);
-    await expect(page.getByTestId('task-detail-view')).toBeVisible(SETTLE);
+    const detail = page.getByTestId('task-detail-view');
+    await expect(detail).toBeVisible(SETTLE);
+
+    // Redesigned layout: properties strip, Archive / Delete only inside the "…" menu
+    await expect(detail.getByTestId('task-detail-properties')).toBeVisible(SETTLE);
+    await expect(page.getByTestId('task-detail-archive')).toHaveCount(0);
+    await expect(page.getByTestId('task-detail-delete')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/task-detail-view.png', fullPage: true });
+    await detail.getByTestId('task-detail-more-btn').click();
+    const more = page.getByTestId('task-detail-more-menu');
+    await expect(more).toBeVisible(SETTLE);
+    await expect(more.getByTestId('task-detail-delete')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-more-menu.png' });
+    await page.keyboard.press('Escape');
+    await expect(more).toHaveCount(0);
+
+    // The deadline pop-over holds the date, the time and the quick dates
+    await detail.getByTestId('task-detail-deadline').click();
+    const deadline = page.getByTestId('task-detail-deadline-popover');
+    await expect(deadline.getByTestId('quick-deadline-chips')).toBeVisible(SETTLE);
+    await page.keyboard.press('Escape');
+    await expect(deadline).toHaveCount(0);
+
+    // The Following menu opens from the Activity & Chat header
+    await detail.getByTestId('task-followers-button').click();
+    await expect(page.getByTestId('task-followers-menu')).toBeVisible(SETTLE);
+    await page.screenshot({ path: 'test-results/task-detail-followers.png' });
+    await page.keyboard.press('Escape');
   });
 });

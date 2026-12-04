@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckSquare, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, CheckSquare, X } from "lucide-react";
 import type { Task } from "../types";
 import type { Language } from "../utils/translations";
 import { CONCLUSION_MAX, cleanConclusion } from "../utils/taskConclusion";
@@ -11,9 +11,31 @@ const makeT =
   (en: string, sk: string, hu: string): string =>
     lang === "sk" ? sk : lang === "hu" ? hu : en;
 
+export interface ConclusionStatus {
+  label: string;
+  color: string;
+}
+
+/** The status the task leaves and the one it lands in, shown above the conclusion when known. */
+export interface ConclusionTransition {
+  from: ConclusionStatus;
+  to: ConclusionStatus;
+}
+
+const StatusPill: React.FC<ConclusionStatus> = ({ label, color }) => (
+  <span
+    className="inline-flex h-5.5 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-caption font-semibold text-gray-800"
+    style={{ backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)`, borderColor: `color-mix(in srgb, ${color} 30%, transparent)` }}
+  >
+    <span className="size-1.5 rounded-full" style={{ backgroundColor: color }} />
+    {label}
+  </span>
+);
+
 interface TaskConclusionDialogProps {
   task: Pick<Task, "title">;
   lang: Language;
+  transition?: ConclusionTransition;
   /** Called with the trimmed, non-empty conclusion. */
   onConfirm: (conclusion: string) => void;
   onCancel: () => void;
@@ -24,7 +46,7 @@ interface TaskConclusionDialogProps {
  * a task can be completed without opening its drawer (the board's status
  * dropdown, the project / client task lists, the pipeline gate).
  */
-export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task, lang, onConfirm, onCancel }) => {
+export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task, lang, transition, onConfirm, onCancel }) => {
   const t = makeT(lang);
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -65,7 +87,7 @@ export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task
               <CheckSquare className="h-3.5 w-3.5 text-entity-text" />
               {t("Conclusion required", "Vyžaduje sa záver", "Összegzés szükséges")}
             </span>
-            <h2 className="type-page-title text-gray-900 leading-snug break-words">{task.title}</h2>
+            <h2 className="type-panel-title text-gray-900 break-words">{task.title}</h2>
           </div>
           <button
             type="button"
@@ -77,10 +99,24 @@ export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task
           </button>
         </div>
 
-        <div className="space-y-1">
-          <label className="type-overline text-gray-500" htmlFor="task-conclusion-text">
-            {t("Conclusion", "Záver", "Összegzés")}
-          </label>
+        {transition && (
+          <div data-testid="task-conclusion-transition" className="flex flex-wrap items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5">
+            <span className="mr-auto type-meta text-gray-500">{t("Status after completing", "Stav po dokončení", "Állapot a befejezés után")}</span>
+            <StatusPill {...transition.from} />
+            <ArrowRight className="size-3.5 text-gray-400" aria-hidden="true" />
+            <StatusPill {...transition.to} />
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <label className="type-overline text-gray-500" htmlFor="task-conclusion-text">
+              {t("Conclusion", "Záver", "Összegzés")}
+            </label>
+            <span className="type-meta tabular-nums text-gray-500">
+              {text.length} / {CONCLUSION_MAX}
+            </span>
+          </div>
           <textarea
             id="task-conclusion-text"
             ref={ref}
@@ -94,8 +130,11 @@ export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task
               "Krátka poznámka alebo správa o tom, ako úloha dopadla…",
               "Rövid jegyzet vagy beszámoló arról, hogyan zárult a feladat…",
             )}
-            className="w-full px-3 py-2 rounded-md border border-gray-200 focus:border-entity-solid focus:outline-none resize-none text-ui font-medium"
+            className="w-full px-3 py-2 rounded-md border border-gray-200 focus:border-entity-solid focus:ring-2 focus:ring-entity-ring focus:outline-none resize-none text-ui font-medium"
           />
+          <p className="type-meta text-gray-500">
+            {t("This task cannot be completed without a conclusion.", "Bez záveru sa táto úloha nedá dokončiť.", "Összegzés nélkül ez a feladat nem fejezhető be.")}
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -109,8 +148,9 @@ export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task
           <button
             type="submit"
             disabled={!cleaned}
-            className="flex-1 py-2 bg-entity-solid hover:opacity-90 active:scale-[0.98] text-white rounded-md font-semibold text-ui shadow-xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-1 inline-flex items-center justify-center gap-2 py-2 bg-entity-solid hover:opacity-90 active:scale-[0.98] text-white rounded-md font-semibold text-ui shadow-xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
+            <CheckCircle2 className="size-4" aria-hidden="true" />
             {t("Complete task", "Dokončiť úlohu", "Feladat befejezése")}
           </button>
         </div>
@@ -120,7 +160,7 @@ export const TaskConclusionDialog: React.FC<TaskConclusionDialogProps> = ({ task
   );
 };
 
-type Pending = { task: Task; resolve: (conclusion: string | null) => void };
+type Pending = { task: Pick<Task, "title">; transition?: ConclusionTransition; resolve: (conclusion: string | null) => void };
 
 /**
  * `ask(task)` opens the dialog and resolves with the conclusion, or null when
@@ -136,11 +176,11 @@ export const useTaskConclusionPrompt = (lang: Language) => {
   pendingRef.current = pending;
 
   const ask = useCallback(
-    (task: Task) =>
+    (task: Pick<Task, "title">, transition?: ConclusionTransition) =>
       new Promise<string | null>((resolve) => {
         // A second request while one is open cancels the first.
         pendingRef.current?.resolve(null);
-        setPending({ task, resolve });
+        setPending({ task, transition, resolve });
       }),
     [],
   );
@@ -153,6 +193,7 @@ export const useTaskConclusionPrompt = (lang: Language) => {
   const dialog = pending ? (
     <TaskConclusionDialog
       task={pending.task}
+      transition={pending.transition}
       lang={lang}
       onConfirm={(text) => close(text)}
       onCancel={() => close(null)}

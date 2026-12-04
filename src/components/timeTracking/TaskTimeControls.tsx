@@ -19,11 +19,14 @@ import { RoundTimerButton } from "./RoundTimerButton";
  */
 export function TaskTimeControls({
   task,
+  hideStart = false,
 }: {
   task: Task;
   projects?: Project[];
   leads?: Lead[];
   onSaveProject?: (taskId: string, projectId: string) => void;
+  /** The page has its own start control (the task detail's properties strip): only the banner and the tiles. */
+  hideStart?: boolean;
 }) {
   const tt = useTimeTracking();
   const [note, setNote] = useState("");
@@ -124,7 +127,7 @@ export function TaskTimeControls({
   return (
     <span style={entityAccentStyle("time-tracking") as React.CSSProperties} className="grid gap-3" onClick={(e) => e.stopPropagation()}>
       {banner}
-      <span className="relative flex items-center gap-2">
+      {!hideStart && <span className="relative flex items-center gap-2">
         {!runningHere && (
           <RoundTimerButton
             kind="start"
@@ -153,7 +156,7 @@ export function TaskTimeControls({
           data-testid="task-time-note"
           className="h-9 min-w-40 flex-1 rounded-md border border-gray-200 bg-white px-3 text-ui outline-none placeholder:text-gray-400 focus:border-entity"
         />
-      </span>
+      </span>}
       {tiles}
     </span>
   );

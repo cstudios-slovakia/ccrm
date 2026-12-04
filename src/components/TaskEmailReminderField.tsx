@@ -36,6 +36,8 @@ interface TaskEmailReminderFieldProps {
     mailConfigured?: boolean;
     /** Other tasks, to offer the last custom reminder this user set when the browser remembers none. */
     knownTasks?: ReadonlyArray<Pick<Task, "emailReminders">>;
+    /** Inside a card that carries the "Remind me" title itself: no tinted box, no heading. */
+    bare?: boolean;
 }
 
 const LOCALES: Record<string, string> = { sk: "sk-SK", hu: "hu-HU", en: "en-GB" };
@@ -286,6 +288,7 @@ export const TaskEmailReminderField: React.FC<TaskEmailReminderFieldProps> = ({
     disabled = false,
     mailConfigured = true,
     knownTasks,
+    bare = false,
 }) => {
     const reminders = task.emailReminders || {};
     const mine = currentUserName ? taskReminderSpecs(reminders[currentUserName]) : [];
@@ -386,8 +389,8 @@ export const TaskEmailReminderField: React.FC<TaskEmailReminderFieldProps> = ({
     const selectClass = `h-8 rounded-md border border-indigo-100 bg-white px-1.5 text-ui text-slate-700 hover:border-indigo-200 transition-colors ${focusRing}`;
 
     return (
-        <div data-testid="task-email-reminder" className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-100 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
+        <div data-testid="task-email-reminder" className={bare ? "space-y-2.5" : "p-3 rounded-xl bg-indigo-50/50 border border-indigo-100 space-y-2.5"}>
+            {!bare && <div className="flex items-center justify-between gap-3">
                 <span className="type-overline text-indigo-700 flex items-center gap-1">
                     <Bell className="h-3 w-3 shrink-0" />
                     {t("Remind me", "Pripomenúť mi", "Emlékeztess")}
@@ -397,7 +400,7 @@ export const TaskEmailReminderField: React.FC<TaskEmailReminderFieldProps> = ({
                         {mine.length}
                     </span>
                 )}
-            </div>
+            </div>}
 
             <div role="group" aria-label={t("Reminders", "Pripomienky", "Emlékeztetők")} className="space-y-1.5">
                 {TASK_EMAIL_REMINDERS.map((kind) => {
