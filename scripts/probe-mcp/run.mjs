@@ -649,6 +649,33 @@ async function writeChecks() {
   check('bucket=done finds it', (await call(A, 'list_tasks', { bucket: 'done', search: 'Bucket' })).some?.((t) => t.id === t1), '');
   check('complete_task on an unknown id fails', isErr(await call(A, 'complete_task', { id: 'missing' }), /not found/), '');
 
+  // "Requires conclusion": refused without one (the task stays open), finished with one, by either tool.
+  const needsConclusion = async (title) => (await call(A, 'create_task', { title, deadline: '2030-01-01', requires_conclusion: true })).id;
+  const taskEnd = (id) => rows(`SELECT status, COALESCE(conclusion, ''), completed_at IS NOT NULL FROM tasks WHERE id=${sq(id)}`)[0]?.join('|');
+  const c1 = await needsConclusion('Conclusion by complete_task');
+  check('get_task says the task requires a conclusion', (await call(A, 'get_task', { id: c1 })).requires_conclusion === true, '');
+  r = await call(A, 'complete_task', { id: c1 });
+  check('complete_task without a conclusion is refused and names the argument', isErr(r, /requires a conclusion.*'conclusion'/), JSON.stringify(r));
+  check('the refused task stays open', taskEnd(c1) === 'New||0', taskEnd(c1));
+  r = await call(A, 'complete_task', { id: c1, conclusion: 'Shipped to the client.' });
+  check('complete_task with a conclusion finishes the task and stores the text', r.success === true && taskEnd(c1) === 'Done|Shipped to the client.|1', JSON.stringify(r) + ' ' + taskEnd(c1));
+  check('get_task returns the stored conclusion', (await call(A, 'get_task', { id: c1 })).conclusion === 'Shipped to the client.', '');
+  const c2 = await needsConclusion('Conclusion by note');
+  r = await call(A, 'complete_task', { id: c2, note: 'Older argument name.' });
+  check('complete_task takes the older "note" argument as the conclusion', r.success === true && taskEnd(c2) === 'Done|Older argument name.|1', JSON.stringify(r) + ' ' + taskEnd(c2));
+  const c3 = await needsConclusion('Conclusion with an empty twin');
+  r = await call(A, 'complete_task', { id: c3, conclusion: '', note: 'Only the note is filled.' });
+  check('an empty "conclusion" does not hide a filled "note"', r.success === true && taskEnd(c3) === 'Done|Only the note is filled.|1', JSON.stringify(r) + ' ' + taskEnd(c3));
+  const c4 = await needsConclusion('Conclusion by update_task');
+  r = await call(A, 'update_task', { id: c4, status: 'Done' });
+  check('update_task to a done status without a conclusion is refused', isErr(r, /requires a conclusion/) && taskEnd(c4) === 'New||0', JSON.stringify(r) + ' ' + taskEnd(c4));
+  r = await call(A, 'update_task', { id: c4, status: 'Done', conclusion: 'Closed in one call.' });
+  check('update_task to a done status with a conclusion finishes the task', r.success === true && taskEnd(c4) === 'Done|Closed in one call.|1', JSON.stringify(r) + ' ' + taskEnd(c4));
+  const c5 = await needsConclusion('Conclusion written first');
+  await call(A, 'update_task', { id: c5, conclusion: 'Written before closing.' });
+  r = await call(A, 'complete_task', { id: c5 });
+  check('a conclusion stored earlier lets complete_task finish without passing it again', r.success === true && taskEnd(c5) === 'Done|Written before closing.|1', JSON.stringify(r) + ' ' + taskEnd(c5));
+
   // "what changed since": updated_at in list_tasks, updated_from/updated_to, sort_by
   // 1590998400 = 2020-06-01 10:00 in Europe/Bratislava (CEST), independent of the MySQL session zone.
   const ageTask = (id) => sql(`UPDATE tasks SET updated_at = FROM_UNIXTIME(1590998400) WHERE id = ${sq(id)}`);

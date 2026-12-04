@@ -716,8 +716,10 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     $chk->execute(array_merge([$id], $scopeParams));
     $row = $chk->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
-    // `note` is the older name of the same field.
-    $conclusion = trim((string)($args['conclusion'] ?? $args['note'] ?? ''));
+    // `note` is the older name of the same field. A client that sends both, with `conclusion` left
+    // empty, still means the text in `note`.
+    $conclusion = trim((string)($args['conclusion'] ?? ''));
+    if ($conclusion === '') $conclusion = trim((string)($args['note'] ?? ''));
     mcp_require_conclusion_to_finish($row, $conclusion);
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
