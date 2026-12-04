@@ -120,6 +120,19 @@ test.describe('Notifications — Persistent Right Sidebar & Task Following', () 
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
 
+    // A task the server does not have yet: the menu says why, and the switch cannot be flipped
+    const isFollowersList = (url: URL) => url.pathname.endsWith('/api/notifications.php') && url.searchParams.get('action') === 'task_followers';
+    const notSaved = (route: import('@playwright/test').Route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'Task not found.' }) });
+    await page.route(isFollowersList, notSaved);
+    await followersBtn.click();
+    await expect(menu.getByTestId('task-followers-unavailable')).toContainText(/not saved on the server|nie je uložená na serveri|nincs elmentve a szerveren/);
+    await expect(followBtn).toBeDisabled();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/task-followers-unavailable.png' });
+    await page.keyboard.press('Escape');
+    await page.unroute(isFollowersList, notSaved);
+
     // 8. Mark all read clears remaining unread count
     await page.getByTestId('notif-mark-all-read').click();
     await expect(page.getByTestId('notification-bell-badge')).toHaveCount(0);

@@ -38,13 +38,31 @@ const asState = (data: unknown): TaskFollowersState | null => {
 };
 
 /**
- * The task's followers, or null when the server does not know the action yet (an older
- * backend answers an unknown GET action with its notification list) or refused it.
+ * Why the server gave no followers list: the task is not on the server yet (created here, sync
+ * pending, or deleted meanwhile), the viewer may not see it there, or the request failed.
  */
-export async function fetchTaskFollowers(taskId: string, signal?: AbortSignal): Promise<TaskFollowersState | null> {
-  const res = await fetch(`/api/notifications.php?action=task_followers&task_id=${encodeURIComponent(taskId)}`, { signal });
-  const data = await res.json().catch(() => null);
-  return res.ok ? asState(data) : null;
+export type TaskFollowersUnavailable = { unavailable: "not_saved" | "no_access" | "error" };
+
+/**
+ * The task's followers; null when the server does not know the action yet (an older backend
+ * answers an unknown GET action with its notification list, so only the plain toggle works);
+ * `{ unavailable }` when it refused or failed.
+ */
+export async function fetchTaskFollowers(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<TaskFollowersState | TaskFollowersUnavailable | null> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/notifications.php?action=task_followers&task_id=${encodeURIComponent(taskId)}`, { signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return { unavailable: "error" };
+  }
+  if (res.status === 404) return { unavailable: "not_saved" };
+  if (res.status === 403) return { unavailable: "no_access" };
+  if (!res.ok) return { unavailable: "error" };
+  return asState(await res.json().catch(() => null));
 }
 
 /** Follow or unfollow the task for `userId` (oneself, or someone else with `canManage`). */

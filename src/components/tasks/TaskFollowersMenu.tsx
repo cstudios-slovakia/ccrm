@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
+import { Bell, BellOff, ChevronDown, Info, Loader2, Plus, Search, X } from "lucide-react";
 import type { Translate } from "../../utils/taskLabels";
 import { fetchTaskFollow, toggleTaskFollow } from "../../utils/notifications";
-import { fetchTaskFollowers, setTaskFollower, type TaskFollowersState } from "../../utils/taskFollowersApi";
+import {
+  fetchTaskFollowers,
+  setTaskFollower,
+  type TaskFollowersState,
+  type TaskFollowersUnavailable,
+} from "../../utils/taskFollowersApi";
+
+type Unavailable = TaskFollowersUnavailable["unavailable"];
 import { initials } from "../timeTracking/shared";
 import { Switch } from "../ui/Switch";
 import { AnchoredPopover } from "./detail/AnchoredPopover";
@@ -36,6 +43,8 @@ export const TaskFollowersMenu: React.FC<{
   const [state, setState] = useState<TaskFollowersState | null>(null);
   /** Only the viewer's own flag, when the server has no followers list. */
   const [legacyFollowing, setLegacyFollowing] = useState(false);
+  /** Why the server gave no followers list; explained in the menu. */
+  const [unavailable, setUnavailable] = useState<Unavailable | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
@@ -43,8 +52,11 @@ export const TaskFollowersMenu: React.FC<{
     async (signal?: AbortSignal) => {
       const next = await fetchTaskFollowers(taskId, signal).catch(() => null);
       if (signal?.aborted) return;
-      setState(next);
-      if (!next) setLegacyFollowing(await fetchTaskFollow(taskId, signal).catch(() => false));
+      const reason = next && "unavailable" in next ? next.unavailable : null;
+      const list = next && !("unavailable" in next) ? next : null;
+      setState(list);
+      setUnavailable(reason);
+      if (!list) setLegacyFollowing(await fetchTaskFollow(taskId, signal).catch(() => false));
     },
     [taskId],
   );
@@ -52,6 +64,7 @@ export const TaskFollowersMenu: React.FC<{
   useEffect(() => {
     const controller = new AbortController();
     setState(null);
+    setUnavailable(null);
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
@@ -65,6 +78,32 @@ export const TaskFollowersMenu: React.FC<{
   const following = state ? state.following : legacyFollowing;
   const canManage = Boolean(state?.canManage && canEdit);
   const count = state?.followers.length ?? null;
+  // Where the server would refuse, the switch is off-limits; someone who lost access may still stop following.
+  const switchLocked =
+    unavailable === "not_saved" || unavailable === "error" || (unavailable === "no_access" && !following);
+  const explanation: Record<Unavailable, string> = {
+    not_saved: t(
+      "This task is not saved on the server yet. Once it is, you can follow it and add followers.",
+      "Táto úloha ešte nie je uložená na serveri. Keď sa uloží, môžete ju sledovať a pridávať sledujúcich.",
+      "Ez a feladat még nincs elmentve a szerveren. Mentés után követheti, és követőket adhat hozzá.",
+    ),
+    no_access: following
+      ? t(
+          "You no longer have access to this task, so its followers are hidden. You can still stop following it.",
+          "K tejto úlohe už nemáte prístup, preto sú jej sledujúci skrytí. Sledovanie však môžete vypnúť.",
+          "Már nincs hozzáférése ehhez a feladathoz, ezért a követői rejtve vannak. A követést még kikapcsolhatja.",
+        )
+      : t(
+          "You do not have access to this task, so you cannot follow it or see who follows it.",
+          "K tejto úlohe nemáte prístup, preto ju nemôžete sledovať ani vidieť, kto ju sleduje.",
+          "Nincs hozzáférése ehhez a feladathoz, ezért nem követheti, és nem láthatja, ki követi.",
+        ),
+    error: t(
+      "The followers could not be loaded. Close this menu and open it again to retry.",
+      "Sledujúcich sa nepodarilo načítať. Zavrite toto menu a otvorte ho znova.",
+      "A követőket nem sikerült betölteni. Zárja be a menüt, majd nyissa meg újra.",
+    ),
+  };
 
   const fail = (err: unknown) =>
     (window as any).showToast?.(
@@ -146,7 +185,7 @@ export const TaskFollowersMenu: React.FC<{
         data-testid="task-followers-menu"
         className="w-80 max-w-[calc(100vw-1rem)] text-ui"
       >
-        <label className="flex items-center gap-3 px-3.5 py-3 cursor-pointer">
+        <label className={`flex items-center gap-3 px-3.5 py-3 ${switchLocked ? "cursor-not-allowed" : "cursor-pointer"}`}>
           <span className="min-w-0 flex-1">
             <span className="block font-semibold text-gray-900">{t("Follow this task", "Sledovať túto úlohu", "A feladat követése")}</span>
             <span className="block type-meta text-gray-500">
@@ -156,11 +195,22 @@ export const TaskFollowersMenu: React.FC<{
           <Switch
             checked={following}
             onChange={() => void toggleSelf()}
-            disabled={busy === "self"}
+            disabled={busy === "self" || switchLocked}
             label={t("Follow this task", "Sledovať túto úlohu", "A feladat követése")}
             testId="task-follow-toggle"
           />
         </label>
+
+        {unavailable && (
+          <p
+            role="status"
+            data-testid="task-followers-unavailable"
+            className="flex items-start gap-2 border-t border-gray-200 bg-amber-50 px-3.5 py-2.5 type-meta text-amber-800"
+          >
+            <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {explanation[unavailable]}
+          </p>
+        )}
 
         {state && (
           <div className="flex flex-col gap-0.5 border-t border-gray-200 px-2 pb-2 pt-2.5">

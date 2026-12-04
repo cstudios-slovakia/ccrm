@@ -62,10 +62,11 @@ $action = trim((string)($_GET['action'] ?? ''));
 /**
  * The task a follow action names, after checking the caller can see it. Following a task one
  * cannot open would send its comments to someone outside its audience. Stops with 404 / 403.
- * $unfollowingSelf: the caller only stops following, which is allowed even after losing access
- * (unassigned, or the role lost task view), so nobody is stuck receiving a task's notifications.
+ * $selfOnly: the caller only reads or stops their own following, which is allowed even after
+ * losing access (unassigned, or the role lost task view), so nobody is stuck receiving a task's
+ * notifications without a way to see or switch that off. Nothing about the task is returned then.
  */
-$followTask = static function (string $taskId, bool $unfollowingSelf = false) use ($pdo, $sessionUser): array {
+$followTask = static function (string $taskId, bool $selfOnly = false) use ($pdo, $sessionUser): array {
     $task = ccrm_task_followers_load_task($pdo, $taskId);
     if ($task === null) {
         http_response_code(404);
@@ -73,7 +74,7 @@ $followTask = static function (string $taskId, bool $unfollowingSelf = false) us
         exit;
     }
     $scope = ccrm_read_scope($pdo, $sessionUser);
-    if (!$unfollowingSelf && !ccrm_task_followers_can_view($task, $scope)) {
+    if (!$selfOnly && !ccrm_task_followers_can_view($task, $scope)) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'You do not have permission to view this task.']);
         exit;
@@ -109,7 +110,8 @@ try {
                 echo json_encode(['success' => false, 'error' => 'task_id required.']);
                 exit;
             }
-            $followTask($taskId);
+            // Only the caller's own flag: readable without access, so they can see they still follow.
+            $followTask($taskId, true);
             $following = ccrm_task_is_following($pdo, $taskId, $userId);
             echo json_encode(['success' => true, 'following' => $following]);
             exit;
