@@ -4669,7 +4669,7 @@ ${log.payload || ''}
             ? decodeURIComponent(activeRoute.slice("task-".length))
             : (routeParams.get("task") || "");
         return routeTaskId ? (
-          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
+          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} timeDeps={timeEnabled ? timeDeps : null} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
         ) : (
           <TaskDashboardView {...sharedTaskProps} recurringTasks={recurringTasks} setRecurringTasks={updateRecurringTasksAndSync} employees={employees} hubData={taskHubData} />
         );

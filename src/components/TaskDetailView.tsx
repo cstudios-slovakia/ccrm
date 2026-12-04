@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { Lead, Project, Task, TaskFile, Ticket, UserProfile } from "../types";
 import type { Language } from "../utils/translations";
+import type { TimeDeps } from "./timeTracking/shared";
 import { taskStateLabel, type Translate } from "../utils/taskLabels";
 import { taskCategoryOptions } from "../utils/taskCategory";
 import { projectDisplayName } from "../utils/projects";
@@ -63,8 +64,7 @@ import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { CustomSelect, type DropdownOption } from "./ui/CustomSelect";
 import { ClientSelect } from "./ui/ClientSelect";
 import { Switch } from "./ui/Switch";
-import { TaskAddTimeLink, TaskTimeControls } from "./timeTracking/TaskTimeControls";
-import { TaskTimeBreakdown } from "./timeTracking/TaskTimeBreakdown";
+import { TaskTimeCard } from "./tasks/detail/TaskTimeCard";
 import { TaskActivityPanel } from "./tasks/TaskActivityPanel";
 import { TaskDescriptionFullscreenModal } from "./tasks/TaskDescriptionFullscreenModal";
 import { TaskFilePreviewModal } from "./tasks/TaskFilePreviewModal";
@@ -89,6 +89,8 @@ interface TaskDetailViewProps {
   leadStageGroups?: Record<string, string>;
   leadStateParents?: Record<string, string>;
   onBackToTasks: () => void;
+  /** Time tracking's app wiring, for the Time tracking card's timer bar (null when the module is off). */
+  timeDeps?: TimeDeps | null;
 }
 
 const CARD = "rounded-lg border border-gray-200 bg-white shadow-2xs";
@@ -115,6 +117,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   leadStageGroups,
   leadStateParents,
   onBackToTasks,
+  timeDeps,
 }) => {
   const t: Translate = (en, sk, hu) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -788,35 +791,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             </div>
           </fieldset>
 
-          <div className="grid grid-cols-1 gap-4 ws-lg:grid-cols-2">
-            {/* Time tracking */}
-            <section style={entityAccentStyle("time_tracking")} className={`${CARD} flex min-w-0 flex-col gap-3 p-5`}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="type-card-title text-gray-900">{t("Time tracking", "Evidencia času", "Időkövetés")}</h2>
-                <TaskAddTimeLink task={draft} projects={projects} leads={leads} />
-              </div>
-              <TaskTimeControls
-                task={draft}
-                projects={projects}
-                leads={leads}
-                hideStart
-                onSaveProject={(_id, projectId) => update({ relatedProjectId: projectId })}
-              />
-              <TaskTimeBreakdown taskId={draft.id} users={users} />
-              <label className="grid gap-1.5">
-                <span className={FIELD_LABEL}>{t("Estimate (minutes)", "Odhad (minúty)", "Becslés (perc)")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  inputMode="numeric"
-                  disabled={!canEdit}
-                  value={draft.estimateMinutes ?? ""}
-                  placeholder={t("e.g. 90", "napr. 90", "pl. 90")}
-                  onChange={(e) => update({ estimateMinutes: e.target.value === "" ? null : Math.max(0, Number(e.target.value)) })}
-                  className="h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui tabular-nums shadow-2xs outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:opacity-60"
-                />
-              </label>
-            </section>
+          {/* The timer bar needs the full width to stay on one line, so the cards stack */}
+          <div className="grid grid-cols-1 gap-4">
+            {/* Time tracking: overview + this task's timer bar */}
+            <TaskTimeCard draft={draft} canEdit={canEdit} users={users} timeDeps={timeDeps} onChange={update} className={CARD} t={t} />
 
             {/* Reminders */}
             {!isClickUp && (
@@ -839,8 +817,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           </div>
         </form>
 
-        {/* Activity, chat, history and files */}
-        <div className={`${CARD} flex h-[70dvh] min-h-96 flex-col overflow-hidden ws-xl:sticky ws-xl:top-4 ws-xl:h-[calc(100dvh-2rem)]`}>
+        {/* Activity, chat, history and files: as tall as its content, up to the screen, then the stream scrolls
+            (a fixed height left a large empty band under a short thread). The minimum leaves room for the
+            emoji pickers, which open upwards from the composer inside this clipped card. */}
+        <div className={`${CARD} flex max-h-[70dvh] min-h-112 flex-col overflow-hidden [&>*]:flex-1 ws-xl:sticky ws-xl:top-4 ws-xl:max-h-[calc(100dvh-2rem)]`}>
           <TaskActivityPanel
             task={draft}
             users={users}

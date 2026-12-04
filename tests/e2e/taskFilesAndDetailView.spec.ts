@@ -278,5 +278,29 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     await expect(page.getByTestId('task-followers-menu')).toBeVisible(SETTLE);
     await page.screenshot({ path: 'test-results/task-detail-followers.png' });
     await page.keyboard.press('Escape');
+
+    // The task's reactions sit in the composer, on the left of Send
+    await detail.getByTestId('task-activity-filter-all').click();
+    const reactions = await detail.getByTestId('task-reactions').boundingBox();
+    const send = await detail.getByTestId('task-activity-send-btn').boundingBox();
+    expect(reactions && send).toBeTruthy();
+    if (reactions && send) {
+      expect(Math.abs(reactions.y + reactions.height / 2 - (send.y + send.height / 2))).toBeLessThan(12);
+      expect(reactions.x + reactions.width).toBeLessThanOrEqual(send.x + 1);
+    }
+
+    // Time tracking card: the overview edits the estimate in place, then this task's timer bar
+    const timeCard = detail.getByTestId('task-time-card');
+    await timeCard.scrollIntoViewIfNeeded();
+    await expect(timeCard.getByText(/Estimate \(minutes\)|Odhad \(minúty\)|Becslés \(perc\)/)).toHaveCount(0);
+    await timeCard.getByTestId('task-estimate-edit').click();
+    await timeCard.getByTestId('task-estimate-input').fill('1:30');
+    await page.keyboard.press('Enter');
+    await expect(timeCard.getByTestId('task-estimate-edit')).toContainText('1:30');
+    const bar = timeCard.getByTestId('timer-bar');
+    await expect(bar.getByTestId('timer-linked-title')).toBeVisible();
+    await expect(bar.getByTestId('timer-title')).toHaveCount(0);
+    await expect(bar.getByTestId('timer-start')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-time-card.png', fullPage: true });
   });
 });

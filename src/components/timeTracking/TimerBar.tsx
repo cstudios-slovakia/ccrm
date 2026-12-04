@@ -39,6 +39,16 @@ interface Props {
   onAddTimer?: () => void;
   /** Whether that fresh bar is open (for aria-expanded). */
   addOpen?: boolean;
+  /**
+   * The task's own page: the bar always belongs to this task (no search, no unlink) and shows
+   * only a timer running on it; another running timer is not this bar's business.
+   */
+  presetTask?: Task;
+  /**
+   * With presetTask: a task entry takes its project from the task (the server stores none of its
+   * own), so the bar's project picker sets the TASK's project. Without it the project is read-only.
+   */
+  onPresetProjectChange?: (projectId: string | null) => void;
 }
 
 /**
@@ -55,10 +65,11 @@ export function TimerBar(props: Props) {
   const tt = useTimeTracking();
   const lookups = useTimeLookups(props.deps);
   const [addOpen, setAddOpen] = useState(false);
-  const canAdd = !props.adding && !!tt.primaryRunning && !!tt.settings.parallel?.enabled;
+  const canAdd = !props.adding && !props.presetTask && !!tt.primaryRunning && !!tt.settings.parallel?.enabled;
   useEffect(() => {
     if (!canAdd) setAddOpen(false);
   }, [canAdd]);
+  if (props.presetTask) return <SingleTimerBar {...props} />;
   // Two or more items (running or paused): the bar becomes a container (D5.4).
   if (!props.adding && tt.running.length + tt.paused.length >= 2) {
     return (
@@ -83,18 +94,19 @@ export function TimerBar(props: Props) {
   );
 }
 
-function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, adding, onStarted, onAddTimer, addOpen }: Props) {
+function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, adding, onStarted, onAddTimer, addOpen, presetTask, onPresetProjectChange }: Props) {
   const tt = useTimeTracking();
   const { t, nowMs, settings } = tt;
   const [mode, setMode] = useState<"timer" | "manual">("timer");
   // In Manual mode the bar's fields belong to the NEW entry, also while a timer runs.
-  const live = adding ? null : tt.primaryRunning;
+  const live = adding ? null : presetTask ? tt.running.find((e) => e.taskId === presetTask.id) ?? null : tt.primaryRunning;
   const running = mode === "manual" ? null : live;
   const lookups = useTimeLookups(deps);
   const [noteOpen, setNoteOpen] = useState(false);
   const noteField = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
-  const [task, setTask] = useState<Task | null>(null);
+  const [pickedTask, setTask] = useState<Task | null>(null);
+  const task = presetTask ?? pickedTask;
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [billable, setBillable] = useState(settings.billableByDefault);
@@ -379,7 +391,22 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200/80 bg-white p-2 pl-3 shadow-sm ws-sm:pl-5" data-testid="timer-bar">
       {titleField}
 
-      {linked === "task" ? (
+      {presetTask && onPresetProjectChange ? (
+        <ProjectPicker
+          projects={deps.projects}
+          leads={deps.leads}
+          projectTypes={deps.projectTypes}
+          value={presetTask.relatedProjectId || null}
+          onChange={onPresetProjectChange}
+          t={t}
+          recentIds={recentProjectIds}
+          secondsByProject={secondsByProject}
+          onCreateProject={deps.onCreateProject}
+          disabled={!deps.canPickProject}
+          align="right"
+          chip
+        />
+      ) : linked === "task" ? (
         effectiveProject ? (
           <span className="inline-flex h-9 max-w-56 items-center rounded-full border border-gray-200 bg-gray-50 px-3 text-ui" data-testid="timer-derived-entity">
             <ProjectLabel projectId={effectiveProject} name={lookups.projectName(effectiveProject, running?.projectName)} client={effectiveClientName} />
@@ -414,7 +441,8 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         />
       )}
 
-      {linked && (
+      {/* On the task's own page the task is fixed and named in the title: no "Task" chip. */}
+      {linked && !presetTask && (
         <span className="inline-flex h-9 max-w-48 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 pl-3 pr-2 text-ui font-medium text-gray-600" data-testid="timer-linked-task" title={linkedName}>
           <CheckSquare className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{linkedKind}</span>

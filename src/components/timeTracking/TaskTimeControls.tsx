@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { elapsedSeconds, formatDuration } from "../../utils/timeTracking.ts";
 import { StartTimeButton } from "./StartTimeButton";
-import { ClockDigits } from "./ClockDigits";
 import { TimeApiError, timeErrorMessage, updateEntry } from "../../utils/timeTrackingApi.ts";
 import type { Lead, Project, Task } from "../../types";
 import { requestNewTimeEntry } from "./timeCreateBridge";
 import { entityAccentStyle } from "../../utils/entityAccent";
-import { StatTile } from "../layout/StatGrid";
+import { TaskTimeTiles } from "./TaskTimeTiles";
 import { RoundTimerButton } from "./RoundTimerButton";
 
 /**
@@ -19,17 +17,11 @@ import { RoundTimerButton } from "./RoundTimerButton";
  */
 export function TaskTimeControls({
   task,
-  hideStart = false,
 }: {
   task: Task;
   projects?: Project[];
   leads?: Lead[];
   onSaveProject?: (taskId: string, projectId: string) => void;
-  /**
-   * The page has its own start control (the task detail's properties strip): no round start button.
-   * The note field stays: Enter starts with that note, and it edits a running entry's note.
-   */
-  hideStart?: boolean;
 }) {
   const tt = useTimeTracking();
   const [note, setNote] = useState("");
@@ -44,8 +36,6 @@ export function TaskTimeControls({
   }, [runningHere, runningNote]);
   if (!tt.enabled || !tt.viewer.canEdit) return null;
 
-  const tracked = (tt.totals.byTask[task.id] ?? 0) + runningHereList.reduce((sum, e) => sum + elapsedSeconds(e.startAt, tt.nowMs), 0);
-  const estimateSec = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes * 60 : null;
   const t = tt.t;
 
   const commitNote = async () => {
@@ -105,33 +95,11 @@ export function TaskTimeControls({
     </span>
   ));
 
-  const over = estimateSec !== null && tracked > estimateSec;
-  const tiles = (
-    <span className="grid grid-cols-2 gap-3">
-      <StatTile
-        label={t("Tracked", "Sledované", "Rögzített")}
-        value={<span data-testid="task-time-chip" className="tabular-nums"><ClockDigits value={formatDuration(tracked)} /></span>}
-        progress={estimateSec ? { value: (tracked / estimateSec) * 100, label: t("Tracked of estimate", "Sledované z odhadu", "Rögzített a becslésből") } : undefined}
-        delta={
-          estimateSec
-            ? over
-              ? <span className="text-rose-600">{t(`+${formatDuration(tracked - estimateSec)} over`, `+${formatDuration(tracked - estimateSec)} navyše`, `+${formatDuration(tracked - estimateSec)} túllépés`)}</span>
-              : t(`${formatDuration(estimateSec - tracked)} left`, `zostáva ${formatDuration(estimateSec - tracked)}`, `${formatDuration(estimateSec - tracked)} maradt`)
-            : undefined
-        }
-      />
-      <StatTile
-        label={t("Estimate", "Odhad", "Becslés")}
-        value={estimateSec ? <span className="tabular-nums">{formatDuration(estimateSec)}</span> : <span className="text-gray-400">—</span>}
-      />
-    </span>
-  );
-
   return (
     <span style={entityAccentStyle("time-tracking") as React.CSSProperties} className="grid gap-3" onClick={(e) => e.stopPropagation()}>
       {banner}
       <span className="relative flex items-center gap-2">
-        {!runningHere && !hideStart && (
+        {!runningHere && (
           <RoundTimerButton
             kind="start"
             size="md"
@@ -160,7 +128,7 @@ export function TaskTimeControls({
           className="h-9 min-w-40 flex-1 rounded-md border border-gray-200 bg-white px-3 text-ui outline-none placeholder:text-gray-400 focus:border-entity"
         />
       </span>
-      {tiles}
+      <TaskTimeTiles task={task} />
     </span>
   );
 }

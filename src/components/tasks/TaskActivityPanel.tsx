@@ -500,7 +500,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
         dragOver ? "ring-2 ring-inset ring-entity bg-entity-subtle/40" : ""
       }`}
     >
-      {/* Header: Title + Task-level Reactions + Filter Tabs */}
+      {/* Header: Title + Filter Tabs (the task's reactions sit beside Send in the composer) */}
       <div className="px-4 pt-4 pb-3 border-b border-gray-200 bg-white space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -528,63 +528,6 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
               </button>
             )}
           </div>
-        </div>
-
-        {/* Task-level quick reactions */}
-        <div className="relative flex items-center flex-wrap gap-1">
-          {taskReactionEntries.map(([emoji, reactors]) => {
-            const mine = reactors.includes(currentUserName);
-            return (
-              <button
-                key={emoji}
-                type="button"
-                data-testid={`task-reaction-chip-${emoji}`}
-                onClick={() => void handleToggleTaskReaction(emoji)}
-                title={reactors.join(", ")}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-caption font-semibold transition-all cursor-pointer active:scale-95 ${
-                  mine
-                    ? "bg-entity-subtle border-entity-border text-entity-text"
-                    : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50"
-                }`}
-              >
-                <span>{emoji}</span>
-                <span className="tabular-nums">{reactors.length}</span>
-              </button>
-            );
-          })}
-
-          <div className="inline-flex items-center gap-0.5 bg-gray-100/80 border border-gray-200/80 rounded-full px-1 py-0.5">
-            {TASK_QUICK_EMOJIS.slice(0, 4).map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                data-testid={`task-quick-react-${emoji}`}
-                onClick={() => void handleToggleTaskReaction(emoji)}
-                title={t("React to task", "Reagovať na úlohu", "Reagálás a feladatra")}
-                className="h-6 w-6 rounded-full flex items-center justify-center text-caption hover:bg-white hover:scale-110 transition-all cursor-pointer"
-              >
-                {emoji}
-              </button>
-            ))}
-            <button
-              type="button"
-              data-testid="task-reaction-more-btn"
-              onClick={() => setTaskEmojiPickerOpen((v) => !v)}
-              title={t("More emojis", "Viac emoji", "További emojik")}
-              className="h-6 w-6 rounded-full flex items-center justify-center text-gray-500 hover:bg-white hover:text-gray-800 transition-colors cursor-pointer"
-            >
-              <SmilePlus className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          {taskEmojiPickerOpen && (
-            <div className="absolute top-full left-0 mt-1.5 z-50">
-              <EmojiPicker
-                onSelect={(emoji) => void handleToggleTaskReaction(emoji)}
-                onClose={() => setTaskEmojiPickerOpen(false)}
-              />
-            </div>
-          )}
         </div>
 
         {/* All | Comments | History | Files Segmented Filter */}
@@ -659,8 +602,9 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
             {loadError}
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="py-10 text-center space-y-1.5 text-gray-400">
-            <History className="h-6 w-6 mx-auto opacity-60" />
+          // Centred in the stream, so the space under it matches the space above it.
+          <div className="flex min-h-full flex-col items-center justify-center gap-1.5 py-6 text-center text-gray-400" data-testid="task-activity-empty">
+            <History className="h-6 w-6 opacity-60" />
             <p className="text-caption font-semibold text-gray-500">
               {t("No activity yet", "Zatiaľ žiadna aktivita", "Még nincs aktivitás")}
             </p>
@@ -1064,7 +1008,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
           />
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1096,16 +1040,74 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              data-testid="task-activity-send-btn"
-              disabled={!readyToSend}
-              onClick={() => void handleSendComment()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-entity-solid text-white text-caption font-semibold hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-              <span>{t("Send", "Odoslať", "Küldés")}</span>
-            </button>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+              {/* Task-level reactions: beside Send, where the eye already is when replying */}
+              <div className="relative flex items-center flex-wrap justify-end gap-1" data-testid="task-reactions">
+                {taskReactionEntries.map(([emoji, reactors]) => {
+                  const mine = reactors.includes(currentUserName);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      data-testid={`task-reaction-chip-${emoji}`}
+                      onClick={() => void handleToggleTaskReaction(emoji)}
+                      title={reactors.join(", ")}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-caption font-semibold transition-all cursor-pointer active:scale-95 ${
+                        mine
+                          ? "bg-entity-subtle border-entity-border text-entity-text"
+                          : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50"
+                      }`}
+                    >
+                      <span>{emoji}</span>
+                      <span className="tabular-nums">{reactors.length}</span>
+                    </button>
+                  );
+                })}
+
+                <div className="inline-flex items-center gap-0.5 bg-gray-100/80 border border-gray-200/80 rounded-full px-1 py-0.5">
+                  {TASK_QUICK_EMOJIS.slice(0, 4).map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      data-testid={`task-quick-react-${emoji}`}
+                      onClick={() => void handleToggleTaskReaction(emoji)}
+                      title={t("React to task", "Reagovať na úlohu", "Reagálás a feladatra")}
+                      className="h-6 w-6 rounded-full flex items-center justify-center text-caption hover:bg-white hover:scale-110 transition-all cursor-pointer"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    data-testid="task-reaction-more-btn"
+                    onClick={() => setTaskEmojiPickerOpen((v) => !v)}
+                    title={t("More emojis", "Viac emoji", "További emojik")}
+                    className="h-6 w-6 rounded-full flex items-center justify-center text-gray-500 hover:bg-white hover:text-gray-800 transition-colors cursor-pointer"
+                  >
+                    <SmilePlus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {taskEmojiPickerOpen && (
+                  <div className="absolute bottom-full right-0 mb-2 z-50">
+                    <EmojiPicker
+                      onSelect={(emoji) => void handleToggleTaskReaction(emoji)}
+                      onClose={() => setTaskEmojiPickerOpen(false)}
+                    />
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="task-activity-send-btn"
+                disabled={!readyToSend}
+                onClick={() => void handleSendComment()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-entity-solid text-white text-caption font-semibold hover:opacity-90 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                <span>{t("Send", "Odoslať", "Küldés")}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
