@@ -28,6 +28,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATEGORIES, RECORDS, PROJECTS, LEAD, fixtureSql } from './fixture.mjs';
 import { protocolChecks } from './protocol.mjs';
+import { oauthChecks } from './oauth.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
@@ -1946,6 +1947,8 @@ const GROUPS = {
   changeSync: changeSyncChecks,
   changeReviewFix: changeReviewFixChecks,
   wpExpansion: wpExpansionChecks,
+  oauth: () => oauthChecks({ base: `${BASE}/mcpprobe`, tokens: TOKENS, check, section, sql, cell, listTools,
+    hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
 };
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
 if (only && !GROUPS[only]) {

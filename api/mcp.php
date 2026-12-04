@@ -78,9 +78,24 @@ try {
 // `?token=` is refused unless an operator who still has a URL-only client (a
 // connector that cannot send headers) opts in with
 // `define('CCRM_MCP_ALLOW_QUERY_TOKEN', true);` in config.php.
+// Two kinds of credential: a personal key (`ccrm_mcp_...`, table mcp_keys) and an OAuth access
+// token (`kpat_...`, oauth_lib.php) that an AI app got by signing the user in. A 401 names the
+// OAuth metadata (WWW-Authenticate, RFC 9728), which is how an app given only the URL finds the
+// sign-in.
+require_once __DIR__ . '/oauth_lib.php';
+$mcpUnauthorized = static function (string $message, bool $invalidToken): void {
+    http_response_code(401);
+    header('Content-Type: application/json');
+    if (ccrm_oauth_enabled()) {
+        header('WWW-Authenticate: ' . ccrm_oauth_www_authenticate($invalidToken));
+        header('Access-Control-Expose-Headers: WWW-Authenticate');
+    }
+    echo json_encode(['jsonrpc' => '2.0', 'error' => ['code' => -32001, 'message' => $message], 'id' => null]);
+    exit;
+};
 $token = '';
 $tokenFromQuery = false;
-$authHeader = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')));
+$authHeader = ccrm_oauth_authorization_header();
 if ($authHeader !== '' && preg_match('/^Bearer\s+(.+)$/i', $authHeader, $matches)) {
     $token = trim($matches[1]);
 } elseif (!empty($_SERVER['HTTP_X_CCRM_MCP_KEY'])) {
@@ -93,55 +108,52 @@ if ($authHeader !== '' && preg_match('/^Bearer\s+(.+)$/i', $authHeader, $matches
 }
 
 if ($token === '') {
-    http_response_code(401);
-    header('Content-Type: application/json');
-    echo json_encode([
-        'jsonrpc' => '2.0',
-        'error' => [
-            'code' => -32001,
-            'message' => 'Unauthorized: Missing MCP access key. Send it as "X-API-Key: <key>", "Authorization: Bearer <key>" or the "X-CCRM-MCP-KEY" header.'
-        ],
-        'id' => null
-    ]);
-    exit;
+    $mcpUnauthorized('Unauthorized: Missing MCP access key. Send it as "X-API-Key: <key>", "Authorization: Bearer <key>" or the "X-CCRM-MCP-KEY" header, or sign in with OAuth.', false);
 }
 
-$tokenHash = hash('sha256', $token);
-$authStmt = $pdo->prepare(
-    "SELECT k.id as key_id, k.user_id, u.id as user_id_str, u.name, u.email, u.role
-     FROM mcp_keys k
-     JOIN users u ON k.user_id = u.id
-     WHERE k.key_hash = ? AND k.revoked_at IS NULL
-       AND (u.sessions_valid_from IS NULL OR u.sessions_valid_from <= k.created_at)
-     LIMIT 1"
-);
-$authStmt->execute([$tokenHash]);
-$authRow = $authStmt->fetch(\PDO::FETCH_ASSOC);
+if (strncmp($token, CCRM_OAUTH_ACCESS_PREFIX, strlen(CCRM_OAUTH_ACCESS_PREFIX)) === 0) {
+    $oauthRow = ccrm_oauth_user_for_access_token($pdo, $token);
+    if (!$oauthRow) {
+        $mcpUnauthorized('Unauthorized: The access token is invalid, expired or revoked.', true);
+    }
+    $authRow = [
+        'key_id' => $oauthRow['grant_id'],
+        'user_id_str' => $oauthRow['user_id'],
+        'name' => $oauthRow['name'],
+        'email' => $oauthRow['email'],
+        'role' => $oauthRow['role'],
+        'via' => 'via MCP app "' . $oauthRow['client_name'] . '" ' . $oauthRow['grant_id'],
+    ];
+} else {
+    // A personal key: unchanged from before OAuth existed.
+    $tokenHash = hash('sha256', $token);
+    $authStmt = $pdo->prepare(
+        "SELECT k.id as key_id, k.user_id, u.id as user_id_str, u.name, u.email, u.role
+         FROM mcp_keys k
+         JOIN users u ON k.user_id = u.id
+         WHERE k.key_hash = ? AND k.revoked_at IS NULL
+           AND (u.sessions_valid_from IS NULL OR u.sessions_valid_from <= k.created_at)
+         LIMIT 1"
+    );
+    $authStmt->execute([$tokenHash]);
+    $authRow = $authStmt->fetch(\PDO::FETCH_ASSOC);
 
-if (!$authRow) {
-    http_response_code(401);
-    header('Content-Type: application/json');
-    echo json_encode([
-        'jsonrpc' => '2.0',
-        'error' => [
-            'code' => -32001,
-            'message' => 'Unauthorized: Invalid or revoked MCP access key.'
-        ],
-        'id' => null
-    ]);
-    exit;
+    if (!$authRow) {
+        $mcpUnauthorized('Unauthorized: Invalid or revoked MCP access key.', true);
+    }
+
+    // Update last used timestamp
+    $touchStmt = $pdo->prepare("UPDATE mcp_keys SET last_used_at = NOW() WHERE id = ?");
+    $touchStmt->execute([$authRow['key_id']]);
 }
-
-// Update last used timestamp
-$touchStmt = $pdo->prepare("UPDATE mcp_keys SET last_used_at = NOW() WHERE id = ?");
-$touchStmt->execute([$authRow['key_id']]);
 
 $sessionUser = [
     'id' => $authRow['user_id_str'],
     'name' => $authRow['name'],
     'email' => $authRow['email'],
     'role' => $authRow['role'],
-    'key_id' => $authRow['key_id']
+    'key_id' => $authRow['key_id'],
+    'via' => $authRow['via'] ?? null,
 ];
 
 // 3b. Authorization: resolve the key owner's permissions once, per request.
@@ -264,7 +276,7 @@ function mcp_tool_refusal_reason(string $tool, ?string $roleName): string {
 
 // Helper: audit log wrapper
 function mcp_audit(\PDO $pdo, array $user, string $action, ?string $detail = null): void {
-    $detail = '[via MCP key ' . ($user['key_id'] ?? '?') . '] ' . ($detail ?? '');
+    $detail = '[' . ($user['via'] ?? ('via MCP key ' . ($user['key_id'] ?? '?'))) . '] ' . ($detail ?? '');
     if (function_exists('ccrm_audit_log')) {
         ccrm_audit_log($pdo, ['id' => $user['id'], 'email' => $user['email']], $action, $detail);
     } else {

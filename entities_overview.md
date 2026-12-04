@@ -59,6 +59,32 @@ One row per browser that ticked "Remember me" on the login screen. The `CCRM_REM
 * `user_agent` VARCHAR(255) [NULLable] (display / audit only)
 * Indexes: `selector` (unique), `user_id`, `expires_at`
 
+### OAuth sign-in for the MCP gateway (`oauth_clients`, `oauth_codes`, `oauth_grants`, `oauth_tokens`)
+An AI app given only the MCP URL signs the user in with OAuth 2.1 instead of a personal key (`mcp_keys` keeps working beside it). Defined once in `api/oauth_schema.php`: merged into `ccrm_schema_statements()` (and listed in `ccrm_schema_fingerprint()`), and created lazily by `ccrm_oauth_ensure_tables()` for the OAuth endpoints, which do not load `schema.php`. Logic: `api/oauth_lib.php`. Every secret is stored only as its SHA-256. All dates are database-clock values. `sync.php` never writes these tables.
+
+`oauth_clients`: an app that registered itself (Dynamic Client Registration) or a cached Client ID Metadata Document.
+* `client_id` VARCHAR(500) ascii [PK] (`kpc_<32 hex>`, or the metadata document's https URL)
+* `client_secret_hash` CHAR(64) [NULLable] (NULL for a public client)
+* `client_name` VARCHAR(255), `client_uri` VARCHAR(500) [NULLable]
+* `redirect_uris` TEXT (JSON array)
+* `token_endpoint_auth_method` VARCHAR(40) (`none`, `client_secret_basic`, `client_secret_post`)
+* `kind` VARCHAR(10) (`dcr` | `cimd`)
+* `registered_ip` VARCHAR(45) [NULLable] (registration rate limit), `metadata_fetched_at` DATETIME [NULLable] (CIMD cache, one day)
+* `created_at` DATETIME, `last_used_at` DATETIME [NULLable] (a registration never used is deleted after 30 days)
+
+`oauth_codes`: one-time authorization codes, 5 minutes.
+* `code_hash` CHAR(64) [PK], `client_id`, `user_id` VARCHAR(50), `redirect_uri` TEXT, `code_challenge` VARCHAR(128) (PKCE S256), `scope`, `resource` VARCHAR(500) [NULLable]
+* `grant_id` VARCHAR(50) [NULLable] (set when redeemed; a replayed code revokes that grant)
+* `created_at`, `expires_at`, `used_at` [NULLable] DATETIME
+
+`oauth_grants`: a connected app, one approval by one user; shown and revoked in Settings → AI assistant (`api/oauth_grants.php`).
+* `id` VARCHAR(50) [PK] (`oag_<16 hex>`), `user_id` VARCHAR(50) [FK → `users.id` ON DELETE CASCADE], `client_id`, `client_name` (snapshot), `scope`, `resource` [NULLable]
+* `created_at` DATETIME (a grant older than `users.sessions_valid_from` is dead), `last_used_at` DATETIME [NULLable], `revoked_at` DATETIME [NULLable]
+
+`oauth_tokens`: access tokens (`kpat_…`, 1 hour) and refresh tokens (`kprt_…`, 60 days, rotated on every use).
+* `token_hash` CHAR(64) [PK], `grant_id` VARCHAR(50) [FK → `oauth_grants.id` ON DELETE CASCADE], `kind` (`access` | `refresh`)
+* `created_at`, `expires_at` DATETIME, `rotated_at` DATETIME [NULLable] (a rotated refresh token presented again after 30 s revokes its grant)
+
 ---
 
 ## 2. Customer Relations Management (CRM)
