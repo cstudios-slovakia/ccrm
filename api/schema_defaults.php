@@ -5,6 +5,8 @@
  * ccrm_schema_fingerprint()), so editing it re-runs the migrations.
  */
 
+require_once __DIR__ . '/settings_json.php';
+
 if (!function_exists('ccrm_migrate_list_ids')) {
     /**
      * Drop timeline rows that are exact copies of another row on the same lead.
@@ -296,9 +298,7 @@ if (!function_exists('ccrm_migrate_list_ids')) {
         $divisions = $lists['divisions'] ?? [];
         $taskStates = $lists['taskStates'];
 
-        $enc = static function ($value): string {
-            return json_encode($value, JSON_UNESCAPED_UNICODE);
-        };
+        $enc = 'ccrm_settings_json';
 
         return [
             'SYSTEM_NAME' => '', // no custom name: the client shows Koperniq

@@ -3433,9 +3433,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Encrypt secrets at rest before persisting. Values preserved from
                 // storage are already encrypted (encrypt is a no-op on them).
                 $mergedIntegrations = ccrm_encrypt_config_secrets($mergedIntegrations, ccrm_integration_secret_keys());
-                $integrationsValue = json_encode($mergedIntegrations ?: (object)[]);
+                $integrationsValue = ccrm_settings_json($mergedIntegrations ?: (object)[]);
             } else {
-                $integrationsValue = ($existingIntegrationsRaw !== false && $existingIntegrationsRaw !== null) ? $existingIntegrationsRaw : json_encode((object)[]);
+                $integrationsValue = ($existingIntegrationsRaw !== false && $existingIntegrationsRaw !== null) ? $existingIntegrationsRaw : ccrm_settings_json((object)[]);
             }
 
             // Accounting connectors: same masked-secret merge, plus the same
@@ -3449,7 +3449,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // must never be written back over the stored company identity and keys.
             $canSeeBilling = ccrm_can($scope, 'invoices') || ccrm_can($scope, 'financial') || ccrm_can($scope, 'general_config');
             if ($canSeeBilling && array_key_exists('companyBillingSettings', $s) && is_array($s['companyBillingSettings'])) {
-                $billingValue = json_encode($s['companyBillingSettings'], JSON_UNESCAPED_UNICODE);
+                $billingValue = ccrm_settings_json($s['companyBillingSettings']);
             }
 
             $existingInvIntRaw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'INVOICING_INTEGRATIONS'")->fetchColumn();
@@ -3459,7 +3459,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($canSeeBilling && array_key_exists('invoicingIntegrations', $s) && is_array($s['invoicingIntegrations'])) {
                 $mergedInvInt = ccrm_merge_invoicing_secrets($s['invoicingIntegrations'], $existingInvInt);
                 $mergedInvInt = ccrm_encrypt_invoicing_secrets($mergedInvInt);
-                $invIntValue = json_encode($mergedInvInt, JSON_UNESCAPED_UNICODE);
+                $invIntValue = ccrm_settings_json($mergedInvInt);
             }
 
             $existingTicketSettingsRaw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'TICKET_SETTINGS'")->fetchColumn();
@@ -3473,7 +3473,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($canWriteTicketSettings && array_key_exists('ticketSettings', $s) && is_array($s['ticketSettings'])) {
                 $mergedTicketSettings = ccrm_merge_secrets($s['ticketSettings'], $existingTicketSettings, ['imapPassword', 'openAiKey']);
                 $mergedTicketSettings = ccrm_encrypt_config_secrets($mergedTicketSettings, ['imapPassword', 'openAiKey']);
-                $ticketSettingsValue = json_encode($mergedTicketSettings, JSON_UNESCAPED_UNICODE);
+                $ticketSettingsValue = ccrm_settings_json($mergedTicketSettings);
             }
 
             $settingsList = [
@@ -3498,10 +3498,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // permanent ids must not be able to wipe the map and send every
                 // web form already deployed back to positional numbering.
                 'LEAD_SOURCE_IDS' => !empty($s['leadSourceIds']) && is_array($s['leadSourceIds'])
-                    ? json_encode(ccrm_normalize_list_ids($s['leadSources'] ?? [], $s['leadSourceIds']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_list_ids($s['leadSources'] ?? [], $s['leadSourceIds']))
                     : null,
                 'LEAD_CATEGORY_IDS' => !empty($s['leadCategoryIds']) && is_array($s['leadCategoryIds'])
-                    ? json_encode(ccrm_normalize_list_ids($s['leadCategories'] ?? [], $s['leadCategoryIds']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_list_ids($s['leadCategories'] ?? [], $s['leadCategoryIds']))
                     : null,
                 'LEAD_STATE_COLORS' => ccrm_settings_list_value($s, 'leadStateColors', true),
                 'LEAD_SOURCE_COLORS' => ccrm_settings_list_value($s, 'leadSourceColors', true),
@@ -3514,16 +3514,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // that knows nothing about SLA limits must not clear everyone
                 // else's by saving an unrelated setting.
                 'LEAD_STATE_SLA' => isset($s['leadStateSla']) && is_array($s['leadStateSla'])
-                    ? json_encode((object)ccrm_normalize_lead_state_sla($s['leadStateSla']))
+                    ? ccrm_settings_json((object)ccrm_normalize_lead_state_sla($s['leadStateSla']))
                     : null,
                 // Omitted means unchanged (null is skipped below): an older client
                 // that knows nothing about auto-assignment must not switch it off
                 // for everyone else simply by saving an unrelated setting.
                 'LEAD_ASSIGNMENT' => isset($s['leadAssignment']) && is_array($s['leadAssignment'])
-                    ? json_encode(ccrm_normalize_lead_assignment($s['leadAssignment']))
+                    ? ccrm_settings_json(ccrm_normalize_lead_assignment($s['leadAssignment']))
                     : null,
                 'LEAD_ATTRIBUTES' => isset($s['leadAttributes']) && is_array($s['leadAttributes'])
-                    ? json_encode(ccrm_normalize_lead_attributes($s['leadAttributes']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_lead_attributes($s['leadAttributes']))
                     : null,
                 // Same contract: omitted means unchanged, so an older client
                 // cannot switch automatic project creation off for everyone.
@@ -3535,7 +3535,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // sends the key, empty map included, so clearing the last rule
                 // still works.
                 'PROJECT_AUTO_CREATE' => isset($s['projectAutoCreate']) && is_array($s['projectAutoCreate'])
-                    ? json_encode(ccrm_normalize_project_auto_create(
+                    ? ccrm_settings_json(ccrm_normalize_project_auto_create(
                         array_key_exists('categoryTypes', $s['projectAutoCreate'])
                             ? $s['projectAutoCreate']
                             : array_merge(
@@ -3551,31 +3551,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // must not switch the option off for everyone by saving an
                 // unrelated setting.
                 'TASK_SETTINGS' => isset($s['taskSettings']) && is_array($s['taskSettings'])
-                    ? json_encode(ccrm_normalize_task_settings($s['taskSettings']))
+                    ? ccrm_settings_json(ccrm_normalize_task_settings($s['taskSettings']))
                     : null,
                 // Omitted means unchanged: a client that predates the editor must
                 // not reset everyone's statuses by saving an unrelated setting.
                 'PROJECT_STATUSES' => isset($s['projectStatuses']) && is_array($s['projectStatuses'])
-                    ? json_encode(ccrm_normalize_project_statuses($s['projectStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_project_statuses($s['projectStatuses']))
                     : null,
                 // Omitted means unchanged, like the lists above.
                 'PRICE_LEVELS' => isset($s['priceLevels']) && is_array($s['priceLevels'])
-                    ? json_encode(ccrm_normalize_price_levels($s['priceLevels']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_price_levels($s['priceLevels']))
                     : null,
                 // Same contract as PROJECT_STATUSES: omitted means unchanged.
                 'OFFER_STATUSES' => isset($s['offerStatuses']) && is_array($s['offerStatuses'])
-                    ? json_encode(ccrm_normalize_offer_statuses($s['offerStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_offer_statuses($s['offerStatuses']))
                     : null,
                 'INVOICE_STATUSES' => isset($s['invoiceStatuses']) && is_array($s['invoiceStatuses'])
-                    ? json_encode(ccrm_normalize_offer_statuses($s['invoiceStatuses'], ccrm_default_invoice_status_defs()), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_offer_statuses($s['invoiceStatuses'], ccrm_default_invoice_status_defs()))
                     : null,
                 // Same contract as OFFER_STATUSES: omitted means unchanged. The
                 // client normalizes the list; the server only has to keep it.
                 'ORDER_STATUSES' => isset($s['orderStatuses']) && is_array($s['orderStatuses'])
-                    ? json_encode(array_values($s['orderStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(array_values($s['orderStatuses']))
                     : null,
                 'TICKET_STATUSES' => $canWriteTicketSettings && isset($s['ticketStatuses']) && is_array($s['ticketStatuses'])
-                    ? json_encode(array_values($s['ticketStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(array_values($s['ticketStatuses']))
                     : null,
                 'TICKET_SETTINGS' => $ticketSettingsValue,
                 'INTEGRATIONS_CONFIG' => $integrationsValue,
@@ -3586,7 +3586,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // just the system name) would wipe it for every client by writing
                 // `{}` over whatever was stored. array_key_exists (not isset) so an
                 // intentionally-empty-but-present value still counts as "sent".
-                'CUSTOM_LABELS' => array_key_exists('customLabels', $s) ? json_encode($s['customLabels']) : null,
+                'CUSTOM_LABELS' => array_key_exists('customLabels', $s) ? ccrm_settings_json($s['customLabels']) : null,
             ];
 
             $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
@@ -3646,15 +3646,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // the whole settings blob on every push, and an unchanged key it
                     // may not write is not lost work.
                     // A key that was never stored is echoed defaults, not an edit.
-                    if (!array_key_exists($k, $storedSettingsForSkip) || (string)$storedSettingsForSkip[$k] === (string)$v) {
-                        continue;
-                    }
-                    // Compare values, not strings: the seeds store "Nový" and "{}" while this
-                    // encoder writes "Nový" and "[]", so an untouched echo from a role
-                    // that may not write the key looked like an edit on every push.
-                    $storedDecoded = json_decode((string)$storedSettingsForSkip[$k], true);
-                    $echoDecoded = json_decode((string)$v, true);
-                    if ($storedDecoded !== null && $echoDecoded !== null && ccrm_json_same($storedDecoded, $echoDecoded)) {
+                    // Values, not strings: see ccrm_setting_value_same (older encoders, fresh secret IVs).
+                    if (!array_key_exists($k, $storedSettingsForSkip) || ccrm_setting_value_same($k, (string)$storedSettingsForSkip[$k], (string)$v)) {
                         continue;
                     }
                     $skipTag = 'settings:' . $k;

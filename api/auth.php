@@ -18,6 +18,7 @@
 error_reporting(E_ALL);
 
 require_once __DIR__ . '/lead_attributes.php';
+require_once __DIR__ . '/settings_json.php';
 
 if (!function_exists('ccrm_send_cors')) {
 
@@ -1055,7 +1056,7 @@ if (!function_exists('ccrm_send_cors')) {
     function ccrm_settings_list_value(array $s, string $key, bool $allowEmpty): ?string {
         if (!array_key_exists($key, $s) || !is_array($s[$key])) return null;
         if (!$allowEmpty && count($s[$key]) === 0) return null;
-        return json_encode($s[$key]);
+        return ccrm_settings_json($s[$key], in_array($key, ccrm_settings_map_keys(), true));
     }
 
     /**

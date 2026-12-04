@@ -24,6 +24,7 @@
  * UPDATE of those user rows and does not count.
  */
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/../settings_json.php';
 
 if (!function_exists('demo_seed_company')) {
 
@@ -122,7 +123,7 @@ if (!function_exists('demo_seed_company')) {
     function demo_seed_company(PDO $pdo): int {
         $ctx = demo_ctx($pdo);
         $pack = demo_pack($pdo, 'company');
-        $json = static fn($v): string => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $json = 'ccrm_settings_json';
         $rows = 0;
 
         if (demo_option('resetCompany', true)) {

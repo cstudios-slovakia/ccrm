@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { baselineOf, diffRecords, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, skippedCollection, stockRowId, withStockRowIds } from "./syncDiff.ts";
+import { adoptServerChange, baselineOf, diffRecords, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, skippedCollection, stockRowId, withStockRowIds } from "./syncDiff.ts";
 
 test("a reason suffix belongs to its collection", () => {
   assert.equal(skippedCollection("users:nameTaken"), "users");
@@ -152,4 +152,31 @@ test("an order whose project link is set, changed or cleared goes out in the nex
   const { changed, deletedIds } = diffRecords(local, baseline);
   assert.deepEqual(changed.map((o) => [o.id, o.projectId]), [["o1", "p2"], ["o2", null]]);
   assert.deepEqual(deletedIds, []);
+});
+
+test("a server-assigned owner joins the baseline, so the next push does not resend the lead", () => {
+  const sent = { id: "l1", name: "Acme", owner: "" };
+  const baseline = baselineOf([sent]);
+  const adopted = { ...sent, owner: "Eva" };
+  adoptServerChange(baseline, sent, adopted);
+  assert.deepEqual(diffRecords([adopted], baseline).changed, []);
+});
+
+test("a lead edited since the push keeps its old entry and still goes out", () => {
+  const sent = { id: "l1", name: "Acme", owner: "" };
+  const baseline = baselineOf([sent]);
+  const editedHere = { ...sent, name: "Acme Ltd" };
+  const adopted = { ...editedHere, owner: "Eva" };
+  adoptServerChange(baseline, editedHere, adopted);
+  assert.deepEqual(diffRecords([adopted], baseline).changed, [adopted]);
+});
+
+test("a project the server created joins the baseline once, and only when it is new", () => {
+  const baseline = baselineOf([{ id: "p0", name: "Old" }]);
+  const created = { id: "p1", name: "Auto" };
+  adoptServerChange(baseline, undefined, created);
+  assert.deepEqual(diffRecords([{ id: "p0", name: "Old" }, created], baseline).changed, []);
+  adoptServerChange(baseline, undefined, { id: "p0", name: "Overwritten" });
+  assert.equal(baseline.get("p0"), JSON.stringify({ id: "p0", name: "Old" }));
+  adoptServerChange(undefined, undefined, created); // no baseline yet: nothing to record
 });

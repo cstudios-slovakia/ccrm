@@ -95,7 +95,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -329,6 +329,7 @@ function App() {
   // run" flag is not enough: the first run is often consumed by the pre-session
   // 401 bootstrap, before the real settings even arrive.)
   const lastSyncedSettingsSigRef = useRef<string | null>(null);
+  const [settingsPullTick, setSettingsPullTick] = useState(0); // re-runs the settings effect after each pull
   // Pending debounced settings push (see the settings-sync effect). Non-null means a
   // settings edit is on screen but not yet on its way to the server, which the
   // beforeunload guard has to treat exactly like an in-flight save.
@@ -1730,9 +1731,11 @@ ${log.payload || ''}
             setLeads((prev) =>
               prev.map((lead) => {
                 const owner = assigned[lead.id];
-                return typeof owner === "string" && owner && !lead.owner
-                  ? { ...lead, owner }
-                  : lead;
+                if (typeof owner !== "string" || !owner || lead.owner) return lead;
+                const adopted = { ...lead, owner };
+                // Already stored: keep it out of the next push (see adoptServerChange).
+                adoptServerChange(syncedRecordsRef.current.leads, lead, adopted);
+                return adopted;
               })
             );
           }
@@ -1749,6 +1752,7 @@ ${log.payload || ''}
                 (p) => p && typeof p.id === "string" && !known.has(p.id)
               );
               if (additions.length === 0) return prev;
+              for (const p of additions) adoptServerChange(syncedRecordsRef.current.projects, undefined, p);
               const next = [...additions, ...prev];
               projectsRef.current = next;
               return next;
@@ -2780,7 +2784,7 @@ ${log.payload || ''}
       // newest values.
       pushStateToServer();
     }, 700);
-  }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings]);
+  }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings, settingsPullTick]);
 
   // Layout Hash change listener (+ Service Worker notification-click navigation)
   useEffect(() => {
@@ -3146,9 +3150,11 @@ ${log.payload || ''}
         });
         if (s.integrationsConfig) syncIntegrationsConfig(s.integrationsConfig);
         serverSettingsAppliedRef.current = true;
-        // Remember what the server just gave us. The settings-sync effect compares
-        // against this so applying server data never triggers an echo push.
-        lastSyncedSettingsSigRef.current = computeSettingsSig(s);
+        // The settings-sync effect adopts the state this pull leaves as the server's, so
+        // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
+        // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
+        lastSyncedSettingsSigRef.current = null;
+        setSettingsPullTick((n) => n + 1);
       }
       // Whether this server understands delta pushes. Read from its own response
       // rather than assumed, so a client that is newer than the backend it happens

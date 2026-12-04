@@ -2633,11 +2633,9 @@ if (!function_exists('ccrm_schema_statements')) {
                         $disabled[] = 'agency';
                     }
                     $cfg['disabledModules'] = array_values(array_unique(array_map('strval', $disabled)));
-                    $encoded = json_encode($cfg, JSON_UNESCAPED_UNICODE);
-                    if ($encoded !== false) {
-                        $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('INTEGRATIONS_CONFIG', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
-                            ->execute([$encoded]);
-                    }
+                    require_once __DIR__ . '/settings_json.php';
+                    $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('INTEGRATIONS_CONFIG', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
+                        ->execute([ccrm_settings_json($cfg)]);
                     $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('AGENCY_DEFAULT_DISABLED_V1', '1') ON DUPLICATE KEY UPDATE `value` = '1'")
                         ->execute();
                 }
@@ -3895,7 +3893,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

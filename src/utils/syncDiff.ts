@@ -114,6 +114,22 @@ export const diffRecords = (
   return { changed, deletedIds, next };
 };
 
+/**
+ * Record in the baseline a change the server made to a record during a push and
+ * this tab then adopted (an auto-assigned lead owner, an auto-created project).
+ * The server already holds it, so without this the next push resent the record,
+ * and a role that may not write that collection was told it was unsaved work.
+ * `before` is the record as it was sent (undefined for one the server created):
+ * a record edited here since then keeps its entry, so the edit still goes out.
+ */
+export const adoptServerChange = (baseline: RecordBaseline | undefined, before: any, after: any): void => {
+  if (!baseline || !after || after.id == null) return;
+  const id = String(after.id);
+  const synced = baseline.get(id);
+  if (before === undefined ? synced !== undefined : synced !== hashRecord(before)) return;
+  baseline.set(id, hashRecord(after));
+};
+
 /** The finance blobs a push carries whole; each is left out while it still matches the server. */
 export const FINANCIAL_BLOB_KEYS = ["financialTrend", "financialMode", "financialSimplifiedTable"] as const;
 export type FinancialBlobKey = typeof FINANCIAL_BLOB_KEYS[number];
