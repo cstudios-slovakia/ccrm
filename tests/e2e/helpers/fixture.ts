@@ -1977,11 +1977,33 @@ export async function installBackendMocks(
     }),
   );
 
+  /** task id -> ids of the other people who follow it (the signed-in user's own flag is taskFollowStore). */
+  const taskOtherFollowers = new Map<string, Set<string>>();
+  const followersPayload = (taskId: string) => {
+    const others = taskOtherFollowers.get(taskId) ?? new Set<string>();
+    const people = [SECOND_USER, ...(options.extraUsers ?? [])].map((u: any) => ({ id: String(u.id), name: String(u.name) }));
+    const following = taskFollowStore.has(taskId) ? !!taskFollowStore.get(taskId) : true;
+    return {
+      success: true,
+      following,
+      canManage: true,
+      followers: [
+        ...(following ? [{ id: TEST_USER.id, name: TEST_USER.name, assignee: true, creator: true }] : []),
+        ...people.filter((p) => others.has(p.id)).map((p) => ({ ...p, assignee: false, creator: false })),
+      ],
+      candidates: people.filter((p) => !others.has(p.id)),
+    };
+  };
+
   await page.route('**/api/notifications.php**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const action = url.searchParams.get('action') || '';
     if (req.method() === 'GET') {
+      if (action === 'task_followers') {
+        const taskId = url.searchParams.get('task_id') || '';
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(followersPayload(taskId)) });
+      }
       if (action === 'task_follow') {
         const taskId = url.searchParams.get('task_id') || '';
         const following = taskFollowStore.has(taskId) ? !!taskFollowStore.get(taskId) : true;
@@ -2017,6 +2039,19 @@ export async function installBackendMocks(
       const next = !prev;
       taskFollowStore.set(taskId, next);
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, following: next }) });
+    }
+    if (postAction === 'set_follower') {
+      const taskId = String(body.taskId || '');
+      const userId = String(body.userId || '');
+      if (userId === TEST_USER.id) {
+        taskFollowStore.set(taskId, body.following === true);
+      } else {
+        const others = taskOtherFollowers.get(taskId) ?? new Set<string>();
+        if (body.following === true) others.add(userId);
+        else others.delete(userId);
+        taskOtherFollowers.set(taskId, others);
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(followersPayload(taskId)) });
     }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
   });

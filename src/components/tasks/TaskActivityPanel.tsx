@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
-  Bell,
-  BellOff,
   Check,
   ChevronUp,
   History,
@@ -31,7 +29,7 @@ import { EmojiPicker } from "../whatsapp/chats/composer/EmojiPicker";
 import { TaskPillText, type MentionEntity } from "../TaskPillText";
 import { compressTaskChatImage } from "../../utils/taskChatImage";
 import { TaskFilesPanel } from "./TaskFilesPanel";
-import { fetchTaskFollow, toggleTaskFollow } from "../../utils/notifications";
+import { TaskFollowersMenu } from "./TaskFollowersMenu";
 import {
   deleteTaskComment,
   editTaskComment,
@@ -136,33 +134,6 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const [lightboxImage, setLightboxImage] = useState<TaskChatImage | null>(null);
 
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-  const [isFollowing, setIsFollowing] = useState<boolean>(false);
-  const [followBusy, setFollowBusy] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchTaskFollow(task.id, controller.signal)
-      .then((following) => {
-        if (!controller.signal.aborted) setIsFollowing(following);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [task.id]);
-
-  const handleToggleFollow = useCallback(async () => {
-    if (followBusy) return;
-    const prev = isFollowing;
-    setIsFollowing(!prev);
-    setFollowBusy(true);
-    try {
-      const next = await toggleTaskFollow(task.id);
-      setIsFollowing(next);
-    } catch {
-      setIsFollowing(prev);
-    } finally {
-      setFollowBusy(false);
-    }
-  }, [task.id, isFollowing, followBusy]);
   const cursorUpdatedRef = useRef<string>("1970-01-01 00:00:00.000");
   const maxIdRef = useRef<number>(0);
   const pollInFlightRef = useRef(false);
@@ -544,26 +515,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              data-testid="task-follow-toggle"
-              aria-pressed={isFollowing}
-              disabled={followBusy}
-              onClick={() => void handleToggleFollow()}
-              title={
-                isFollowing
-                  ? t("Following comments — click to unfollow", "Sledujete komentáre — kliknutím zrušíte", "Követed a hozzászólásokat — kattints a leiratkozáshoz")
-                  : t("Follow task comments", "Sledovať komentáre úlohy", "Feladat hozzászólásainak követése")
-              }
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-micro font-bold transition-colors cursor-pointer ${
-                isFollowing
-                  ? "bg-entity-subtle border-entity-border text-entity-text"
-                  : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-              }`}
-            >
-              {isFollowing ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5 text-gray-400" />}
-              <span>{isFollowing ? t("Following", "Sledujem", "Követem") : t("Follow", "Sledovať", "Követés")}</span>
-            </button>
+            <TaskFollowersMenu taskId={task.id} currentUserName={currentUserName} t={t} />
             {!hideCollapseButton && onCollapse && (
               <button
                 type="button"

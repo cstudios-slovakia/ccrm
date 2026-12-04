@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { gotoView, startSession } from './helpers/appDriver';
+import { SECOND_USER } from './helpers/fixture';
 
 test.describe('Notifications — Persistent Right Sidebar & Task Following', () => {
   const seededNotifications = [
@@ -99,14 +100,25 @@ test.describe('Notifications — Persistent Right Sidebar & Task Following', () 
     await expect(page.getByTestId('notification-sidebar')).toBeVisible();
     await expect(page.getByTestId('notification-bell-badge')).toHaveText('1');
 
-    // 7. Follow / Following toggle inside task Activity & Chat header works
+    // 7. The Following menu in the task's Activity & Chat header: own switch, adding and removing a follower
+    const followersBtn = page.getByTestId('task-followers-button');
+    await expect(followersBtn).toBeVisible();
+    await followersBtn.click();
     const followBtn = page.getByTestId('task-follow-toggle');
-    await expect(followBtn).toBeVisible();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'true');
     await followBtn.click();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'false');
     await followBtn.click();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'true');
+    const menu = page.getByTestId('task-followers-menu');
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(1);
+    await menu.getByTestId('task-follower-add').filter({ hasText: SECOND_USER.name }).click();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(2);
+    await expect(followersBtn).toContainText('2');
+    await menu.getByTestId('task-follower-remove').click();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
 
     // 8. Mark all read clears remaining unread count
     await page.getByTestId('notif-mark-all-read').click();

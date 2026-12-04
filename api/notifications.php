@@ -7,6 +7,9 @@
  *   POST { action: 'mark_read', id }             mark one notification read
  *   POST { action: 'mark_all_read' }             mark all notifications read
  *   POST { action: 'toggle_follow', taskId }     toggle current user's follow state on a task
+ *   GET  ?action=task_followers&task_id=<id>     the task's followers and who else could be added
+ *   POST { action: 'set_follower', taskId, userId, following }   follow / unfollow for oneself or, with
+ *                                                the right to edit the task, for someone else
  *   GET  ?action=prefs                           task notification preferences + catalog (task_notify.php)
  *   POST { action: 'save_prefs', prefs }         store the session user's own preferences
  */
@@ -15,6 +18,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/notifications_lib.php';
+require_once __DIR__ . '/task_followers_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
@@ -55,6 +59,26 @@ try {
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = trim((string)($_GET['action'] ?? ''));
 
+/**
+ * The task a follow action names, after checking the caller can see it. Following a task one
+ * cannot open would send its comments to someone outside its audience. Stops with 404 / 403.
+ */
+$followTask = static function (string $taskId) use ($pdo, $sessionUser): array {
+    $task = ccrm_task_followers_load_task($pdo, $taskId);
+    if ($task === null) {
+        http_response_code(404);
+        echo json_encode(['success' => false, 'error' => 'Task not found.']);
+        exit;
+    }
+    $scope = ccrm_read_scope($pdo, $sessionUser);
+    if (!ccrm_task_followers_can_view($task, $scope)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'You do not have permission to view this task.']);
+        exit;
+    }
+    return [$task, $scope];
+};
+
 $mapRow = static function (array $r): array {
     return [
         'id' => (int)$r['id'],
@@ -83,8 +107,21 @@ try {
                 echo json_encode(['success' => false, 'error' => 'task_id required.']);
                 exit;
             }
+            $followTask($taskId);
             $following = ccrm_task_is_following($pdo, $taskId, $userId);
             echo json_encode(['success' => true, 'following' => $following]);
+            exit;
+        }
+
+        if ($action === 'task_followers') {
+            $taskId = trim((string)($_GET['task_id'] ?? ''));
+            if ($taskId === '') {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'task_id required.']);
+                exit;
+            }
+            [$task, $scope] = $followTask($taskId);
+            echo json_encode(['success' => true] + ccrm_task_followers_payload($pdo, $task, $scope), JSON_UNESCAPED_UNICODE);
             exit;
         }
 
@@ -172,8 +209,47 @@ try {
                 echo json_encode(['success' => false, 'error' => 'taskId required.']);
                 exit;
             }
+            $followTask($taskId);
             $following = ccrm_task_toggle_follow($pdo, $taskId, $userId);
             echo json_encode(['success' => true, 'following' => $following]);
+            exit;
+        }
+
+        if ($postAction === 'set_follower') {
+            $taskId = trim((string)($body['taskId'] ?? ''));
+            $targetId = trim((string)($body['userId'] ?? ''));
+            if ($taskId === '' || $targetId === '' || !array_key_exists('following', $body)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'taskId, userId and following required.']);
+                exit;
+            }
+            $follow = $body['following'] === true || $body['following'] === 1 || $body['following'] === '1';
+            [$task, $scope] = $followTask($taskId);
+            if ($targetId !== $userId) {
+                if (!ccrm_task_followers_can_manage($task, $scope)) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'error' => 'Only someone who can edit the task changes its other followers.']);
+                    exit;
+                }
+                $target = ccrm_notif_resolve_user(ccrm_notif_load_users($pdo), $targetId);
+                if ($target === null || $target['id'] !== $targetId) {
+                    http_response_code(404);
+                    echo json_encode(['success' => false, 'error' => 'User not found.']);
+                    exit;
+                }
+                if ($follow && !isset(ccrm_task_followers_viewer_ids($pdo, $task)[$targetId])) {
+                    http_response_code(422);
+                    echo json_encode(['success' => false, 'error' => 'This person cannot see the task.']);
+                    exit;
+                }
+                if (!$follow && ccrm_task_followers_is_assignee($task, $target['name'])) {
+                    http_response_code(422);
+                    echo json_encode(['success' => false, 'error' => 'An assignee unfollows the task themselves.']);
+                    exit;
+                }
+            }
+            ccrm_task_set_follower($pdo, $taskId, $targetId, $follow);
+            echo json_encode(['success' => true] + ccrm_task_followers_payload($pdo, $task, $scope), JSON_UNESCAPED_UNICODE);
             exit;
         }
 
