@@ -184,6 +184,50 @@ function ccrm_remove_task_tags(\PDO $pdo, string $taskId, array $tagNames): arra
 }
 
 /**
+ * Delete one row of a custom registry (unified entries; table ue_<registry id>) as the app's sync
+ * does: the `unified_entries` delete permission, hard delete behind the mass-delete guard. A folder
+ * that still holds rows is refused (the app deletes its children in the browser first).
+ */
+function ccrm_delete_unified_entry_row_for_user(\PDO $pdo, array $sessionUser, string $registryId, string $rowId, string $auditPrefix = ''): array {
+    if (!ccrm_user_may_delete($pdo, $sessionUser, 'unified_entries')) {
+        return ccrm_delete_result(false, 403, 'Your role may not delete records of unified_entries (needs the unified_entries.delete permission).');
+    }
+    $reg = $pdo->prepare("SELECT id, name FROM unified_entries WHERE id = ? LIMIT 1");
+    $reg->execute([$registryId]);
+    $registry = $reg->fetch(\PDO::FETCH_ASSOC);
+    if (!$registry) return ccrm_delete_result(false, 404, "Custom registry not found: {$registryId}");
+    $table = 'ue_' . preg_replace('/[^a-z0-9_]/', '', strtolower($registryId));
+    if (!ccrm_table_exists($pdo, $table)) return ccrm_delete_result(false, 404, "Row not found: {$rowId}");
+    $st = $pdo->prepare("SELECT * FROM `{$table}` WHERE `id` = ? LIMIT 1");
+    $st->execute([$rowId]);
+    $row = $st->fetch(\PDO::FETCH_ASSOC);
+    if (!$row) return ccrm_delete_result(false, 404, "Row not found: {$rowId}");
+    if (ccrm_column_exists($pdo, $table, 'parent_id')) {
+        $c = $pdo->prepare("SELECT COUNT(*) FROM `{$table}` WHERE `parent_id` = ?");
+        $c->execute([$rowId]);
+        if ((int)$c->fetchColumn() > 0) return ccrm_delete_result(false, 409, "{$rowId} is a folder that still holds rows: delete or move those first.");
+    }
+    $owns = !$pdo->inTransaction();
+    try {
+        if ($owns) $pdo->beginTransaction();
+        ccrm_delete_omitted($pdo, $table, [$rowId], null, [], false, true);
+        $chk = $pdo->prepare("SELECT 1 FROM `{$table}` WHERE `id` = ?");
+        $chk->execute([$rowId]);
+        if ($chk->fetchColumn()) {
+            if ($owns) $pdo->rollBack();
+            return ccrm_delete_result(false, 409, 'Row could not be deleted (the safety guard kept it).');
+        }
+        $name = (string)($row['title'] ?? $rowId);
+        ccrm_audit_log($pdo, $sessionUser, 'unified_entries.delete', $auditPrefix . $registry['name'] . ' / ' . $rowId . ': ' . $name);
+        if ($owns) $pdo->commit();
+        return ccrm_delete_result(true, 200, 'Row deleted.', ['id' => $rowId, 'name' => $name]);
+    } catch (\Throwable $e) {
+        if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
  * The entities ccrm_delete_record_for_user() deletes, each with:
  *   table   the table (all have an `id` column)
  *   module  the module whose `<module>.delete` toggle the user needs (and edit on it)

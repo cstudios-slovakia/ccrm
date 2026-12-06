@@ -137,4 +137,14 @@ export async function deleteChecks({ tokens, call, listTools, check, section, sq
   sql(`UPDATE invoices_offers SET custom_template_id=NULL WHERE id='d-io-tpl';`);
   check('an unused template is deleted', (await call(A, 'delete_offer_template', { id: 'd-tpl' })).success === true && gone('ai_custom_templates', 'd-tpl'), '');
   check('…and the offer itself is untouched', !gone('invoices_offers', 'd-io-tpl'), '');
+
+  // Custom registry rows (ue_<registry>): the unified_entries delete toggle; a folder with rows is refused.
+  sql(`INSERT INTO unified_entries (id, name, icon, color, modules_json) VALUES ('dreg', 'D Registry', 'x', 'blue', '[]');
+       CREATE TABLE IF NOT EXISTS ue_dreg (id VARCHAR(50) PRIMARY KEY, parent_id VARCHAR(50) NULL, title VARCHAR(255) NULL);
+       INSERT INTO ue_dreg (id, parent_id, title) VALUES ('dfold', NULL, 'D Folder'), ('drow', 'dfold', 'D Row');`);
+  check('delete_unified_entry_row without unified_entries.delete is not listed', !eTools.includes('delete_unified_entry_row'), '');
+  check('a folder that holds rows is refused', isErr(await call(A, 'delete_unified_entry_row', { registry_id: 'dreg', row_id: 'dfold' }), /folder/) && !gone('ue_dreg', 'dfold'), '');
+  r = await call(A, 'delete_unified_entry_row', { registry_id: 'dreg', row_id: 'drow' });
+  check('a row is deleted, then its empty folder', r.success === true && r.deleted?.name === 'D Row' && gone('ue_dreg', 'drow')
+    && (await call(A, 'delete_unified_entry_row', { registry_id: 'dreg', row_id: 'dfold' })).success === true && gone('ue_dreg', 'dfold'), JSON.stringify(r));
 }

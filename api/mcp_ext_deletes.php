@@ -46,6 +46,7 @@ function mcp_ext_deletes_permissions(): array {
         'delete_task' => ['edit' => ['tasks']],
         'remove_task_assignees' => ['edit' => ['tasks']],
         'remove_task_tags' => ['edit' => ['tasks']],
+        'delete_unified_entry_row' => ['edit' => ['unified_entries'], 'delete' => ['unified_entries']],
     ];
     foreach (mcp_delete_tool_entities() as $tool => $entity) {
         $def = $entities[$entity];
@@ -140,6 +141,14 @@ function mcp_ext_deletes_tool_definitions(): array {
             'inputSchema' => $byId('Warehouse ID'),
         ],
         [
+            'name' => 'delete_unified_entry_row',
+            'description' => 'Delete one row of a custom registry (the opposite of create_unified_entry_row)' . $app . ' A folder that still holds rows is refused: delete or move those first.' . MCP_DELETE_NOTE,
+            'inputSchema' => ['type' => 'object', 'properties' => [
+                'registry_id' => $id('Custom registry ID (see list_unified_entries)'),
+                'row_id' => $id('Row ID'),
+            ], 'required' => ['registry_id', 'row_id']],
+        ],
+        [
             'name' => 'delete_contact',
             'description' => 'Delete one contact person (a company contact or a standalone personal contact, see list_contacts)' . $app . ' To keep it, archive it with update_contact instead.' . MCP_DELETE_NOTE,
             'inputSchema' => $byId('Contact ID'),
@@ -207,6 +216,9 @@ function mcp_ext_deletes_execute(\PDO $pdo, array $user, string $tool, array $ar
         return mcp_delete_unwrap(ccrm_delete_record_for_user($pdo, $user, $entities[$tool], $id, mcp_delete_audit_prefix($user)));
     }
     switch ($tool) {
+        case 'delete_unified_entry_row':
+            return mcp_delete_unwrap(ccrm_delete_unified_entry_row_for_user($pdo, $user, mcp_require_string($args, 'registry_id'), mcp_require_string($args, 'row_id'), mcp_delete_audit_prefix($user)));
+
         case 'delete_task':
             return mcp_delete_unwrap(ccrm_delete_task_for_user($pdo, $user, mcp_require_string($args, 'id'), mcp_delete_audit_prefix($user)));
 
