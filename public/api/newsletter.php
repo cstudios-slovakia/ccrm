@@ -24,6 +24,7 @@ require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/newsletter_audience.php';
 require_once __DIR__ . '/newsletter_lib.php';
 require_once __DIR__ . '/newsletter_send.php';
+require_once __DIR__ . '/record_delete_modules_lib.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -323,23 +324,9 @@ function ccrm_nl_do_duplicate(array $ctx, array $body): void {
 }
 
 function ccrm_nl_do_delete(array $ctx, array $body): void {
-    $pdo = $ctx['pdo'];
-    $pdo->beginTransaction();
-    try {
-        $row = ccrm_nl_row($pdo, $body['id'] ?? '', true);
-        if ($row['status'] === 'sending') {
-            $pdo->rollBack();
-            ccrm_nl_fail('campaign_sending', 409, 'A campaign that is sending cannot be deleted. Pause or cancel it first.');
-        }
-        $now = gmdate('Y-m-d H:i:s');
-        $pdo->prepare("UPDATE `newsletter_campaigns` SET `deleted_at` = ?, `updated_at` = ?, `updated_by` = ? WHERE `id` = ?")
-            ->execute([$now, $now, mb_substr($ctx['userName'], 0, 50, 'UTF-8'), $row['id']]);
-        $pdo->commit();
-    } catch (\Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
+    $res = ccrm_delete_newsletter_campaign_for_user($ctx['pdo'], $ctx['user'], is_string($body['id'] ?? null) ? $body['id'] : '');
+    if (!$res['ok']) {
+        ccrm_nl_fail($res['code'], $res['status'], $res['code'] === 'not_found' ? '' : $res['message']);
     }
     ccrm_nl_respond([]);
 }
@@ -426,11 +413,11 @@ function ccrm_nl_do_suppression_add(array $ctx, array $body): void {
 }
 
 function ccrm_nl_do_suppression_remove(array $ctx, array $body): void {
-    $email = ccrm_newsletter_normalize_email(is_string($body['email'] ?? null) ? $body['email'] : '');
-    if ($email === '') {
-        ccrm_nl_fail('invalid_input', 400, 'email is required.');
+    $res = ccrm_delete_newsletter_suppression_for_user($ctx['pdo'], $ctx['user'], is_string($body['email'] ?? null) ? $body['email'] : '');
+    // An address that is not on the list is already gone: the caller's intent is met.
+    if (!$res['ok'] && $res['status'] !== 404) {
+        ccrm_nl_fail($res['code'], $res['status'], $res['message']);
     }
-    $ctx['pdo']->prepare("DELETE FROM `newsletter_suppressions` WHERE `email` = ?")->execute([$email]);
     ccrm_nl_respond([]);
 }
 
@@ -563,7 +550,7 @@ $userName = trim((string)($scope['sessionUserName'] ?? ''));
 if ($userName === '') {
     $userName = (string)($sessionUser['id'] ?? '');
 }
-$ctx = ['pdo' => $pdo, 'scope' => $scope, 'userName' => $userName, 'userEmail' => trim((string)($scope['sessionUserEmail'] ?? ''))];
+$ctx = ['pdo' => $pdo, 'user' => $sessionUser, 'scope' => $scope, 'userName' => $userName, 'userEmail' => trim((string)($scope['sessionUserEmail'] ?? ''))];
 
 try {
     $handler($ctx, $body);

@@ -3,6 +3,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/workflows_engine.php';
+require_once __DIR__ . '/record_delete_modules_lib.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -53,15 +54,6 @@ function ccrm_workflow_name(\PDO $pdo, string $id): ?string {
     $stmt->execute([$id]);
     $name = $stmt->fetchColumn();
     return $name === false ? null : (string)$name;
-}
-
-/** audit_log detail for a workflow change: "<id> "<name>" (key: value, ...)". */
-function ccrm_workflow_audit_detail(string $id, ?string $name, array $facts = []): string {
-    $parts = [];
-    foreach ($facts as $k => $v) {
-        $parts[] = $k . ': ' . $v;
-    }
-    return $id . ($name !== null ? ' "' . mb_substr($name, 0, 200) . '"' : '') . ($parts ? ' (' . implode(', ', $parts) . ')' : '');
 }
 
 function generate_uuid() {
@@ -312,32 +304,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         try {
-            $name = ccrm_workflow_name($pdo, $id);
-            $pdo->beginTransaction();
-
-            // Delete definition
-            $stmt = $pdo->prepare("DELETE FROM `workflows` WHERE `id` = ?");
-            $stmt->execute([$id]);
-
-            // Delete queue items
-            $stmt2 = $pdo->prepare("DELETE FROM `workflow_queue` WHERE `workflow_id` = ?");
-            $stmt2->execute([$id]);
-
-            // Delete execution logs. Whether run history should outlive the
-            // workflow (it carries lead payloads) is an open product decision;
-            // until then the audit row at least records who deleted what and how
-            // much history went with it.
-            $stmt3 = $pdo->prepare("DELETE FROM `workflow_logs` WHERE `workflow_id` = ?");
-            $stmt3->execute([$id]);
-
-            ccrm_audit_log($pdo, $sessionUser, 'workflow.delete', ccrm_workflow_audit_detail($id, $name, [
-                'run logs deleted' => (string)$stmt3->rowCount(),
-                'queued runs dropped' => (string)$stmt2->rowCount(),
-            ]));
-            $pdo->commit();
+            // Not found is still a success: the caller's intent is met. Permission was checked above.
+            $res = ccrm_delete_workflow_for_user($pdo, $sessionUser, $id);
             echo json_encode(['success' => true]);
         } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) { $pdo->rollBack(); }
             ccrm_log_exception($e);
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'An internal error occurred.']);

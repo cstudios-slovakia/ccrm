@@ -38,6 +38,14 @@ What the AI connector (`public/api/mcp*.php`) may delete, and how. Decided by th
 | `delete_vacation` | employee_vacations | `employees.delete` + view `employees.vacations` | |
 | `delete_inventory_item` | warehouse_items | `warehouse.delete` | price levels |
 | `delete_supplier` / `delete_warehouse` | suppliers / warehouses | `warehouse.delete` | |
+| `delete_newsletter_campaign` | newsletter_campaigns | edit on newsletter | soft delete; refused while sending |
+| `remove_newsletter_suppression` | newsletter_suppressions | edit on newsletter | by e-mail address |
+| `delete_agency_worker` | agency_workers | edit on agency + `agency.delete` | files (also on disk), checklist, timeline, shifts, placements, payments; tombstone |
+| `delete_agency_worker_file` / `delete_agency_workplace` | agency files / workplaces | edit on agency (as in the app) | placements and shifts keep a workplace id that no longer exists |
+| `delete_agency_shift` | agency_shifts | edit on agency | non-admin refused in a paid period |
+| `delete_workflow` | workflows | edit on automation | queue and run logs go with it |
+| `delete_note` | notes | edit + delete right of the record's module | no read tool lists notes yet |
+| `delete_file` | uploads/ + the record's file reference | `files.delete` (+ `employees.files` for `emp_contract_*`) | lead timeline and project files only; employee documents are private and not reachable |
 
 ## Never
 
@@ -49,6 +57,5 @@ the probe (`deletes` group) fails if one is added.
 ## Not yet (allowed by the rules above, not built)
 
 Time entries (soft delete, locked weeks), task comments and task files (author/uploader rule),
-weekly plan cards, newsletter campaigns (refused while sending), agency workers (files + child
-tables), client contacts, categories, custom dashboards. Each needs its app delete path moved into
+weekly plan cards, client contacts, categories, custom dashboards. Each needs its app delete path moved into
 the lib first, so MCP does not get a copy.
