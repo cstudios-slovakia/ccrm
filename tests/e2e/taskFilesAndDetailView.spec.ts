@@ -293,6 +293,7 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     const timeCard = detail.getByTestId('task-time-card');
     await timeCard.scrollIntoViewIfNeeded();
     await expect(timeCard.getByText(/Estimate \(minutes\)|Odhad \(minúty\)|Becslés \(perc\)/)).toHaveCount(0);
+    await expect(timeCard.getByTestId('task-add-time')).toHaveCount(0); // the bar's manual mode replaces it
     await timeCard.getByTestId('task-estimate-edit').click();
     await timeCard.getByTestId('task-estimate-input').fill('1:30');
     await page.keyboard.press('Enter');

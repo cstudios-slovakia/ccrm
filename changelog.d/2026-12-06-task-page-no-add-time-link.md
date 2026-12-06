@@ -1,0 +1,1 @@
+- **Task page**: the Time tracking card no longer has the "Add time manually" link; the timer bar's own manual mode adds time by hand. The task drawer keeps its link.

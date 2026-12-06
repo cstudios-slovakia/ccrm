@@ -4,7 +4,6 @@ import type { Translate } from "../../../utils/taskLabels";
 import { entityAccentStyle } from "../../../utils/entityAccent";
 import { useTimeTracking } from "../../../hooks/useTimeTracking";
 import { useRecentProjects } from "../../../hooks/useRecentProjects";
-import { TaskAddTimeLink } from "../../timeTracking/TaskTimeControls";
 import { TaskTimeBreakdown } from "../../timeTracking/TaskTimeBreakdown";
 import { TaskTimeTiles } from "../../timeTracking/TaskTimeTiles";
 import { TimerBar } from "../../timeTracking/TimerBar";
@@ -41,12 +40,10 @@ export function TaskTimeCard({
   return (
     <section style={entityAccentStyle("time_tracking") as React.CSSProperties} className={`${className} flex min-w-0 flex-col`} data-testid="task-time-card">
       <div className="flex flex-col gap-3 p-5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="type-card-title text-gray-900">
-            {tracking ? t("Time tracking", "Evidencia času", "Időkövetés") : t("Estimate", "Odhad", "Becslés")}
-          </h2>
-          {tracking && <TaskAddTimeLink task={draft} />}
-        </div>
+        {/* No "Add time manually" link here: the timer bar below has its own manual mode. */}
+        <h2 className="type-card-title text-gray-900">
+          {tracking ? t("Time tracking", "Evidencia času", "Időkövetés") : t("Estimate", "Odhad", "Becslés")}
+        </h2>
         <TaskTimeTiles task={draft} estimateOnly={!tracking} onEstimateChange={onEstimateChange} />
         {tracking && <TaskTimeBreakdown taskId={draft.id} users={users} />}
       </div>
