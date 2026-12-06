@@ -1,0 +1,1 @@
+var e=e=>(e??``).toLowerCase()===`bug`,t=(t,n)=>{if(e(t))return`Bug`;let r=(t??``).trim();return r===``?n(`No category`,`Bez kategórie`,`Nincs kategória`):r},n=e=>[{value:``,label:t(``,e)},{value:`bug`,label:t(`bug`,e)}];export{n,e as t};

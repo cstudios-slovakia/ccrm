@@ -1,6 +1,0 @@
-- **Fewer false "Some changes were not saved" warnings, and no more silently lost recurring-task edits** (sync audit):
-  - Since 1.14.x (2 Dec) every save re-sent every task: the app kept task creation times in local time but compared them against the server's UTC copy, so all tasks looked edited. Roles without task edit rights were warned on every save. Everyone else re-uploaded the whole task list on each save (`projectTasks.ts` `tasksFromServer`, `App.tsx`).
-  - A setting a role may not change no longer counts as refused just because the server writes it in a different JSON form than the stored copy, for example "Nový" vs `Nov\u00fd`, or `{}` vs `[]` on a freshly installed system. The server now compares values, and logs the key when it does refuse one (`sync.php`).
-  - A lead or client that a view-only role sends back unchanged is no longer reported as refused. The "unchanged" check now runs before the permission check (`sync.php`).
-  - When the server refused a recurring-task template edit, the app showed nothing and treated the edit as saved. It now warns and resends it (`syncDiff.ts`).
-  - Changing your own preferences no longer reports your name or e-mail as refused when the stored value has stray spaces (`sync.php`).

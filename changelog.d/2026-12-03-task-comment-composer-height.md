@@ -1,1 +1,0 @@
-- **Task comments: a bigger box to write in** (Laminam request): on a task's Activity tab the comment box now starts 4 lines tall instead of 2, grows as you type up to 12 lines and then scrolls; it shrinks back after sending. Editing an existing comment also opens a 4-line box (`TaskActivityPanel.tsx`).

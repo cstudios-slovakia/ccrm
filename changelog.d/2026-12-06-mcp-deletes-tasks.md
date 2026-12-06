@@ -1,2 +1,0 @@
-### Added
-- **AI connector (MCP) can delete time entries, task comments, task files, weekly plan cards, recurring tasks, custom calendars and calendar events**, with the same rules as the app: a time entry only by its owner (or a role with team time tracking) and not in a locked week unless Admin; a comment only by its author or Admin; a file only by its uploader or Admin; weekly plan cards and calendars with edit access. Deleting a recurring task also needs the tasks delete permission (the app itself only asks for edit). Every delete is recorded and audited with the key.
