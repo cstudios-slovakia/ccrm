@@ -30,6 +30,12 @@ function mcp_delete_tool_entities(): array {
         'delete_inventory_item' => 'inventory_item',
         'delete_supplier' => 'supplier',
         'delete_warehouse' => 'warehouse',
+        'delete_contact' => 'client_contact',
+        'delete_financial_category' => 'financial_category',
+        'delete_client_category' => 'client_category',
+        'delete_offer_category' => 'offer_category',
+        'delete_custom_dashboard' => 'custom_dashboard',
+        'delete_offer_template' => 'offer_template',
     ];
 }
 
@@ -132,6 +138,36 @@ function mcp_ext_deletes_tool_definitions(): array {
             'name' => 'delete_warehouse',
             'description' => 'Delete one warehouse' . $app . MCP_DELETE_NOTE,
             'inputSchema' => $byId('Warehouse ID'),
+        ],
+        [
+            'name' => 'delete_contact',
+            'description' => 'Delete one contact person (a company contact or a standalone personal contact, see list_contacts)' . $app . ' To keep it, archive it with update_contact instead.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Contact ID'),
+        ],
+        [
+            'name' => 'delete_financial_category',
+            'description' => 'Delete one financial category (see list_financial_categories). Refused while it has sub-categories or movements filed under it: move those first (update_financial_movement, update_financial_category).' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Financial category ID'),
+        ],
+        [
+            'name' => 'delete_client_category',
+            'description' => 'Delete one client category (see list_client_categories). Refused while it has sub-categories or clients filed under it: move those first.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Client category ID'),
+        ],
+        [
+            'name' => 'delete_offer_category',
+            'description' => 'Delete one price-offer category (see list_offer_categories). Refused while it has sub-categories or offers filed under it: move those first.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Offer category ID'),
+        ],
+        [
+            'name' => 'delete_custom_dashboard',
+            'description' => 'Delete one custom dashboard (see list_custom_dashboards)' . $app . ' To hide it without losing it, archive it with update_custom_dashboard instead.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Dashboard ID'),
+        ],
+        [
+            'name' => 'delete_offer_template',
+            'description' => 'Delete one custom document (PDF) template (see list_offer_templates)' . $app . ' Refused while any invoice or offer uses it.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Template ID'),
         ],
     ]);
 }

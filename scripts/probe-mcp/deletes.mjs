@@ -30,7 +30,7 @@ export async function deleteChecks({ tokens, call, listTools, check, section, sq
   check('a viewer sees no delete or remove tool', !(await listTools(V)).some((t) => /^(delete|remove)_/.test(t)), '');
   const aTools = await listTools(A);
   check('an Admin sees every delete tool', ['delete_lead', 'delete_client', 'delete_project', 'delete_meeting', 'delete_ticket', 'delete_financial_movement', 'delete_vacation', 'delete_inventory_item', 'delete_supplier', 'delete_warehouse', 'delete_support_contract'].every((t) => aTools.includes(t)), '');
-  check('no tool deletes what the never-list names', !aTools.some((t) => /^delete_(invoice|offer|salary|employee|user|stock|batch|movement|order)/.test(t)), aTools.filter((t) => /^delete_/.test(t)).join());
+  check('no tool deletes what the never-list names', !aTools.some((t) => /^delete_(invoice|offer|price_offer|salar(y|ies)|payroll|employee|user|role|stock_movement|batch|warehouse_movement|order|mcp_key|setting|project_type)s?$/.test(t)), aTools.filter((t) => /^delete_/.test(t)).join());
 
   // Leads: refusal without the permission, then with it, then as Admin.
   let r = await call(A, 'create_lead', { name: 'D Lead One', status: 'New' });
@@ -89,4 +89,52 @@ export async function deleteChecks({ tokens, call, listTools, check, section, sq
   r = await call(A, 'remove_task_tags', { task_id: other, tags: ['#DGONE'] });
   check('remove_task_tags takes a tag off and keeps the rest', r.success && rows(`SELECT tag_name FROM task_tags WHERE task_id=${sq(other)} ORDER BY 1`).map((x) => x[0]).join() === 'dkeep', JSON.stringify(r));
   check('Admin deletes the task', (await call(A, 'delete_task', { id: other })).success === true && gone('tasks', other), '');
+
+  // Contacts, categories, dashboards and document templates (sync-style records in the registry).
+  const idOf = (x) => x?.id ?? x?.contact?.id ?? x?.category?.id ?? x?.record?.id ?? x?.data?.id;
+  r = await call(A, 'create_contact', { name: 'D Contact' });
+  const contact = idOf(r);
+  check('delete_contact without clients.delete is refused', forbidden(await call(E, 'delete_contact', { id: contact })) && !gone('client_contacts', contact), JSON.stringify(r));
+  r = await call(A, 'delete_contact', { id: contact });
+  check('delete_contact deletes it with a tombstone', r.success === true && gone('client_contacts', contact) && tomb('client_contacts', contact), JSON.stringify(r) + ' id=' + contact);
+
+  r = await call(A, 'create_financial_category', { type: 'expense', name: 'D FinParent' });
+  const fcParent = idOf(r);
+  r = await call(A, 'create_financial_category', { type: 'expense', name: 'D FinChild', parent_id: fcParent });
+  const fcChild = idOf(r) ?? 'd-fc-child';
+  if (cell(`SELECT COUNT(*) FROM financial_categories WHERE id=${sq(fcChild)}`) === '0') {
+    sql(`INSERT INTO financial_categories (id, type, name, parent_id, level, sort_order) VALUES (${sq(fcChild)}, 'expense', 'D FinChild', ${sq(fcParent)}, 2, 0);`);
+  }
+  check('a category with sub-categories is refused', isErr(await call(A, 'delete_financial_category', { id: fcParent }), /sub-categories/) && !gone('financial_categories', fcParent), 'parent=' + fcParent);
+  r = await call(A, 'record_expense', { title: 'D filed', amount: 3, issue_date: '2026-10-02' });
+  const filed = r.id;
+  sql(`UPDATE financial_records SET category_id=${sq(fcChild)} WHERE id=${sq(filed)};`);
+  check('a category still used by movements is refused', isErr(await call(A, 'delete_financial_category', { id: fcChild }), /still used by 1 financial movements/) && !gone('financial_categories', fcChild), '');
+  sql(`UPDATE financial_records SET category_id=NULL WHERE id=${sq(filed)};`);
+  check('an unused leaf category is deleted, then its parent', (await call(A, 'delete_financial_category', { id: fcChild })).success === true
+    && (await call(A, 'delete_financial_category', { id: fcParent })).success === true && gone('financial_categories', fcParent) && tomb('financial_categories', fcChild), '');
+  await call(A, 'delete_financial_movement', { id: filed });
+
+  r = await call(A, 'create_client_category', { name: 'D ClientCat' });
+  const cc = idOf(r);
+  const ccClient = (await call(A, 'create_client', { name: 'D Filed Client' })).id;
+  sql(`UPDATE leads SET client_category_id=${sq(cc)} WHERE id=${sq(ccClient)};`);
+  check('a client category in use is refused', isErr(await call(A, 'delete_client_category', { id: cc }), /still used by 1 clients/), JSON.stringify(r));
+  sql(`UPDATE leads SET client_category_id=NULL WHERE id=${sq(ccClient)};`);
+  check('an unused client category is deleted', (await call(A, 'delete_client_category', { id: cc })).success === true && gone('client_categories', cc), '');
+  await call(A, 'delete_client', { id: ccClient });
+
+  r = await call(A, 'create_offer_category', { name: 'D OfferCat' });
+  const oc = idOf(r);
+  check('an unused offer category is deleted', (await call(A, 'delete_offer_category', { id: oc })).success === true && gone('offer_categories', oc), JSON.stringify(r));
+
+  sql(`INSERT INTO custom_dashboards (id, name, icon, color, prompts_json, layout_json, active_model) VALUES ('d-dash', 'D Dash', 'x', 'blue', '[]', '[]', 'm');`);
+  check('delete_custom_dashboard deletes a custom dashboard', (await call(A, 'delete_custom_dashboard', { id: 'd-dash' })).success === true && gone('custom_dashboards', 'd-dash'), '');
+
+  sql(`INSERT INTO ai_custom_templates (id, name, colors_json, typography_json, sections_order_json) VALUES ('d-tpl', 'D Tpl', '{}', '{}', '[]');`);
+  sql(`INSERT INTO invoices_offers (id, document_number, type, lead_id, client_name, title, subject, issued_at, custom_template_id) VALUES ('d-io-tpl', 'D-TPL-1', 'price_offer', 'd-none', 'D', 'D', 'D', '2026-10-01', 'd-tpl');`);
+  check('a template an issued document uses is refused', isErr(await call(A, 'delete_offer_template', { id: 'd-tpl' }), /invoices or offers/) && !gone('ai_custom_templates', 'd-tpl'), '');
+  sql(`UPDATE invoices_offers SET custom_template_id=NULL WHERE id='d-io-tpl';`);
+  check('an unused template is deleted', (await call(A, 'delete_offer_template', { id: 'd-tpl' })).success === true && gone('ai_custom_templates', 'd-tpl'), '');
+  check('…and the offer itself is untouched', !gone('invoices_offers', 'd-io-tpl'), '');
 }

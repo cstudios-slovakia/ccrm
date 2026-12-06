@@ -18,6 +18,7 @@
  * docs/MCP-DELETES.md and simply has no entry.
  */
 
+require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/deleted_records.php';
@@ -188,6 +189,10 @@ function ccrm_remove_task_tags(\PDO $pdo, string $taskId, array $tagNames): arra
  *   module  the module whose `<module>.delete` toggle the user needs (and edit on it)
  *   view    extra keys the user must be able to view (sub-permissions)
  *   label   a word for messages
+ *   tree    the table has parent_id: a record with sub-records is refused
+ *   refs    [table, column, what] that point here without a foreign key: a record still in use is
+ *           refused. The app clears or cascades these in the browser before it syncs the delete;
+ *           here the user is told to move or delete them first, so nothing is left dangling.
  */
 function ccrm_record_delete_entities(): array {
     return [
@@ -202,6 +207,18 @@ function ccrm_record_delete_entities(): array {
         'inventory_item' => ['table' => 'warehouse_items', 'module' => 'warehouse', 'label' => 'inventory item'],
         'supplier' => ['table' => 'suppliers', 'module' => 'warehouse', 'label' => 'supplier'],
         'warehouse' => ['table' => 'warehouses', 'module' => 'warehouse', 'label' => 'warehouse'],
+        'client_contact' => ['table' => 'client_contacts', 'module' => 'clients', 'label' => 'contact'],
+        'financial_category' => ['table' => 'financial_categories', 'module' => 'financial', 'label' => 'financial category', 'tree' => true,
+            'refs' => [['financial_records', 'category_id', 'financial movements']]],
+        'client_category' => ['table' => 'client_categories', 'module' => 'clients', 'label' => 'client category', 'tree' => true,
+            'refs' => [['leads', 'client_category_id', 'clients']]],
+        'offer_category' => ['table' => 'offer_categories', 'module' => 'invoices', 'label' => 'offer category', 'tree' => true,
+            'refs' => [['invoices_offers', 'category_id', 'offers']]],
+        // The home dashboard is gated by `dashboard`, every other one by `dashboard.custom` (sync.php).
+        'custom_dashboard' => ['table' => 'custom_dashboards', 'module' => 'dashboard.custom', 'label' => 'dashboard'],
+        // Issued documents point at their template; those are never touched (docs/MCP-DELETES.md).
+        'offer_template' => ['table' => 'ai_custom_templates', 'module' => 'general_config', 'label' => 'document template',
+            'refs' => [['invoices_offers', 'custom_template_id', 'invoices or offers']]],
     ];
 }
 
@@ -216,6 +233,7 @@ function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $enti
     $id = trim($id);
     if ($id === '' || strlen($id) > 100) return ccrm_delete_result(false, 400, 'A valid id is required.');
     $label = $def['label'];
+    if ($entity === 'custom_dashboard' && defined('CCRM_HOME_DASHBOARD_ID') && $id === CCRM_HOME_DASHBOARD_ID) $def['module'] = 'dashboard';
 
     if (!ccrm_user_may_delete($pdo, $sessionUser, $def['module'])) {
         return ccrm_delete_result(false, 403, "Your role may not delete records of {$def['module']} (needs the {$def['module']}.delete permission).");
@@ -264,6 +282,30 @@ function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $enti
                 return ccrm_delete_result(false, 409, 'This movement belongs to an invoice or a salary payout and cannot be deleted on its own.');
             }
             break;
+        case 'client_contact':
+            // A company's contact person is seen through the company record.
+            $parentId = (string)($row['company_client_id'] ?? '');
+            if ($scope !== null && $parentId !== '') {
+                $p = $pdo->prepare("SELECT * FROM `leads` WHERE `id` = ? LIMIT 1");
+                $p->execute([$parentId]);
+                $parent = $p->fetch(\PDO::FETCH_ASSOC);
+                if ($parent && !ccrm_lead_row_visible($parent, $scope)) return $hidden;
+            }
+            break;
+    }
+    if (!empty($def['tree'])) {
+        $c = $pdo->prepare("SELECT COUNT(*) FROM `{$table}` WHERE `parent_id` = ?");
+        $c->execute([$id]);
+        if ((int)$c->fetchColumn() > 0) {
+            return ccrm_delete_result(false, 409, ucfirst($label) . " {$id} has sub-categories: delete or move those first.");
+        }
+    }
+    foreach ($def['refs'] ?? [] as [$refTable, $refCol, $what]) {
+        if (!ccrm_table_exists($pdo, $refTable) || !ccrm_column_exists($pdo, $refTable, $refCol)) continue;
+        $c = $pdo->prepare("SELECT COUNT(*) FROM `{$refTable}` WHERE `{$refCol}` = ?");
+        $c->execute([$id]);
+        $n = (int)$c->fetchColumn();
+        if ($n > 0) return ccrm_delete_result(false, 409, ucfirst($label) . " {$id} is still used by {$n} {$what}: move them to another one first.");
     }
 
     $owns = !$pdo->inTransaction();
