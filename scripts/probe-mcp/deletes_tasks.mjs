@@ -143,6 +143,16 @@ export async function deleteChecksTasks({ tokens, call, listTools, check, sectio
   const mkCal = (id) => sql(`INSERT INTO custom_calendars (id, name, color) VALUES (${sq(id)}, ${sq('D cal ' + id)}, '#6366f1');
     INSERT INTO custom_calendar_events (id, calendar_id, title, start_date, end_date) VALUES (${sq(id + '-e1')}, ${sq(id)}, 'D event 1', '2031-01-01', '2031-01-01'), (${sq(id + '-e2')}, ${sq(id)}, 'D event 2', '2031-01-02', '2031-01-02');`);
   mkCal('dcal1');
+  {
+    const cals = await call(V, 'list_custom_calendars', {});
+    check('list_custom_calendars: a viewer lists calendars with their event count', Array.isArray(cals) && cals.find((c) => c.id === 'dcal1')?.event_count === 2, JSON.stringify(cals).slice(0, 300));
+    let ev = await call(V, 'list_calendar_events', { calendar_id: 'dcal1' });
+    check('list_calendar_events: events of one calendar in date order', Array.isArray(ev) && ev.map((e) => e.id).join(',') === 'dcal1-e1,dcal1-e2' && ev[0].calendar_name === 'D cal dcal1', JSON.stringify(ev).slice(0, 300));
+    ev = await call(V, 'list_calendar_events', { calendar_id: 'dcal1', from: '2031-01-02', to: '2031-01-31' });
+    check('list_calendar_events: a date range keeps only overlapping events', Array.isArray(ev) && ev.map((e) => e.id).join(',') === 'dcal1-e2', JSON.stringify(ev).slice(0, 300));
+    ev = await call(V, 'list_calendar_events', { query: 'D event 1' });
+    check('list_calendar_events: query searches the title', Array.isArray(ev) && ev.some((e) => e.id === 'dcal1-e1') && !ev.some((e) => e.id === 'dcal1-e2'), '');
+  }
   setPerm('tasks', 'view');
   try {
     check('calendar delete tools are hidden at view level', !(await listTools(E)).some((t) => /^delete_(custom_calendar|calendar_event)$/.test(t)), '');
@@ -155,6 +165,7 @@ export async function deleteChecksTasks({ tokens, call, listTools, check, sectio
   check('…a tombstone and an audit line are written (the old 500 is fixed)', tomb('custom_calendar_events', 'dcal1-e1') && audit('custom_calendar_event.delete', 'dcal1-e1'), '');
   check('an unknown event is not found', isErr(await call(E, 'delete_calendar_event', { id: 'dcal1-e1' }), /not found/i), '');
   r = await call(E, 'delete_custom_calendar', { id: 'dcal1' });
+  check('deleted events and calendars are not listed', !(await call(E, 'list_calendar_events', { calendar_id: 'dcal1' })).some?.((e) => e.id === 'dcal1-e1'), '');
   check('a calendar is soft-deleted with all its events', r.success === true
     && cell(`SELECT deleted_at IS NOT NULL FROM custom_calendars WHERE id='dcal1'`) === '1'
     && cell(`SELECT COUNT(*) FROM custom_calendar_events WHERE calendar_id='dcal1' AND deleted_at IS NULL`) === '0', JSON.stringify(r));

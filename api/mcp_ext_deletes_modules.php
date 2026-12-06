@@ -70,8 +70,8 @@ function mcp_ext_deletes_modules_tool_definitions(): array {
         ],
         [
             'name' => 'delete_note',
-            'description' => 'Delete one note on a lead, client or project (the free-text notes on the record\'s Notes tab; not timeline entries). Allowed with edit and the delete right of the record\'s module (leads, clients or projects). Notes are not listed by any read tool yet, so only use an ID the user gave you.' . MCP_DELETE_NOTE,
-            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Note ID (note-...)')], 'required' => ['id']],
+            'description' => 'Delete one note on a lead, client or project (the free-text notes on the record\'s Notes tab; not timeline entries). Allowed with edit and the delete right of the record\'s module (leads, clients or projects). Find the note with list_notes.' . MCP_DELETE_NOTE,
+            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Note ID (note-..., from list_notes)')], 'required' => ['id']],
         ],
         [
             'name' => 'delete_file',

@@ -151,6 +151,30 @@ export async function deleteChecksModules({ tokens, call, listTools, check, sect
   const lead = (await call(A, 'create_lead', { name: 'DM Note Lead', status: 'New' })).id;
   sql(`INSERT INTO notes (id, entity_type, entity_id, content, author, created_at, updated_at) VALUES ('note-dm1', 'lead', ${sq(lead)}, 'probe note text', 'x', NOW(), NOW()), ('note-dm2', 'lead', ${sq(lead)}, 'second', 'x', NOW(), NOW())`);
   check('delete_note is refused to a viewer', forbidden(await call(V, 'delete_note', { id: 'note-dm1' })), '');
+  // list_notes: the read side, so the AI can find a note by itself.
+  const ids = (x) => (Array.isArray(x) ? x.map((n) => n.id) : []);
+  r = await call(V, 'list_notes', { entity_type: 'lead', entity_id: lead });
+  check('list_notes: a viewer lists the notes of a lead', ids(r).includes('note-dm1') && ids(r).includes('note-dm2') && r.find((n) => n.id === 'note-dm1')?.record_name === 'DM Note Lead' && r[0]?.record_type === 'lead', JSON.stringify(r).slice(0, 300));
+  r = await call(E, 'list_notes', { query: 'probe note' });
+  check('list_notes: query searches across records', ids(r).includes('note-dm1') && !ids(r).includes('note-dm2'), JSON.stringify(r).slice(0, 300));
+  check('list_notes: entity_type without entity_id is refused', isErr(await call(E, 'list_notes', { entity_type: 'lead' }), /together/), '');
+  {
+    const nproj = (await call(A, 'create_project', { name: 'DM Note Project' })).id;
+    sql(`INSERT INTO notes (id, entity_type, entity_id, content, author, created_at, updated_at) VALUES ('note-dm3', 'project', ${sq(nproj)}, 'hidden project note', 'x', NOW(), NOW())`);
+    const savedRoles = cell("SELECT value FROM system_settings WHERE `key` = 'ROLES_RBAC'");
+    toggle('projects.view_all', 'nothing');
+    try {
+      check('list_notes: without projects.view_all the note of a project the caller is not on stays hidden', !ids(await call(E, 'list_notes', { query: 'hidden project note' })).includes('note-dm3')
+        && !ids(await call(E, 'list_notes', { entity_type: 'project', entity_id: nproj })).includes('note-dm3'), '');
+      await withToggle('projects.delete', async () => {
+        check('…and delete_note cannot reach it (not found)', isErr(await call(E, 'delete_note', { id: 'note-dm3' }), /not found/i) && !gone('notes', 'note-dm3'), '');
+      });
+    } finally {
+      sql(`UPDATE system_settings SET value = ${sq(savedRoles)} WHERE \`key\` = 'ROLES_RBAC'`);
+    }
+    check('list_notes: with projects.view_all the project note is listed', ids(await call(E, 'list_notes', { entity_type: 'project', entity_id: nproj })).includes('note-dm3'), '');
+    sql(`DELETE FROM notes WHERE id = 'note-dm3'`);
+  }
   r = await call(E, 'delete_note', { id: 'note-dm1' });
   check('without leads.delete the editor may not delete a lead note', isErr(r, /leads\.delete/), JSON.stringify(r));
   check('…and the note is still there', !gone('notes', 'note-dm1'), '');

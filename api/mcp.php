@@ -53,6 +53,7 @@ require_once __DIR__ . '/mcp_ext_self.php';
 require_once __DIR__ . '/mcp_ext_newsletter.php';
 require_once __DIR__ . '/mcp_ext_comms.php';
 require_once __DIR__ . '/mcp_ext_deletes.php';
+require_once __DIR__ . '/mcp_lists_notes_calendars.php';
 
 try {
     $pdo = function_exists('get_db_connection') ? get_db_connection() : ccrm_auth_pdo();
@@ -229,6 +230,7 @@ function mcp_tool_permissions(): array {
     $map += mcp_ext_newsletter_permissions();
     $map += mcp_ext_comms_permissions();
     $map += mcp_ext_deletes_permissions();
+    $map += mcp_lists_notes_calendars_permissions();
     return $map;
 }
 
@@ -491,7 +493,8 @@ function mcp_get_tool_definitions(): array {
         mcp_ext_self_tool_definitions(),
         mcp_get_newsletter_tool_definitions(),
         mcp_get_comms_tool_definitions(),
-        mcp_ext_deletes_tool_definitions()
+        mcp_ext_deletes_tool_definitions(),
+        mcp_lists_notes_calendars_tool_definitions()
     );
 }
 
@@ -2118,6 +2121,8 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_comms_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_deletes_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_lists_notes_calendars_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             throw new \Exception("Unrecognized tool name: " . htmlspecialchars($tool));
     }

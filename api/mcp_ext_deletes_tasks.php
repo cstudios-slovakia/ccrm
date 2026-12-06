@@ -19,7 +19,7 @@ function mcp_ext_deletes_tasks_permissions(): array {
         'delete_task_comment' => ['edit' => ['tasks']],
         'delete_task_file' => ['edit' => ['tasks']],
         'delete_weekly_plan_card' => ['edit' => ['tasks.weekly_plan']],
-        // The app asks only for edit on tasks; the connector also asks for the tasks.delete toggle.
+        // As in the app: edit on tasks plus the tasks.delete toggle (Admin: always).
         'delete_recurring_task' => ['edit' => ['tasks'], 'delete' => ['tasks']],
         'delete_custom_calendar' => ['edit' => ['tasks']],
         'delete_calendar_event' => ['edit' => ['tasks']],
@@ -64,12 +64,12 @@ function mcp_ext_deletes_tasks_tool_definitions(): array {
         [
             'name' => 'delete_custom_calendar',
             'description' => 'Delete one custom calendar (for example a meeting room or vehicle calendar) together with all its events' . $app . ' Calendars are shared by the whole workspace.' . MCP_DELETE_NOTE,
-            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Custom calendar ID')], 'required' => ['id']],
+            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Custom calendar ID (from list_custom_calendars)')], 'required' => ['id']],
         ],
         [
             'name' => 'delete_calendar_event',
             'description' => 'Delete one event of a custom calendar' . $app . MCP_DELETE_NOTE,
-            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Calendar event ID')], 'required' => ['id']],
+            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Calendar event ID (from list_calendar_events)')], 'required' => ['id']],
         ],
     ];
 }

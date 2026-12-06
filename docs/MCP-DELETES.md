@@ -59,15 +59,15 @@ and `mcp_ext_deletes_modules.php`; the app functions in `record_delete_lib.php`,
 | `delete_time_entry` | time_entries | edit on time_tracking; own entry or `time_tracking_team` | soft delete; locked weeks and locked neighbours refused (Admin override audited); neighbours re-settled |
 | `delete_task_comment` / `delete_task_file` | task_activity / task_files | edit on tasks, visible task, author/uploader or Admin | soft delete; counters; file unlinked from disk |
 | `delete_weekly_plan_card` | weekly_plan_cards | edit on tasks.weekly_plan | tombstone |
-| `delete_recurring_task` | tasks (recurring template) | edit on tasks + `tasks.delete` (stricter than the app, which asks only edit) | tombstone |
-| `delete_custom_calendar` / `delete_calendar_event` | custom calendars / events | edit on tasks | soft delete; a calendar takes its events; ids come from the user (no list tool) |
+| `delete_recurring_task` | tasks (recurring template) | edit on tasks + `tasks.delete` (as the app's Delete button and, since 2026-12-06, `sync.php`) | tombstone |
+| `delete_custom_calendar` / `delete_calendar_event` | custom calendars / events | edit on tasks | soft delete; a calendar takes its events; find them with `list_custom_calendars` / `list_calendar_events` |
 | `delete_newsletter_campaign` | newsletter_campaigns | edit on newsletter | soft delete; refused while sending |
 | `remove_newsletter_suppression` | newsletter_suppressions | edit on newsletter | by e-mail address |
 | `delete_agency_worker` | agency_workers | edit on agency + `agency.delete` | files (also on disk), checklist, timeline, shifts, placements, payments; tombstone |
 | `delete_agency_worker_file` / `delete_agency_workplace` | agency files / workplaces | edit on agency (as in the app) | placements and shifts keep a workplace id that no longer exists |
 | `delete_agency_shift` | agency_shifts | edit on agency | non-admin refused in a paid period |
 | `delete_workflow` | workflows | edit on automation | queue and run logs go with it |
-| `delete_note` | notes | edit + delete right of the record's module | no read tool lists notes yet |
+| `delete_note` | notes | edit + delete right of the record's module; a project note also needs the project to be visible | find it with `list_notes` |
 | `delete_file` | uploads/ + the record's file reference | `files.delete` (+ `employees.files` for `emp_contract_*`) | lead timeline and project files only; employee documents are private and not reachable |
 
 ## Never
