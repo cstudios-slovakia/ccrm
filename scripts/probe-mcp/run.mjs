@@ -221,10 +221,14 @@ async function authorizationChecks() {
   // tasks.view_all
   await call(TOKENS.admin, 'create_task', { title: 'Admin only task', deadline: '2030-01-01', owner: 'Probe Admin' });
   await call(TOKENS.editor, 'create_task', { title: 'Editor own task', deadline: '2030-01-01' });
-  const mine = await call(TOKENS.editor, 'list_tasks', { limit: 100 });
+  // list_tasks sorts by deadline ascending and stops at 100 rows, so an unfiltered list hides these two
+  // 2030 tasks once the database holds 100 tasks due earlier. Filter to their deadline so the result
+  // depends on visibility only, never on how many tasks the database holds.
+  const on2030 = { deadline_from: '2030-01-01', deadline_to: '2030-01-01', limit: 100 };
+  const mine = await call(TOKENS.editor, 'list_tasks', on2030);
   check('without tasks.view_all a caller sees only their own tasks', Array.isArray(mine) && mine.some((t) => t.title === 'Editor own task') && !mine.some((t) => t.title === 'Admin only task'), JSON.stringify(mine).slice(0, 200));
-  const all = await call(TOKENS.admin, 'list_tasks', { limit: 100 });
-  check('Admin sees every task', all.some((t) => t.title === 'Admin only task') && all.some((t) => t.title === 'Editor own task'), '');
+  const all = await call(TOKENS.admin, 'list_tasks', on2030);
+  check('Admin sees every task', Array.isArray(all) && all.some((t) => t.title === 'Admin only task') && all.some((t) => t.title === 'Editor own task'), JSON.stringify(all).slice(0, 200));
 
   // Keys.
   sql(`UPDATE mcp_keys SET revoked_at = NOW() WHERE id = 'pk-viewer';`);
