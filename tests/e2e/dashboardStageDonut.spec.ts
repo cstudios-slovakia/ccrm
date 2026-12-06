@@ -76,5 +76,8 @@ test('a stage on the donut opens leads filtered to that status', async ({ page }
   await offerSent.click();
 
   await expect(page).toHaveURL(/#leads\?status=offer(%20|\+)sent/);
-  await expect(page.getByRole('button', { name: /offer sent \(/i })).toBeVisible();
+  // The leads stage filter shows the chosen stage (it no longer carries a "(count)"); the
+  // same name inside the table is a lead row's status pill, so that one is left out.
+  const stageFilter = page.getByRole('button', { name: /^offer sent$/i }).and(page.locator(':not(table *)'));
+  await expect(stageFilter).toBeVisible();
 });

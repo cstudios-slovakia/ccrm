@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { gotoView, startSession } from './helpers/appDriver';
+import { buildSyncPayload } from './helpers/fixture';
 
 /**
  * A project's Tasks tab: tasks are written in its task composer (Enter adds one,
@@ -20,12 +21,28 @@ const NEW_TASK_BUTTON = /^(Create New Task|Vytvoriť novú úlohu|Új feladat)$/
 /** A missing control fails in seconds, not at the 240 s test timeout. */
 const STEP = { timeout: 10_000 };
 
-/** Every task the app pushed to /sync.php, newest write winning per id. */
+/**
+ * Every task the app pushed to /sync.php, newest write winning per id. The
+ * fixture discards writes, so a pull would drop the new tasks again; pulls are
+ * served the fixture with the pushed tasks folded in, as a real server would.
+ */
 function recordSyncedTasks(page: Page) {
   const pushed = new Map<string, Record<string, unknown>>();
   // Registered after the fixture's mocks, so Playwright asks this one first.
   void page.route('**/sync.php**', async (route) => {
     const request = route.request();
+    if (request.method() === 'GET' && pushed.size > 0) {
+      const payload = buildSyncPayload();
+      const merged = new Map<string, Record<string, unknown>>(
+        (payload.tasks as unknown as Record<string, unknown>[]).map((t) => [String(t.id), t]),
+      );
+      for (const [id, task] of pushed) merged.set(id, { ...merged.get(id), ...task });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...payload, tasks: [...merged.values()] }),
+      });
+    }
     if (request.method() !== 'GET') {
       try {
         const body = request.postDataJSON() as { tasks?: Record<string, unknown>[] };
