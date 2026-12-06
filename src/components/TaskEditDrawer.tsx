@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { replacePrimaryAssignee } from "../utils/taskAssignees";
+import { TaskCoAssignees } from "./tasks/TaskCoAssignees";
 import {
     Archive as ArchiveIcon,
     ArrowUpRight,
@@ -1142,11 +1143,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
 
                         <div className="space-y-1">
                             <label className="type-overline text-slate-500">
-                                {t(
-                                    "Assign Project Manager",
-                                    "Priradiť projektového manažéra",
-                                    "Projektmenedzser kijelölése",
-                                )}
+                                {t("Assignee", "Riešiteľ", "Felelős")}
                             </label>
                             <CustomSelect
                                 value={draft.assignedUsers?.[0] || ""}
@@ -1163,6 +1160,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                                     })),
                                 ]}
                             />
+                            <TaskCoAssignees assignedUsers={draft.assignedUsers} users={users} canEdit={canEdit} update={update} t={t} />
                         </div>
 
                         <div className="space-y-1">

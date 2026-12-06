@@ -1,6 +1,7 @@
 import React from "react";
 import { Flag } from "lucide-react";
 import { replacePrimaryAssignee } from "../../../utils/taskAssignees";
+import { TaskCoAssignees } from "../TaskCoAssignees";
 import type { Task, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { taskPriorityLabel, taskStateLabel, type Translate } from "../../../utils/taskLabels";
@@ -136,6 +137,7 @@ export function TaskPropertiesStrip({
           ]}
           className={`${trigger} justify-between border-gray-200 bg-white text-gray-800 hover:bg-gray-50`}
         />
+        <TaskCoAssignees assignedUsers={draft.assignedUsers} users={users} canEdit={canEdit} update={update} t={t} />
       </Cell>
 
       <TaskDeadlineField
