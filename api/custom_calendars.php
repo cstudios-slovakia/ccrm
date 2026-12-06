@@ -222,7 +222,7 @@ try {
         }
         $pdo->prepare("UPDATE `custom_calendars` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$id]);
         $pdo->prepare("UPDATE `custom_calendar_events` SET `deleted_at` = NOW() WHERE `calendar_id` = ?")->execute([$id]);
-        ccrm_record_deleted($pdo, 'custom_calendars', [$id], $actorName);
+        ccrm_record_deleted($pdo, 'custom_calendars', $id, ['label' => null, 'extra' => null], $actorName);
         echo json_encode(['ok' => true]);
         exit;
     }
@@ -306,7 +306,7 @@ try {
             exit;
         }
         $pdo->prepare("UPDATE `custom_calendar_events` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$id]);
-        ccrm_record_deleted($pdo, 'custom_calendar_events', [$id], $actorName);
+        ccrm_record_deleted($pdo, 'custom_calendar_events', $id, ['label' => null, 'extra' => null], $actorName);
         echo json_encode(['ok' => true]);
         exit;
     }
