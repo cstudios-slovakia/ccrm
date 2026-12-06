@@ -4,6 +4,7 @@ import type { UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { Switch } from "../ui/Switch";
 import { useBrowserPush } from "./useBrowserPush";
+import { DeviceNotificationSettings } from "./DeviceNotificationSettings";
 import { fetchNotificationPrefs, saveNotificationPrefs } from "../../utils/notifications";
 import {
   NOTIFICATION_CHANNELS,
@@ -88,7 +89,7 @@ export function NotificationPreferencesPanel({
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
-  const { status: pushStatus, setPushEnabled } = useBrowserPush(currentUser);
+  const { status: pushStatus } = useBrowserPush(currentUser);
 
   const lastSaved = useRef<NotificationPrefs | null>(null);
   const latest = useRef<NotificationPrefs | null>(null);
@@ -194,7 +195,6 @@ export function NotificationPreferencesPanel({
     update({ ...prefs, options: { ...prefs.options, [key]: value } });
   };
 
-  const enablePush = () => void setPushEnabled(true);
 
   if (loadError) {
     return (
@@ -256,27 +256,9 @@ export function NotificationPreferencesPanel({
         </span>
       </div>
 
-      {/* Status line */}
+      {/* This browser's switches (in-app alerts, browser push); the table below is per event. */}
       <div className="space-y-2">
-        <div className="p-3 rounded-lg border border-gray-200 bg-white shadow-xs flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-2">
-          <span className="text-ui text-gray-600 flex items-center gap-2">
-            <Bell className="h-4 w-4 text-entity-text shrink-0" />
-            {pushStatus === "on"
-              ? t("Push notifications are on in this browser.", "Push upozornenia sú v tomto prehliadači zapnuté.", "A push értesítések be vannak kapcsolva ebben a böngészőben.")
-              : pushStatus === "blocked"
-              ? t("Push is blocked by this browser. Allow it in the site settings.", "Push je v tomto prehliadači zablokovaný. Povoľte ho v nastaveniach stránky.", "A push le van tiltva ebben a böngészőben. Engedélyezze az oldal beállításaiban.")
-              : t("Push notifications are not enabled in this browser.", "Push upozornenia nie sú v tomto prehliadači zapnuté.", "A push értesítések nincsenek bekapcsolva ebben a böngészőben.")}
-          </span>
-          {pushStatus === "off" && (
-            <button
-              type="button"
-              onClick={enablePush}
-              className="shrink-0 px-3 py-1.5 bg-entity-solid rounded-md text-ui font-bold text-white shadow-xs hover:opacity-90 active:scale-95 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring focus-visible:ring-offset-2"
-            >
-              {t("Enable push", "Zapnúť push", "Push bekapcsolása")}
-            </button>
-          )}
-        </div>
+        <DeviceNotificationSettings user={currentUser} t={t} />
         {!data.hasEmail && (
           <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-ui text-amber-800 flex items-center gap-2" role="status">
             <Mail className="h-4 w-4 shrink-0" />

@@ -75,6 +75,8 @@ export function useBrowserPush(user?: PushUserIdentity | null) {
         }
       } finally {
         await refresh();
+        // Other readers of this state (the Push column of the preferences table) re-read too.
+        window.dispatchEvent(new CustomEvent(NOTIF_DEVICE_EVENT));
         setBusy(false);
       }
       return on ? (await readSubscribed()) && getBrowserNotificationPermission() === "granted" : true;

@@ -23,7 +23,6 @@ import {
   microsoftProfileAfterSignIn,
   microsoftProfileNeedsReconnect,
 } from "../utils/microsoftMail";
-import { DeviceNotificationSettings } from "./notifications/DeviceNotificationSettings";
 import { PageHeader } from "./layout";
 import { PwaInstallCard } from "./PwaInstallCard";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -523,10 +522,6 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               <ViewSizeSettings systemLanguage={activeLang} />
 
               <SidebarSettings systemLanguage={activeLang} />
-
-              <div className="border-t border-gray-200/80 pt-4">
-                <DeviceNotificationSettings user={currentUser} t={t} />
-              </div>
 
               <PwaInstallCard systemLanguage={activeLang} userKey={currentUser.email || currentUser.name || "anon"} />
 
