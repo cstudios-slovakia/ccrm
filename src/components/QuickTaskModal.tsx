@@ -34,6 +34,7 @@ import { isClientRecord } from "../utils/clientRecord";
 import { taskPriorityLabel } from "../utils/taskLabels";
 import { taskCategoryOptions } from "../utils/taskCategory";
 import { clampDeadline, todayStr } from "../utils/taskDeadline";
+import { parseTaskLines } from "../utils/projectTasks";
 import { TASK_EMAIL_REMINDERS, withTaskReminder } from "../utils/taskReminders";
 import { TaskRecurrenceFields, createDefaultRecurrence } from "./TaskRecurrenceFields";
 import { describeRecurrence, describeRecurrenceWithEnd } from "../utils/recurringTasks";
@@ -429,7 +430,7 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
     const recLang = (systemLanguage === "sk" || systemLanguage === "hu" ? systemLanguage : "en") as "en" | "sk" | "hu";
 
     const rows = title.split("\n");
-    const lineCount = rows.filter((line) => line.trim().length > 0).length;
+    const lineCount = parseTaskLines(title).length;
     const isMulti = rows.length > 1;
     const manyTasks = lineCount > 1;
     const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -925,7 +926,8 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
 
     /* ------------------------------- create ------------------------------- */
     const createTasks = (closeAfterCreate: boolean) => {
-        const lines = rows.map((line) => line.trim()).filter((line) => line.length > 0);
+        // One task per line: blank lines skipped, a pasted list marker ("- ", "1. ", "[ ] ") dropped.
+        const lines = parseTaskLines(title);
         if (lines.length === 0) {
             (window as any).showToast?.(
                 t("Please enter a task title!", "Prosím zadajte názov úlohy!", "Kérjük, adja meg a feladat címét!"),

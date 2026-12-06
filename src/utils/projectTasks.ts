@@ -100,9 +100,9 @@ const LIST_MARKER = /^(?:[-*•–]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]?\]\s+)?/;
 const TITLE_MAX = 255;
 
 /**
- * The quick-add box in a project's Tasks tab takes one task per line, so a
- * pasted list becomes that many tasks. Blank lines and list markers are
- * dropped; the result is the titles in the order they were written.
+ * The task composer (`QuickTaskModal`) takes one task per line, so a pasted
+ * list becomes that many tasks. Blank lines and list markers are dropped; the
+ * result is the titles in the order they were written.
  */
 export const parseTaskLines = (text: string): string[] =>
   text

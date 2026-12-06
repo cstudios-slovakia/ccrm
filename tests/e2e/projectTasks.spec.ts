@@ -8,8 +8,8 @@ import { buildSyncPayload } from './helpers/fixture';
  * the project's id, and every field stays editable from the tab itself.
  *
  * The composer (TaskComposerBar + QuickTaskModal, opened inline) replaced the
- * tab's own "one per line" box in d4aaf718. Unlike that box it keeps list
- * markers such as "- " in the title, so this journey no longer pastes them.
+ * tab's own "one per line" box in d4aaf718; like that box it drops a pasted
+ * list marker ("- ", "1. ", "[ ] ") from each line.
  *
  * Pinned as a journey rather than left to the crawler because the crawler
  * would never type a line and press Enter, which is the whole feature.
@@ -90,14 +90,15 @@ test.describe('Project tasks', () => {
     await expect(row(page, 'QA úloha jedna')).toBeVisible();
     await expect(form).toBeHidden();
 
-    // Several lines → one task per line, the empty line skipped.
+    // A pasted list → one task per line, the empty line skipped, markers dropped.
     form = await openComposer(page);
-    await form.locator('textarea').first().fill('QA hromadná prvá\nQA hromadná druhá\n\nQA hromadná tretia', STEP);
+    await form.locator('textarea').first().fill('- QA hromadná prvá\n1. QA hromadná druhá\n\n[ ] QA hromadná tretia', STEP);
     await form.locator('button[type="submit"]').click(STEP);
     await expect(form).toBeHidden();
     for (const title of ['QA hromadná prvá', 'QA hromadná druhá', 'QA hromadná tretia']) {
       await expect(row(page, title)).toBeVisible();
     }
+    await expect(page.locator('li').filter({ hasText: /(- |1\. |\[ \] )QA hromadná/ })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/project-tasks-tab.png', fullPage: false });
 
     // They are real tasks on the wire, linked to the project.
