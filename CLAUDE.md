@@ -192,5 +192,7 @@ When asked to "make newsletter phase N", follow its Part A.
   on it to `1.14-orange` at its next update (README, "Retiring a branch"). Never merge `1.14-css` into
   `1.14-orange`, and make no `-CSS` builds. The widget board at `#dashboard` and
   `LegacyPerformanceDashboard.tsx` stay in the code behind `LEGACY_WIDGET_DASHBOARD` (now `false`);
-  a spec that covers the widget board skips itself on that flag.
+  a spec of the board at `#dashboard` skips itself on that flag. A spec of a single widget opens it on a
+  custom dashboard (`#dash_<id>`, the same `DynamicDashboardView`) instead, as
+  `tests/e2e/dashboardStageDonut.spec.ts` does, so the widget stays tested.
 - **Agency & Workforce Leasing module**: one file owns the spec and phased plan: [`docs/AGENCY-MODULE.md`](docs/AGENCY-MODULE.md). Rented employees (`agency_workers`) are a permanent entity separate from `leads` (contacts).
