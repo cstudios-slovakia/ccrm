@@ -5633,7 +5633,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? $deletionsFor('recurringTasks', $existingTemplateIds)
                 : array_values(array_diff($existingTemplateIds, $processedTemplateIds));
 
-            if (!empty($templatesToDelete)) {
+            if (!empty($templatesToDelete) && !$ccrm_skip_deletes('tasks', 'recurringTasks')) { // the Delete button needs tasks.delete too
                 ccrm_delete_omitted($pdo, 'tasks', $templatesToDelete, $baseSyncedAt, [], false, $isDeltaSync, 'recurring');
             }
         }

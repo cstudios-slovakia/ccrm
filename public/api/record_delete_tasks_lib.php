@@ -351,9 +351,9 @@ function ccrm_delete_weekly_plan_card_for_user(\PDO $pdo, array $sessionUser, st
 
 /**
  * Delete one recurring task template. The app removes templates through sync.php's
- * ccrm_delete_omitted() (tasks edit only, no tombstone); this function calls that same shared
- * function, and on top asks for the tasks.delete toggle (Admin: always), so the connector is
- * stricter than the app here. Occurrences already made keep living as ordinary tasks; the
+ * ccrm_delete_omitted() (no tombstone), gated like its Delete button on edit on tasks plus the
+ * tasks.delete toggle (Admin: always); this function calls that same shared function with the
+ * same permission. Occurrences already made keep living as ordinary tasks; the
  * template's tags and assignees go with it (database cascade). Visibility is the caller's check.
  */
 function ccrm_delete_recurring_task_for_user(\PDO $pdo, array $sessionUser, string $id, string $auditPrefix = ''): array {

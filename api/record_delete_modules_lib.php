@@ -271,6 +271,17 @@ if (!function_exists('ccrm_notes_module')) {
 }
 
 /**
+ * May the caller reach the notes of this record beyond its module? A project's notes follow the
+ * project's own visibility (projects.view_all off: only managers and assigned employees), the same
+ * rule that decides whether the app sends the project at all. Leads and clients have no per-row
+ * rule beyond the module. Used by notes.php and the MCP note tools.
+ */
+function ccrm_note_record_visible(\PDO $pdo, array $scope, string $entityType, string $entityId): bool {
+    if ($entityType !== 'project') return true;
+    return !empty(ccrm_visible_project_ids($pdo, $scope, [$entityId])[$entityId]);
+}
+
+/**
  * Delete one note: edit on the module of the record it hangs on plus that module's delete right
  * (or admin). Answers 404 for a missing note; the notes endpoint answers success for that.
  */
@@ -281,7 +292,10 @@ function ccrm_delete_note_for_user(\PDO $pdo, array $sessionUser, string $id, st
     $note = $stmt->fetch(\PDO::FETCH_ASSOC);
     if (!$note) return ccrm_delete_result(false, 404, 'Note not found.');
     $module = ccrm_notes_module((string)$note['entity_type'], (string)$note['entity_id']);
-    if ($module === null || !ccrm_can($scope, $module, 'edit')) {
+    if ($module === null || !ccrm_note_record_visible($pdo, $scope, (string)$note['entity_type'], (string)$note['entity_id'])) {
+        return ccrm_delete_result(false, 404, 'Note not found.');
+    }
+    if (!ccrm_can($scope, $module, 'edit')) {
         return ccrm_delete_result(false, 403, "Permission '{$module}' at level 'edit' required.");
     }
     if (empty($scope['isAdmin']) && empty(ccrm_perm_module($scope['permissions'] ?? [], $module)['delete'])) {
