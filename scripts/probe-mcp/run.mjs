@@ -229,6 +229,8 @@ async function authorizationChecks() {
   // Keys.
   sql(`UPDATE mcp_keys SET revoked_at = NOW() WHERE id = 'pk-viewer';`);
   check('revoked key is rejected (401)', (await rpc('tools/list', {}, TOKENS.viewer)).status === 401, '');
+  // Later groups test the viewer again; a still-revoked key made their refusal checks fail or pass vacuously.
+  sql(`UPDATE mcp_keys SET revoked_at = NULL WHERE id = 'pk-viewer';`);
   sql(`UPDATE users SET sessions_valid_from = NOW() WHERE id = 'probe-editor';`);
   check('a key older than the owner\'s last password reset is rejected', (await rpc('tools/list', {}, TOKENS.editor)).status === 401, '');
   sql(`UPDATE users SET sessions_valid_from = NULL WHERE id = 'probe-editor';`);

@@ -30,7 +30,7 @@ export async function deleteChecksTasks({ tokens, call, listTools, check, sectio
   check('a viewer sees none of the tasks delete tools', ![...names, 'delete_recurring_task'].some((t) => vTools.includes(t)), '');
   const aTools = await listTools(A);
   check('an Admin sees all seven', [...names, 'delete_recurring_task'].every((t) => aTools.includes(t)), '');
-  check('a viewer is refused a call', forbidden(await call(V, 'delete_time_entry', { id: 'x' })), '');
+  { const rv = await call(V, 'delete_time_entry', { id: 'x' }); check('a viewer is refused a call', forbidden(rv), JSON.stringify(rv)); }
 
   // ---- time entries
   let r = await call(E, 'log_time_entry', { entry_date: '2026-12-01', duration_minutes: 20, description: 'D editor entry' });
