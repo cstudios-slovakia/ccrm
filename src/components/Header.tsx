@@ -25,7 +25,6 @@ import {
     ChevronUp,
     ChevronRight,
     Bell,
-    Volume2,
     Heart,
 } from "lucide-react";
 import * as Icons from "lucide-react";
@@ -41,13 +40,7 @@ import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
-import {
-    requestBrowserNotificationPermission,
-    getBrowserNotificationPermission,
-    sendTaskPushNotification,
-    sendTestPushNotification,
-    type NotificationPermissionState,
-} from "../utils/browserNotifications";
+import { DeviceNotificationSettings } from "./notifications/DeviceNotificationSettings";
 
 interface HeaderProps {
     activeTab: string;
@@ -110,47 +103,6 @@ export const Header: React.FC<HeaderProps> = ({
     const dropdownRef = React.useRef<HTMLDivElement>(null);
     const meetingsDropdownRef = React.useRef<HTMLDivElement>(null);
     const mobileSliderRef = React.useRef<HTMLDivElement>(null);
-
-    const [notifPermission, setNotifPermission] = React.useState<NotificationPermissionState>(() => getBrowserNotificationPermission());
-
-    React.useEffect(() => {
-        const updatePermission = () => {
-            setNotifPermission(getBrowserNotificationPermission());
-        };
-        updatePermission();
-        window.addEventListener("focus", updatePermission);
-        return () => window.removeEventListener("focus", updatePermission);
-    }, []);
-
-    const handleEnableNotifications = async () => {
-        const granted = await requestBrowserNotificationPermission(currentUser);
-        setNotifPermission(getBrowserNotificationPermission());
-        if (granted) {
-            sendTaskPushNotification({
-                title: t("Notifications Active", "Upozornenia aktívne", "Értesítések bekapcsolva"),
-                body: t("You will now receive alerts for task updates.", "Budete dostávať hlásenia o úlohách.", "Mostantól értesítéseket kap a feladatokról."),
-                type: "info",
-            });
-        } else if (Notification.permission === "denied") {
-            const showToast = (window as any).showToast;
-            if (typeof showToast === "function") {
-                showToast(t(
-                    "Notifications are blocked in browser settings. Please allow notifications in site settings (lock icon in address bar).",
-                    "Upozornenia sú zablokované v prehliadači. Povoľte ich v nastaveniach stránky (ikona zámku v paneli adries).",
-                    "Az értesítések le vannak tiltva a böngészőben. Engedélyezze őket az oldal beállításaiban (lakat ikon a címsorban)."
-                ), "warning");
-            }
-        }
-    };
-
-    const handleTestNotification = () => {
-        sendTaskPushNotification({
-            title: t("Test Notification", "Testovacie upozornenie", "Teszt értesítés"),
-            body: t("Desktop & sound alerts are working perfectly!", "Upozornenia na ploche a zvuky fungujú správne!", "Az asztali és hangértesítések hibátlanul működnek!"),
-            type: "info",
-        });
-        sendTestPushNotification(currentUser).catch(() => {});
-    };
 
     const handleCloseMobileSlider = React.useCallback(() => {
         if (!isMobileSliderOpen || isMobileSliderClosing) return;
@@ -1590,53 +1542,8 @@ export const Header: React.FC<HeaderProps> = ({
                                         </div>
 
                                         {/* Notifications Section in User Profile Drawer */}
-                                        <div className="p-5 space-y-3 border-b border-slate-100">
-                                            <div className="flex items-center justify-between">
-                                                <div className="type-overline text-slate-400 px-1">
-                                                    {t("Desktop Notifications", "Upozornenia na ploche", "Asztali értesítések")}
-                                                </div>
-                                                <span className={`px-2 py-0.5 rounded-lg type-overline ${
-                                                    notifPermission === "granted"
-                                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                                        : notifPermission === "denied"
-                                                        ? "bg-rose-50 text-rose-700 border border-rose-200"
-                                                        : "bg-amber-50 text-amber-700 border border-amber-200"
-                                                }`}>
-                                                    {notifPermission === "granted"
-                                                        ? t("Active", "Aktívne", "Aktív")
-                                                        : notifPermission === "denied"
-                                                        ? t("Blocked", "Zablokované", "Letiltva")
-                                                        : t("Disabled", "Vypnuté", "Kikapcsolva")}
-                                                </span>
-                                            </div>
-                                            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-3">
-                                                <p className="text-ui text-slate-600 leading-relaxed font-medium">
-                                                    {t(
-                                                        "Receive instant sound and desktop alerts when tasks are assigned to you or marked as completed.",
-                                                        "Dostávajte okamžité zvukové a obrazové hlásenia pri priradení alebo dokončení úloh.",
-                                                        "Azonnali hang- és asztali értesítést kap, ha feladatot rendelnek Önhöz vagy befejeznek."
-                                                    )}
-                                                </p>
-                                                {notifPermission !== "granted" ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleEnableNotifications}
-                                                        className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-ui font-bold shadow-md shadow-indigo-600/20 active:scale-98 transition flex items-center justify-center gap-2 cursor-pointer"
-                                                    >
-                                                        <Bell className="h-4 w-4" />
-                                                        <span>{t("Enable Notifications", "Zapnúť upozornenia", "Értesítések bekapcsolása")}</span>
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleTestNotification}
-                                                        className="w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 text-ui font-bold shadow-2xs active:scale-98 transition flex items-center justify-center gap-2 cursor-pointer"
-                                                    >
-                                                        <Volume2 className="h-4 w-4 text-indigo-600" />
-                                                        <span>{t("Test Notification", "Otestovať upozornenie", "Értesítés tesztelése")}</span>
-                                                    </button>
-                                                )}
-                                            </div>
+                                        <div className="p-5 border-b border-slate-100">
+                                            <DeviceNotificationSettings user={currentUser} t={t} />
                                         </div>
 
                                         {/* Personal Settings Button */}

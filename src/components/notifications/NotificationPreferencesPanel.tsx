@@ -3,11 +3,7 @@ import { AlertCircle, Bell, Check, Loader2, Mail, RefreshCw } from "lucide-react
 import type { UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { Switch } from "../ui/Switch";
-import {
-  getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
-  type NotificationPermissionState,
-} from "../../utils/browserNotifications";
+import { useBrowserPush } from "./useBrowserPush";
 import { fetchNotificationPrefs, saveNotificationPrefs } from "../../utils/notifications";
 import {
   NOTIFICATION_CHANNELS,
@@ -92,7 +88,7 @@ export function NotificationPreferencesPanel({
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
-  const [permission, setPermission] = useState<NotificationPermissionState>(() => getBrowserNotificationPermission());
+  const { status: pushStatus, setPushEnabled } = useBrowserPush(currentUser);
 
   const lastSaved = useRef<NotificationPrefs | null>(null);
   const latest = useRef<NotificationPrefs | null>(null);
@@ -129,12 +125,6 @@ export function NotificationPreferencesPanel({
       }
     };
   }, [load]);
-
-  useEffect(() => {
-    const update = () => setPermission(getBrowserNotificationPermission());
-    window.addEventListener("focus", update);
-    return () => window.removeEventListener("focus", update);
-  }, []);
 
   // One save in flight at a time; edits made meanwhile are saved (latest only) once it completes.
   const flush = async () => {
@@ -204,10 +194,7 @@ export function NotificationPreferencesPanel({
     update({ ...prefs, options: { ...prefs.options, [key]: value } });
   };
 
-  const enablePush = async () => {
-    await requestBrowserNotificationPermission(currentUser);
-    setPermission(getBrowserNotificationPermission());
-  };
+  const enablePush = () => void setPushEnabled(true);
 
   if (loadError) {
     return (
@@ -247,7 +234,7 @@ export function NotificationPreferencesPanel({
     { key: "autoFollowCommented", label: t("Follow tasks I comment on", "Sledovať úlohy, ktoré komentujem", "A hozzászólt feladatok követése"), desc: t("Commenting on a task makes you follow it.", "Komentár vás pridá medzi sledujúcich.", "A hozzászólás után követi a feladatot.") },
   ];
 
-  const pushOff = permission !== "granted";
+  const pushOff = pushStatus !== "on";
 
   return (
     <div className="space-y-6 max-w-4xl" data-testid="notification-preferences">
@@ -274,13 +261,13 @@ export function NotificationPreferencesPanel({
         <div className="p-3 rounded-lg border border-gray-200 bg-white shadow-xs flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-2">
           <span className="text-ui text-gray-600 flex items-center gap-2">
             <Bell className="h-4 w-4 text-entity-text shrink-0" />
-            {permission === "granted"
+            {pushStatus === "on"
               ? t("Push notifications are on in this browser.", "Push upozornenia sú v tomto prehliadači zapnuté.", "A push értesítések be vannak kapcsolva ebben a böngészőben.")
-              : permission === "denied"
+              : pushStatus === "blocked"
               ? t("Push is blocked by this browser. Allow it in the site settings.", "Push je v tomto prehliadači zablokovaný. Povoľte ho v nastaveniach stránky.", "A push le van tiltva ebben a böngészőben. Engedélyezze az oldal beállításaiban.")
               : t("Push notifications are not enabled in this browser.", "Push upozornenia nie sú v tomto prehliadači zapnuté.", "A push értesítések nincsenek bekapcsolva ebben a böngészőben.")}
           </span>
-          {permission === "default" && (
+          {pushStatus === "off" && (
             <button
               type="button"
               onClick={enablePush}

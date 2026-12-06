@@ -15,6 +15,7 @@ import {
   sendTaskPushNotification,
   type NotificationPermissionState,
 } from "../../utils/browserNotifications";
+import { inAppAlertsEnabled } from "../../utils/notificationDevice";
 import {
   fetchNotifications,
   formatRelativeNotificationTime,
@@ -94,7 +95,7 @@ export function useNotifications(
       if (res.items.length > 0) {
         setItems((prev) => mergeNotificationDelta(prev, unreadOnly ? res.items.filter((i) => !i.isRead) : res.items));
         const newestUnread = res.items.find((i) => !i.isRead);
-        if (newestUnread) {
+        if (newestUnread && inAppAlertsEnabled()) {
           playNotificationChime();
           const showToast = typeof window !== "undefined" ? (window as any).showToast : null;
           if (typeof showToast === "function") {
