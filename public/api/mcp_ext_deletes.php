@@ -1,0 +1,202 @@
+<?php
+/**
+ * CCRM MCP gateway — delete and remove tools (docs/MCP-DELETES.md).
+ *
+ * The connector deletes exactly as the app does, through the app's own functions in
+ * record_delete_lib.php: the same `<module>.delete` permission, the same visibility, the same
+ * side effects and a deleted_records tombstone. This file holds no SQL that deletes; the probe
+ * checks that (scripts/probe-mcp/run.mjs, "deletes go through record_delete_lib").
+ *
+ * What the connector may never delete (issued documents, payroll, stock history, people, access)
+ * has no tool here, by design.
+ */
+
+require_once __DIR__ . '/record_delete_lib.php';
+
+/** tool => entity of ccrm_record_delete_entities(), for the one-record delete tools. */
+function mcp_delete_tool_entities(): array {
+    return [
+        'delete_lead' => 'lead',
+        'delete_client' => 'client',
+        'delete_project' => 'project',
+        'delete_meeting' => 'meeting',
+        'delete_ticket' => 'ticket',
+        'delete_support_contract' => 'support_contract',
+        'delete_financial_movement' => 'financial_movement',
+        'delete_vacation' => 'vacation',
+        'delete_inventory_item' => 'inventory_item',
+        'delete_supplier' => 'supplier',
+        'delete_warehouse' => 'warehouse',
+    ];
+}
+
+function mcp_ext_deletes_permissions(): array {
+    $entities = ccrm_record_delete_entities();
+    $map = [
+        // The creator may delete their own task without tasks.delete, as in the app; checked inside.
+        'delete_task' => ['edit' => ['tasks']],
+        'remove_task_assignees' => ['edit' => ['tasks']],
+        'remove_task_tags' => ['edit' => ['tasks']],
+    ];
+    foreach (mcp_delete_tool_entities() as $tool => $entity) {
+        $def = $entities[$entity];
+        $need = ['edit' => [$def['module']], 'delete' => [$def['module']]];
+        if (!empty($def['view'])) $need['view'] = $def['view'];
+        $map[$tool] = $need;
+    }
+    return $map;
+}
+
+const MCP_DELETE_NOTE = ' Deleting is permanent: it cannot be undone here, and the record then only shows in list_deleted_records. Before calling, confirm with the user, naming the exact record (name and ID); never delete on a guess.';
+
+function mcp_ext_deletes_tool_definitions(): array {
+    $id = fn(string $d) => ['type' => 'string', 'description' => $d];
+    $byId = fn(string $idHelp) => ['type' => 'object', 'properties' => ['id' => $id($idHelp)], 'required' => ['id']];
+    $app = ', as the Delete button in the app does.';
+    return [
+        [
+            'name' => 'delete_task',
+            'description' => 'Delete one task with its comments and files, as the Delete button in the app does. Allowed for the task\'s creator or a role with the tasks.delete permission. Recurring templates and ClickUp tasks cannot be deleted. To close a task without losing it, use complete_task or update_task (archive) instead.' . MCP_DELETE_NOTE,
+            'inputSchema' => ['type' => 'object', 'properties' => ['id' => $id('Task ID (tsk_...)')], 'required' => ['id']],
+        ],
+        [
+            'name' => 'remove_task_assignees',
+            'description' => 'Take people off a task (the opposite of set_task_assignees). The task owner always stays; change the owner with update_task. Names must be registered users. If the user named someone by a nickname or part of a name, first confirm which registered user they mean.',
+            'inputSchema' => ['type' => 'object', 'properties' => [
+                'task_id' => $id('Task ID'),
+                'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names to remove'],
+            ], 'required' => ['task_id', 'assignees']],
+        ],
+        [
+            'name' => 'remove_task_tags',
+            'description' => 'Take tags off a task (the opposite of set_task_tags). The tag stays available for other tasks.',
+            'inputSchema' => ['type' => 'object', 'properties' => [
+                'task_id' => $id('Task ID'),
+                'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag names to remove'],
+            ], 'required' => ['task_id', 'tags']],
+        ],
+        [
+            'name' => 'delete_lead',
+            'description' => 'Delete one lead (not a client: client records use delete_client)' . $app . ' Its categories and timeline go with it. To keep the history, archive it with update_lead instead.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Lead ID'),
+        ],
+        [
+            'name' => 'delete_client',
+            'description' => 'Delete one client record (id client-*)' . $app . ' Its timeline goes with it. To keep the history, archive it with update_client instead.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Client ID'),
+        ],
+        [
+            'name' => 'delete_project',
+            'description' => 'Delete one project' . $app . ' Its tasks are kept and only lose the link to the project.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Project ID'),
+        ],
+        [
+            'name' => 'delete_meeting',
+            'description' => 'Delete one meeting note' . $app . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Meeting note ID'),
+        ],
+        [
+            'name' => 'delete_ticket',
+            'description' => 'Delete one support ticket' . $app . ' Its messages, task links and logged ticket time go with it.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Ticket ID'),
+        ],
+        [
+            'name' => 'delete_support_contract',
+            'description' => 'Delete one support contract' . $app . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Support contract ID'),
+        ],
+        [
+            'name' => 'delete_financial_movement',
+            'description' => 'Delete one financial movement (income, expense or recurring rule)' . $app . ' Movements that belong to an invoice or a salary payout cannot be deleted on their own.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Financial movement ID'),
+        ],
+        [
+            'name' => 'delete_vacation',
+            'description' => 'Delete one employee leave entry' . $app . ' To turn down a request instead, use update_vacation with status rejected.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Leave entry ID (vac-...)'),
+        ],
+        [
+            'name' => 'delete_inventory_item',
+            'description' => 'Delete one inventory item' . $app . ' Its price levels go with it.' . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Inventory item ID'),
+        ],
+        [
+            'name' => 'delete_supplier',
+            'description' => 'Delete one supplier' . $app . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Supplier ID'),
+        ],
+        [
+            'name' => 'delete_warehouse',
+            'description' => 'Delete one warehouse' . $app . MCP_DELETE_NOTE,
+            'inputSchema' => $byId('Warehouse ID'),
+        ],
+    ];
+}
+
+/** "[via MCP key …] ", the prefix mcp_audit() gives every MCP audit line. */
+function mcp_delete_audit_prefix(array $user): string {
+    return '[' . ($user['via'] ?? ('via MCP key ' . ($user['key_id'] ?? '?'))) . '] ';
+}
+
+/** Turn a refused record_delete_lib result into the tool error the client sees. */
+function mcp_delete_unwrap(array $r): array {
+    if (!$r['ok']) {
+        if ($r['status'] === 400) throw new \InvalidArgumentException($r['message']);
+        throw new \Exception($r['message']);
+    }
+    return ['success' => true, 'deleted' => ['id' => $r['id']] + (isset($r['name']) ? ['name' => $r['name']] : []) + (isset($r['title']) ? ['title' => $r['title']] : [])];
+}
+
+/** The task row, if the key's owner may see it (same rule as set_task_assignees). */
+function mcp_delete_visible_task(\PDO $pdo, array $user, string $taskId): array {
+    [$scopeSql, $scopeParams] = mcp_task_scope($user);
+    $stmt = $pdo->prepare("SELECT id, owner FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $stmt->execute(array_merge([$taskId], $scopeParams));
+    $task = $stmt->fetch(\PDO::FETCH_ASSOC);
+    if (!$task) throw new \Exception("Task not found with ID: {$taskId}");
+    return $task;
+}
+
+function mcp_ext_deletes_execute(\PDO $pdo, array $user, string $tool, array $args) {
+    $entities = mcp_delete_tool_entities();
+    if (isset($entities[$tool])) {
+        $id = mcp_require_string($args, 'id');
+        return mcp_delete_unwrap(ccrm_delete_record_for_user($pdo, $user, $entities[$tool], $id, mcp_delete_audit_prefix($user)));
+    }
+    switch ($tool) {
+        case 'delete_task':
+            return mcp_delete_unwrap(ccrm_delete_task_for_user($pdo, $user, mcp_require_string($args, 'id'), mcp_delete_audit_prefix($user)));
+
+        case 'remove_task_assignees': {
+            $taskId = mcp_require_string($args, 'task_id');
+            if (!is_array($args['assignees'] ?? null) || !$args['assignees']) throw new \InvalidArgumentException("'assignees' must be a non-empty list of user names.");
+            $task = mcp_delete_visible_task($pdo, $user, $taskId);
+            $canon = [];
+            foreach ($pdo->query("SELECT name FROM users")->fetchAll(\PDO::FETCH_COLUMN) as $n) $canon[strtolower(trim($n))] = $n;
+            $names = [];
+            foreach ($args['assignees'] as $a) {
+                $k = strtolower(trim((string)$a));
+                if (!isset($canon[$k])) throw new \InvalidArgumentException("'" . $a . "' is not a registered user.");
+                if ($task['owner'] !== null && strtolower(trim((string)$task['owner'])) === $k) {
+                    throw new \InvalidArgumentException("{$canon[$k]} owns this task and stays on it; change the owner with update_task first.");
+                }
+                $names[$canon[$k]] = true;
+            }
+            $removed = mcp_tx($pdo, fn() => ccrm_remove_task_assignees($pdo, $taskId, array_keys($names)));
+            if ($removed) mcp_audit($pdo, $user, 'task_assignees_remove', "Task {$taskId}: removed " . implode(', ', $removed));
+            $cur = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ? ORDER BY user_name");
+            $cur->execute([$taskId]);
+            return ['success' => true, 'task_id' => $taskId, 'removed' => $removed, 'assignees' => $cur->fetchAll(\PDO::FETCH_COLUMN)];
+        }
+
+        case 'remove_task_tags': {
+            $taskId = mcp_require_string($args, 'task_id');
+            if (!is_array($args['tags'] ?? null) || !$args['tags']) throw new \InvalidArgumentException("'tags' must be a non-empty list.");
+            mcp_delete_visible_task($pdo, $user, $taskId);
+            $removed = mcp_tx($pdo, fn() => ccrm_remove_task_tags($pdo, $taskId, $args['tags']));
+            if ($removed) mcp_audit($pdo, $user, 'task_tags_remove', "Task {$taskId}: removed " . implode(', ', $removed));
+            return ['success' => true, 'task_id' => $taskId, 'tags_removed' => $removed];
+        }
+    }
+    return MCP_NOT_MINE;
+}

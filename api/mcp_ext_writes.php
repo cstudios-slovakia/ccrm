@@ -637,7 +637,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             }
         }
     }
-    // Archive instead of delete: MCP never deletes rows; list_tasks hides archived tasks by default.
+    // Archiving keeps the task (delete_task removes it); list_tasks hides archived tasks by default.
     if (array_key_exists('archived', $args)) {
         $arch = filter_var($args['archived'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         if ($arch === null) throw new \InvalidArgumentException("'archived' must be true or false.");
@@ -663,8 +663,8 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
                 if (function_exists('ccrm_log_exception')) ccrm_log_exception($e);
             }
         }
-        // The assignee list is the visibility rule, so a new owner must be on it. The previous owner stays:
-        // the MCP adds people and never removes anyone (no DELETE in MCP files, a probe invariant).
+        // The assignee list is the visibility rule, so a new owner must be on it. The previous owner stays
+        // on as an assignee; remove_task_assignees takes them off when the user asks for that.
         if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
         if ($hasTags) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");

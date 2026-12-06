@@ -7,7 +7,7 @@
  * with `initialize` (2024-11-05 ... 2025-11-25) and the stateless 2026-07-28 revision; which one a
  * request speaks, and the answer to it, is decided in mcp_protocol.php.
  * Security: every tool call is checked against the key owner's role permissions
- * (see mcp_tool_permissions). No tool deletes rows (tasks are archived via update_task). System settings are limited to the two
+ * (see mcp_tool_permissions). Deletes go only through the app's own delete functions (record_delete_lib.php, tools in mcp_ext_deletes.php; docs/MCP-DELETES.md). System settings are limited to the two
  * finance-mode keys (FINANCIAL_MODE, FINANCIAL_SIMPLIFIED_TABLE); nothing else is reachable.
  */
 
@@ -52,6 +52,7 @@ require_once __DIR__ . '/mcp_ext_commercial.php';
 require_once __DIR__ . '/mcp_ext_self.php';
 require_once __DIR__ . '/mcp_ext_newsletter.php';
 require_once __DIR__ . '/mcp_ext_comms.php';
+require_once __DIR__ . '/mcp_ext_deletes.php';
 
 try {
     $pdo = function_exists('get_db_connection') ? get_db_connection() : ccrm_auth_pdo();
@@ -164,6 +165,7 @@ $GLOBALS['mcp_is_admin'] = ccrm_is_admin($sessionUser);
  * tool => permission needed to call it.
  *   view  : module keys the owner must be able to view  (ccrm_perm_can)
  *   edit  : module keys the owner must be able to edit  (ccrm_perm_can_edit), side-effect modules included
+ *   delete: module keys whose records the owner must be able to delete (edit + <module>.delete)
  *   admin : true when only an Admin may call it
  * A tool missing from this table is denied (fail closed).
  */
@@ -226,11 +228,14 @@ function mcp_tool_permissions(): array {
     $map += mcp_ext_self_permissions();
     $map += mcp_ext_newsletter_permissions();
     $map += mcp_ext_comms_permissions();
+    $map += mcp_ext_deletes_permissions();
     return $map;
 }
 
 function mcp_can(string $key): bool { return ccrm_perm_can($GLOBALS['mcp_perms'], $key); }
 function mcp_can_edit(string $key): bool { return ccrm_perm_can_edit($GLOBALS['mcp_perms'], $key); }
+/** The app's delete rule (sync.php $ccrm_skip_deletes): an Admin, or edit plus the <module>.delete toggle. */
+function mcp_can_delete(string $key): bool { return !empty($GLOBALS['mcp_is_admin']) || !empty(ccrm_perm_module($GLOBALS['mcp_perms'], $key)['delete']); }
 
 function mcp_tool_allowed(string $tool): bool {
     $map = mcp_tool_permissions();
@@ -249,6 +254,7 @@ function mcp_tool_allowed(string $tool): bool {
     }
     foreach ($need['view'] ?? [] as $k) { if (!mcp_can($k)) return false; }
     foreach ($need['edit'] ?? [] as $k) { if (!mcp_can_edit($k)) return false; }
+    foreach ($need['delete'] ?? [] as $k) { if (!mcp_can_delete($k)) return false; }
     return true;
 }
 
@@ -271,6 +277,7 @@ function mcp_tool_refusal_reason(string $tool, ?string $roleName): string {
     }
     foreach ($need['view'] ?? [] as $k) { if (!mcp_can($k)) return $role . ' needs view access to ' . $k; }
     foreach ($need['edit'] ?? [] as $k) { if (!mcp_can_edit($k)) return $role . ' needs edit access to ' . $k; }
+    foreach ($need['delete'] ?? [] as $k) { if (!mcp_can_delete($k)) return $role . ' needs the ' . $k . '.delete permission'; }
     return 'not permitted';
 }
 
@@ -483,7 +490,8 @@ function mcp_get_tool_definitions(): array {
         mcp_ext_commercial_tool_definitions(),
         mcp_ext_self_tool_definitions(),
         mcp_get_newsletter_tool_definitions(),
-        mcp_get_comms_tool_definitions()
+        mcp_get_comms_tool_definitions(),
+        mcp_ext_deletes_tool_definitions()
     );
 }
 
@@ -2108,6 +2116,8 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_newsletter_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_comms_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_ext_deletes_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             throw new \Exception("Unrecognized tool name: " . htmlspecialchars($tool));
     }

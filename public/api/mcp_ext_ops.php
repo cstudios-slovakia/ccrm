@@ -4,8 +4,8 @@
  * warehouse, employees, automation, unified entries, files.
  *
  * Required by mcp.php. Helpers from mcp_ext.php are used throughout. Read tools only unless
- * stated; the two write tools here (set_task_assignees, set_task_tags) are additive on purpose:
- * no MCP tool deletes rows.
+ * stated; the two write tools here (set_task_assignees, set_task_tags) only add. Their opposites,
+ * remove_task_assignees and remove_task_tags, live with the other delete tools in mcp_ext_deletes.php.
  */
 
 // ============================================================================
@@ -192,12 +192,12 @@ function mcp_ext_ops_tool_definitions(): array {
         ],
         [
             'name' => 'set_task_assignees',
-            'description' => 'Add people to a task. Names must be existing users. Adds only: nobody is removed from a task through MCP. The task owner is always kept as an assignee so the task stays visible on their calendar.',
+            'description' => 'Add people to a task. Names must be existing users. Adds only; to take someone off, use remove_task_assignees. The task owner is always kept as an assignee so the task stays visible on their calendar. Ask before assigning anyone the user did not name explicitly, and if they used a nickname or part of a name, confirm which registered user they mean first.',
             'inputSchema' => ['type' => 'object', 'properties' => ['task_id' => $id('Task ID'), 'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names to add']], 'required' => ['task_id', 'assignees']],
         ],
         [
             'name' => 'set_task_tags',
-            'description' => 'Add tags to a task (created if new). Adds only: tags are never removed through MCP.',
+            'description' => 'Add tags to a task (created if new). Adds only; to take a tag off, use remove_task_tags.',
             'inputSchema' => ['type' => 'object', 'properties' => ['task_id' => $id('Task ID'), 'tags' => ['type' => 'array', 'items' => ['type' => 'string']]], 'required' => ['task_id', 'tags']],
         ],
         [

@@ -7,7 +7,8 @@
  *
  *   1. authorization  - which tools a key may see/call for roles with nothing / view / edit,
  *                       field stripping, tasks.view_all, key revocation, no wildcard CORS,
- *                       and a source-level guarantee that no tool deletes rows;
+ *                       and a source-level guarantee that no MCP file deletes on its own
+ *                       (deletes go through record_delete_lib.php; group "deletes" tests them);
  *   2. parity         - the PHP finance maths against the TypeScript originals on one fixture;
  *   3. write paths    - invoices, stock, payroll, leads, projects, tasks follow the app's rules;
  *   4. protocol       - the MCP framing itself, for clients of both spec eras (protocol.mjs).
@@ -29,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATEGORIES, RECORDS, PROJECTS, LEAD, fixtureSql } from './fixture.mjs';
 import { protocolChecks } from './protocol.mjs';
 import { oauthChecks } from './oauth.mjs';
+import { deleteChecks } from './deletes.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
@@ -248,7 +250,8 @@ async function authorizationChecks() {
       if (/\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+TABLE\b/i.test(code)) offenders.push(`${f}:${i + 1}`);
     });
   }
-  check('no MCP file deletes, truncates or drops anything', offenders.length === 0, offenders.join(', '));
+  // Deletes exist (docs/MCP-DELETES.md) but only through the app's own functions in record_delete_lib.php.
+  check('no MCP file holds its own DELETE, TRUNCATE or DROP (deletes go through record_delete_lib)', offenders.length === 0, offenders.join(', '));
 }
 
 // An Employee fills in the name (description) and work description (note) of their own time entries
@@ -629,7 +632,7 @@ async function writeChecks() {
   check('update_task refuses an unknown client', isErr(await call(A, 'update_task', { id: t1, client_id: 'no-such-client' }), /not found/i), '');
   await call(A, 'update_task', { id: t1, client_id: '' });
   check('update_task with an empty client_id unlinks it', cell(`SELECT related_lead_id IS NULL FROM tasks WHERE id=${sq(t1)}`) === '1', '');
-  // Archive is the MCP way to remove a task (no tool deletes rows).
+  // Archive keeps a task out of the lists without deleting it (delete_task removes it).
   await call(A, 'update_task', { id: t1, archived: true });
   check('update_task archived=true hides the task from list_tasks', !(await call(A, 'list_tasks', { search: 'Bucket' })).some?.((t) => t.id === t1), '');
   check('include_archived still lists it, marked archived', (await call(A, 'list_tasks', { search: 'Bucket', include_archived: true })).some?.((t) => t.id === t1 && t.archived === true), '');
@@ -638,7 +641,7 @@ async function writeChecks() {
   check('update_task archived=false restores it', cell(`SELECT archived FROM tasks WHERE id=${sq(t1)}`) === '0', '');
   check('set_task_assignees refuses non-users', isErr(await call(A, 'set_task_assignees', { task_id: t1, assignees: ['Ghost'] }), /not a registered user/), '');
   r = await call(A, 'set_task_assignees', { task_id: t1, assignees: ['probe admin'] });
-  check('set_task_assignees adds (case-insensitive) and removes nobody', r.success && ['Probe Admin', 'Probe Editor', 'Probe Viewer'].every((n) => r.assignees.includes(n)), JSON.stringify(r));
+  check('set_task_assignees adds (case-insensitive) and removes nobody (remove_task_assignees does that)', r.success && ['Probe Admin', 'Probe Editor', 'Probe Viewer'].every((n) => r.assignees.includes(n)), JSON.stringify(r));
   check('set_task_tags adds tags', (await call(A, 'set_task_tags', { task_id: t1, tags: ['urgent', 'client'] })).success === true, '');
   // MCP-vs-app parity: a later deadline is a postponement, complete_task stamps first_started_at.
   await call(A, 'update_task', { id: t1, deadline: '2033-01-01' });
@@ -1990,6 +1993,7 @@ const GROUPS = {
   changeSync: changeSyncChecks,
   changeReviewFix: changeReviewFixChecks,
   wpExpansion: wpExpansionChecks,
+  deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   oauth: () => oauthChecks({ base: `${BASE}/mcpprobe`, tokens: TOKENS, check, section, sql, cell, listTools,
     hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
 };

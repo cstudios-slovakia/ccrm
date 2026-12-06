@@ -9,7 +9,7 @@
  *   - Weekly plan board (get week, create/update cards, set day note)
  *   - Price offers & recurring task templates
  *
- * Non-destructive: no tool deletes rows. Included by mcp.php.
+ * Non-destructive: no tool here deletes rows (deletes live in mcp_ext_deletes.php). Included by mcp.php.
  */
 
 require_once __DIR__ . '/recurring_tasks.php';
