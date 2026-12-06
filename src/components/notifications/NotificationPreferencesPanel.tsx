@@ -196,8 +196,13 @@ export function NotificationPreferencesPanel({
   };
 
 
+  // This browser's switches need no server preferences, so they stay usable while those load or fail.
+  const deviceSwitches = <DeviceNotificationSettings user={currentUser} t={t} />;
+
   if (loadError) {
     return (
+      <div className="space-y-6 max-w-4xl">
+      {deviceSwitches}
       <div className="p-6 rounded-lg border border-rose-200 bg-rose-50 max-w-3xl flex items-start gap-3" role="alert">
         <AlertCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
         <div className="space-y-2">
@@ -213,13 +218,17 @@ export function NotificationPreferencesPanel({
           </button>
         </div>
       </div>
+      </div>
     );
   }
 
   if (!data || !prefs) {
     return (
+      <div className="space-y-6 max-w-4xl">
+      {deviceSwitches}
       <div className="p-6 rounded-lg border border-gray-200 bg-white shadow-xs max-w-3xl flex items-center gap-2 text-ui text-gray-500">
         <Loader2 className="h-4 w-4 animate-spin" /> {t("Loading…", "Načítava sa…", "Betöltés…")}
+      </div>
       </div>
     );
   }
@@ -258,7 +267,7 @@ export function NotificationPreferencesPanel({
 
       {/* This browser's switches (in-app alerts, browser push); the table below is per event. */}
       <div className="space-y-2">
-        <DeviceNotificationSettings user={currentUser} t={t} />
+        {deviceSwitches}
         {!data.hasEmail && (
           <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-ui text-amber-800 flex items-center gap-2" role="status">
             <Mail className="h-4 w-4 shrink-0" />

@@ -40,7 +40,6 @@ import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
-import { DeviceNotificationSettings } from "./notifications/DeviceNotificationSettings";
 
 interface HeaderProps {
     activeTab: string;
@@ -1539,11 +1538,6 @@ export const Header: React.FC<HeaderProps> = ({
                                                     Magyar
                                                 </button>
                                             </div>
-                                        </div>
-
-                                        {/* Notifications Section in User Profile Drawer */}
-                                        <div className="p-5 border-b border-slate-100">
-                                            <DeviceNotificationSettings user={currentUser} t={t} />
                                         </div>
 
                                         {/* Personal Settings Button */}
