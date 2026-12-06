@@ -22,6 +22,7 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
+require_once __DIR__ . '/api/record_delete_lib.php';
 require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/project_scope.php';
 require_once __DIR__ . '/api/github_pushes.php';
@@ -4532,16 +4533,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $projToDelete = ccrm_filter_mass_delete($pdo, 'projects', $projToDelete, false, $isDeltaSync);
             if ($visibleProjIds !== null) $projToDelete = array_values(array_filter($projToDelete, fn($id) => isset($visibleProjIds[(string)$id])));
             if (!empty($projToDelete) && !$ccrm_skip_deletes('projects', 'projects')) {
-                $delProj = $pdo->prepare("DELETE FROM `projects` WHERE `id` = ?");
-                // The project's tasks stay on the Tasks board; only the link to
-                // the project that no longer exists goes.
-                $unlinkProjTasks = $pdo->prepare("UPDATE `tasks` SET `related_project_id` = NULL WHERE `related_project_id` = ?"); /* recurring-template: unlinking deleted project from all tasks and templates */
-                foreach ($projToDelete as $pid) {
-                    $tomb = ccrm_deleted_snapshot($pdo, 'projects', (string)$pid);
-                    $delProj->execute([$pid]);
-                    if ($tomb !== null && $delProj->rowCount() > 0) ccrm_record_deleted($pdo, 'projects', (string)$pid, $tomb);
-                    $unlinkProjTasks->execute([$pid]);
-                }
+                // Tasks stay on the board, unlinked (record_delete_lib.php, shared with MCP).
+                ccrm_delete_project_rows($pdo, $projToDelete);
             }
         }
 
@@ -5126,7 +5119,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ccrm_note_out_of_scope('leads:outside-scope');
                     continue;
                 }
-                $isClientRow = $row && (($row['client_type'] ?? 'person') !== 'person');
+                // The same classifier as the visibility check above: client_type is person/company.
+                $isClientRow = $row && ccrm_is_client_record($row);
                 if ($isClientRow ? $canDeleteClient : $canDeleteLead) {
                     $filteredLeadDeletes[] = $delId;
                 } else {
@@ -7602,12 +7596,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ticketsToDelete = $isDeltaSync ? $deletionsFor('tickets', $existingTicketIds) : array_diff($existingTicketIds, $processedTicketIds);
                     if ($visibleTckIds !== null) $ticketsToDelete = array_values(array_filter($ticketsToDelete, fn($id) => isset($visibleTckIds[(string)$id])));
                     if (!empty($ticketsToDelete) && !$ccrm_skip_deletes('tickets', 'tickets')) {
-                        $delPh = implode(',', array_fill(0, count($ticketsToDelete), '?'));
-                        $delVals = array_values($ticketsToDelete);
-                        $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        $pdo->prepare("DELETE FROM `ticket_task_links` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        $pdo->prepare("DELETE FROM `ticket_time_entries` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        ccrm_delete_omitted($pdo, 'tickets', $ticketsToDelete, null, [], false, $isDeltaSync);
+                        ccrm_delete_ticket_rows($pdo, array_values($ticketsToDelete), $isDeltaSync);
                     }
                 }
             } catch (\Throwable $e) {

@@ -1,0 +1,301 @@
+<?php
+/**
+ * Deleting one record on behalf of one user: the app's own rules in one place, so every caller
+ * (task.php, sync.php, the MCP delete tools) deletes the same way.
+ *
+ *   ccrm_delete_task_for_user()    the task delete of task.php: creator / delete permission /
+ *                                  legacy assignee, visibility, ClickUp guard, activities + files
+ *   ccrm_delete_project_rows()     a project and the link its tasks keep to it (sync.php + MCP)
+ *   ccrm_delete_ticket_rows()      a ticket and its messages, task links and time (sync.php + MCP)
+ *   ccrm_delete_record_for_user()  one record of a registered entity (ccrm_record_delete_entities)
+ *
+ * Every delete is a hard DELETE with a deleted_records tombstone, as in the app. Nothing here
+ * checks a request method or prints: callers turn the returned ['ok','status','message'] into
+ * their own response.
+ *
+ * The entities registered here are the ones the MCP connector may delete. What it may never
+ * delete (issued documents, payroll, stock history, people, access) is listed in
+ * docs/MCP-DELETES.md and simply has no entry.
+ */
+
+require_once __DIR__ . '/permissions.php';
+require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/deleted_records.php';
+require_once __DIR__ . '/sync_write_guards.php';
+require_once __DIR__ . '/task_activity_lib.php';
+require_once __DIR__ . '/task_files_lib.php';
+require_once __DIR__ . '/warehouse_item_fields.php';
+
+function ccrm_delete_result(bool $ok, int $status, string $message, array $extra = []): array {
+    return ['ok' => $ok, 'status' => $status, 'message' => $message] + $extra;
+}
+
+/** May $sessionUser delete records of $moduleKey: admin, or edit plus the `<module>.delete` toggle. */
+function ccrm_user_may_delete(\PDO $pdo, array $sessionUser, string $moduleKey): bool {
+    if (ccrm_is_admin($sessionUser)) return true;
+    return !empty(ccrm_perm_module(ccrm_user_permissions($pdo, $sessionUser), $moduleKey)['delete']);
+}
+
+/**
+ * Delete one task the way the app's Delete button does (task.php). Recurring templates and
+ * ClickUp tasks are refused. Opens its own transaction unless one is already open.
+ */
+function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId, string $auditPrefix = ''): array {
+    $taskId = trim($taskId);
+    if ($taskId === '' || strlen($taskId) > 50) return ccrm_delete_result(false, 400, 'A valid task id is required.');
+
+    $chkKind = $pdo->prepare("SELECT `task_kind` FROM `tasks` WHERE `id` = ? LIMIT 1"); /* recurring-template: template refusal */
+    $chkKind->execute([$taskId]);
+    if ($chkKind->fetchColumn() === 'recurring') {
+        return ccrm_delete_result(false, 400, 'Recurring task templates cannot be deleted through this endpoint.');
+    }
+
+    $taskStmt = $pdo->prepare(
+        "SELECT t.`id`, t.`title`, t.`created_by`, t.`external_source`, u.`name` AS session_user_name
+           FROM `tasks` t
+           JOIN `users` u ON u.`id` = ?
+          WHERE t.`id` = ? AND " . ccrm_sql_real_tasks('t') . "
+          LIMIT 1"
+    );
+    $taskStmt->execute([$sessionUser['id'], $taskId]);
+    $task = $taskStmt->fetch(\PDO::FETCH_ASSOC);
+    if (!$task) return ccrm_delete_result(false, 404, 'Task not found.');
+    if (($task['external_source'] ?? null) === 'clickup') {
+        return ccrm_delete_result(false, 409, 'ClickUp-synced tasks are managed in ClickUp.');
+    }
+
+    $isAdmin = ccrm_is_admin($sessionUser);
+    $isCreator = !empty($task['created_by'])
+        && hash_equals((string)$task['created_by'], (string)$task['session_user_name']);
+    $perms = ccrm_user_permissions($pdo, $sessionUser);
+    $hasDeletePermission = (bool)(ccrm_perm_module($perms, 'tasks')['delete'] ?? false);
+
+    // Legacy tasks predate created_by. Preserve their previous behavior by allowing
+    // an assignee to delete them; new tasks use the immutable creator field.
+    $isLegacyAssignee = false;
+    if (empty($task['created_by'])) {
+        $assigneeStmt = $pdo->prepare("SELECT COUNT(*) FROM `task_assignees` WHERE `task_id` = ? AND `user_name` = ?");
+        $assigneeStmt->execute([$taskId, $task['session_user_name']]);
+        $isLegacyAssignee = (int)$assigneeStmt->fetchColumn() > 0;
+    }
+    if (!$isAdmin && !$hasDeletePermission && !$isCreator && !$isLegacyAssignee) {
+        return ccrm_delete_result(false, 403, 'You do not have permission to delete this task.');
+    }
+
+    // The delete permission reaches only tasks the caller can see: without
+    // tasks.view_all that is their own, created and assigned ones, so an id guessed
+    // from elsewhere is refused instead of deleted.
+    if (!$isAdmin) {
+        $readScope = ccrm_read_scope($pdo, $sessionUser);
+        if (!ccrm_can($readScope, 'tasks.view_all') && !isset(ccrm_visible_task_ids($pdo, $readScope, [$taskId])[$taskId])) {
+            return ccrm_delete_result(false, 403, 'You do not have permission to delete this task.');
+        }
+    }
+
+    $owns = !$pdo->inTransaction();
+    try {
+        if ($owns) $pdo->beginTransaction();
+        $tomb = ccrm_deleted_snapshot($pdo, 'tasks', $taskId);
+        $deleteStmt = $pdo->prepare("DELETE FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks());
+        $deleteStmt->execute([$taskId]);
+        if ($deleteStmt->rowCount() !== 1) {
+            if ($owns) $pdo->rollBack();
+            return ccrm_delete_result(false, 409, 'Task changed before it could be deleted.');
+        }
+        ccrm_audit_log($pdo, $sessionUser, 'tasks.delete', $auditPrefix . $taskId . ': ' . (string)$task['title']);
+        // Tombstone for "what was deleted since X" (MCP list_deleted_records); fail-soft.
+        ccrm_record_deleted($pdo, 'tasks', $taskId, $tomb, (string)$task['session_user_name']);
+        ccrm_delete_task_activities($pdo, [$taskId]);
+        ccrm_delete_task_files($pdo, $taskId);
+        if ($owns) $pdo->commit();
+        return ccrm_delete_result(true, 200, 'Task deleted.', ['id' => $taskId, 'title' => (string)$task['title']]);
+    } catch (\Throwable $e) {
+        if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * Delete projects by id. Their tasks stay on the Tasks board; only the link to the project that
+ * no longer exists goes. Callers have already applied the breaker, visibility and permission.
+ */
+function ccrm_delete_project_rows(\PDO $pdo, array $projectIds): void {
+    if (!$projectIds) return;
+    $delProj = $pdo->prepare("DELETE FROM `projects` WHERE `id` = ?");
+    $unlinkProjTasks = $pdo->prepare("UPDATE `tasks` SET `related_project_id` = NULL WHERE `related_project_id` = ?"); /* recurring-template: unlinking deleted project from all tasks and templates */
+    foreach ($projectIds as $pid) {
+        $tomb = ccrm_deleted_snapshot($pdo, 'projects', (string)$pid);
+        $delProj->execute([$pid]);
+        if ($tomb !== null && $delProj->rowCount() > 0) ccrm_record_deleted($pdo, 'projects', (string)$pid, $tomb);
+        $unlinkProjTasks->execute([$pid]);
+    }
+}
+
+/**
+ * Delete tickets by id with their messages, task links and logged time. The mass-delete breaker
+ * runs first, so a refused delete keeps the ticket's messages too (they used to go regardless).
+ */
+function ccrm_delete_ticket_rows(\PDO $pdo, array $ticketIds, bool $explicit): void {
+    $ticketIds = ccrm_filter_mass_delete($pdo, 'tickets', array_values($ticketIds), false, $explicit);
+    if (!$ticketIds) return;
+    $delPh = implode(',', array_fill(0, count($ticketIds), '?'));
+    $delVals = array_values($ticketIds);
+    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
+    $pdo->prepare("DELETE FROM `ticket_task_links` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
+    $pdo->prepare("DELETE FROM `ticket_time_entries` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
+    ccrm_delete_omitted($pdo, 'tickets', $ticketIds, null, [], false, $explicit);
+}
+
+/**
+ * Take people off a task (task_assignees), as unticking them in the task editor does. The owner
+ * stays: the owner column keeps the task on their calendar and is changed through the owner
+ * field, never by removing an assignee. Returns the names actually removed. The caller has
+ * checked edit rights and that the task is visible.
+ */
+function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames): array {
+    $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
+    $own->execute([$taskId]);
+    $owner = strtolower(trim((string)$own->fetchColumn()));
+    $del = $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?");
+    $removed = [];
+    foreach ($userNames as $n) {
+        if ($owner !== '' && strtolower(trim((string)$n)) === $owner) continue;
+        $del->execute([$taskId, $n]);
+        if ($del->rowCount() > 0) $removed[] = $n;
+    }
+    // Assignees are not a column of tasks, so mark the task as changed by hand.
+    if ($removed) $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$taskId]); /* recurring-template: by-id touch, any task kind */
+    return $removed;
+}
+
+/** Take tags off a task (task_tags). The tag itself stays in the tag list. Returns those removed. */
+function ccrm_remove_task_tags(\PDO $pdo, string $taskId, array $tagNames): array {
+    $del = $pdo->prepare("DELETE FROM task_tags WHERE task_id = ? AND LOWER(tag_name) = LOWER(?)");
+    $removed = [];
+    foreach ($tagNames as $t) {
+        $name = ltrim(trim((string)$t), '#');
+        if ($name === '') continue;
+        $del->execute([$taskId, $name]);
+        if ($del->rowCount() > 0) $removed[] = $name;
+    }
+    if ($removed) $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$taskId]); /* recurring-template: by-id touch, any task kind */
+    return $removed;
+}
+
+/**
+ * The entities ccrm_delete_record_for_user() deletes, each with:
+ *   table   the table (all have an `id` column)
+ *   module  the module whose `<module>.delete` toggle the user needs (and edit on it)
+ *   view    extra keys the user must be able to view (sub-permissions)
+ *   label   a word for messages
+ */
+function ccrm_record_delete_entities(): array {
+    return [
+        'lead' => ['table' => 'leads', 'module' => 'leads', 'label' => 'lead'],
+        'client' => ['table' => 'leads', 'module' => 'clients', 'label' => 'client'],
+        'project' => ['table' => 'projects', 'module' => 'projects', 'label' => 'project'],
+        'meeting' => ['table' => 'meeting_notes', 'module' => 'meetings', 'label' => 'meeting note'],
+        'ticket' => ['table' => 'tickets', 'module' => 'tickets', 'label' => 'ticket'],
+        'support_contract' => ['table' => 'support_contracts', 'module' => 'tickets', 'label' => 'support contract'],
+        'financial_movement' => ['table' => 'financial_records', 'module' => 'financial', 'label' => 'financial movement'],
+        'vacation' => ['table' => 'employee_vacations', 'module' => 'employees', 'view' => ['employees.vacations'], 'label' => 'leave entry'],
+        'inventory_item' => ['table' => 'warehouse_items', 'module' => 'warehouse', 'label' => 'inventory item'],
+        'supplier' => ['table' => 'suppliers', 'module' => 'warehouse', 'label' => 'supplier'],
+        'warehouse' => ['table' => 'warehouses', 'module' => 'warehouse', 'label' => 'warehouse'],
+    ];
+}
+
+/**
+ * Delete one record of a registered entity for $sessionUser, with the same permission,
+ * visibility and side effects as the app's sync delete of that entity.
+ */
+function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $entity, string $id, string $auditPrefix = ''): array {
+    $defs = ccrm_record_delete_entities();
+    $def = $defs[$entity] ?? null;
+    if ($def === null) return ccrm_delete_result(false, 400, "Unknown entity '{$entity}'.");
+    $id = trim($id);
+    if ($id === '' || strlen($id) > 100) return ccrm_delete_result(false, 400, 'A valid id is required.');
+    $label = $def['label'];
+
+    if (!ccrm_user_may_delete($pdo, $sessionUser, $def['module'])) {
+        return ccrm_delete_result(false, 403, "Your role may not delete records of {$def['module']} (needs the {$def['module']}.delete permission).");
+    }
+    $isAdmin = ccrm_is_admin($sessionUser);
+    if (!$isAdmin && !empty($def['view'])) {
+        $perms = ccrm_user_permissions($pdo, $sessionUser);
+        foreach ($def['view'] as $k) {
+            if (!ccrm_perm_can($perms, $k)) return ccrm_delete_result(false, 403, "Your role needs view access to {$k}.");
+        }
+    }
+
+    $table = $def['table'];
+    $rowStmt = $pdo->prepare("SELECT * FROM `{$table}` WHERE `id` = ? LIMIT 1");
+    $rowStmt->execute([$id]);
+    $row = $rowStmt->fetch(\PDO::FETCH_ASSOC);
+    if (!$row) return ccrm_delete_result(false, 404, ucfirst($label) . " not found: {$id}");
+
+    $scope = $isAdmin ? null : ccrm_read_scope($pdo, $sessionUser);
+    $hidden = ccrm_delete_result(false, 404, ucfirst($label) . " not found: {$id}");
+    switch ($entity) {
+        case 'lead':
+        case 'client':
+            // Clients and leads are one table; the app's classifier (client-* id or adjustment > 0)
+            // decides which permission applies. client_type is person/company, not lead/client.
+            $isClientRow = ccrm_is_client_record($row);
+            if ($isClientRow !== ($entity === 'client')) {
+                return ccrm_delete_result(false, 400, $isClientRow
+                    ? "{$id} is a client record: use delete_client."
+                    : "{$id} is a lead, not a client: use delete_lead.");
+            }
+            if ($scope !== null && !ccrm_lead_row_visible($row, $scope)) return $hidden;
+            break;
+        case 'project':
+            if ($scope !== null && !ccrm_can($scope, 'projects.view_all')
+                && !isset(ccrm_visible_project_ids($pdo, $scope, [$id])[$id])) return $hidden;
+            break;
+        case 'ticket':
+            if ($scope !== null && !ccrm_can($scope, 'tickets.view_all')
+                && !isset(ccrm_visible_ticket_ids($pdo, $scope, [$id])[$id])) return $hidden;
+            break;
+        case 'financial_movement':
+            // Ledger rows that belong to an invoice or a salary payout are removed with that
+            // document, never on their own (docs/MCP-DELETES.md, "never").
+            if (str_starts_with($id, 'fr-inv-') || str_starts_with($id, 'fr-sal-') || ($row['subtype'] ?? '') === 'salary') {
+                return ccrm_delete_result(false, 409, 'This movement belongs to an invoice or a salary payout and cannot be deleted on its own.');
+            }
+            break;
+    }
+
+    $owns = !$pdo->inTransaction();
+    try {
+        if ($owns) $pdo->beginTransaction();
+        switch ($entity) {
+            case 'project':
+                ccrm_delete_project_rows($pdo, ccrm_filter_mass_delete($pdo, 'projects', [$id], false, true));
+                break;
+            case 'ticket':
+                ccrm_delete_ticket_rows($pdo, [$id], true);
+                break;
+            case 'inventory_item':
+                // The price table cascades from the item; this covers a table created without that key.
+                ccrm_delete_item_prices($pdo, [$id]);
+                ccrm_delete_omitted($pdo, $table, [$id], null, [], false, true);
+                break;
+            default:
+                ccrm_delete_omitted($pdo, $table, [$id], null, [], false, true);
+        }
+        $chk = $pdo->prepare("SELECT 1 FROM `{$table}` WHERE `id` = ?");
+        $chk->execute([$id]);
+        if ($chk->fetchColumn()) {
+            if ($owns) $pdo->rollBack();
+            return ccrm_delete_result(false, 409, ucfirst($label) . ' could not be deleted (the safety guard kept it).');
+        }
+        $name = (string)($row['name'] ?? $row['title'] ?? $row['subject'] ?? $id);
+        ccrm_audit_log($pdo, $sessionUser, $table . '.delete', $auditPrefix . $id . ': ' . $name);
+        if ($owns) $pdo->commit();
+        return ccrm_delete_result(true, 200, ucfirst($label) . ' deleted.', ['id' => $id, 'name' => $name]);
+    } catch (\Throwable $e) {
+        if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}

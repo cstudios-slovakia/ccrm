@@ -1,0 +1,2 @@
+- **Fix: deleting a company-type lead** asked for the Clients delete permission (and a person-type client record for the Leads one), because the check read the contact type instead of whether the record is a client. It now uses the same rule as everywhere else.
+- **Fix: a ticket delete stopped by the mass-delete safety guard** no longer loses the ticket's messages, task links and logged time first.
