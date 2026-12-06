@@ -16,13 +16,26 @@ What the AI connector (`public/api/mcp*.php`) may delete, and how. Decided by th
    used by the app path as well, never a copy.
 3. **Same visibility.** Only a record the key's owner can see is deleted; anything else is
    "not found".
-4. **Traceable.** Every delete writes a `deleted_records` tombstone (`list_deleted_records`) and an
-   audit line prefixed with the key (`[via MCP key …]`).
-5. **Confirm first.** Every delete tool description tells the AI to confirm the exact record with
-   the user. The person-picking tools tell it to ask before assigning someone the user did not
-   name, and to confirm a nickname or partial name.
+4. **Traceable.** Every MCP delete writes an audit line prefixed with the key (`[via MCP key …]`).
+   A hard delete of a table listed in `ccrm_deleted_entities()` also leaves a `deleted_records`
+   tombstone (`list_deleted_records`); soft deletes (time entries, comments, task files, newsletter
+   campaigns, calendars) keep the row with `deleted_at` instead.
+5. **No second confirmation for an explicit request** (owner, 2026-12-06). When the user asked to
+   delete that exact record, the AI deletes it and then says exactly what it deleted (name and ID,
+   from the result). It asks first only when it picked the record itself: a vague description, a
+   search, a partial name, several matches (`MCP_DELETE_NOTE` in `mcp_ext_deletes.php`). The
+   person-picking tools still ask before assigning someone the user did not name, and confirm a
+   nickname or partial name.
+6. **Nothing left dangling.** Where the app clears references in the browser before it syncs a
+   delete (categories, folders, document templates), the connector refuses while the record is
+   still in use and names what to move first, instead of copying the browser's logic.
 
-## May delete (tools in `mcp_ext_deletes.php`)
+## May delete
+
+Tools live in `mcp_ext_deletes.php` (core, plus the registry tools), `mcp_ext_deletes_tasks.php`
+and `mcp_ext_deletes_modules.php`; the app functions in `record_delete_lib.php`,
+`record_delete_tasks_lib.php` and `record_delete_modules_lib.php`. Probe groups: `deletes`,
+`deletes_tasks`, `deletes_modules`.
 
 | Tool | Entity | Permission | Side effects |
 |---|---|---|---|
@@ -38,6 +51,16 @@ What the AI connector (`public/api/mcp*.php`) may delete, and how. Decided by th
 | `delete_vacation` | employee_vacations | `employees.delete` + view `employees.vacations` | |
 | `delete_inventory_item` | warehouse_items | `warehouse.delete` | price levels |
 | `delete_supplier` / `delete_warehouse` | suppliers / warehouses | `warehouse.delete` | |
+| `delete_contact` | client_contacts | `clients.delete` | company contacts only if the company is visible |
+| `delete_financial_category` / `delete_client_category` / `delete_offer_category` | *_categories | `financial.delete` / `clients.delete` / `invoices.delete` | refused while it has sub-categories or filed records |
+| `delete_custom_dashboard` | custom_dashboards | `dashboard.custom` delete (home: `dashboard`) | |
+| `delete_offer_template` | ai_custom_templates | `general_config.delete` | refused while an invoice or offer uses it |
+| `delete_unified_entry_row` | ue_<registry> | `unified_entries.delete` | a folder with rows is refused |
+| `delete_time_entry` | time_entries | edit on time_tracking; own entry or `time_tracking_team` | soft delete; locked weeks and locked neighbours refused (Admin override audited); neighbours re-settled |
+| `delete_task_comment` / `delete_task_file` | task_activity / task_files | edit on tasks, visible task, author/uploader or Admin | soft delete; counters; file unlinked from disk |
+| `delete_weekly_plan_card` | weekly_plan_cards | edit on tasks.weekly_plan | tombstone |
+| `delete_recurring_task` | tasks (recurring template) | edit on tasks + `tasks.delete` (stricter than the app, which asks only edit) | tombstone |
+| `delete_custom_calendar` / `delete_calendar_event` | custom calendars / events | edit on tasks | soft delete; a calendar takes its events; ids come from the user (no list tool) |
 | `delete_newsletter_campaign` | newsletter_campaigns | edit on newsletter | soft delete; refused while sending |
 | `remove_newsletter_suppression` | newsletter_suppressions | edit on newsletter | by e-mail address |
 | `delete_agency_worker` | agency_workers | edit on agency + `agency.delete` | files (also on disk), checklist, timeline, shifts, placements, payments; tombstone |
@@ -54,8 +77,12 @@ Issued documents (invoices, offers), the ledger rows of an invoice or a salary p
 users, roles, MCP keys, system settings, project types. These have no tool and no registry entry;
 the probe (`deletes` group) fails if one is added.
 
-## Not yet (allowed by the rules above, not built)
+## Not offered (and why)
 
-Time entries (soft delete, locked weeks), task comments and task files (author/uploader rule),
-weekly plan cards, client contacts, categories, custom dashboards. Each needs its app delete path moved into
-the lib first, so MCP does not get a copy.
+- **E-mails** (IMAP/Graph): deleting moves mail on the company's mail server, outside Koperniq.
+- **AI agents, agent memory, simulations, connector items**: AI configuration, not business data;
+  deleting an AI agent also wipes every user's chat history with it.
+- **Mailbox connectors, passkeys, push subscriptions**: access and settings (never-list).
+- **Project timeline notes, Gantt items, milestones, meeting tasks, ticket messages**: the app has
+  no single delete for them; they are rewritten when the project, meeting or ticket is saved.
+- **Employee documents**: employees are on the never-list, and the files are private storage.
