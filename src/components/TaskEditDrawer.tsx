@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { replacePrimaryAssignee } from "../utils/taskAssignees";
 import {
     Archive as ArchiveIcon,
     ArrowUpRight,
@@ -1150,7 +1151,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                             <CustomSelect
                                 value={draft.assignedUsers?.[0] || ""}
                                 disabled={!canEdit}
-                                onChange={(v) => update({ assignedUsers: v ? [v] : [], owner: v })}
+                                onChange={(v) => update(replacePrimaryAssignee(draft.assignedUsers, v))}
                                 options={[
                                     {
                                         value: "",

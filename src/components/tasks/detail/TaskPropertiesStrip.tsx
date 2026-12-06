@@ -1,5 +1,6 @@
 import React from "react";
 import { Flag } from "lucide-react";
+import { replacePrimaryAssignee } from "../../../utils/taskAssignees";
 import type { Task, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { taskPriorityLabel, taskStateLabel, type Translate } from "../../../utils/taskLabels";
@@ -127,7 +128,7 @@ export function TaskPropertiesStrip({
           searchable
           value={assignee}
           disabled={!canEdit}
-          onChange={(v) => update({ assignedUsers: v ? [v] : [], owner: v })}
+          onChange={(v) => update(replacePrimaryAssignee(draft.assignedUsers, v))}
           options={[
             { value: "", label: t("Unassigned", "Nepriradený", "Kijelöletlen") },
             ...users.map((u) => ({ value: u.name, label: u.name, icon: <UserAvatar name={u.name} />, searchText: `${u.name} ${u.role}` })),

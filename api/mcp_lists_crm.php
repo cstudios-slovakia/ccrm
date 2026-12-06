@@ -718,8 +718,13 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
     ccrm_migrate_task_files($pdo);
     $where = []; $params = [];
     if (empty($args['include_archived'])) $where[] = 'archived = 0';
-    foreach (['status' => 'status', 'priority' => 'priority', 'owner' => 'owner', 'project_id' => 'related_project_id', 'client_id' => 'related_lead_id'] as $key => $col) {
+    foreach (['status' => 'status', 'priority' => 'priority', 'project_id' => 'related_project_id', 'client_id' => 'related_lead_id'] as $key => $col) {
         if (!empty($args[$key])) { $where[] = "$col = ?"; $params[] = $args[$key]; }
+    }
+    // A task belongs to its owner and to every co-assignee (task_assignees), as the task panel shows both.
+    if (!empty($args['owner'])) {
+        $where[] = '(owner = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_name = ?))';
+        array_push($params, $args['owner'], $args['owner']);
     }
     if (array_key_exists('has_conclusion', $args)) {
         $want = filter_var($args['has_conclusion'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -943,7 +948,7 @@ function mcp_crm_defs(): array {
                 'properties' => [
                     'status' => $s('Filter by a configured task status'),
                     'priority' => $s('Filter by priority: low, medium, high'),
-                    'owner' => $s('Filter by assignee name'),
+                    'owner' => $s('Filter by assignee name: the task owner or any co-assignee, as the full name is written in the team list'),
                     'project_id' => $s('Filter by related project ID'),
                     'client_id' => $s('Filter by related client ID'),
                     'search' => $s('Search task titles, descriptions, and conclusions'),

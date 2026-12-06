@@ -1,0 +1,3 @@
+- **MCP `list_tasks` with `owner` now finds tasks where the person is a co-assignee** (`public/api/mcp_lists_crm.php`): the filter compared only the task's `owner` column, so a task the task panel shows under your name (you are in its assignees, someone else is the owner) was missing from the assistant's answer.
+- **Changing a task's person in the drawer or on the task page no longer drops the other assignees** (`utils/taskAssignees.ts`, `TaskEditDrawer.tsx`, `tasks/detail/TaskPropertiesStrip.tsx`): the picker shows only the first assignee and wrote back `[picked]`, which removed every co-assignee on save. It now swaps only the first one and keeps the rest.
+- **Tests**: `taskAssignees.test.ts`.
