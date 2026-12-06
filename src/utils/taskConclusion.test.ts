@@ -10,6 +10,7 @@ import {
   hasConclusion,
   needsConclusionToFinish,
   normalizeTaskSettings,
+  showsConclusionField,
 } from "./taskConclusion.ts";
 import { toggleTaskDone } from "./projectTasks.ts";
 
@@ -125,6 +126,26 @@ test("conclusionViaAi: only the stored AI conclusion carries the mark", () => {
   assert.equal(conclusionViaAi(task({ conclusion: "Done by hand." })), false);
   assert.equal(conclusionViaAi(task({ conclusion: "Done by hand.", conclusionSource: null })), false);
   assert.equal(conclusionViaAi(task({ conclusion: "  ", conclusionSource: "ai" })), false);
+});
+
+test("showsConclusionField: a conclusion that exists is shown whether or not the task asked for one", () => {
+  const stored = (over: Partial<Task>) => task(over);
+  // An AI assistant (or an unticked requirement) left a conclusion on a task that does not require one.
+  const unflagged = stored({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(showsConclusionField(unflagged, unflagged, false), true);
+  assert.equal(showsConclusionField(unflagged, unflagged, true), true);
+  // The box stays while its text is being deleted in the editor.
+  assert.equal(showsConclusionField(unflagged, { ...unflagged, conclusion: "" }, false), true);
+  // Nothing to show: no conclusion and none asked for, open or done.
+  const plain = stored({});
+  assert.equal(showsConclusionField(plain, plain, false), false);
+  assert.equal(showsConclusionField(plain, plain, true), false);
+  // A task that requires one: the box appears once it is being finished, as before.
+  const flagged = stored({ requiresConclusion: true });
+  assert.equal(showsConclusionField(flagged, flagged, false), false);
+  assert.equal(showsConclusionField(flagged, flagged, true), true);
+  // A series template has no stored task.
+  assert.equal(showsConclusionField(null, { requiresConclusion: true }, false), false);
 });
 
 test("conclusionSourceAfterEdit: a rewritten conclusion loses the AI mark", () => {

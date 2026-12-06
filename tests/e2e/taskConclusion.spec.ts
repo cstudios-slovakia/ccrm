@@ -346,5 +346,30 @@ test.describe('Task: requires conclusion', () => {
     await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe('Prepísané človekom.');
     expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusionSource ?? null).toBeNull();
   });
+
+  test('an AI conclusion is shown and marked on a task that does not require one', async ({ page }) => {
+    await startSession(page);
+    // No flagTask: the assistant finished a task nobody asked a conclusion for.
+    await serveSettings(page, { offer: true, aiConclusion: CONCLUSION });
+    await gotoView(page, '#tasks');
+
+    // The board chip and its mark do not depend on the flag.
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
+    const card = taskCard(page);
+    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+
+    // The drawer shows the conclusion with the mark, although "Requires conclusion" is not ticked.
+    await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
+    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    await expect(drawer.getByTestId('task-requires-conclusion')).not.toBeChecked();
+    await expect(drawer.getByTestId('task-conclusion-input')).toHaveValue(CONCLUSION);
+    await expect(drawer.getByTestId('conclusion-ai-mark')).toBeVisible();
+
+    // So does the task's own page.
+    await gotoView(page, '#task-task-1');
+    await expect(page.getByTestId('task-detail-conclusion')).toHaveValue(CONCLUSION);
+    await expect(page.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-conclusion-ai-mark.png' });
+  });
 });
 

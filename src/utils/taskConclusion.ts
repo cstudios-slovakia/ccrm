@@ -72,6 +72,22 @@ export const canUntickConclusion = (
   );
 };
 
+/**
+ * Whether a task editor shows the conclusion box. A conclusion that exists is always shown, whether
+ * or not the task asked for one (an AI assistant, or a task whose "Requires conclusion" was later
+ * unticked, leaves one on an unflagged task); otherwise the box appears once a task that requires
+ * a conclusion is being finished. `stored` is the task as saved (null for a series template), so
+ * the box does not vanish while its text is being deleted.
+ */
+export const showsConclusionField = (
+  stored: Pick<Task, "conclusion"> | null,
+  draft: Pick<Task, "requiresConclusion" | "conclusion">,
+  draftIsDone: boolean,
+): boolean =>
+  (stored !== null && hasConclusion(stored)) ||
+  hasConclusion(draft) ||
+  (draft.requiresConclusion === true && draftIsDone);
+
 /** True when the task's stored conclusion is one an AI assistant stored (through the MCP tools). */
 export const conclusionViaAi = (task: Pick<Task, "conclusion" | "conclusionSource">): boolean =>
   task.conclusionSource === "ai" && hasConclusion(task);

@@ -730,6 +730,17 @@ async function writeChecks() {
   check('a new text through the MCP marks it', concSource(c1) === 'ai', concSource(c1));
   await call(A, 'update_task', { id: c1, conclusion: '' });
   check('clearing the conclusion through the MCP clears the mark', concSource(c1) === 'NULL' && taskEnd(c1) === 'Done||1', `${concSource(c1)} ${taskEnd(c1)}`);
+  // The mark does not depend on "Requires conclusion": an unflagged task gets it too, and the "task completed"
+  // notification (in-app, push and e-mail share one body) says where the conclusion came from.
+  const completedNote = (id) => cell(`SELECT body FROM notifications WHERE kind='task_completed' AND entity_id=${sq(id)} ORDER BY id DESC LIMIT 1`);
+  const c6 = (await call(A, 'create_task', { title: 'Unflagged with a conclusion', deadline: '2030-01-01', owner: 'Probe Editor' })).id;
+  await call(A, 'complete_task', { id: c6, conclusion: 'Done without being asked.' });
+  check('a task that does not require a conclusion gets the mark too', concSource(c6) === 'ai', concSource(c6));
+  check('get_task_chat returns conclusion_source', (await call(A, 'get_task_chat', { task_id: c6 })).conclusion_source === 'ai', '');
+  check('the "task completed" notification says the conclusion came through an AI assistant', /^(Via AI assistant|Cez AI asistenta|MI asszisztensen keresztül): Done without being asked\.$/.test(completedNote(c6) || ''), String(completedNote(c6)));
+  const c7 = (await call(A, 'create_task', { title: 'Unflagged without a conclusion', deadline: '2030-01-01', owner: 'Probe Editor' })).id;
+  await call(A, 'complete_task', { id: c7 });
+  check('a completion without a conclusion keeps the plain notification', completedNote(c7) === 'Unflagged without a conclusion', String(completedNote(c7)));
 
   // "what changed since": updated_at in list_tasks, updated_from/updated_to, sort_by
   // 1590998400 = 2020-06-01 10:00 in Europe/Bratislava (CEST), independent of the MySQL session zone.

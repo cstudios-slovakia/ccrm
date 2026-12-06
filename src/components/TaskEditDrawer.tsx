@@ -45,7 +45,7 @@ import { taskPriorityLabel, taskStateLabel, type Translate } from "../utils/task
 import { TaskTagMentionInput } from "./TaskTagMentionInput";
 import { TaskConclusionToggle } from "./TaskConclusionToggle";
 import { useTaskSettings } from "../hooks/useTaskSettings";
-import { CONCLUSION_MAX, cleanConclusion, needsConclusionToFinish, canUntickConclusion, conclusionSourceAfterEdit } from "../utils/taskConclusion";
+import { CONCLUSION_MAX, cleanConclusion, needsConclusionToFinish, canUntickConclusion, conclusionSourceAfterEdit, showsConclusionField } from "../utils/taskConclusion";
 import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { extractTagsFromText, type MentionEntity } from "./TaskPillText";
@@ -468,9 +468,9 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     // mark, which a rewritten conclusion loses (the server decides both the same way).
     const withDeadlineHistory = (next: Task): Task => (storedTask ? { ...next, ...deadlineChange(storedTask, next.deadline), conclusionSource: conclusionSourceAfterEdit(storedTask, next.conclusion) } : next);
     const draftPostpones = Boolean(storedTask && draft.deadline && storedTask.deadline && draft.deadline > storedTask.deadline);
-    // The conclusion box shows once it matters: the task asks for one and is
-    // being (or has been) finished, or it already holds text.
-    const showConclusion = Boolean(draft.requiresConclusion) && (draftIsDone || Boolean(draft.conclusion?.trim()));
+    // The conclusion box shows once it matters: the task holds a conclusion (asked for
+    // or not), or it asks for one and is being finished. One rule: showsConclusionField().
+    const showConclusion = showsConclusionField(storedTask, draft, draftIsDone);
 
     const linkedLead = task.relatedLeadId
         ? leads.find((l) => String(l.id) === String(task.relatedLeadId))
@@ -1069,7 +1069,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                                         {t("Conclusion", "Záver", "Összegzés")}
                                         {storedTask && <ConclusionAiMark task={storedTask} shownText={draft.conclusion ?? ""} t={t} />}
                                     </span>
-                                    {draftIsDone && canEdit && (
+                                    {draft.requiresConclusion && draftIsDone && canEdit && (
                                         <span className="text-micro font-normal text-rose-500">
                                             {t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}
                                         </span>

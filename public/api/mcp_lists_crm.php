@@ -807,7 +807,7 @@ function mcp_get_task_chat(\PDO $pdo, array $user, array $args): array {
     mcp_ensure_task_link($pdo);
     $taskId = mcp_require_string($args, 'task_id');
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $stmt = $pdo->prepare('SELECT id, title, status, requires_conclusion, conclusion, comment_count FROM tasks WHERE id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $stmt = $pdo->prepare('SELECT id, title, status, requires_conclusion, conclusion, ' . (ccrm_tasks_have_conclusion_source($pdo) ? 'conclusion_source, ' : '') . 'comment_count FROM tasks WHERE id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $stmt->execute(array_merge([$taskId], $scopeParams));
     $task = $stmt->fetch(\PDO::FETCH_ASSOC);
     if (!$task) throw new \Exception('Task not found with ID: ' . $taskId);
@@ -840,6 +840,7 @@ function mcp_get_task_chat(\PDO $pdo, array $user, array $args): array {
         'status' => (string)$task['status'],
         'requires_conclusion' => (int)($task['requires_conclusion'] ?? 0) === 1,
         'conclusion' => $task['conclusion'] ?? null,
+        'conclusion_source' => (($task['conclusion_source'] ?? '') === 'ai') ? 'ai' : null,
         'comment_count' => (int)($task['comment_count'] ?? 0),
         'messages' => $messages,
         'has_more' => $hasMore,
@@ -960,7 +961,7 @@ function mcp_crm_defs(): array {
         ],
         'get_task_chat' => [
             'name' => 'get_task_chat',
-            'description' => 'Read the chat messages and activity history on a task (from task_activities), along with the task\'s conclusion and any legacy timeline comments. Supports pagination via before_id / after_id and filtering by kind ("all", "comment", or "state_change").',
+            'description' => 'Read the chat messages and activity history on a task (from task_activities), along with the task\'s conclusion (conclusion_source is "ai" when it was stored through an AI assistant) and any legacy timeline comments. Supports pagination via before_id / after_id and filtering by kind ("all", "comment", or "state_change").',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [

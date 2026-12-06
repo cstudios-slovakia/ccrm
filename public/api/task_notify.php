@@ -801,6 +801,19 @@ if (!function_exists('ccrm_task_notify_people_ids')) {
 }
 
 if (!function_exists('ccrm_task_notify_after_save')) {
+    /** Whether the task's saved conclusion is marked as stored through an AI assistant (tasks.conclusion_source = 'ai'). */
+    function ccrm_task_notify_conclusion_via_ai(PDO $pdo, string $taskId): bool {
+        try {
+            require_once __DIR__ . '/task_conclusion.php';
+            if (!ccrm_tasks_have_conclusion_source($pdo)) return false;
+            $q = $pdo->prepare("SELECT `conclusion_source` FROM `tasks` WHERE `id` = ? LIMIT 1"); /* recurring-template: by-id read of one saved task */
+            $q->execute([$taskId]);
+            return $q->fetchColumn() === 'ai';
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     /**
      * The task save path's notifications, called ONCE per saved task from sync.php after its
      * assignees and tags were written (inside the sync transaction: in-app rows and queue rows
@@ -848,7 +861,13 @@ if (!function_exists('ccrm_task_notify_after_save')) {
             $oldStatus = (string)($oldRow['status'] ?? '');
             $newStatus = (string)($t['status'] ?? '');
             if ($closedNow && !$wasClosed) {
-                $events[] = ['kind' => 'task_completed', 'body' => trim($incomingConclusion) !== '' ? $incomingConclusion : $title];
+                $completedBody = trim($incomingConclusion) !== '' ? $incomingConclusion : $title;
+                // A conclusion stored through an AI assistant says so here too (in-app, push and e-mail share this
+                // body). Read from the saved row, never from the client: api/task_conclusion.php.
+                if (trim($incomingConclusion) !== '' && ccrm_task_notify_conclusion_via_ai($pdo, $taskId)) {
+                    $completedBody = ccrm_task_notify_t($lang, 'Via AI assistant', 'Cez AI asistenta', 'MI asszisztensen keresztül') . ': ' . $completedBody;
+                }
+                $events[] = ['kind' => 'task_completed', 'body' => $completedBody];
             } elseif ($oldStatus !== $newStatus && $newStatus !== '') {
                 $events[] = ['kind' => 'task_status', 'body' => ccrm_task_notify_t($lang, 'Status', 'Stav', 'Állapot') . ': ' . $oldStatus . ' → ' . $newStatus];
             }

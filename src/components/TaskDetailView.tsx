@@ -38,6 +38,7 @@ import {
   conclusionSourceAfterEdit,
   hasConclusion,
   needsConclusionToFinish,
+  showsConclusionField,
 } from "../utils/taskConclusion";
 import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { formatDateLocalized } from "../utils/localTime";
@@ -275,7 +276,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const canUntick = canUntickConclusion(task, effectiveUser);
   const conclusionToggleDisabled = !canEdit || (!canUntick && Boolean(task.requiresConclusion));
   const draftIsDone = isDoneTaskState(draft.status, taskStates);
-  const showConclusion = Boolean(draft.requiresConclusion) && (draftIsDone || Boolean(draft.conclusion?.trim()));
+  const showConclusion = showsConclusionField(task, draft, draftIsDone);
   const minDeadline = minDeadlineFor(task);
   const draftPostpones = Boolean(draft.deadline && task.deadline && draft.deadline > task.deadline);
   const stateColor = (st: string) => taskStateColors[st] || "#64748b";
@@ -629,7 +630,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     <span className={FIELD_LABEL}>{t("Conclusion", "Záver", "Összegzés")}</span>
                     <ConclusionAiMark task={task} shownText={draft.conclusion ?? ""} t={t} />
                   </span>
-                  {draftIsDone && canEdit && (
+                  {draft.requiresConclusion && draftIsDone && canEdit && (
                     <span className="type-meta text-rose-600">{t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}</span>
                   )}
                 </span>
