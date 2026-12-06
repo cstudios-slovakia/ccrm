@@ -39,9 +39,13 @@ const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
 const ROOT_PW = process.env.CCRM_PROBE_DB_ROOT_PASSWORD || 'ccrm_root_password';
 const DEV_DB = process.env.CCRM_PROBE_DEV_DB || 'ccrm';
 const BASE = (process.env.CCRM_PROBE_URL || 'http://127.0.0.1:8085').replace(/\/$/, '');
-const SCRATCH_DB = 'ccrm_mcp_probe';
-const SCRATCH_DIR = '/var/www/html/mcpprobe';
-const ENDPOINT = `${BASE}/mcpprobe/api/mcp.php`;
+// CCRM_PROBE_SCRATCH=<tag> gives a run its own scratch database and folder, so parallel sessions
+// (worktrees) do not drop each other's database mid-run.
+const SCRATCH_TAG = (process.env.CCRM_PROBE_SCRATCH || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+const SCRATCH_NAME = SCRATCH_TAG ? `mcpprobe${SCRATCH_TAG}` : 'mcpprobe';
+const SCRATCH_DB = SCRATCH_TAG ? `ccrm_mcp_probe_${SCRATCH_TAG}` : 'ccrm_mcp_probe';
+const SCRATCH_DIR = `/var/www/html/${SCRATCH_NAME}`;
+const ENDPOINT = `${BASE}/${SCRATCH_NAME}/api/mcp.php`;
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const apiDir = fileURLToPath(new URL('../../public/api/', import.meta.url));
@@ -1998,7 +2002,7 @@ const GROUPS = {
   deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_tasks: () => deleteChecksTasks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_modules: () => deleteChecksModules({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
-  oauth: () => oauthChecks({ base: `${BASE}/mcpprobe`, tokens: TOKENS, check, section, sql, cell, listTools,
+  oauth: () => oauthChecks({ base: `${BASE}/${SCRATCH_NAME}`, tokens: TOKENS, check, section, sql, cell, listTools,
     hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
 };
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
