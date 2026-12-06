@@ -47,7 +47,7 @@ function mcp_ext_deletes_permissions(): array {
     return $map;
 }
 
-const MCP_DELETE_NOTE = ' Deleting is permanent: it cannot be undone here, and the record then only shows in list_deleted_records. Before calling, confirm with the user, naming the exact record (name and ID); never delete on a guess.';
+const MCP_DELETE_NOTE = ' Deleting is permanent: it cannot be undone here, and the record then only shows in list_deleted_records. When the user explicitly asked to delete this record, delete it without asking again. Ask first only when you picked the record yourself: from a vague description, a search, a partial name or several matches. Afterwards tell the user exactly what was deleted (name and ID, from the result).';
 
 function mcp_ext_deletes_tool_definitions(): array {
     $id = fn(string $d) => ['type' => 'string', 'description' => $d];
