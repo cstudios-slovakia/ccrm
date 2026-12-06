@@ -12,6 +12,9 @@
  */
 
 require_once __DIR__ . '/record_delete_lib.php';
+// Areas whose app deletes live in their own lib files (tasks/time; modules).
+require_once __DIR__ . '/mcp_ext_deletes_tasks.php';
+require_once __DIR__ . '/mcp_ext_deletes_modules.php';
 
 /** tool => entity of ccrm_record_delete_entities(), for the one-record delete tools. */
 function mcp_delete_tool_entities(): array {
@@ -44,7 +47,7 @@ function mcp_ext_deletes_permissions(): array {
         if (!empty($def['view'])) $need['view'] = $def['view'];
         $map[$tool] = $need;
     }
-    return $map;
+    return $map + mcp_ext_deletes_tasks_permissions() + mcp_ext_deletes_modules_permissions();
 }
 
 const MCP_DELETE_NOTE = ' Deleting is permanent: it cannot be undone here, and the record then only shows in list_deleted_records. When the user explicitly asked to delete this record, delete it without asking again. Ask first only when you picked the record yourself: from a vague description, a search, a partial name or several matches. Afterwards tell the user exactly what was deleted (name and ID, from the result).';
@@ -53,7 +56,7 @@ function mcp_ext_deletes_tool_definitions(): array {
     $id = fn(string $d) => ['type' => 'string', 'description' => $d];
     $byId = fn(string $idHelp) => ['type' => 'object', 'properties' => ['id' => $id($idHelp)], 'required' => ['id']];
     $app = ', as the Delete button in the app does.';
-    return [
+    return array_merge(mcp_ext_deletes_tasks_tool_definitions(), mcp_ext_deletes_modules_tool_definitions(), [
         [
             'name' => 'delete_task',
             'description' => 'Delete one task with its comments and files, as the Delete button in the app does. Allowed for the task\'s creator or a role with the tasks.delete permission. Recurring templates and ClickUp tasks cannot be deleted. To close a task without losing it, use complete_task or update_task (archive) instead.' . MCP_DELETE_NOTE,
@@ -130,7 +133,7 @@ function mcp_ext_deletes_tool_definitions(): array {
             'description' => 'Delete one warehouse' . $app . MCP_DELETE_NOTE,
             'inputSchema' => $byId('Warehouse ID'),
         ],
-    ];
+    ]);
 }
 
 /** "[via MCP key …] ", the prefix mcp_audit() gives every MCP audit line. */
@@ -158,6 +161,10 @@ function mcp_delete_visible_task(\PDO $pdo, array $user, string $taskId): array 
 }
 
 function mcp_ext_deletes_execute(\PDO $pdo, array $user, string $tool, array $args) {
+    foreach (['mcp_ext_deletes_tasks_execute', 'mcp_ext_deletes_modules_execute'] as $area) {
+        $r = $area($pdo, $user, $tool, $args);
+        if ($r !== MCP_NOT_MINE) return $r;
+    }
     $entities = mcp_delete_tool_entities();
     if (isset($entities[$tool])) {
         $id = mcp_require_string($args, 'id');
