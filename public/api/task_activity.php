@@ -13,6 +13,7 @@ require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/task_activity_lib.php';
+require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -448,52 +449,16 @@ if ($action === 'delete_comment') {
         $fail(400, 'Valid activityId is required.');
     }
 
-    $imgPaths = [];
-    $commentCount = (int)$taskRow['comment_count'];
-    try {
-        $pdo->beginTransaction();
-        $stmt = $pdo->prepare(
-            "SELECT `id`, `author_name`, `meta_json`, `deleted_at`
-               FROM `task_activities`
-              WHERE `id` = ? AND `task_id` = ? AND `kind` = 'comment'
-              FOR UPDATE"
-        );
-        $stmt->execute([$activityId, $taskId]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$row || !empty($row['deleted_at'])) {
-            $pdo->rollBack();
-            $fail(404, 'Comment not found.');
-        }
-        if (!$isAdmin && strcasecmp((string)$row['author_name'], $userName) !== 0) {
-            $pdo->rollBack();
-            $fail(403, 'Only the author or an Admin can delete this comment.');
-        }
-
-        $imgPaths = ccrm_extract_task_upload_paths($row['meta_json'] ?? null);
-        $pdo->prepare("UPDATE `task_activities` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$activityId]);
-        $pdo->prepare(
-            "UPDATE `tasks`
-                SET `comment_count` = GREATEST(0, `comment_count` - 1),
-                    `updated_at` = `updated_at`
-              WHERE `id` = ? AND " . ccrm_sql_real_tasks()
-        )->execute([$taskId]);
-
-        $cntStmt = $pdo->prepare("SELECT `comment_count` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
-        $cntStmt->execute([$taskId]);
-        $commentCount = (int)$cntStmt->fetchColumn();
-        $pdo->commit();
-    } catch (\Throwable $e) {
-        if ($pdo->inTransaction()) $pdo->rollBack();
-        ccrm_log_exception($e);
-        $fail(500, 'Failed to delete comment.');
+    // The delete itself is shared with the MCP tool delete_task_comment (record_delete_tasks_lib.php).
+    $r = ccrm_delete_task_comment_for_user($pdo, $user, $taskId, $activityId);
+    if (!$r['ok']) {
+        $fail($r['status'], $r['message']);
     }
-
-    ccrm_unlink_task_activity_files($imgPaths);
 
     echo json_encode([
         'success' => true,
-        'deletedId' => $activityId,
-        'commentCount' => $commentCount,
+        'deletedId' => $r['deletedId'],
+        'commentCount' => $r['commentCount'],
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
