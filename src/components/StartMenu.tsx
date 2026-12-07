@@ -476,6 +476,16 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         defaultSection: "collaboration"
       },
       {
+        // Meeting rooms ("Zasadačky"), not the Meetings module above. Same wording as the module catalog.
+        id: "rooms",
+        label: t("Meeting rooms", "Zasadačky", "Tárgyalók"),
+        description: t("Book meeting rooms, see who has them and when", "Rezervácie zasadačiek a prehľad, kto ich má a kedy", "Tárgyalófoglalás és áttekintés, ki és mikor használja"),
+        icon: Icons.DoorOpen || PencilLine,
+        color: "#d9480f",
+        bgColor: "rgba(217, 72, 15, 0.12)",
+        defaultSection: "collaboration"
+      },
+      {
         id: "files",
         label: getTranslation(systemLanguage, "sidebar.files"),
         description: t("Central cloud document repository & attachments", "Centrálne úložisko dokumentov a príloh", "Központi dokumentumtár és csatolmányok"),
