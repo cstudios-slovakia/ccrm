@@ -1,1 +1,0 @@
-- **Notifications never say "CRM"** (`src/utils/notifications.ts`): a notification from a module without its own label shows the product name instead (docs/BRANDING.md).

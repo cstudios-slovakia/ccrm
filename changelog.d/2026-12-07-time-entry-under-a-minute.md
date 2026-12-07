@@ -1,1 +1,0 @@
-- **A time entry shorter than a minute no longer turns into 24 hours when saved again** (`src/components/timeTracking/EntryDrawer.tsx`, `spanFromClockFields` in `src/utils/timeTracking.ts`): the entry form shows whole minutes, so 10:00:12–10:00:45 read 10:00–10:00 and saving it was taken as "past midnight". A start or end left unchanged now keeps its seconds.

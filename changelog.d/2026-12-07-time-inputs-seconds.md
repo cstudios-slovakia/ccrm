@@ -1,1 +1,0 @@
-- **Time entry times are edited to the second**: the entry drawer's Start, End and Duration, the running timer's start-time popover and the timer bar's manual Start → End now show and save seconds (`step={1}`; `clockTimeSec` in `src/utils/timeTracking.ts`, `localInstantMs`/`startChanged` in `src/utils/runningStart.ts`). An untouched field still keeps its exact instant.
