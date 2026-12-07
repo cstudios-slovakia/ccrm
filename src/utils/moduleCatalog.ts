@@ -13,6 +13,7 @@ import {
   Brain,
   Package,
   PencilLine,
+  DoorOpen,
   ShoppingCart,
   Sliders,
   Sparkles,
@@ -459,6 +460,20 @@ export function buildModuleCatalog(
       icon: PencilLine,
       color: "#4f46e5",
       bgColor: "rgba(79, 70, 229, 0.12)",
+    },
+    {
+      id: "rooms",
+      category: "collaboration",
+      title: t("Meeting rooms", "Zasadačky", "Tárgyalók"),
+      description: t("Book meeting rooms, see who has them and when", "Rezervácie zasadačiek a prehľad, kto ich má a kedy", "Tárgyalófoglalás és áttekintés, ki és mikor használja"),
+      longDescription: t(
+        "Book a meeting room in a few clicks from the header or the schedule. The day grid shows every room side by side, conflicts are refused by the server, and recurring bookings, attendees and a link to the meeting record are one click away. Rooms, their longest booking and the bookable hours are set in Settings.",
+        "Rezervujte zasadačku na pár kliknutí z hlavičky alebo z rozvrhu. Denný rozvrh ukáže všetky miestnosti vedľa seba, kolízie server odmietne a opakované rezervácie, účastníci aj prepojenie so stretnutím sú na jedno kliknutie. Miestnosti, ich najdlhší čas a čas rezervácií nastavíte v Nastaveniach.",
+        "Foglaljon tárgyalót néhány kattintással a fejlécből vagy a beosztásból. A napi nézet egymás mellett mutatja a helyiségeket, az ütközéseket a szerver elutasítja, az ismétlődő foglalás, a résztvevők és a megbeszélés-kapcsolat egy kattintásra vannak. A helyiségeket, a leghosszabb foglalást és a foglalható időt a Beállításokban adhatja meg."
+      ),
+      icon: DoorOpen,
+      color: "#d9480f",
+      bgColor: "rgba(217, 72, 15, 0.12)",
     },
     {
       id: "files",

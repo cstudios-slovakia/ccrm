@@ -423,7 +423,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             'view' => $view,
             'book' => $book,
             'manageOthers' => $book && ccrm_can($scope, 'rooms.others'),
-            'manageRooms' => ccrm_can($scope, 'rooms.manage') || ccrm_can_edit($scope, 'general_config'),
+            'manageRooms' => ccrm_can($scope, 'rooms.manage'),
             'seeMeetings' => ccrm_can($scope, 'meetings'),
         ];
     }
@@ -803,7 +803,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
 
     // -------------------------------------------------------------------------------- rooms
 
-    /** Create or update a room. Needs rooms.manage (or general_config edit). */
+    /** Create or update a room. Needs rooms.manage. */
     function ccrm_rooms_save_room(PDO $pdo, array $scope, array $user, array $input): array {
         $caps = ccrm_rooms_caps($scope);
         if (!$caps['manageRooms']) return ccrm_rooms_result(false, 403, 'forbidden');

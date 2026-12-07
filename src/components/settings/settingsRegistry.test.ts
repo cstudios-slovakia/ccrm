@@ -94,12 +94,12 @@ test("section ids are unique inside a category and refs are unique overall", () 
   assert.equal(new Set(ALL_SECTION_REFS).size, ALL_SECTION_REFS.length);
 });
 
-test("14 categories in three groups, in the approved order", () => {
+test("15 categories in three groups, in the approved order", () => {
   assert.deepEqual(
     SETTINGS_CATEGORIES.map((c) => c.id),
-    ["company", "access", "modules", "leads", "projects", "offers", "orders", "finance", "tickets", "newsletter", "agency", "email", "integrations", "system"],
+    ["company", "access", "modules", "leads", "projects", "offers", "orders", "finance", "tickets", "newsletter", "rooms", "agency", "email", "integrations", "system"],
   );
-  assert.deepEqual(visibleGroups(everything()).map((g) => [g.id, g.categories.length]), [["organization", 3], ["work", 8], ["connections", 3]]);
+  assert.deepEqual(visibleGroups(everything()).map((g) => [g.id, g.categories.length]), [["organization", 3], ["work", 9], ["connections", 3]]);
 });
 
 test("related links point at sections that exist", () => {

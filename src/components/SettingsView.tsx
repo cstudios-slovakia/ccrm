@@ -116,6 +116,7 @@ import { AiUsagePanel } from "./settings/AiUsagePanel";
 import { WaaiIntegrationSettings } from "./settings/WaaiIntegrationSettings";
 import { AiIntegrationSettings } from "./settings/AiIntegrationSettings";
 import { AgencySettingsSection } from "./agency/AgencySettingsSection";
+import { RoomsSettingsSection } from "./rooms/RoomsSettingsSection";
 import { listLlmSourceConnectors, type LlmSourceConnector } from "../utils/companyMailboxes";
 
 /** The billing fields the company forms own. Saving writes only these, so a payment or shipping edit made elsewhere is never overwritten. */
@@ -7041,6 +7042,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onConnectionChange={onClickUpConnectionChange}
           />
         );
+      case "rooms/rooms":
+        return <RoomsSettingsSection lang={userLanguage} canEdit={getPermission("rooms.manage") === "edit"} />;
       case "agency/workflow":
         return (
           <AgencySettingsSection

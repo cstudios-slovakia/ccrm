@@ -30,6 +30,7 @@ export type SectionVisualId =
   | "overview"
   | "tasks"
   | "meetings"
+  | "rooms"
   | "time-tracking"
   | "clients"
   | "leads"
@@ -72,6 +73,7 @@ export const SECTION_PALETTE: Record<SectionVisualId, SectionPaletteEntry> = {
 
   tasks: entry("tasks", "work", "ListTodo", "#c2410c"),
   meetings: entry("meetings", "work", "PencilLine", "#ea580c"),
+  rooms: entry("rooms", "work", "DoorOpen", "#d9480f"),
   "time-tracking": entry("time-tracking", "work", "Timer", "#9a3412"),
 
   clients: entry("clients", "people", "Users", "#115e59"),

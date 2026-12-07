@@ -5,7 +5,7 @@ import {
   Webhook, CircleDot, Sparkles, ListChecks, ListTodo, Percent, BadgePercent, CreditCard,
   LayoutTemplate, BadgeCheck, PackageCheck, Truck, BookOpen, FolderTree, Inbox, Send,
   MailCheck, Key, Bot, Megaphone, Share2, KeyRound, Database, Bug, TriangleAlert, FileText, Timer, MessageCircle, UserCheck, GitBranch,
-  SlidersHorizontal,
+  SlidersHorizontal, DoorOpen, CalendarClock,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -189,6 +189,11 @@ export const SETTINGS_CATEGORIES: SettingsCategoryDef[] = [
       S("sending", Send, "newsletter_settings"),
     ],
     related: [rel("email/outgoing", "outgoing_server")],
+  },
+  {
+    id: "rooms", group: "work", icon: DoorOpen, tint: "orange",
+    sections: [S("rooms", CalendarClock, "rooms.manage")],
+    related: [rel("access/roles", "who_uses_modules"), rel("modules/visible", "what_people_see")],
   },
   {
     id: "agency", group: "work", icon: UserCheck, tint: "teal",
