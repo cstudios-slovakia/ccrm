@@ -105,6 +105,12 @@ const withTasksSection = (layout: string[]): string[] => {
     const at = next.indexOf("employees");
     next.splice(at === -1 ? next.length : at + 1, 0, "agency");
   }
+  // Meeting rooms ("Zasadačky") arrived after the layouts were saved: behind Meetings.
+  if (!next.includes("rooms")) {
+    next = [...next];
+    const at = next.indexOf("meetings");
+    next.splice(at === -1 ? next.length : at + 1, 0, "rooms");
+  }
   return next;
 };
 
@@ -462,6 +468,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       "employees",
       "agency",
       "meetings",
+      "rooms",
       ...dynamicUeItems.map((item) => item.id),
       ...dynamicDashItems.map((item) => item.id),
       "files",
@@ -517,6 +524,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: "employees", label: getTranslation(systemLanguage, "sidebar.employees"), icon: EmployeeTieIcon, color: "#c29b62" },
       { id: "agency", label: systemLanguage === "sk" ? "Personálna agentúra" : systemLanguage === "hu" ? "Munkaerő-közvetítés" : "Agency", icon: Icons.UserCheck || Users, color: "#5c6f28" },
       { id: "meetings", label: getTranslation(systemLanguage, "sidebar.meetings"), icon: PencilLine, color: "var(--color-indigo-600)" },
+      { id: "rooms", label: systemLanguage === "sk" ? "Zasadačky" : systemLanguage === "hu" ? "Tárgyalók" : "Meeting rooms", icon: Icons.DoorOpen || PencilLine, color: "#d9480f" },
       ...dynamicUeItems,
       ...dynamicDashItems,
       { id: "files", label: getTranslation(systemLanguage, "sidebar.files"), icon: FolderOpen, color: "var(--color-amber-700)" },
