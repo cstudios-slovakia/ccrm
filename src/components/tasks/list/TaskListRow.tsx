@@ -303,7 +303,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
                                 e.stopPropagation();
                                 handleTagClick(tag);
                             }}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-micro font-bold bg-[#ff5d00]/10 text-[#ff5d00] border border-[#ff5d00]/25 hover:bg-[#ff5d00]/20 transition-all cursor-pointer"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-micro font-bold bg-entity-subtle text-entity-text border border-entity-border hover:opacity-80 transition-all cursor-pointer"
                         >
                             <Hash className="w-2.5 h-2.5" />
                             <span>{tag}</span>
@@ -322,7 +322,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
             )}
 
             {/* Hover and focus reveal the actions on a wide workspace; a narrow one (touch) always shows them. */}
-            <div className="ml-auto flex shrink-0 items-center gap-0.5 transition-opacity ws-sm:ml-0 ws-sm:opacity-0 ws-sm:group-focus-within:opacity-100 ws-sm:group-hover:opacity-100">
+            <div className="ml-auto flex shrink-0 items-center gap-0.5 transition-opacity ws-sm:ml-0 ws-sm:[@media(hover:hover)]:opacity-0 ws-sm:[@media(hover:hover)]:group-focus-within:opacity-100 ws-sm:[@media(hover:hover)]:group-hover:opacity-100">
                 <button
                     type="button"
                     onClick={(e) => {

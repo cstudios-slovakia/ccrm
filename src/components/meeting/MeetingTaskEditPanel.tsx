@@ -7,6 +7,7 @@ import { TaskAssigneeField } from "../tasks/controls/TaskAssigneeField";
 import { TaskPrioritySegment } from "../tasks/controls/TaskPrioritySegment";
 import { TaskStatusSelect } from "../tasks/controls/TaskStatusSelect";
 import { TaskDeadlineField } from "../tasks/detail/TaskDeadlineField";
+import { Cell, PANEL_CELL_WIDTH, PANEL_PRIORITY_CELL_WIDTH, PANEL_STRIP_CLASS } from "../tasks/detail/TaskPropertiesStrip";
 import { TaskPanelFooter } from "../tasks/panel/TaskPanelFooter";
 import { TaskPanelHeader } from "../tasks/panel/TaskPanelHeader";
 import { TaskSidePanel } from "../tasks/panel/TaskSidePanel";
@@ -24,15 +25,6 @@ const DEFAULT_STATE_COLORS: Record<string, string> = { New: "#3b82f6", "In progr
 
 const SECTION = "flex flex-col gap-3 border-t border-gray-200 px-5 py-4";
 const FIELD_LABEL = "type-label text-gray-600";
-
-const Cell: React.FC<{ label: React.ReactNode; className?: string; children: React.ReactNode }> = ({ label, className = "", children }) => (
-  <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-    <div className="flex min-h-4.5 items-center">
-      <span className="type-overline text-gray-500">{label}</span>
-    </div>
-    {children}
-  </div>
-);
 
 /**
  * The edit panel of one task suggestion of a meeting (artboard `Meeting` of docs/TASK-VIEWS-REDESIGN.md):
@@ -99,8 +91,8 @@ export const MeetingTaskEditPanel: React.FC<{
       }
       main={
         <>
-          <section aria-label={t("Main task properties", "Hlavné vlastnosti úlohy", "A feladat fő tulajdonságai")} className="flex flex-wrap gap-x-3 gap-y-3.5 border-t border-gray-200 px-5 py-4">
-            <Cell label={t("Status", "Stav", "Állapot")} className="grow basis-47">
+          <section aria-label={t("Main task properties", "Hlavné vlastnosti úlohy", "A feladat fő tulajdonságai")} className={PANEL_STRIP_CLASS}>
+            <Cell label={t("Status", "Stav", "Állapot")} className={PANEL_CELL_WIDTH}>
               <TaskStatusSelect
                 value={status}
                 taskStates={offeredStates}
@@ -109,10 +101,10 @@ export const MeetingTaskEditPanel: React.FC<{
                 onChange={(next) => update({ status: taskStateToMeetingStatus(next, taskStates) })}
               />
             </Cell>
-            <Cell label={t("Priority", "Priorita", "Prioritás")} className="grow-[1.3] basis-62">
+            <Cell label={t("Priority", "Priorita", "Prioritás")} className={PANEL_PRIORITY_CELL_WIDTH}>
               <TaskPrioritySegment value={draft.priority} t={t} testIdPrefix="meeting-task-priority" onChange={(priority) => update({ priority })} />
             </Cell>
-            <Cell label={t("Assignee", "Riešiteľ", "Felelős")} className="grow basis-47">
+            <Cell label={t("Assignee", "Riešiteľ", "Felelős")} className={PANEL_CELL_WIDTH}>
               <TaskAssigneeField value={draft.assignedUser} users={users} t={t} allowEmpty onChange={(assignedUser) => update({ assignedUser })} />
             </Cell>
             <TaskDeadlineField
@@ -126,7 +118,7 @@ export const MeetingTaskEditPanel: React.FC<{
               t={t}
               dateOnly
               overdueHint={false}
-              className="grow basis-47"
+              className={PANEL_CELL_WIDTH}
               onChange={(patch) => {
                 if (patch.deadline !== undefined) update({ dueDate: patch.deadline });
               }}

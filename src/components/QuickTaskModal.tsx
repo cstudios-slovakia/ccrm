@@ -572,6 +572,7 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
                     isRecording={isRecording}
                     isProcessing={isProcessing}
                     seconds={dictation.seconds}
+                    dictatedFilled={dictated.size > 0}
                     onToggleDictation={() => (isRecording ? void dictation.stop() : void dictation.start())}
                     onClose={() => requestClose()}
                 />

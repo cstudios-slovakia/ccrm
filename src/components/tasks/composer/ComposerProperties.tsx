@@ -6,6 +6,7 @@ import { QuickDeadlineChips } from "../../TaskDeadlineExtras";
 import { TaskAssigneeField } from "../controls/TaskAssigneeField";
 import { TaskPrioritySegment } from "../controls/TaskPrioritySegment";
 import { TaskDeadlineField } from "../detail/TaskDeadlineField";
+import { Cell, PANEL_CELL_WIDTH, PANEL_PRIORITY_CELL_WIDTH, STRIP_GRID_CLASS } from "../detail/TaskPropertiesStrip";
 import { DICTATED_RING, DictatedBadge } from "./ComposerBits";
 import type { Priority, Translate } from "./composerModel";
 
@@ -13,15 +14,6 @@ import type { Priority, Translate } from "./composerModel";
 const NEW_TASK = { deadlineMoves: 0 } as Task;
 
 const QUICK_PICKS = ["today", "tomorrow", "friday", "plusWeek"] as const;
-
-const Cell: React.FC<{ label: React.ReactNode; className?: string; children: React.ReactNode }> = ({ label, className = "", children }) => (
-  <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
-    <div className="flex min-h-4.5 items-center">
-      <span className="type-overline flex items-center gap-1.5 text-gray-500">{label}</span>
-    </div>
-    {children}
-  </div>
-);
 
 /**
  * "Hlavné vlastnosti úlohy" of the new task window: priority, assignee and deadline in the strip
@@ -73,13 +65,13 @@ export function ComposerProperties({
       data-testid="task-composer-properties"
       className={`flex flex-col gap-2.5 border-t border-gray-200 ${compact ? "px-4 py-3" : "px-5 py-4"}`}
     >
-      <div className="flex flex-wrap gap-x-3 gap-y-3.5">
-        <Cell label={<>{t("Priority", "Priorita", "Prioritás")}{dictated.priority && <DictatedBadge label={mark} />}</>} className="grow-[1.3] basis-62">
+      <div className={STRIP_GRID_CLASS}>
+        <Cell label={<>{t("Priority", "Priorita", "Prioritás")}{dictated.priority && <DictatedBadge label={mark} />}</>} className={PANEL_PRIORITY_CELL_WIDTH}>
           <div className={dictated.priority ? DICTATED_RING : ""}>
             <TaskPrioritySegment value={priority} t={t} testIdPrefix="task-composer-priority" onChange={onPriority} />
           </div>
         </Cell>
-        <Cell label={<>{t("Assignee", "Riešiteľ", "Felelős")}{dictated.assignee && <DictatedBadge label={mark} />}</>} className="grow basis-47">
+        <Cell label={<>{t("Assignee", "Riešiteľ", "Felelős")}{dictated.assignee && <DictatedBadge label={mark} />}</>} className={PANEL_CELL_WIDTH}>
           <div className={dictated.assignee ? DICTATED_RING : ""}>
             <TaskAssigneeField value={assignee} users={users} t={t} allowEmpty onChange={onAssignee} />
           </div>
@@ -97,7 +89,7 @@ export function ComposerProperties({
           timeOnly={repeat}
           overdueHint={false}
           labelAdornment={dictated.deadline ? <DictatedBadge label={mark} /> : undefined}
-          className={`grow basis-47 ${dictated.deadline ? "[&>button]:ring-2 [&>button]:ring-blue-200" : ""}`}
+          className={`${PANEL_CELL_WIDTH} ${dictated.deadline ? "[&>button]:ring-2 [&>button]:ring-blue-200" : ""}`}
           onChange={(patch) => {
             if (patch.deadline !== undefined) onDeadline(patch.deadline);
             if (patch.deadlineTime !== undefined) onDeadlineTime(patch.deadlineTime);

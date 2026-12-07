@@ -43,7 +43,9 @@ const byTitle = (map: Map<string, Record<string, unknown>>, title: string) => [.
 async function openComposer(page: Page) {
   await gotoView(page, '#tasks');
   await page.getByRole('button', { name: NEW_TASK_BUTTON }).first().click();
-  const popup = page.getByRole('dialog');
+  // On the Tasks page the window opens in place of the closed bar (QuickTaskModal `inline`): a labelled
+  // section, not a floating role="dialog"; the form is its stable handle.
+  const popup = page.locator('[data-quick-task-form]');
   await expect(popup).toBeVisible();
   return popup;
 }

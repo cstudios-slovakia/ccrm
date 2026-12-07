@@ -19,6 +19,7 @@ export function ComposerHeader({
   isRecording,
   isProcessing,
   seconds,
+  dictatedFilled,
   onToggleDictation,
   onClose,
 }: {
@@ -28,10 +29,18 @@ export function ComposerHeader({
   isRecording: boolean;
   isProcessing: boolean;
   seconds: number;
+  /** A dictation filled at least one field that is still unedited. */
+  dictatedFilled: boolean;
   onToggleDictation: () => void;
   onClose: () => void;
 }) {
   const busy = isRecording || isProcessing;
+  // The live strip below carries the transcript while processing; the header says what to do.
+  const subtitle = isRecording
+    ? t("Listening… say what, when and for whom", "Počúvam… povedzte čo, kedy a pre koho", "Figyelek… mondja el, mit, mikor és kinek")
+    : !isProcessing && dictatedFilled
+      ? t("Check the fields filled from dictation", "Skontrolujte polia vyplnené z diktátu", "Ellenőrizze a diktálásból kitöltött mezőket")
+      : "";
   return (
     <header className={`flex shrink-0 items-start gap-2 ${compact ? "px-4 pb-2.5 pt-3" : "px-5 pb-3.5 pt-4"}`}>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
@@ -42,6 +51,11 @@ export function ComposerHeader({
         <h2 id="nt-title" className="m-0 text-title font-bold leading-[1.3] tracking-tight text-gray-900">
           {manyTasks ? t("New tasks", "Nové úlohy", "Új feladatok") : t("New task", "Nová úloha", "Új feladat")}
         </h2>
+        {subtitle && (
+          <p aria-live="polite" className="m-0 text-caption leading-[1.4] text-gray-500">
+            {subtitle}
+          </p>
+        )}
       </div>
       <button
         type="button"

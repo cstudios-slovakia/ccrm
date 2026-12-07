@@ -109,7 +109,7 @@ export const TaskBulkBar: React.FC<TaskBulkBarProps> = ({
             ref={bulkToolbarRef}
             role="toolbar"
             aria-label={t("Bulk actions", "Hromadné akcie", "Tömeges műveletek")}
-            className="fixed bottom-20 ws-lg:bottom-6 left-1/2 z-[100000] flex w-[calc(100vw-1.5rem)] max-w-[95vw] -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg bg-gray-900 py-1.5 pl-3.5 pr-2 text-gray-50 shadow-lg animate-in fade-in slide-in-from-bottom-5 duration-200 ws-sm:w-auto sm:max-w-3xl lg:max-w-4xl"
+            className="fixed bottom-20 lg:bottom-6 left-1/2 z-[100000] flex w-[calc(100vw-1.5rem)] max-w-[95vw] -translate-x-1/2 flex-wrap items-center gap-1 rounded-lg bg-gray-900 py-1.5 pl-3.5 pr-2 text-gray-50 shadow-lg animate-in fade-in slide-in-from-bottom-5 duration-200 sm:w-max"
         >
             <span className="font-bold tabular-nums whitespace-nowrap text-ui">{selectedCountLabel(selectedCount, systemLanguage)}</span>
             <button

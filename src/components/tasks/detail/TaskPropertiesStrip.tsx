@@ -20,14 +20,22 @@ export type TaskPropertyField = "status" | "priority" | "assignee" | "deadline" 
 /** Today's five cells of the detail page. */
 const DEFAULT_FIELDS: ReadonlyArray<TaskPropertyField> = ["status", "priority", "assignee", "deadline", "timer"];
 
-const Cell: React.FC<{ label: React.ReactNode; className?: string; children: React.ReactNode }> = ({ label, className = "", children }) => (
+/** One labelled cell of a properties strip. The composer and the meeting panel build their strips from it too. */
+export const Cell: React.FC<{ label: React.ReactNode; className?: string; children: React.ReactNode }> = ({ label, className = "", children }) => (
   <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
     <div className="flex min-h-4.5 items-center">
-      <span className="type-overline text-gray-500">{label}</span>
+      <span className="type-overline flex items-center gap-1.5 text-gray-500">{label}</span>
     </div>
     {children}
   </div>
 );
+
+/** The cells' wrapping grid, and the borderless band of the panel density (sidebar, composer, meeting panel). */
+export const STRIP_GRID_CLASS = "flex flex-wrap gap-x-3 gap-y-3.5";
+export const PANEL_STRIP_CLASS = `${STRIP_GRID_CLASS} border-t border-gray-200 px-5 py-4`;
+/** Cell sizes of the panel density. */
+export const PANEL_CELL_WIDTH = "grow basis-47";
+export const PANEL_PRIORITY_CELL_WIDTH = "grow-[1.3] basis-62";
 
 /**
  * The properties people change most: status, priority, assignee, deadline, the timer and (read-only)
@@ -85,7 +93,7 @@ export function TaskPropertiesStrip({
   const done = isDoneTaskState(draft.status, taskStates);
   const panel = density === "panel";
   // Page: cells grow by their own proportions; panel: every cell is the same width.
-  const width = (page: string) => (panel ? "grow basis-47" : page);
+  const width = (page: string) => (panel ? PANEL_CELL_WIDTH : page);
 
   const cells: Record<TaskPropertyField, React.ReactNode> = {
     status: (
@@ -163,7 +171,7 @@ export function TaskPropertiesStrip({
       data-testid="task-detail-properties"
       className={
         panel
-          ? "flex flex-wrap gap-x-3 gap-y-3.5 border-t border-gray-200 px-5 py-4"
+          ? PANEL_STRIP_CLASS
           : "flex flex-wrap gap-x-5 gap-y-4 rounded-lg border border-gray-200 bg-white px-5 py-4 shadow-2xs"
       }
     >
