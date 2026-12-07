@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "../utils/brand";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { createPortal } from "react-dom";
 import {
     User,
@@ -10,14 +10,12 @@ import {
     Mic,
     Plus,
     List,
-    CheckSquare,
     Search,
     Mail,
     Database,
     FileText,
     Loader2,
     X,
-    Sparkles,
     Workflow,
     Play,
     Package,
@@ -31,8 +29,10 @@ import * as Icons from "lucide-react";
 import type { UserProfile } from "../types";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
-import { fetchUpdateNotes, type UpdateEntry } from "../utils/updateNotes";
-import { useUserPref } from "../utils/userPrefs";
+import { useReleaseNotifier } from "../hooks/useReleaseNotifier";
+import type { QuickAddEntity } from "../utils/quickAdd";
+import { HeaderQuickAdd, MobileQuickAddGrid } from "./header/HeaderQuickAdd";
+import { headerBadge, headerIconButton, headerMenuItem, headerMenuLabel, headerMenuPanel } from "./header/headerStyles";
 import { useFavorites } from "../utils/favorites";
 import { FavoritesDrawer } from "./FavoritesDrawer";
 import { HeaderTimerPill } from "./timeTracking/HeaderTimerPill";
@@ -42,7 +42,6 @@ import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
 
 interface HeaderProps {
-    activeTab: string;
     systemName: string;
     currentUser?: UserProfile;
     onLogout?: () => void;
@@ -53,7 +52,8 @@ interface HeaderProps {
     onNavigateMeetings?: (action: "list" | "new" | "record") => void;
     /** Gets the click, so the new-task composer can grow out of the button. */
     onAddTask?: (e?: React.MouseEvent<HTMLElement>) => void;
-    onNavigateUpdates?: () => void;
+    /** Entries of the "Add new" menu this user may create (utils/quickAdd.ts allowedQuickAdd). */
+    quickAddItems?: QuickAddEntity[];
     /** Route gate from the permission resolver; search hits and shortcuts into closed modules are dropped. */
     canOpenRoute?: (routeId: string) => boolean;
     /** Quick-create shortcuts appear only when the role may edit the module. */
@@ -69,7 +69,6 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-    activeTab,
     systemName,
     currentUser,
     onLogout,
@@ -79,7 +78,7 @@ export const Header: React.FC<HeaderProps> = ({
     onOpenPersonalSettings,
     onNavigateMeetings,
     onAddTask,
-    onNavigateUpdates,
+    quickAddItems,
     canOpenRoute = () => true,
     canCreateTask = true,
     canCreateMeeting = true,
@@ -176,52 +175,13 @@ export const Header: React.FC<HeaderProps> = ({
             document.removeEventListener("mousedown", handleClickOutside);
     }, [handleCloseMobileSlider]);
 
-    // Update notes states
-    const [updatesList, setUpdatesList] = useState<UpdateEntry[]>([]);
-    const [hasNewUpdate, setHasNewUpdate] = useState(false);
-    // Which release note the user has already opened. A DB-backed preference, so
-    // the "new updates" dot doesn't reappear on every device and every new browser.
-    // Mirrored into a ref because the fetch effect below must not re-run when it
-    // changes — it only needs the value at the moment the list arrives.
-    const [seenUpdateId, setSeenUpdateId] = useUserPref("seenUpdateId");
-    const seenUpdateIdRef = React.useRef(seenUpdateId);
-    seenUpdateIdRef.current = seenUpdateId;
-
-    useEffect(() => {
-        const loadUpdateNotes = async () => {
-            try {
-                const sortedUpdates = await fetchUpdateNotes(systemLanguage);
-                setUpdatesList(sortedUpdates);
-
-                // Check if there is a new unseen update
-                if (sortedUpdates.length > 0) {
-                    const latestId = sortedUpdates[0].id;
-                    if (seenUpdateIdRef.current !== latestId) {
-                        setHasNewUpdate(true);
-                    }
-                }
-            } catch (err) {
-                console.error("Error fetching release notes:", err);
-                setUpdatesList([]);
-                setHasNewUpdate(false);
-            }
-        };
-        loadUpdateNotes();
-    }, [systemLanguage]);
+    // The old Updates button is gone: a release with its Craft note arrives as an in-app notification.
+    useReleaseNotifier(systemLanguage, canOpenRoute("updates"));
+    const quickAdd = quickAddItems ?? (canCreateTask ? (["task"] as QuickAddEntity[]) : []);
 
     // Search hits carry their hash ("#lead-42", "#meetings/7"); the gate wants the route id.
     const canOpenSearchHit = (item: any) =>
         typeof item?.url === "string" && canOpenRoute(item.url.replace(/^#/, ""));
-
-    const handleOpenUpdates = () => {
-        if (onNavigateUpdates) {
-            onNavigateUpdates();
-        }
-        if (updatesList.length > 0) {
-            setSeenUpdateId(updatesList[0].id);
-            setHasNewUpdate(false);
-        }
-    };
 
     const handleRunWorkflow = async (wf: any) => {
         setRunningWfId(wf.id);
@@ -855,30 +815,14 @@ export const Header: React.FC<HeaderProps> = ({
                             ) : (
                                 <ChevronDown className="h-4 w-4" />
                             )}
-                            {hasNewUpdate && !isMobileSliderOpen && (
-                                <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
-                                </span>
-                            )}
                         </button>
 
-                        {/* Desktop Create Task Button */}
-                        {canCreateTask && (
-                        <button
-                            onClick={onAddTask}
-                            className="hidden sm:flex h-10 w-10 rounded-xl border bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50 items-center justify-center transition-colors shadow-sm cursor-pointer shrink-0"
-                            title={
-                                systemLanguage === "sk"
-                                    ? "Vytvoriť novú úlohu"
-                                    : systemLanguage === "hu"
-                                      ? "Új feladat"
-                                      : "Create New Task"
-                            }
-                        >
-                            <CheckSquare className="h-5 w-5 text-[#ff5d00]" />
-                        </button>
-                        )}
+                        {/* Desktop "Add new" menu: the first button, where "New task" used to be */}
+                        <HeaderQuickAdd
+                            allowed={quickAdd}
+                            language={systemLanguage}
+                            onAddTask={() => onAddTask?.()}
+                        />
 
                         {/* Desktop Meetings Button */}
                         {canOpenRoute("meetings") && (
@@ -887,11 +831,7 @@ export const Header: React.FC<HeaderProps> = ({
                                 onClick={() => setIsMeetingsOpen(!isMeetingsOpen)}
                                 aria-expanded={isMeetingsOpen}
                                 aria-haspopup="menu"
-                                className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
-                                    isMeetingsOpen
-                                        ? "bg-[#0b1329] border-[#0b1329] text-white"
-                                        : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
-                                }`}
+                                className={headerIconButton(isMeetingsOpen)}
                                 aria-label={t(
                                     "Meeting Room Menu",
                                     "Menu zasadačky",
@@ -905,13 +845,13 @@ export const Header: React.FC<HeaderProps> = ({
                                           : "Meetings & Notes"
                                 }
                             >
-                                <PencilLine className="h-5 w-5" />
+                                <PencilLine />
                             </button>
 
                             {/* Popover Dropdown Panel */}
                             {isMeetingsOpen && (
-                                <div role="menu" className="absolute right-0 mt-2.5 w-60 bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-2xl rounded-2xl p-2.5 z-50 flex flex-col gap-1 select-none animate-in fade-in slide-in-from-top-2 duration-200">
-                                    <div className="px-3 py-1.5 type-overline text-slate-400 border-b border-slate-100 mb-1">
+                                <div role="menu" className={`${headerMenuPanel} w-60 flex flex-col gap-0.5`}>
+                                    <div className={headerMenuLabel}>
                                         {systemLanguage === "sk"
                                             ? "Rýchle akcie zasadačky"
                                             : systemLanguage === "hu"
@@ -927,9 +867,9 @@ export const Header: React.FC<HeaderProps> = ({
                                                 onNavigateMeetings("record");
                                             }
                                         }}
-                                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-ui font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50/80 transition-all cursor-pointer group"
+                                        className={headerMenuItem}
                                     >
-                                        <Mic className="h-4 w-4 text-rose-500 group-hover:scale-110 transition-transform" />
+                                        <Mic className="h-4 w-4 shrink-0 text-rose-500" />
                                         <div className="flex flex-col">
                                             <span>
                                                 {systemLanguage === "sk"
@@ -938,7 +878,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                       ? "Megbeszélés rögzítése"
                                                       : "Record Meeting"}
                                             </span>
-                                            <span className="text-micro text-rose-400 font-normal">
+                                            <span className="text-micro text-gray-400 font-normal">
                                                 {systemLanguage === "sk"
                                                     ? "Rýchly hlasový záznam"
                                                     : systemLanguage === "hu"
@@ -956,9 +896,9 @@ export const Header: React.FC<HeaderProps> = ({
                                                 onNavigateMeetings("new");
                                             }
                                         }}
-                                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-ui font-semibold text-[#0b1329] hover:bg-slate-100/60 transition-all cursor-pointer group"
+                                        className={headerMenuItem}
                                     >
-                                        <Plus className="h-4 w-4 text-[#0b1329]" />
+                                        <Plus className="h-4 w-4 shrink-0 text-gray-500" />
                                         <span>
                                             {systemLanguage === "sk"
                                                 ? "Nové stretnutie"
@@ -977,9 +917,9 @@ export const Header: React.FC<HeaderProps> = ({
                                                 onNavigateMeetings("list");
                                             }
                                         }}
-                                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-ui font-semibold text-slate-700 hover:text-[#0b1329] hover:bg-slate-100/60 transition-all cursor-pointer group"
+                                        className={headerMenuItem}
                                     >
-                                        <List className="h-4 w-4 text-slate-400 group-hover:text-[#0b1329]" />
+                                        <List className="h-4 w-4 shrink-0 text-gray-500" />
                                         <span>
                                             {systemLanguage === "sk"
                                                 ? "Zobraziť stretnutia"
@@ -1001,23 +941,19 @@ export const Header: React.FC<HeaderProps> = ({
                                 onClick={() => setIsToolboxOpen(!isToolboxOpen)}
                                 aria-expanded={isToolboxOpen}
                                 aria-haspopup="menu"
-                                className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shadow-sm cursor-pointer ${
-                                    isToolboxOpen
-                                        ? "bg-[#0b1329] border-[#0b1329] text-white"
-                                        : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
-                                }`}
+                                className={headerIconButton(isToolboxOpen)}
                                 title={t(
                                     "Automation Toolbox",
                                     "Automatizačný panel",
                                     "Automatizálási eszköztár",
                                 )}
                             >
-                                <Workflow className="h-5 w-5 text-purple-700" />
+                                <Workflow />
                             </button>
 
                             {isToolboxOpen && (
-                                <div role="menu" className="absolute right-0 mt-2.5 w-64 bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-2xl rounded-2xl p-3.5 z-50 flex flex-col gap-2 select-none animate-in fade-in slide-in-from-top-2 duration-200">
-                                    <div className="px-1.5 pb-2 type-overline text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
+                                <div role="menu" className={`${headerMenuPanel} w-64 flex flex-col gap-1.5 p-2`}>
+                                    <div className={`${headerMenuLabel} flex items-center justify-between`}>
                                         <span>
                                             {t(
                                                 "Manual Triggers",
@@ -1025,11 +961,11 @@ export const Header: React.FC<HeaderProps> = ({
                                                 "Kézi indítók",
                                             )}
                                         </span>
-                                        <Workflow className="h-3 w-3 text-purple-400" />
+                                        <Workflow className="h-3 w-3 text-gray-400" />
                                     </div>
 
                                     {manualWorkflows.length === 0 ? (
-                                        <div className="py-6 text-center text-ui text-slate-400 font-medium">
+                                        <div className="py-6 text-center text-ui text-gray-400 font-medium">
                                             {t(
                                                 "No active manual workflows.",
                                                 "Žiadne aktívne manuálne spúšťače.",
@@ -1104,35 +1040,6 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         )}
 
-                        {/* Desktop Product Release Notes Updates Button */}
-                        {canOpenRoute("updates") && updatesList.length > 0 && (
-                            <div className="relative hidden sm:block">
-                                <button
-                                    onClick={handleOpenUpdates}
-                                    className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
-                                        activeTab === "updates"
-                                            ? "bg-[#0b1329] border-[#0b1329] text-white"
-                                            : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
-                                    }`}
-                                    title={
-                                        systemLanguage === "sk"
-                                            ? "Aktualizácie a novinky"
-                                            : systemLanguage === "hu"
-                                              ? "Frissítések és hírek"
-                                              : "Updates & News"
-                                    }
-                                >
-                                    <Sparkles className="h-5 w-5 text-amber-500" />
-                                    {hasNewUpdate && (
-                                        <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
-                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
-                                        </span>
-                                    )}
-                                </button>
-                            </div>
-                        )}
-
                         {/* Desktop Notifications Sidebar Toggle Button */}
                         {onToggleNotificationSidebar && (
                             <div className="relative hidden sm:block">
@@ -1142,18 +1049,14 @@ export const Header: React.FC<HeaderProps> = ({
                                     aria-expanded={isNotificationSidebarOpen}
                                     aria-label={t("Notifications", "Upozornenia", "Értesítések")}
                                     data-testid="notification-sidebar-toggle"
-                                    className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shadow-sm cursor-pointer relative ${
-                                        isNotificationSidebarOpen
-                                            ? "bg-[#0b1329] border-[#0b1329] text-white"
-                                            : "bg-white/80 border-slate-200 text-[#0b1329] hover:border-slate-300 hover:bg-slate-50"
-                                    }`}
+                                    className={headerIconButton(isNotificationSidebarOpen)}
                                     title={t("Notifications", "Upozornenia", "Értesítések")}
                                 >
-                                    <Bell className="h-5 w-5" />
+                                    <Bell />
                                     {unreadNotifications > 0 && (
                                         <span
                                             data-testid="notification-bell-badge"
-                                            className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 px-1 items-center justify-center rounded-full bg-rose-500 text-micro font-bold text-white shadow-xs tabular-nums"
+                                            className={headerBadge}
                                         >
                                             {unreadNotifications > 99 ? "99+" : unreadNotifications}
                                         </span>
@@ -1166,14 +1069,14 @@ export const Header: React.FC<HeaderProps> = ({
                         <div className="hidden sm:block">
                             <button
                                 onClick={() => setIsProfileOpen(true)}
-                                className="h-10 w-10 rounded-xl bg-white/80 border border-slate-200 flex items-center justify-center hover:border-slate-300 text-slate-700 transition-colors shadow-sm cursor-pointer"
+                                className={headerIconButton(isProfileOpen)}
                                 aria-label={t(
                                     "User Profile Menu",
                                     "Menu používateľského profilu",
                                     "Felhasználói profil menü",
                                 )}
                             >
-                                <User className="h-5 w-5 text-indigo-600" />
+                                <User />
                             </button>
                         </div>
                     </div>
@@ -1203,46 +1106,23 @@ export const Header: React.FC<HeaderProps> = ({
                                     : "animate-slide-in-top"
                             }`}
                         >
+                            {/* "Add new": the same entries as the desktop menu */}
+                            <MobileQuickAddGrid
+                                allowed={quickAdd}
+                                language={systemLanguage}
+                                onAddTask={() => onAddTask?.()}
+                                onDone={handleCloseMobileSlider}
+                            />
+
                             {/* Top Quick Action Buttons Row */}
                             <div className="flex items-center gap-2 w-full">
-                                {canCreateTask && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            handleCloseMobileSlider();
-                                            onAddTask?.();
-                                        }}
-                                        className="flex-1 flex items-center justify-center gap-2 py-3 px-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white text-ui font-bold shadow-md shadow-orange-500/20 active:scale-98 transition-all cursor-pointer"
-                                    >
-                                        <CheckSquare className="h-4 w-4" />
-                                        <span>{t("New Task", "Nová úloha", "Új feladat")}</span>
-                                    </button>
-                                )}
-
-                                {canOpenRoute("updates") && updatesList.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            handleCloseMobileSlider();
-                                            handleOpenUpdates();
-                                        }}
-                                        className="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-ui font-bold active:scale-98 transition-all cursor-pointer relative shrink-0"
-                                    >
-                                        <Sparkles className="h-4 w-4 text-amber-500" />
-                                        <span>{t("Updates", "Novinky", "Újdonságok")}</span>
-                                        {hasNewUpdate && (
-                                            <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
-                                        )}
-                                    </button>
-                                )}
-
                                 <button
                                     type="button"
                                     onClick={() => {
                                         handleCloseMobileSlider();
                                         setIsFavoritesOpen(true);
                                     }}
-                                    className="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-ui font-bold active:scale-98 transition-all cursor-pointer relative shrink-0"
+                                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-md bg-white border border-gray-300 text-gray-800 text-ui font-semibold shadow-2xs active:bg-gray-50 transition-colors cursor-pointer relative"
                                 >
                                     <Heart className={`h-4 w-4 ${favoritesCount > 0 ? "fill-rose-500 text-rose-500" : "text-rose-500"}`} />
                                     <span>{t("Favorites", "Obľúbené", "Kedvencek")}</span>
@@ -1259,7 +1139,7 @@ export const Header: React.FC<HeaderProps> = ({
                                         handleCloseMobileSlider();
                                         setIsProfileOpen(true);
                                     }}
-                                    className="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-ui font-bold active:scale-98 transition-all cursor-pointer shrink-0"
+                                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-md bg-white border border-gray-300 text-gray-800 text-ui font-semibold shadow-2xs active:bg-gray-50 transition-colors cursor-pointer min-w-0"
                                 >
                                     <User className="h-4 w-4 text-indigo-600" />
                                     <span>{currentUser?.name?.split(" ")[0] || t("Profile", "Profil", "Profil")}</span>

@@ -37,6 +37,7 @@ import { useListFilter } from "../hooks/useListFilter";
 import { PRODUCT_NAME } from "../utils/brand";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { useQuickAddRequest } from "../utils/quickAdd";
 interface QueuedFile {
   id: string;
   file: File;
@@ -128,6 +129,8 @@ export const FilesView: React.FC<FilesViewProps> = ({
   const [selectedClientFilter, setSelectedClientFilter] = useListFilter("files.client", "all");
 
   const [isUploadDrawerOpen, setIsUploadDrawerOpen] = useState(false);
+  // Header "Add new" → Document.
+  useQuickAddRequest(["document"], () => { if (canEdit) setIsUploadDrawerOpen(true); });
   const [isClosingUpload, setIsClosingUpload] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<QueuedFile[]>([]);
   const [isUploading, setIsUploading] = useState(false);

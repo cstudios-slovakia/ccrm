@@ -122,6 +122,7 @@ import { createEntry, deleteEntry, listProjectUsage, updateEntry, type UsageEntr
 import { PRODUCT_NAME } from "../utils/brand";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
+import { useQuickAddRequest } from "../utils/quickAdd";
 
 /** Single time input in H:MM format (e.g. 1:30 for 90 minutes) with a permanent preset ":" */
 const ColonTimeInput: React.FC<{
@@ -481,6 +482,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [newReporterName, setNewReporterName] = useState("");
   const [newReporterEmail, setNewReporterEmail] = useState("");
   const [newAssignee, setNewAssignee] = useState<string>(currentUser?.name || "");
+  // Header "Add new" → Support ticket.
+  useQuickAddRequest(["ticket"], () => { if (canEdit) setShowCreateModal(true); });
 
   // Support Contracts Modal state
   const [showContractsModal, setShowContractsModal] = useState(false);

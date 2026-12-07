@@ -86,6 +86,7 @@ import { QuickAddClientProvider } from "./components/ui/QuickAddClient";
 import FilePreviewPane from "./components/FilePreviewPane";
 import { FloatingCopilotOrb, type CopilotCorner } from "./components/executive/FloatingCopilotOrb";
 import { CopilotSidebar } from "./components/executive/CopilotSidebar";
+import { allowedQuickAdd } from "./utils/quickAdd";
 import { NotificationSidebar, useNotifications } from "./components/notifications/NotificationSidebar";
 import { AuroraBackground } from "./components/ui/AuroraBackground";
 import { EntityScope } from "./components/tremor/EntityScope";
@@ -4996,7 +4997,6 @@ ${log.payload || ''}
         {/* Workspace Area - Add pb-20 on mobile viewports so that the bottom navigation bar never overlaps content */}
         <EntityScope color={activeEntityHex} className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
           <Header
-            activeTab={activeTab}
             systemName={systemName}
             currentUser={displayUser}
             onLogout={() => {
@@ -5025,10 +5025,7 @@ ${log.payload || ''}
               window.location.hash = targetHash;
             }}
             onAddTask={(e) => openQuickTask(e)}
-            onNavigateUpdates={() => {
-              setActiveTab("updates");
-              window.location.hash = "updates";
-            }}
+            quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
             canOpenRoute={access.canOpenRoute}
             canCreateTask={access.canEdit("tasks")}
             canCreateMeeting={access.canEdit("meetings")}

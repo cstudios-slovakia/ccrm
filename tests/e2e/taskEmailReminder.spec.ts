@@ -147,14 +147,15 @@ test.describe('Task e-mail reminder', () => {
     await expect.poll(() => pushedByTitle(pushed, NEW_TASK)?.emailReminders).toEqual({ Erik: '1d' });
   });
 
-  // The header's quick-create button is a popup over whatever page is open: it
+  // The header's "Add new" → Task is a popup over whatever page is open: it
   // must not navigate to the Tasks board.
   test('the header button opens the popup without leaving the page', async ({ page }) => {
     await startSession(page);
     const pushed = recordSyncedTasks(page);
     await gotoView(page, '#dashboard');
 
-    await page.locator('header').getByRole('button', { name: /Create New Task|Vytvoriť novú úlohu|Új feladat/ }).click();
+    await page.locator('header').getByTestId('header-quick-add').click();
+    await page.getByTestId('quick-add-task').click();
     const popup = page.getByRole('dialog');
     await expect(popup).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#dashboard');

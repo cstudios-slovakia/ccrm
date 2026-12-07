@@ -118,6 +118,7 @@ import { detachFromRule, dueChargeMovements, storedChargeKeys } from "../utils/r
 import { useListFilter } from "../hooks/useListFilter";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { useQuickAddRequest } from "../utils/quickAdd";
 // Trend graph forecast horizons. `futureWeeks` is the number of whole weeks the
 // projection runs past the current one — 13 weeks is the usual "3 months".
 // `0` is "off": no future periods at all, only history and the current one.
@@ -3873,6 +3874,9 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
       if (cat && cat.type !== type) setFormCategoryId("");
     }
   };
+
+  // Header "Add new" → Income / Expense (the hook keeps the latest handler in a ref).
+  useQuickAddRequest(["income", "expense"], (entity) => handleOpenCreateModal(entity === "income" ? "income" : "expense"));
 
   // Open Creation Modal with preset type & scope
   const handleOpenCreateModal = (type: FinancialType, defaultScope: "global" | "project" | "client" = "global") => {

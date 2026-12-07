@@ -61,6 +61,7 @@ import {
   type WhatsAppChatSummary,
   type WhatsAppConnectorState,
 } from "../utils/companyMailboxes";
+import { useQuickAddRequest } from "../utils/quickAdd";
 
 interface EmailViewProps {
   currentUser: any;
@@ -1792,6 +1793,9 @@ export const EmailView: React.FC<EmailViewProps> = ({
       setWaSending(false);
     }
   };
+
+  // Header "Add new" → Email (the hook keeps the latest openNewComposer in a ref).
+  useQuickAddRequest(["email"], () => openNewComposer());
 
   // Compose a new email
   const openNewComposer = (defaultTo = "", defaultSubject = "", defaultBody = "") => {

@@ -6,6 +6,7 @@ import type { Language } from "../../utils/translations";
 import { formatDateLocalized } from "../../utils/localTime";
 import { cn } from "../../utils/cn";
 import { entityAccentStyle } from "../../utils/entityAccent";
+import { useQuickAddRequest } from "../../utils/quickAdd";
 
 export interface NewOfferChoice {
   mode: InvoiceOfferMode;
@@ -47,6 +48,8 @@ export const NewOfferMenu: React.FC<NewOfferMenuProps> = ({
 }) => {
   const t = (en: string, sk: string, hu: string) => (lang === "sk" ? sk : lang === "hu" ? hu : en);
   const [open, setOpen] = useState(false);
+  // Header "Add new" → Price offer: opens this menu, since the template is the first choice.
+  useQuickAddRequest(["price_offer"], () => setOpen(true));
   const [aiExpanded, setAiExpanded] = useState(false);
   const [anchor, setAnchor] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
