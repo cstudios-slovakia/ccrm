@@ -211,7 +211,7 @@ describe('convertTaskToRecurring', () => {
   } as unknown as Task;
 
   it('copies the task fields onto the template and links the task to it', () => {
-    const { template, updatedTask } = convertTaskToRecurring(task, recurrence, () => 'tpl_fixed', '2026-12-07');
+    const { template, updatedTask } = convertTaskToRecurring(task, recurrence, () => 'tpl_fixed', '2026-12-07', '2026-12-07T09:30:00.000Z');
     assert.equal(template.id, 'tpl_fixed');
     for (const key of [
       'title', 'description', 'priority', 'deadline', 'startDate', 'deadlineTime', 'owner', 'createdBy',
@@ -221,6 +221,7 @@ describe('convertTaskToRecurring', () => {
       assert.deepEqual(template[key], (task as unknown as Record<string, unknown>)[key], key);
     }
     assert.equal(template.relatedAgencyWorkerId, null);
+    assert.equal(template.createdAt, '2026-12-07T09:30:00.000Z');
     assert.equal(updatedTask.recurringSourceId, 'tpl_fixed');
     assert.equal(updatedTask.recurringOccurrenceDate, '2026-12-10');
     assert.equal(updatedTask.title, task.title);

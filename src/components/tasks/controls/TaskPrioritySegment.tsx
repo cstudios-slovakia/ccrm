@@ -29,7 +29,7 @@ export function TaskPrioritySegment({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={t("Priority", "Priorita", "Prioritás")} className={`flex h-9 gap-0.5 rounded-lg border border-gray-200 bg-gray-100 p-0.5 ${className}`}>
+    <div role="group" aria-label={t("Priority", "Priorita", "Prioritás")} className={`flex h-9 min-w-0 gap-0.5 rounded-lg border border-gray-200 bg-gray-100 p-0.5 ${className}`}>
       {TASK_PRIORITIES.map((prio) => {
         const on = value === prio;
         return (
@@ -40,7 +40,7 @@ export function TaskPrioritySegment({
             disabled={disabled}
             data-testid={`${testIdPrefix}-${prio}`}
             onClick={() => onChange(prio)}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md text-ui font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
+            className={`flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1 text-ui font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
               on ? `bg-white shadow-2xs ring-1 ${PRIORITY_ON[prio]}` : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
             }`}
           >

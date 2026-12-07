@@ -116,7 +116,7 @@ export function TaskPropertiesStrip({
       </Cell>
     ),
     priority: (
-      <Cell key="priority" label={t("Priority", "Priorita", "Prioritás")} className={width("grow-[1.3] basis-62")}>
+      <Cell key="priority" label={t("Priority", "Priorita", "Prioritás")} className={PANEL_PRIORITY_CELL_WIDTH}>
         <TaskPrioritySegment value={draft.priority} disabled={!canEdit} onChange={(priority) => update({ priority })} t={t} />
       </Cell>
     ),

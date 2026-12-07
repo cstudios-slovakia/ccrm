@@ -517,6 +517,7 @@ export const LeadStageGateCard: React.FC<LeadStageGateCardProps> = ({
                     checked={inlineTaskIsLocking}
                     onChange={setInlineTaskIsLocking}
                     icon={<Lock />}
+                    switchPosition="end"
                     title={t("Block moving to another stage", "Zablokovať presun do inej fázy", "Másik szakaszba lépés tiltása")}
                     hint={t("Until this task is done.", "Kým nie je táto úloha dokončená.", "Amíg ez a feladat nincs kész.")}
                     testId="lead-gate-lock-switch"

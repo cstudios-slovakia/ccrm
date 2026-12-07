@@ -589,6 +589,8 @@ export function convertTaskToRecurring(
   recurrence: TaskRecurrence,
   idFactory: () => string = defaultTemplateId,
   today: string = localTodayIso(),
+  /** When the series was made; the sidebar header shows it as "Created ...", as for a template made in the Recurring tab. */
+  createdAt: string = new Date().toISOString(),
 ): { template: RecurringTaskTemplate; updatedTask: Task } {
   const templateId = idFactory();
   const effectiveDeadline = task.deadline || today;
@@ -602,6 +604,7 @@ export function convertTaskToRecurring(
     deadlineTime: task.deadlineTime,
     owner: task.owner,
     createdBy: task.createdBy,
+    createdAt,
     assignedUsers: task.assignedUsers,
     relatedLeadId: task.relatedLeadId,
     relatedProjectId: task.relatedProjectId,

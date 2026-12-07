@@ -17,6 +17,7 @@ export function TaskSwitchRow({
   hint,
   icon,
   density = "card",
+  switchPosition = "start",
   disabled,
   tooltip,
   testId,
@@ -28,6 +29,8 @@ export function TaskSwitchRow({
   hint?: string;
   icon?: ReactNode;
   density?: "card" | "inline";
+  /** `card` only: `end` puts the switch at the right edge of the row (the lead gate card), `start` before the text. */
+  switchPosition?: "start" | "end";
   disabled?: boolean;
   /** Native tooltip of the whole row. */
   tooltip?: string;
@@ -46,12 +49,13 @@ export function TaskSwitchRow({
   }
   return (
     <label title={tooltip} className={`flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3 ${cursor} ${className}`}>
-      <Switch checked={checked} disabled={disabled} testId={testId} onChange={onChange} />
+      {switchPosition === "start" && <Switch checked={checked} disabled={disabled} testId={testId} onChange={onChange} />}
       {icon && <span className="grid shrink-0 place-items-center text-gray-400 [&>svg]:size-4">{icon}</span>}
-      <span className="min-w-0">
+      <span className={`min-w-0 ${switchPosition === "end" ? "flex-1" : ""}`}>
         <span className="block text-ui font-semibold text-gray-800">{title}</span>
         {hint && <span className="block type-meta text-gray-500">{hint}</span>}
       </span>
+      {switchPosition === "end" && <Switch checked={checked} disabled={disabled} testId={testId} onChange={onChange} />}
     </label>
   );
 }
