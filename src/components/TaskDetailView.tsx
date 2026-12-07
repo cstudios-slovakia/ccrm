@@ -58,13 +58,13 @@ import { TaskTagMentionInput } from "./TaskTagMentionInput";
 import { conclusionHint } from "./TaskConclusionToggle";
 import { useTaskConclusionPrompt, type ConclusionTransition } from "./TaskConclusionDialog";
 import { TaskEmailReminderField } from "./TaskEmailReminderField";
-import { taskProjectOptions } from "./TaskEditDrawer";
+import { taskProjectOptions } from "../utils/taskProjectOptions";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
 import { ClickUpTaskBadge } from "./projects/ClickUpTaskBadge";
 import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { CustomSelect, type DropdownOption } from "./ui/CustomSelect";
 import { ClientSelect } from "./ui/ClientSelect";
-import { Switch } from "./ui/Switch";
+import { TaskSwitchRow } from "./tasks/controls/TaskSwitchRow";
 import { TaskTimeCard } from "./tasks/detail/TaskTimeCard";
 import { TaskActivityPanel } from "./tasks/TaskActivityPanel";
 import { TaskDescriptionFullscreenModal } from "./tasks/TaskDescriptionFullscreenModal";
@@ -597,30 +597,23 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             )}
 
             {(offerConclusion || draft.requiresConclusion) && (
-              <label
-                title={conclusionToggleDisabled && task.requiresConclusion ? undefined : conclusionHint(t)}
-                className={`flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3 ${conclusionToggleDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
-              >
-                <Switch
-                  checked={Boolean(draft.requiresConclusion)}
-                  disabled={conclusionToggleDisabled}
-                  testId="task-requires-conclusion"
-                  onChange={(next) => {
-                    if (!next && !canUntick && task.requiresConclusion) return;
-                    update({ requiresConclusion: next || undefined });
-                  }}
-                />
-                <span className="min-w-0">
-                  <span className="block text-ui font-semibold text-gray-800">{t("Requires conclusion", "Vyžaduje záver", "Záró összegzés szükséges")}</span>
-                  <span className="block type-meta text-gray-500">
-                    {t(
-                      "Whoever completes the task must write a short conclusion.",
-                      "Pri dokončení musí ten, kto úlohu uzatvára, napísať krátky záver.",
-                      "A feladat lezárójának rövid összegzést kell írnia.",
-                    )}
-                  </span>
-                </span>
-              </label>
+              <TaskSwitchRow
+                density="card"
+                tooltip={conclusionToggleDisabled && task.requiresConclusion ? undefined : conclusionHint(t)}
+                checked={Boolean(draft.requiresConclusion)}
+                disabled={conclusionToggleDisabled}
+                testId="task-requires-conclusion"
+                onChange={(next) => {
+                  if (!next && !canUntick && task.requiresConclusion) return;
+                  update({ requiresConclusion: next || undefined });
+                }}
+                title={t("Requires conclusion", "Vyžaduje záver", "Záró összegzés szükséges")}
+                hint={t(
+                  "Whoever completes the task must write a short conclusion.",
+                  "Pri dokončení musí ten, kto úlohu uzatvára, napísať krátky záver.",
+                  "A feladat lezárójának rövid összegzést kell írnia.",
+                )}
+              />
             )}
 
             {showConclusion && (
@@ -775,18 +768,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               {draft.relatedLeadId && (
                 <div className="grid min-w-0 gap-1.5">
                   <span className={FIELD_LABEL}>{t("Pipeline", "Pipeline", "Folyamat")}</span>
-                  <label className="flex h-9 items-center gap-2.5 rounded-md border border-gray-200 bg-gray-50 px-3 cursor-pointer">
-                    <Lock className="size-4 shrink-0 text-gray-400" />
-                    <span className="min-w-0 flex-1 truncate text-ui font-medium text-gray-800">
-                      {t("Block pipeline stage", "Zablokovať fázu pipeline", "Folyamat szakasz zárolása")}
-                    </span>
-                    <Switch
-                      checked={draft.isLocking || false}
-                      disabled={!canEdit}
-                      testId="task-detail-pipeline-lock"
-                      onChange={(next) => update({ isLocking: next })}
-                    />
-                  </label>
+                  <TaskSwitchRow
+                    density="inline"
+                    icon={<Lock />}
+                    title={t("Block pipeline stage", "Zablokovať fázu pipeline", "Folyamat szakasz zárolása")}
+                    checked={draft.isLocking || false}
+                    disabled={!canEdit}
+                    testId="task-detail-pipeline-lock"
+                    onChange={(next) => update({ isLocking: next })}
+                  />
                 </div>
               )}
             </div>

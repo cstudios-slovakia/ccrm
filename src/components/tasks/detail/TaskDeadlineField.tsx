@@ -25,6 +25,9 @@ export function TaskDeadlineField({
   lang,
   t,
   className = "",
+  quickPicks = false,
+  dateOnly = false,
+  overdueHint = true,
 }: {
   task: Task;
   draft: Pick<Task, "deadline" | "deadlineTime">;
@@ -38,6 +41,12 @@ export function TaskDeadlineField({
   lang: Language;
   t: Translate;
   className?: string;
+  /** Show the quick dates (today, tomorrow, …) as chips under the field, as the new task window does; the pop-over then leaves them out. */
+  quickPicks?: boolean;
+  /** No time of day: meeting suggestions and template mode only have a date. */
+  dateOnly?: boolean;
+  /** Show the "N days overdue" and "Due today" badges above the field. */
+  overdueHint?: boolean;
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -49,12 +58,12 @@ export function TaskDeadlineField({
     <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
       <div className="flex min-h-4.5 items-center justify-between gap-2">
         <span className="type-overline text-gray-500">{t("Deadline", "Termín", "Határidő")}</span>
-        {overdue > 0 && (
+        {overdueHint && overdue > 0 && (
           <span data-testid="task-detail-overdue" className="whitespace-nowrap rounded-full border border-rose-200 bg-rose-50 px-2 text-micro font-semibold text-rose-700">
             {t(`${n} ${n === 1 ? "day" : "days"} overdue`, `${n} ${n === 1 ? "deň" : few ? "dni" : "dní"} po termíne`, `${n} napja lejárt`)}
           </span>
         )}
-        {overdue === 0 && !done && draft.deadline === todayStr() && (
+        {overdueHint && overdue === 0 && !done && draft.deadline === todayStr() && (
           <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 text-micro font-semibold text-amber-700">
             {t("Due today", "Dnes", "Ma esedékes")}
           </span>
@@ -77,7 +86,7 @@ export function TaskDeadlineField({
           {draft.deadline ? (
             <>
               <span className="font-bold tabular-nums text-gray-900">{formatDateLocalized(draft.deadline, lang)}</span>
-              {draft.deadlineTime && <span className="text-gray-500"> · {draft.deadlineTime}</span>}
+              {!dateOnly && draft.deadlineTime && <span className="text-gray-500"> · {draft.deadlineTime}</span>}
             </>
           ) : (
             <span className="text-gray-400">{t("No deadline", "Bez termínu", "Nincs határidő")}</span>
@@ -85,6 +94,11 @@ export function TaskDeadlineField({
         </span>
         <ChevronDown className={`size-3.5 shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
+      {quickPicks && !disabled && (
+        <div className="flex justify-end">
+          <QuickDeadlineChips value={draft.deadline} min={minDeadline} onPick={(date) => onChange({ deadline: date })} t={t} />
+        </div>
+      )}
 
       <AnchoredPopover
         anchorRef={anchorRef}
@@ -107,11 +121,13 @@ export function TaskDeadlineField({
             className="h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui tabular-nums outline-none focus:border-entity-solid"
           />
         </label>
-        <div className="grid gap-1.5">
-          <span className="type-label text-gray-600">{t("Time", "Čas", "Időpont")}</span>
-          <DeadlineTimePicker value={draft.deadlineTime || ""} onChange={(v) => onChange({ deadlineTime: v })} t={t} />
-        </div>
-        <QuickDeadlineChips value={draft.deadline} min={minDeadline} onPick={(date) => onChange({ deadline: date })} t={t} />
+        {!dateOnly && (
+          <div className="grid gap-1.5">
+            <span className="type-label text-gray-600">{t("Time", "Čas", "Időpont")}</span>
+            <DeadlineTimePicker value={draft.deadlineTime || ""} onChange={(v) => onChange({ deadlineTime: v })} t={t} />
+          </div>
+        )}
+        {!quickPicks && <QuickDeadlineChips value={draft.deadline} min={minDeadline} onPick={(date) => onChange({ deadline: date })} t={t} />}
         {(postpones || (task.deadlineMoves ?? 0) > 0) && (
           <div className="flex flex-wrap items-center gap-1.5">
             <DeadlinePostponedBadge task={task} language={lang} t={t} />

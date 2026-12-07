@@ -39,6 +39,7 @@ import { TaskEmailReminderField } from "./TaskEmailReminderField";
 import { TaskAddTimeLink, TaskTimeControls } from "./timeTracking/TaskTimeControls";
 import { TaskTimeBreakdown } from "./timeTracking/TaskTimeBreakdown";
 import { projectDisplayName } from "../utils/projects";
+import { taskProjectOptions } from "../utils/taskProjectOptions";
 import { taskCategoryOptions } from "../utils/taskCategory";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
 import { staleLeadIdsForTasks } from "../utils/taskLeadPicker";
@@ -160,18 +161,8 @@ export const DeadlineTimePicker: React.FC<{
     );
 };
 
-/** The options of a task's "Project" picker: none, then every project by its display name. */
-export const taskProjectOptions = (
-    projects: Project[],
-    leads: Lead[],
-    t: Translate,
-): DropdownOption[] => [
-    { value: "", label: t("-- None --", "-- Žiadny --", "-- Nincs --") },
-    ...projects.map((p) => ({
-        value: p.id,
-        label: projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")),
-    })),
-];
+/** Moved to `utils/taskProjectOptions`; re-exported here until the drawer is rebuilt (package 2A). */
+export { taskProjectOptions };
 
 // Matches the slide-out-right animation, so the drawer unmounts once it is off screen.
 const CLOSE_ANIMATION_MS = 350;

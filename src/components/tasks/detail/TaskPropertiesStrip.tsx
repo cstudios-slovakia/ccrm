@@ -1,21 +1,24 @@
 import React from "react";
-import { Flag } from "lucide-react";
+import { Repeat } from "lucide-react";
 import { replacePrimaryAssignee } from "../../../utils/taskAssignees";
-import { TaskCoAssignees } from "../TaskCoAssignees";
-import type { Task, UserProfile } from "../../../types";
+import type { Task, TaskRecurrence, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
-import { taskPriorityLabel, taskStateLabel, type Translate } from "../../../utils/taskLabels";
+import type { Translate } from "../../../utils/taskLabels";
 import { isDoneTaskState, localStampStr } from "../../../utils/projectTasks";
-import { initials } from "../../timeTracking/shared";
-import { CustomSelect } from "../../ui/CustomSelect";
+import { describeRecurrence } from "../../../utils/recurringTasks";
+import { TaskAssigneeField } from "../controls/TaskAssigneeField";
+import { TaskPrioritySegment } from "../controls/TaskPrioritySegment";
+import { TaskStatusSelect } from "../controls/TaskStatusSelect";
 import { TaskDeadlineField } from "./TaskDeadlineField";
 import { TaskTimerCell } from "./TaskTimerCell";
 
-const PRIORITY_ON: Record<string, string> = {
-  low: "text-gray-700 ring-gray-300",
-  medium: "text-amber-700 ring-amber-300",
-  high: "text-rose-700 ring-rose-300",
-};
+/** Kept for old imports; the avatar now lives with the assignee field. */
+export { UserAvatar } from "../controls/TaskAssigneeField";
+
+export type TaskPropertyField = "status" | "priority" | "assignee" | "deadline" | "timer" | "repeat";
+
+/** Today's five cells of the detail page. */
+const DEFAULT_FIELDS: ReadonlyArray<TaskPropertyField> = ["status", "priority", "assignee", "deadline", "timer"];
 
 const Cell: React.FC<{ label: React.ReactNode; className?: string; children: React.ReactNode }> = ({ label, className = "", children }) => (
   <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
@@ -26,19 +29,14 @@ const Cell: React.FC<{ label: React.ReactNode; className?: string; children: Rea
   </div>
 );
 
-export const UserAvatar: React.FC<{ name: string; className?: string }> = ({ name, className = "size-5.5" }) => (
-  <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-entity-subtle text-micro font-bold text-entity-text ${className}`}>
-    {initials(name)}
-  </span>
-);
-
-const trigger =
-  "h-9 w-full gap-2 rounded-md border px-3 text-left text-ui font-medium shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring";
-
 /**
- * The card under the task detail's header with the properties people change most: status,
- * priority, assignee, deadline and the timer. Changes go to the draft and are saved with
- * "Save changes", like every other field of the page.
+ * The properties people change most: status, priority, assignee, deadline, the timer and (read-only)
+ * the repeat summary. Changes go to the draft and are saved with "Save changes", like every other field
+ * of the page.
+ *
+ * `fields` picks the cells and their order (default: the five of the detail page). `density` is `page`
+ * (the bordered card under the detail header) or `panel` (the borderless band of the sidebar, the
+ * composer and the meeting panel, equal-width cells).
  */
 export function TaskPropertiesStrip({
   task,
@@ -53,6 +51,12 @@ export function TaskPropertiesStrip({
   postpones,
   lang,
   t,
+  fields = DEFAULT_FIELDS,
+  density = "page",
+  recurrence,
+  quickPicks,
+  dateOnly,
+  overdueHint,
 }: {
   task: Task;
   draft: Task;
@@ -66,22 +70,32 @@ export function TaskPropertiesStrip({
   postpones: boolean;
   lang: Language;
   t: Translate;
+  fields?: ReadonlyArray<TaskPropertyField>;
+  density?: "page" | "panel";
+  /** The schedule shown by the `repeat` cell (read-only, a one-line description); empty = "Does not repeat". */
+  recurrence?: TaskRecurrence | null;
+  /** Quick-date chips under the deadline (`TaskDeadlineField`). */
+  quickPicks?: boolean;
+  /** The deadline has a date only (`TaskDeadlineField`). */
+  dateOnly?: boolean;
+  /** Show the overdue / due-today badge above the deadline (`TaskDeadlineField`, default on). */
+  overdueHint?: boolean;
 }) {
-  const statusColor = taskStateColors[draft.status] || "#64748b";
   const assignee = draft.assignedUsers?.[0] || "";
   const done = isDoneTaskState(draft.status, taskStates);
+  const panel = density === "panel";
+  // Page: cells grow by their own proportions; panel: every cell is the same width.
+  const width = (page: string) => (panel ? "grow basis-47" : page);
 
-  return (
-    <section
-      aria-label={t("Main task properties", "Hlavné vlastnosti úlohy", "A feladat fő tulajdonságai")}
-      data-testid="task-detail-properties"
-      className="flex flex-wrap gap-x-5 gap-y-4 rounded-lg border border-gray-200 bg-white px-5 py-4 shadow-2xs"
-    >
-      <Cell label={t("Status", "Stav", "Állapot")} className="grow basis-42">
-        <CustomSelect
-          unstyled
+  const cells: Record<TaskPropertyField, React.ReactNode> = {
+    status: (
+      <Cell key="status" label={t("Status", "Stav", "Állapot")} className={width("grow basis-42")}>
+        <TaskStatusSelect
           value={draft.status}
           disabled={!canEdit}
+          taskStates={taskStates}
+          taskStateColors={taskStateColors}
+          t={t}
           onChange={(val) => {
             const isDone = isDoneTaskState(val, taskStates);
             update({
@@ -90,57 +104,30 @@ export function TaskPropertiesStrip({
               completedAt: isDone ? localStampStr(new Date()) : undefined,
             });
           }}
-          options={taskStates.map((st) => ({ value: st, label: taskStateLabel(st, t), color: taskStateColors[st] || "#64748b" }))}
-          className={`${trigger} justify-between font-semibold text-gray-900`}
-          style={{
-            backgroundColor: `color-mix(in srgb, ${statusColor} 10%, transparent)`,
-            borderColor: `color-mix(in srgb, ${statusColor} 32%, transparent)`,
-          }}
         />
       </Cell>
-
-      <Cell label={t("Priority", "Priorita", "Prioritás")} className="grow-[1.3] basis-62">
-        <div role="group" aria-label={t("Priority", "Priorita", "Prioritás")} className="flex h-9 gap-0.5 rounded-lg border border-gray-200 bg-gray-100 p-0.5">
-          {(["low", "medium", "high"] as const).map((prio) => {
-            const on = draft.priority === prio;
-            return (
-              <button
-                key={prio}
-                type="button"
-                aria-pressed={on}
-                disabled={!canEdit}
-                data-testid={`task-detail-priority-${prio}`}
-                onClick={() => update({ priority: prio })}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md text-ui font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
-                  on ? `bg-white shadow-2xs ring-1 ${PRIORITY_ON[prio]}` : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
-                }`}
-              >
-                {on && prio === "high" && <Flag className="size-3.5" />}
-                {taskPriorityLabel(prio, t)}
-              </button>
-            );
-          })}
-        </div>
+    ),
+    priority: (
+      <Cell key="priority" label={t("Priority", "Priorita", "Prioritás")} className={width("grow-[1.3] basis-62")}>
+        <TaskPrioritySegment value={draft.priority} disabled={!canEdit} onChange={(priority) => update({ priority })} t={t} />
       </Cell>
-
-      <Cell label={t("Assignee", "Riešiteľ", "Felelős")} className="grow basis-47">
-        <CustomSelect
-          unstyled
-          searchable
+    ),
+    assignee: (
+      <Cell key="assignee" label={t("Assignee", "Riešiteľ", "Felelős")} className={width("grow basis-47")}>
+        <TaskAssigneeField
           value={assignee}
           disabled={!canEdit}
+          allowEmpty
+          users={users}
+          t={t}
           onChange={(v) => update(replacePrimaryAssignee(draft.assignedUsers, v))}
-          options={[
-            { value: "", label: t("Unassigned", "Nepriradený", "Kijelöletlen") },
-            ...users.map((u) => ({ value: u.name, label: u.name, icon: <UserAvatar name={u.name} />, searchText: `${u.name} ${u.role}` })),
-            ...(assignee && !users.some((u) => u.name === assignee) ? [{ value: assignee, label: assignee, icon: <UserAvatar name={assignee} /> }] : []),
-          ]}
-          className={`${trigger} justify-between border-gray-200 bg-white text-gray-800 hover:bg-gray-50`}
+          coAssignees={{ assignedUsers: draft.assignedUsers, update }}
         />
-        <TaskCoAssignees assignedUsers={draft.assignedUsers} users={users} canEdit={canEdit} update={update} t={t} />
       </Cell>
-
+    ),
+    deadline: (
       <TaskDeadlineField
+        key="deadline"
         task={task}
         draft={draft}
         done={done}
@@ -150,10 +137,37 @@ export function TaskPropertiesStrip({
         disabled={!canEdit}
         lang={lang}
         t={t}
-        className="grow-[1.2] basis-55"
+        quickPicks={quickPicks}
+        dateOnly={dateOnly}
+        overdueHint={overdueHint}
+        className={width("grow-[1.2] basis-55")}
       />
+    ),
+    timer: <TaskTimerCell key="timer" task={draft} className={width("grow basis-42")} />,
+    repeat: (
+      <Cell key="repeat" label={t("Repeat", "Opakovanie", "Ismétlődés")} className={width("grow basis-47")}>
+        <div
+          data-testid="task-properties-repeat"
+          className="flex h-9 w-full items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 text-ui font-medium text-gray-700"
+        >
+          <Repeat className="size-4 shrink-0 text-gray-400" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{recurrence ? describeRecurrence(recurrence, lang) : t("Does not repeat", "Neopakuje sa", "Nem ismétlődik")}</span>
+        </div>
+      </Cell>
+    ),
+  };
 
-      <TaskTimerCell task={draft} className="grow basis-42" />
+  return (
+    <section
+      aria-label={t("Main task properties", "Hlavné vlastnosti úlohy", "A feladat fő tulajdonságai")}
+      data-testid="task-detail-properties"
+      className={
+        panel
+          ? "flex flex-wrap gap-x-3 gap-y-3.5 border-t border-gray-200 px-5 py-4"
+          : "flex flex-wrap gap-x-5 gap-y-4 rounded-lg border border-gray-200 bg-white px-5 py-4 shadow-2xs"
+      }
+    >
+      {fields.map((f) => cells[f])}
     </section>
   );
 }
