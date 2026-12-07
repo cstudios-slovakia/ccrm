@@ -363,7 +363,7 @@ export const LeadStageGateCard: React.FC<LeadStageGateCardProps> = ({
                                                     )}
                                                     className="inline-flex h-4.5 cursor-help items-center rounded-md border border-gray-200 bg-gray-100 px-1.5 text-micro font-semibold text-gray-600"
                                                 >
-                                                    {t("Archived", "Archivované", "Archiválva")}
+                                                    {t("Archived", "Archivované", "Archivált")}
                                                 </span>
                                             )}
                                             {task.isLocking && (
@@ -399,13 +399,13 @@ export const LeadStageGateCard: React.FC<LeadStageGateCardProps> = ({
                                                         {assignee && <UserAvatar name={assignee} className="size-4.5" />}
                                                     </>
                                                 }
-                                                options={assigneeOptions({ users: _users, value: assignee, allowEmpty: true, t })}
+                                                options={assigneeOptions({ users: _users, value: assignee, allowEmpty: !assignee, t })}
                                                 className="h-5.5 max-w-44 gap-1.5 rounded-md px-1.5 text-micro font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
                                             />
                                         </div>
                                     </div>
 
-                                    <div className="flex shrink-0 items-center gap-0.5 transition-opacity ws-sm:opacity-0 ws-sm:group-focus-within:opacity-100 ws-sm:group-hover:opacity-100">
+                                    <div className="flex shrink-0 items-center gap-0.5 transition-opacity ws-sm:[@media(hover:hover)]:opacity-0 ws-sm:[@media(hover:hover)]:group-hover:opacity-100 ws-sm:[@media(hover:hover)]:group-focus-within:opacity-100">
                                         {/* Edit — opens the same task sidebar as the Tasks view. */}
                                         <button
                                             type="button"

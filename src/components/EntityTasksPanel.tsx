@@ -57,6 +57,8 @@ export interface EntityTasksPanelProps {
   agencyEnabled?: boolean;
   clientAssociatedLeadIds?: string[];
   accentColor?: "indigo" | "orange" | "blue" | "violet";
+  /** No outer card: the host already draws one (a tab inside a bordered detail card). */
+  bare?: boolean;
 }
 
 /**
@@ -65,6 +67,9 @@ export interface EntityTasksPanelProps {
  * folding groups Completed / Archived. Rows live in `tasks/entity/EntityTaskRow.tsx`.
  * In all filter modes, completed tasks are displayed with strikethrough.
  */
+const SurfaceOrBare: React.FC<{ bare: boolean; children: React.ReactNode }> = ({ bare, children }) =>
+  bare ? <>{children}</> : <Surface padding="none">{children}</Surface>;
+
 export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
   entityType,
   entityId,
@@ -86,6 +91,7 @@ export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
   relatedAgencyWorkerId,
   agencyEnabled = false,
   clientAssociatedLeadIds,
+  bare = false,
 }) => {
   const t: Translate = (en, sk, hu) => (userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en);
   const recurringTemplates = useRecurringTemplates();
@@ -373,7 +379,7 @@ export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
 
   return (
     <div style={entityAccentStyle("tasks")} className="flex-1 min-h-0 ws-lg:overflow-y-auto pr-0 ws-lg:pr-1">
-      <Surface padding="none">
+      <SurfaceOrBare bare={bare}>
         <section aria-labelledby="entity-tasks-title">
           {/* Header: "Tasks N" and the composer bar (or the composer itself, opened below). */}
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
@@ -484,7 +490,7 @@ export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
             </>
           )}
         </section>
-      </Surface>
+      </SurfaceOrBare>
 
       {conclusionDialog}
 

@@ -7695,25 +7695,6 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                             {activeDetailTab === "tasks" && (
                                 <div className="space-y-4 text-left animate-in fade-in duration-150">
-                                    <div className="flex items-center justify-between border-b-2 border-slate-100 pb-3">
-                                        <div>
-                                            <h3 className="text-ui font-bold text-slate-800 flex items-center gap-2">
-                                                <CheckSquare className="h-4.5 w-4.5 text-blue-600 stroke-[2.5]" />
-                                                {t("Lead Tasks", "Úlohy leadu", "Lead feladatai")}
-                                            </h3>
-                                            <p className="text-caption text-slate-500 mt-0.5">
-                                                {t(
-                                                    `Tasks associated with ${activeLead.name}`,
-                                                    `Úlohy priradené k leadu ${activeLead.name}`,
-                                                    `A(z) ${activeLead.name} leadhez rendelt feladatok`,
-                                                )}
-                                            </p>
-                                        </div>
-                                        <span className="px-2.5 py-1 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-ui font-bold">
-                                            {activeLeadOpenTasksCount} {t("open", "otvorených", "nyitott")}
-                                        </span>
-                                    </div>
-
                                     <EntityTasksPanel
                                         entityType="lead"
                                         entityId={activeLead.id}
@@ -7732,6 +7713,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         currentUser={currentUser}
                                         mailConfigured={isSystemMailConfigured(integrationsConfig)}
                                         accentColor="blue"
+                                        bare
                                     />
                                 </div>
                             )}

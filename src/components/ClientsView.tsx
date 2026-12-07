@@ -4846,25 +4846,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
               {activeDetailTab === "tasks" && (
                 <div style={entityAccentStyle("tasks")} className="space-y-4 text-left animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between border-b border-gray-200 pb-3">
-                    <div>
-                      <h3 className="text-ui font-semibold text-gray-900 flex items-center gap-2">
-                        <CheckSquare className="h-4.5 w-4.5 text-entity-text" />
-                        {t("Client Tasks", "Úlohy klienta", "Ügyfél feladatai")}
-                      </h3>
-                      <p className="text-caption text-gray-500 mt-0.5">
-                        {t(
-                          `Tasks associated with ${activeClient.name}`,
-                          `Úlohy priradené ku klientovi ${activeClient.name}`,
-                          `A(z) ${activeClient.name} ügyfélhez rendelt feladatok`,
-                        )}
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-md bg-entity-subtle text-entity-text border border-entity-border text-ui font-semibold">
-                      {clientOpenTasksCount} {t("open", "otvorených", "nyitott")}
-                    </span>
-                  </div>
-
                   <EntityTasksPanel
                     entityType="client"
                     entityId={clientPrimaryLeadId || activeClient.name}
@@ -4884,6 +4865,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     currentUser={currentUser}
                     mailConfigured={isSystemMailConfigured(integrationsConfig)}
                     accentColor="orange"
+                    bare
                   />
                 </div>
               )}

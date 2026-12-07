@@ -71,10 +71,20 @@ export const TaskUpdateComposer = ({
     new Set(completedTasks.map((t) => t.id)),
   );
 
-  // The window is mounted before the tasks load, so the first selection above is empty: every done task
-  // starts selected each time the window opens.
+  // The window is mounted before the tasks load, so the first selection above is empty. Each time it
+  // opens, done tasks it has not seen yet start selected; the choice made for the others is kept.
+  const seenIds = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (isOpen) setSelectedIds(new Set(completedTasks.map((x) => x.id)));
+    if (!isOpen) return;
+    const fresh = completedTasks.filter((x) => !seenIds.current.has(x.id)).map((x) => x.id);
+    completedTasks.forEach((x) => seenIds.current.add(x.id));
+    if (fresh.length > 0) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        fresh.forEach((id) => next.add(id));
+        return next;
+      });
+    }
     // Only on opening: ticking tasks while the window is open must not reset the selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -150,12 +160,18 @@ export const TaskUpdateComposer = ({
     [completedTasks, selectedIds],
   );
 
+  // A deselected task's chip is hidden, so its files are neither shown nor sent.
+  const sentAttachments = useMemo(
+    () => attachments.filter((a) => selectedIds.has(a.taskId)),
+    [attachments, selectedIds],
+  );
+
   // Generate real-time preview of the message
   const previewText = useMemo(() => {
     const items = selectedTasks.map((task) => {
-      const taskFiles = attachments.filter((a) => a.taskId === task.id);
+      const taskFiles = sentAttachments.filter((a) => a.taskId === task.id);
       const attachmentNumbers = taskFiles.map(
-        (f) => attachments.findIndex((a) => a.id === f.id) + 1,
+        (f) => sentAttachments.findIndex((a) => a.id === f.id) + 1,
       );
       return {
         title: task.title,
@@ -168,9 +184,9 @@ export const TaskUpdateComposer = ({
       language: msgLang,
       senderName,
       items,
-      attachmentCount: attachments.length,
+      attachmentCount: sentAttachments.length,
     });
-  }, [selectedTasks, notes, attachments, msgLang, senderName]);
+  }, [selectedTasks, notes, sentAttachments, msgLang, senderName]);
 
   const handleSubmit = async () => {
     if (selectedTasks.length === 0) return;
@@ -189,7 +205,7 @@ export const TaskUpdateComposer = ({
       form.set("items", JSON.stringify(items));
 
       // Append files and their matching task IDs
-      for (const att of attachments) {
+      for (const att of sentAttachments) {
         form.append("file", att.file, att.file.name);
         form.append("file_task_id", att.taskId);
       }

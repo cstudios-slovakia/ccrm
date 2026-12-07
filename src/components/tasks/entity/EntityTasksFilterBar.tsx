@@ -59,7 +59,7 @@ export const EntityTasksFilterBar: React.FC<EntityTasksFilterBarProps> = ({
           {(
             [
               { id: "due", icon: Clock, label: t("Due date", "Termín", "Határidő") },
-              { id: "created", icon: Calendar, label: t("Creation date", "Dátum vytvorenia", "Létrehozás") },
+              { id: "created", icon: Calendar, label: t("Date created", "Dátum vytvorenia", "Létrehozás dátuma") },
             ] as const
           ).map(({ id, icon: Icon, label }) => (
             <button
