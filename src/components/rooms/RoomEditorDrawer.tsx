@@ -235,7 +235,7 @@ export const RoomEditorDrawer: React.FC<{
                       set("color", c.hex);
                       setHexText(c.hex);
                     }}
-                    className="flex size-8 items-center justify-center rounded-full border-2 border-white text-white dark:border-gray-900"
+                    className="flex size-8 items-center justify-center rounded-full border-2 border-white text-white"
                     style={{ backgroundColor: c.hex, boxShadow: `0 0 0 2px ${on ? c.hex : "transparent"}` }}
                   >
                     {on && <Check className="size-3.5" />}

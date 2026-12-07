@@ -22,6 +22,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { getStoredLanguage, type Language } from "../../utils/translations";
 import type { RoomIconKey } from "./types";
+import { liftAccent } from "../../utils/accentColor";
 
 /** The module's own accent (sidebar, primary buttons inside the module). */
 export const ROOMS_ACCENT = "#d9480f";
@@ -109,7 +110,7 @@ export const RoomBadge: React.FC<{ icon: string; color: string; size?: "sm" | "m
     <span
       aria-hidden="true"
       className={`inline-flex shrink-0 items-center justify-center rounded-md ${box} ${className}`}
-      style={{ color, backgroundColor: tint(color, 14) }}
+      style={{ color: liftAccent(color), backgroundColor: tint(color, 14) }}
     >
       <Icon className={glyph} />
     </span>

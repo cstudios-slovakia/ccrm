@@ -30,6 +30,37 @@ export interface Room {
   color: string;
   active: boolean;
   sortOrder: number;
+  /** Set when another Koperniq instance owns this room (Settings → "Add external room"). */
+  external?: RoomExternal | null;
+  /** This instance owns the room and may share it; only sent to users with rooms.manage. */
+  share?: RoomShare | null;
+}
+
+/**
+ * A room shared by another Koperniq instance. The owner ("host") is the source of truth:
+ * name, icon, colour, capacity, max length and booking rules come from it, every booking is
+ * checked and stored there first, and this instance keeps a local mirror of its own bookings.
+ */
+export interface RoomExternal {
+  /** The host company's system title, e.g. "Lapidea". */
+  ownerTitle: string;
+  /** The share URL (never the secret). */
+  url: string;
+  /** "unreachable" when the last call to the host failed; bookings then cannot be made. */
+  status: "ok" | "unreachable";
+  lastSyncAt: string | null;
+}
+
+/** Sharing a room this instance owns with other Koperniq instances. */
+export interface RoomShare {
+  enabled: boolean;
+  /** The URL to hand to the partner, together with the secret key. */
+  url: string;
+  /** Whether partners see the names of meetings booked by others (off: "Booked · company"). */
+  showTitles: boolean;
+  hasSecret: boolean;
+  /** Instances that have connected with the key. */
+  partners: Array<{ id: string; name: string; lastSeenAt: string | null }>;
 }
 
 export interface RoomReservation {
@@ -50,6 +81,16 @@ export interface RoomReservation {
   attendeeIds: string[];
   createdAt: string | null;
   updatedAt: string | null;
+  /**
+   * Where the booking comes from. "local" (default): made in this instance. "partner": on a
+   * room this instance owns, made by a partner instance (partnerName = that company). "remote":
+   * on an external room, made by the host or another partner; title may be "" when the host
+   * hides titles, userName is then the organiser or the company.
+   */
+  source?: "local" | "partner" | "remote";
+  partnerName?: string | null;
+  /** Nobody in this instance can edit or cancel it. */
+  readOnly?: boolean;
 }
 
 export interface RoomCaps {
