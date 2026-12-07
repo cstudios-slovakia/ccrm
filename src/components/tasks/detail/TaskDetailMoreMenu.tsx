@@ -57,8 +57,8 @@ export function TaskDetailMoreMenu({
         data-testid="task-detail-more-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t("More actions", "Ďalšie akcie", "További műveletek")}
-        title={t("More actions", "Ďalšie akcie", "További műveletek")}
+        aria-label={t("More actions: archive, delete", "Ďalšie akcie: archivovať, odstrániť", "További műveletek: archiválás, törlés")}
+        title={t("More actions: archive, delete", "Ďalšie akcie: archivovať, odstrániť", "További műveletek: archiválás, törlés")}
         onClick={() => setOpen((v) => !v)}
         className={`grid size-9 shrink-0 place-items-center rounded-md border bg-white text-gray-500 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring ${
           open ? "border-entity-solid ring-2 ring-entity-ring" : "border-gray-200"

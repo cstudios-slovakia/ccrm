@@ -35,7 +35,7 @@ import { ClickUpTaskBadge } from "./projects/ClickUpTaskBadge";
 import { isClickUpTask } from "../utils/clickupTasks";
 import { deadlineChange, minDeadlineFor } from "../utils/taskDeadline";
 import { TaskSidePanel } from "./tasks/panel/TaskSidePanel";
-import { TaskPanelHeader } from "./tasks/panel/TaskPanelHeader";
+import { TaskPanelHeader, type TaskPanelLinkedEntity } from "./tasks/panel/TaskPanelHeader";
 import { TaskPanelFooter } from "./tasks/panel/TaskPanelFooter";
 import { useTaskPanelClose } from "./tasks/panel/useTaskPanelClose";
 import { TaskPropertiesStrip, type TaskPropertyField } from "./tasks/detail/TaskPropertiesStrip";
@@ -429,6 +429,19 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     };
 
     const linkedLead = task.relatedLeadId ? leads.find((l) => String(l.id) === String(task.relatedLeadId)) : undefined;
+    const linkedProject = task.relatedProjectId ? projects.find((p) => String(p.id) === String(task.relatedProjectId)) : undefined;
+    const linkedEntities: TaskPanelLinkedEntity[] = [
+        ...(linkedLead ? [{ kind: isClientRecord(linkedLead) ? ("client" as const) : ("lead" as const), name: linkedLead.name, href: recordHref(linkedLead) }] : []),
+        ...(linkedProject
+            ? [
+                  {
+                      kind: "project" as const,
+                      name: projectDisplayName(linkedProject, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")),
+                      href: `#project-${encodeURIComponent(linkedProject.id)}`,
+                  },
+              ]
+            : []),
+    ];
     const removeTag = (tag: string) => {
         const tagRegex = new RegExp(`#${tag}\\b`, "gi");
         setDescVersion((v) => v + 1);
@@ -483,13 +496,9 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
             kind={isTemplate ? "recurring" : "task"}
             title={draft.title}
             titleSlot={titleField}
-            createdAt={storedTask?.createdAt}
-            createdBy={storedTask?.createdBy}
-            linkedEntity={
-                linkedLead
-                    ? { kind: isClientRecord(linkedLead) ? "client" : "lead", name: linkedLead.name, href: recordHref(linkedLead) }
-                    : undefined
-            }
+            createdAt={task.createdAt}
+            createdBy={task.createdBy}
+            linkedEntity={linkedEntities}
             tags={combinedTags}
             onRemoveTag={canEdit ? removeTag : undefined}
             onTagClick={
@@ -648,7 +657,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
             >
                 {/* Offered while the setting is on; a task that already carries
                     the flag keeps showing it, so it can still be switched off. */}
-                {!isTemplate && (offerConclusion || draft.requiresConclusion) && (
+                {(offerConclusion || draft.requiresConclusion) && (
                     <TaskSwitchRow
                         density="card"
                         tooltip={conclusionToggleDisabled && task.requiresConclusion ? undefined : conclusionHint(t)}

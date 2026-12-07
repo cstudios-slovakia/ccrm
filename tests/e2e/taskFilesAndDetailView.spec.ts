@@ -337,8 +337,16 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     await expect(note.getByTestId('task-detail-edit-series')).toBeVisible();
     await expect(detail.getByTestId('task-detail-repeat')).toHaveCount(0);
 
+    // "Edit series" opens the series template in the sidebar's template mode, on this page
+    await note.getByTestId('task-detail-edit-series').click();
+    await expect(page.getByTestId('task-drawer-repeat-settings')).toBeVisible(SETTLE);
+    await page.getByTestId('task-panel-close-btn').click();
+    await expect(page.getByTestId('task-drawer-repeat-settings')).toHaveCount(0);
+
     // The list now shows the series badge on the task
     await gotoView(page, '#tasks');
+    // The list is mounted afresh and its Tomorrow bucket starts folded (the task is due tomorrow), as at the top of this test.
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = page.locator('[data-task-card]').filter({ hasText: taskTitle }).first();
     await expect(card).toBeVisible(SETTLE);
     await expect(card.locator('span').filter({ hasText: /Recurring|Opakované|Ismétlődő/i }).first()).toBeVisible(SETTLE);

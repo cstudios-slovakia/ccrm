@@ -23,6 +23,7 @@ export function TaskRepeatField({
   canEdit,
   templates,
   canConvert,
+  onEditSeries,
   lang,
   t,
 }: {
@@ -33,13 +34,16 @@ export function TaskRepeatField({
   templates?: RecurringTaskTemplate[];
   /** The page may write the series list (`recurringTasks` and `setRecurringTasks` were given). */
   canConvert: boolean;
+  /** Opens the series template (the sidebar's template mode). Without it the note links to the task list. */
+  onEditSeries?: (templateId: string) => void;
   lang: Language;
   t: Translate;
 }) {
   if (isClickUpTask(task)) return null;
 
   if (task.recurringSourceId) {
-    if (!templates) return null;
+    // An archived occurrence is history: it no longer shows what the series does next.
+    if (!templates || task.archived) return null;
     const series = templates.find((r) => r.id === task.recurringSourceId);
     return (
       <div className="grid min-w-0 gap-1.5" data-testid="task-detail-series-note">
@@ -50,14 +54,20 @@ export function TaskRepeatField({
             {(series && describeRecurrence(series.recurrence, lang)) ||
               t("Part of a recurring series", "Súčasť opakovanej série", "Egy ismétlődő sorozat része")}
           </span>
-          {/* The page has no series editor: the link lands on the task list, where the Recurring tab holds it. */}
-          <a
-            href="#tasks"
-            data-testid="task-detail-edit-series"
-            className="shrink-0 font-semibold underline hover:opacity-80"
-          >
-            {t("Edit series", "Upraviť sériu", "Sorozat szerkesztése")}
-          </a>
+          {series && onEditSeries ? (
+            <button
+              type="button"
+              data-testid="task-detail-edit-series"
+              onClick={() => onEditSeries(series.id)}
+              className="shrink-0 cursor-pointer border-0 bg-transparent p-0 font-semibold underline hover:opacity-80"
+            >
+              {t("Edit series", "Upraviť sériu", "Sorozat szerkesztése")}
+            </button>
+          ) : (
+            <a href="#tasks" data-testid="task-detail-edit-series" className="shrink-0 font-semibold underline hover:opacity-80">
+              {t("Edit series", "Upraviť sériu", "Sorozat szerkesztése")}
+            </a>
+          )}
         </div>
       </div>
     );

@@ -92,7 +92,12 @@ export function TaskEditDetails({
             />
           </div>
 
-          {repeat && <div className={FIELD_FULL}>{repeat}</div>}
+          {repeat && (
+            <div className={FIELD_FULL}>
+              <span className={FIELD_LABEL}>{t("Repeat", "Opakovanie", "Ismétlés")}</span>
+              {repeat}
+            </div>
+          )}
 
           <div className={FIELD_FULL}>
             <span className="flex items-center justify-between gap-2">

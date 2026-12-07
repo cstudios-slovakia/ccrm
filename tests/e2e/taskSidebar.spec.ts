@@ -163,5 +163,41 @@ test.describe('Edit task sidebar', () => {
     await expect(page.getByTestId('task-detail-timer')).toHaveCount(0);
     await page.getByTestId('task-detail-more-btn').click().catch(() => undefined);
     await expect(page.getByTestId('task-detail-archive')).toHaveCount(0);
+    await expect(page.getByTestId('task-conclusion-input')).toHaveCount(0);
+  });
+
+  test('clearing the deadline date does not empty the deadline, and the postponement hint sits by the quick dates', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await startSession(page);
+    await gotoView(page, '#tasks');
+    const panel = await openSidebar(page);
+
+    const field = panel.getByTestId('task-detail-deadline');
+    const before = await field.innerText();
+    await field.click();
+    const date = page.getByTestId('task-detail-deadline-popover').locator('input[type="date"]');
+    await date.fill('');
+    await expect(field).toHaveText(before);
+    await field.click();
+
+    // A later quick date postpones, and the hint shows beside the chips without opening the pop-over
+    await expect(panel.getByTestId('deadline-will-postpone')).toHaveCount(0);
+    await panel.getByRole('button', { name: /^(\+1 week|\+1 týždeň|\+1 hét)$/i }).first().click();
+    await expect(panel.getByTestId('deadline-will-postpone')).toBeVisible();
+  });
+
+  test('time tracking and reminders start folded unless they hold a value, and the header carries the created line', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await startSession(page);
+    await gotoView(page, '#tasks');
+    const panel = await openSidebar(page);
+
+    // The fixture task has a colleague's reminder (open) and no estimate or tracked time (folded)
+    const time = panel.getByTestId('task-edit-time-section').locator('button[aria-expanded]').first();
+    await expect(time).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel.getByTestId('task-edit-reminder-section').locator('button[aria-expanded]').first()).toHaveAttribute('aria-expanded', 'true');
+    await time.click();
+    await expect(time).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.getByTestId('task-created-on')).toBeVisible();
   });
 });

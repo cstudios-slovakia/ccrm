@@ -65,6 +65,8 @@ export function TaskDeadlineField({
   const few = n >= 2 && n <= 4;
   const showHint = overdueHint && !timeOnly;
   const CellIcon = timeOnly ? Clock : CalendarDays;
+  const postponeHint = t("Saving counts as a postponement", "Uložením sa to započíta ako posunutie termínu", "A mentés halasztásnak számít");
+  const inlineChips = quickPicks === true && !timeOnly && !disabled;
   const cellLabel = timeOnly ? t("Time", "Čas", "Időpont") : t("Deadline", "Termín", "Határidő");
 
   return (
@@ -116,8 +118,15 @@ export function TaskDeadlineField({
         </span>
         <ChevronDown className={`size-3.5 shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
-      {quickPicks === true && !timeOnly && !disabled && (
-        <div className="flex justify-end">
+      {inlineChips && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          {postpones ? (
+            <span className="type-meta font-semibold text-amber-600" data-testid="deadline-will-postpone">
+              {postponeHint}
+            </span>
+          ) : (
+            <span />
+          )}
           <QuickDeadlineChips value={draft.deadline} min={minDeadline} onPick={(date) => onChange({ deadline: date })} t={t} />
         </div>
       )}
@@ -137,10 +146,16 @@ export function TaskDeadlineField({
             <span className="type-label text-gray-600">{t("Date", "Dátum", "Dátum")}</span>
             <input
               type="date"
-              required
+              required={!dateOnly}
               value={draft.deadline}
               min={minDeadline || undefined}
-              onChange={(e) => onChange({ deadline: clampDeadline(e.target.value, minDeadline) })}
+              onChange={(e) => {
+                // The input sits in a pop-over outside the form, so `required` stops nothing: a cleared
+                // (or half-typed) date must not become an empty deadline, which the server skips and
+                // the next pull overwrites. Only a date-only field ("Bez termínu") may be empty.
+                if (!e.target.value && !dateOnly) return;
+                onChange({ deadline: clampDeadline(e.target.value, minDeadline) });
+              }}
               className="h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui tabular-nums outline-none focus:border-entity-solid"
             />
           </label>
@@ -156,8 +171,8 @@ export function TaskDeadlineField({
           <div className="flex flex-wrap items-center gap-1.5">
             <DeadlinePostponedBadge task={task} language={lang} t={t} />
             {postpones && (
-              <span className="type-meta font-semibold text-amber-600">
-                {t("Saving counts as a postponement", "Uložením sa to započíta ako posunutie termínu", "A mentés halasztásnak számít")}
+              <span className="type-meta font-semibold text-amber-600" data-testid={inlineChips ? undefined : "deadline-will-postpone"}>
+                {postponeHint}
               </span>
             )}
           </div>

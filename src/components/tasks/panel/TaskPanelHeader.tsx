@@ -39,7 +39,8 @@ export interface TaskPanelHeaderProps {
   /** Header line: "Created <date> at <time> · <creator>". Omitted entirely when `createdAt` is no date. */
   createdAt?: string | null;
   createdBy?: string | null;
-  linkedEntity?: TaskPanelLinkedEntity;
+  /** The records the task is linked to (lead / client, project): one chip each. */
+  linkedEntity?: TaskPanelLinkedEntity | TaskPanelLinkedEntity[];
   /** Tags as `#tag` chips; the × shows only when `onRemoveTag` is given (the viewer may edit). */
   tags?: string[];
   onRemoveTag?: (tag: string) => void;
@@ -128,6 +129,7 @@ export function TaskPanelHeader({
         : t("Task", "Úloha", "Feladat"));
   const OverlineIcon = kind === "recurring" ? Repeat : kind === "suggestion" ? Lightbulb : CheckSquare;
 
+  const linkedEntities = linkedEntity ? (Array.isArray(linkedEntity) ? linkedEntity : [linkedEntity]) : [];
   const created = parseCreatedStamp(createdAt);
   const createdText = created
     ? `${t("Created", "Vytvorené", "Létrehozva")} ${formatDateLocalized(created.date, lang)}${
@@ -146,7 +148,7 @@ export function TaskPanelHeader({
 
   const copyLabel = copied ? t("Copied link", "Odkaz skopírovaný", "Link másolva") : t("Copy link", "Kopírovať odkaz", "Link másolása");
   const showMore = Boolean(menu) || Boolean(menuChildren);
-  const hasLine = Boolean(createdText) || Boolean(linkedEntity) || tags.length > 0 || Boolean(meta);
+  const hasLine = Boolean(createdText) || linkedEntities.length > 0 || tags.length > 0 || Boolean(meta);
 
   return (
     <header className="flex flex-col gap-2.5 px-5 pb-3.5 pt-4" data-testid="task-panel-header">
@@ -215,23 +217,23 @@ export function TaskPanelHeader({
 
       {hasLine && (
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 type-meta text-gray-500" data-testid="task-panel-header-line">
-          {createdText && <span data-testid="task-panel-created">{createdText}</span>}
-          {linkedEntity && (
-            <>
-              {createdText && <span aria-hidden="true">·</span>}
+          {createdText && <span data-testid="task-created-on">{createdText}</span>}
+          {linkedEntities.map((entity, i) => (
+            <React.Fragment key={`${entity.kind}-${entity.href}`}>
+              {(createdText || i > 0) && <span aria-hidden="true">·</span>}
               <a
-                href={linkedEntity.href}
-                style={entityAccentStyle(ENTITY_ACCENT[linkedEntity.kind])}
-                data-testid="task-panel-linked-entity"
+                href={entity.href}
+                style={entityAccentStyle(ENTITY_ACCENT[entity.kind])}
+                data-testid={entity.kind === "project" ? "task-panel-linked-project" : "task-panel-linked-entity"}
                 className="inline-flex items-center gap-1.5 font-semibold text-entity-text hover:underline"
               >
-                {linkedEntity.name}
+                {entity.name}
                 <span className="rounded-full border border-entity-border bg-entity-subtle px-1.5 text-micro font-semibold uppercase tracking-wider">
-                  {entityLabel(linkedEntity.kind)}
+                  {entityLabel(entity.kind)}
                 </span>
               </a>
-            </>
-          )}
+            </React.Fragment>
+          ))}
           {meta}
           {tags.map((tag) => (
             <span

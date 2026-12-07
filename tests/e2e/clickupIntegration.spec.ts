@@ -111,6 +111,9 @@ test.describe('ClickUp integration & project list sync', () => {
     await page.getByText('ClickUp Parent Deliverable').click();
     await expect(page.getByTestId('task-drawer-clickup-banner')).toBeVisible();
     await expect(page.getByRole('button', { name: /Uložiť zmeny|Save Changes/ })).toHaveCount(0);
+    // The time fold starts closed on a task with no estimate and no tracked time.
+    const timeFold = page.getByTestId('task-edit-time-section').locator('button[aria-expanded]').first();
+    if ((await timeFold.getAttribute('aria-expanded')) === 'false') await timeFold.click();
     await expect(page.getByTestId('task-time-start')).toBeEnabled();
     await page.keyboard.press('Escape');
 

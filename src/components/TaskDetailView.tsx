@@ -73,6 +73,7 @@ import { TaskActivityPanel } from "./tasks/TaskActivityPanel";
 import { TaskDescriptionFullscreenModal } from "./tasks/TaskDescriptionFullscreenModal";
 import { TaskFilePreviewModal } from "./tasks/TaskFilePreviewModal";
 import { TaskDetailMoreMenu } from "./tasks/detail/TaskDetailMoreMenu";
+import { TaskEditDrawer } from "./TaskEditDrawer";
 import { TaskPropertiesStrip } from "./tasks/detail/TaskPropertiesStrip";
 
 interface TaskDetailViewProps {
@@ -152,6 +153,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   /** The series the task becomes on "Save changes" (null = the switch is off). */
   const [repeat, setRepeat] = useState<TaskRecurrence | null>(null);
+  /** The series template open in the sidebar's template mode ("Upraviť sériu"). */
+  const [editingSeriesId, setEditingSeriesId] = useState<string | null>(null);
   const [descToolbar, setDescToolbar] = useState<HTMLDivElement | null>(null);
   const { offerConclusion } = useTaskSettings();
   const { ask: askConclusion, dialog: conclusionDialog } = useTaskConclusionPrompt(systemLanguage);
@@ -459,7 +462,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           />
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 type-meta text-gray-500">
             {createdOn && (
-              <span>
+              <span data-testid="task-created-on">
                 {t("Created", "Vytvorené", "Létrehozva")} {formatDateLocalized(createdOn, systemLanguage)}
                 {createdTime ? ` ${systemLanguage === "hu" ? "" : `${t("at", "o", "")} `}${createdTime}` : ""}
                 {task.createdBy ? ` · ${task.createdBy}` : ""}
@@ -555,7 +558,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             t={t}
           />
 
-          {canEdit && !isDoneTaskState(task.status, taskStates) && (
+          {/* Hidden while the repeat switch is on, as in the sidebar: completing and then saving would convert a done task. */}
+          {canEdit && repeat === null && !isDoneTaskState(task.status, taskStates) && (
             <button
               type="button"
               data-testid="task-detail-complete-btn"
@@ -721,6 +725,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                 canEdit={canEdit}
                 templates={recurringTasks}
                 canConvert={Boolean(recurringTasks && setRecurringTasks)}
+                onEditSeries={recurringTasks && setRecurringTasks ? setEditingSeriesId : undefined}
                 lang={systemLanguage}
                 t={t}
               />
@@ -912,6 +917,38 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         onClose={() => setPreviewFile(null)}
       />
       {conclusionDialog}
+      {(() => {
+        const template = editingSeriesId ? recurringTasks?.find((r) => r.id === editingSeriesId) : undefined;
+        if (!template) return null;
+        // The sidebar's template mode, saved through the same template update as the task list's.
+        return (
+          <TaskEditDrawer
+            key={template.id}
+            task={template}
+            isTemplate
+            leads={leads}
+            projects={projects}
+            tickets={tickets}
+            users={users}
+            taskStates={taskStates}
+            taskStateColors={taskStateColors}
+            systemLanguage={systemLanguage}
+            currentUser={currentUser}
+            currentUserName={currentUserName}
+            mailConfigured={mailConfigured}
+            agencyEnabled={agencyEnabled}
+            canEdit={taskAccess.edit}
+            canArchive={false}
+            canDelete={false}
+            existingTags={Array.from(new Set(tasks.flatMap((tk) => tk.tags || [])))}
+            leadStageGroups={leadStageGroups}
+            leadStateParents={leadStateParents}
+            onSave={() => undefined}
+            onSaveTemplate={(updated) => setRecurringTasks?.((prev) => (prev || []).map((r) => (r.id === updated.id ? updated : r)))}
+            onClose={() => setEditingSeriesId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

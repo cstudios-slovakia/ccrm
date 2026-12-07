@@ -4525,6 +4525,7 @@ ${log.payload || ''}
             tasks={tasks}
             setTasks={updateTasksAndSync}
             taskStates={taskStates}
+            taskStateColors={taskStateColors}
           />
         );
       case "automation":

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
 // The small building blocks of the task sidebar's edit pane, in the classes of the detail page
@@ -47,11 +47,14 @@ export function PanelSection({
 /**
  * A `PanelSection` whose heading folds the content away (the artboards' "Evidencia času" and
  * "Pripomenúť mi"). The content stays mounted while folded, so a half-edited field keeps its state.
+ * It starts folded unless `defaultOpen`; that default may arrive late (time totals load after the
+ * panel mounts), so the fold follows it until the user has toggled it once. Once the default has
+ * opened it, it stays open: clearing the field being typed in must not fold it away.
  */
 export function PanelFold({
   title,
   summary,
-  defaultOpen = true,
+  defaultOpen = false,
   children,
   testId,
 }: {
@@ -62,13 +65,18 @@ export function PanelFold({
   children: React.ReactNode;
   testId?: string;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [autoOpened, setAutoOpened] = useState(defaultOpen);
+  useEffect(() => {
+    if (defaultOpen) setAutoOpened(true);
+  }, [defaultOpen]);
+  const open = chosen ?? (autoOpened || defaultOpen);
   return (
     <section data-testid={testId} className="flex flex-col gap-3 border-t border-gray-200 px-5 py-4">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setChosen(!open)}
         className="flex w-full items-center gap-2 rounded-md border-0 bg-transparent p-0 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
       >
         <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-gray-400 transition-transform duration-200 ${open ? "" : "-rotate-90"}`} />
