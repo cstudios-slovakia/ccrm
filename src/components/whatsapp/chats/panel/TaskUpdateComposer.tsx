@@ -1,5 +1,5 @@
 import { formatDueDate } from "../../lib/dueDate.ts";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   FileText,
@@ -7,9 +7,10 @@ import {
   Loader2,
   Paperclip,
   Send,
-  Trash2,
   X,
 } from "lucide-react";
+import { TaskSelectCheckbox } from "../../../tasks/controls/TaskSelectCheckbox.tsx";
+import type { Translate } from "../../../../utils/taskLabels.ts";
 import type {
   SummaryLanguage,
   TaskDto,
@@ -43,6 +44,12 @@ interface AttachedFile {
   file: File;
 }
 
+/** The shared square checkbox colours itself from the entity accent; the module keeps WhatsApp's own green. */
+const WA_ACCENT = {
+  "--entity-accent-solid": "#15803d",
+  "--entity-accent-ring": "rgba(21, 128, 61, 0.25)",
+};
+
 export const TaskUpdateComposer = ({
   isOpen,
   onClose,
@@ -54,11 +61,23 @@ export const TaskUpdateComposer = ({
   onSuccess,
 }: Props) => {
   const t = getPanelI18n(language).taskUpdate;
+  const tr: Translate = (en, sk, hu) => {
+    const code = language.slice(0, 2);
+    return code === "sk" ? sk : code === "hu" ? hu : en;
+  };
 
   // Selected task IDs to report
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() =>
     new Set(completedTasks.map((t) => t.id)),
   );
+
+  // The window is mounted before the tasks load, so the first selection above is empty: every done task
+  // starts selected each time the window opens.
+  useEffect(() => {
+    if (isOpen) setSelectedIds(new Set(completedTasks.map((x) => x.id)));
+    // Only on opening: ticking tasks while the window is open must not reset the selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   // Notes per task id
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -206,64 +225,65 @@ export const TaskUpdateComposer = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="task-update-title"
+      data-testid="wa-report-window"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-3xl border border-slate-200 bg-white shadow-2xl">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <div>
-            <h3 id="task-update-title" className="type-card-title text-slate-800">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
+        {/* Header */}
+        <header className="flex items-start gap-3 px-5 pb-3.5 pt-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h3
+              id="task-update-title"
+              className="type-card-title text-gray-900"
+            >
               {t.title}
             </h3>
-            <p className="type-meta text-slate-500">{t.subtitle}</p>
+            <p className="type-meta text-gray-500">{t.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label={t.cancel}
-            className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            aria-label={t.close}
+            className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-colors hover:bg-gray-50 hover:text-gray-700"
           >
-            <X className="size-5" />
+            <X className="size-4" aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
-        {/* Modal Body */}
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
-          {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-rose-700">
-              <AlertCircle className="size-4 shrink-0" />
-              <span className="type-body">{error}</span>
-            </div>
-          )}
+        {/* Body */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex flex-col gap-2.5 border-t border-gray-200 px-5 py-4">
+            {error && (
+              <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-rose-700">
+                <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                <span className="type-body">{error}</span>
+              </div>
+            )}
 
-          {completedTasks.length === 0 ? (
-            <p className="type-body py-8 text-center text-slate-500">{t.noCompletedTasks}</p>
-          ) : (
-            <>
-              {/* Task Selection Section */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="type-label text-slate-700">{t.selectTasks}</h4>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIds(new Set(completedTasks.map((t) => t.id)))}
-                      className="type-meta text-green-700 hover:underline cursor-pointer"
-                    >
-                      Select all
-                    </button>
-                    <span className="text-slate-300">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIds(new Set())}
-                      className="type-meta text-slate-500 hover:underline cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
+            {completedTasks.length === 0 ? (
+              <p className="type-body py-8 text-center text-gray-500">{t.noCompletedTasks}</p>
+            ) : (
+              <>
+                {/* Task selection */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="type-meta mr-auto font-semibold text-gray-700">{t.selectTasks}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set(completedTasks.map((x) => x.id)))}
+                    className="type-meta h-6 cursor-pointer whitespace-nowrap rounded-md px-1.5 font-semibold text-green-700 transition-colors hover:bg-gray-100"
+                  >
+                    {t.selectAll}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="type-meta h-6 cursor-pointer whitespace-nowrap rounded-md px-1.5 font-semibold text-gray-500 transition-colors hover:bg-gray-100"
+                  >
+                    {t.clearSelection}
+                  </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="flex flex-col gap-2">
                   {completedTasks.map((task) => {
                     const isChecked = selectedIds.has(task.id);
                     const taskAttachments = attachments.filter((a) => a.taskId === task.id);
@@ -271,105 +291,121 @@ export const TaskUpdateComposer = ({
                     return (
                       <div
                         key={task.id}
-                        className={`rounded-2xl border p-3.5 transition-all ${
+                        data-testid="wa-report-task"
+                        className={`flex flex-col gap-2 rounded-md border px-3 py-2.5 transition-colors ${
                           isChecked
-                            ? "border-green-200 bg-green-50/20"
-                            : "border-slate-200 bg-slate-50/50 opacity-70"
+                            ? "border-green-700/30 bg-white"
+                            : "border-gray-200 bg-gray-50"
                         }`}
                       >
-                        <label className="flex cursor-pointer items-start gap-3">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleTask(task.id)}
-                            className="mt-0.5 size-4 rounded accent-green-600"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <span className="type-body font-semibold text-slate-800">
+                        {/* Square checkbox: selects the task for the report, in the module's own green */}
+                        <label className="flex cursor-pointer items-center gap-2.5">
+                          <span
+                            className="inline-flex"
+                            style={WA_ACCENT as React.CSSProperties}
+                          >
+                            <TaskSelectCheckbox
+                              checked={isChecked}
+                              onChange={() => toggleTask(task.id)}
+                              taskTitle={task.title}
+                              t={tr}
+                              testId="wa-report-task-check"
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="type-body block font-semibold text-gray-900">
                               {task.title}
                             </span>
                             {task.assignee && (
-                              <p className="type-meta text-slate-500">
+                              <span className="type-meta block text-gray-500">
                                 {task.assignee}
                                 {task.due_at && ` · ${formatDueDate(task.due_at, language)}`}
-                              </p>
+                              </span>
                             )}
-                          </div>
+                          </span>
                         </label>
 
-                        {/* Note and attachment section for selected task */}
+                        {/* Note and attachments of a selected task */}
                         {isChecked && (
-                          <div className="mt-3 pl-7 space-y-2">
+                          <>
                             <div>
                               <textarea
                                 value={notes[task.id] ?? ""}
                                 onChange={(e) => setTaskNote(task.id, e.target.value)}
+                                aria-label={t.noteFor(task.title)}
                                 placeholder={t.notesPlaceholder}
                                 rows={2}
-                                className="type-body w-full rounded-xl border border-slate-200 bg-white p-2.5 text-slate-800 placeholder:text-slate-400 focus:border-green-600 focus:outline-none"
+                                className="type-body w-full resize-none rounded-md border border-gray-200 bg-white px-3 py-2 text-gray-800 placeholder:text-gray-400 focus:border-green-600 focus:outline-none"
                               />
-                              <div className="text-right type-meta text-slate-400">
+                              <div className="type-meta text-right text-gray-400">
                                 {(notes[task.id] ?? "").length} / {MAX_NOTE_CHARS}
                               </div>
                             </div>
 
-                            {/* Attachments for this task */}
-                            <div className="flex flex-wrap items-center gap-2">
-                              {taskAttachments.map((att) => (
-                                <span
-                                  key={att.id}
-                                  className="type-meta inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-slate-700 shadow-xs"
-                                >
-                                  {att.file.type.startsWith("image/") ? (
-                                    <Image className="size-3.5 text-green-600" />
-                                  ) : (
-                                    <FileText className="size-3.5 text-slate-500" />
-                                  )}
-                                  <span className="max-w-32 truncate">{att.file.name}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeAttachment(att.id)}
-                                    className="cursor-pointer text-slate-400 hover:text-rose-600"
-                                    aria-label={t.removeFile}
-                                  >
-                                    <Trash2 className="size-3" />
-                                  </button>
-                                </span>
-                              ))}
-
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
                                   setTargetTaskIdForUpload(task.id);
                                   fileInputRef.current?.click();
                                 }}
-                                className="type-meta inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-slate-300 bg-white px-3 py-1 text-slate-600 transition-colors hover:border-green-500 hover:text-green-700"
+                                className="type-meta inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md pl-1 pr-2 font-semibold text-gray-500 transition-colors hover:bg-gray-100 hover:text-green-700"
                               >
-                                <Paperclip className="size-3.5" />
+                                <Paperclip className="size-3.5" aria-hidden="true" />
                                 {t.attachFiles}
                               </button>
+                              {taskAttachments.map((att) => (
+                                <span
+                                  key={att.id}
+                                  className="type-meta inline-flex h-5.5 items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-200 bg-gray-100 px-2 font-semibold text-gray-600"
+                                >
+                                  {att.file.type.startsWith("image/") ? (
+                                    <Image className="size-3" aria-hidden="true" />
+                                  ) : (
+                                    <FileText className="size-3" aria-hidden="true" />
+                                  )}
+                                  <span className="max-w-32 truncate">{att.file.name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeAttachment(att.id)}
+                                    className="grid cursor-pointer place-items-center text-gray-500 hover:text-rose-600"
+                                    aria-label={t.removeFile}
+                                  >
+                                    <X className="size-3" aria-hidden="true" />
+                                  </button>
+                                </span>
+                              ))}
                             </div>
-                          </div>
+                          </>
                         )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </>
+            )}
+          </div>
 
-              {/* Language selection for message */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                <span className="type-label text-slate-700">{t.language}</span>
-                <div className="flex gap-1.5">
+          {completedTasks.length > 0 && (
+            <div className="flex flex-wrap gap-x-4 gap-y-3.5 border-t border-gray-200 px-5 py-4">
+              {/* Language of the WhatsApp message */}
+              <div className="flex flex-none flex-col gap-1.5">
+                <span className="type-meta font-semibold text-gray-700">{t.language}</span>
+                <div
+                  role="group"
+                  aria-label={t.language}
+                  className="flex h-9 w-39 gap-0.5 rounded-lg border border-gray-200 bg-gray-100 p-0.5"
+                >
                   {(["en", "sk", "hu"] as const).map((code) => (
                     <button
                       key={code}
                       type="button"
+                      aria-pressed={msgLang === code}
                       onClick={() => setMsgLang(code)}
-                      className={`type-meta cursor-pointer rounded-full border px-3 py-1 font-medium transition-all ${
+                      className={`type-meta flex-1 cursor-pointer rounded-md font-semibold transition-all ${
                         msgLang === code
-                          ? "border-green-600 bg-green-50 text-green-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          ? "bg-white text-green-700 shadow-xs ring-1 ring-green-700/30"
+                          : "text-gray-600 hover:text-gray-800"
                       }`}
                     >
                       {code.toUpperCase()}
@@ -379,15 +415,16 @@ export const TaskUpdateComposer = ({
               </div>
 
               {/* Live WhatsApp preview */}
-              <div className="space-y-1.5">
-                <h4 className="type-meta font-bold uppercase tracking-wider text-slate-400">
-                  {t.preview}
-                </h4>
-                <div className="type-body rounded-2xl border border-slate-200 bg-slate-50 p-4 font-sans text-slate-800 whitespace-pre-line shadow-inner">
+              <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1.5">
+                <span className="type-meta font-semibold text-gray-700">{t.preview}</span>
+                <div
+                  data-testid="wa-report-preview"
+                  className="type-body whitespace-pre-line rounded-lg border border-green-700/30 bg-green-700/10 px-3.5 py-2.5 text-gray-800"
+                >
                   {previewText}
                 </div>
               </div>
-            </>
+            </div>
           )}
         </div>
 
@@ -400,13 +437,13 @@ export const TaskUpdateComposer = ({
           onChange={handleFileSelect}
         />
 
-        {/* Modal Footer */}
-        <div className="flex items-center justify-end gap-3 border-t border-slate-100 px-6 py-4">
+        {/* Footer */}
+        <footer className="flex items-center justify-end gap-2 border-t border-gray-200 bg-gray-50 px-5 py-3">
           <button
             type="button"
             onClick={onClose}
             disabled={sending}
-            className="type-label cursor-pointer rounded-2xl border border-slate-200 bg-white px-5 py-2.5 text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98] disabled:opacity-50"
+            className="type-label inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-gray-200 bg-white px-3.5 font-semibold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-[0.98] disabled:opacity-50"
           >
             {t.cancel}
           </button>
@@ -414,12 +451,17 @@ export const TaskUpdateComposer = ({
             type="button"
             onClick={() => void handleSubmit()}
             disabled={selectedTasks.length === 0 || sending}
-            className="type-label inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-green-600 px-5 py-2.5 font-bold text-white shadow-md shadow-green-600/20 transition-all hover:bg-green-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            data-testid="wa-report-send"
+            className="type-label inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md bg-green-700 px-3.5 font-semibold text-white shadow-2xs transition-all hover:bg-green-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+            {sending ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="size-4" aria-hidden="true" />
+            )}
             {sending ? t.sending : t.sendUpdate}
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

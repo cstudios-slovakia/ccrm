@@ -185,6 +185,68 @@ test.describe('WhatsApp module in demo mode, without WAAI', () => {
     expect(leaks).toEqual([]);
   });
 
+  test('Chat tasks panel and the report window: tick and reopen, pick tasks, a note, a file and the message language, then send', async ({ page }) => {
+    const { leaks } = await openDemo(page);
+    await row(page, 'Horský park').click();
+    const panel = page.getByTestId('wa-chat-tasks');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+
+    // The segment counts follow the seed: one done and two open tasks in this chat.
+    const segment = (name: RegExp) => panel.getByRole('tab', { name });
+    await expect(segment(/Otvorené/)).toContainText('2');
+    await expect(segment(/Hotové/)).toContainText('1');
+    await expect(segment(/Všetky/)).toContainText('3');
+    await expect(panel.getByTestId('wa-chat-task')).toHaveCount(2);
+
+    // The round check completes a task and the same check reopens it.
+    await panel.getByTestId('wa-chat-task').first().getByRole('button', { name: 'Označiť ako hotové' }).click();
+    await expect(segment(/Hotové/)).toContainText('2');
+    await segment(/Hotové/).click();
+    await expect(panel.getByTestId('wa-chat-task')).toHaveCount(2);
+    await panel.getByTestId('wa-chat-task').last().getByRole('button', { name: 'Označiť ako otvorené' }).click();
+    await expect(segment(/Hotové/)).toContainText('1');
+    await expect(segment(/Otvorené/)).toContainText('2');
+
+    // The report window: every done task starts selected, the buttons are translated.
+    await panel.getByRole('button', { name: 'Nahlásiť hotové úlohy' }).click();
+    const win = page.getByRole('dialog', { name: 'Nahlásiť hotové úlohy' });
+    await expect(win).toBeVisible();
+    const check = win.getByTestId('wa-report-task-check');
+    await expect(check).toHaveCount(1);
+    await expect(check).toBeChecked();
+    await win.getByRole('button', { name: 'Zrušiť výber' }).click();
+    await expect(check).not.toBeChecked();
+    await expect(win.getByTestId('wa-report-send')).toBeDisabled();
+    await win.getByRole('button', { name: 'Vybrať všetky' }).click();
+    await expect(check).toBeChecked();
+    await expect(win.getByTestId('wa-report-send')).toBeEnabled();
+
+    // A note and a file belong to the task; the preview follows them and the message language.
+    await win.getByRole('textbox', { name: /Poznámka k úlohe/ }).fill('Harmonogram je odoslaný.');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), win.getByRole('button', { name: 'Priložiť fotky alebo dokumenty' }).click()]);
+    await chooser.setFiles({ name: 'harmonogram.pdf', mimeType: 'application/pdf', buffer: Buffer.from('demo') });
+    await expect(win.getByText('harmonogram.pdf')).toBeVisible();
+    const preview = win.getByTestId('wa-report-preview');
+    await expect(preview).toContainText('Úloha hotová');
+    await expect(preview).toContainText('Harmonogram je odoslaný.');
+    const lang = win.getByRole('group', { name: 'Jazyk správy' });
+    await lang.getByRole('button', { name: 'EN' }).click();
+    await expect(preview).toContainText('Task done');
+    await expect(preview).toContainText('Notes: Harmonogram je odoslaný.');
+    await lang.getByRole('button', { name: 'HU' }).click();
+    await expect(preview).toContainText('Feladat kész');
+    await lang.getByRole('button', { name: 'SK' }).click();
+    await expect(preview).toContainText('Prílohy nižšie: 1');
+
+    // Sending closes the window and the message lands in the chat, in memory only.
+    await win.getByTestId('wa-report-send').click();
+    await expect(win).toBeHidden();
+    const chat = page.getByTestId('wa-conversation');
+    await chat.getByTestId('wa-view-chat').click();
+    await expect(chat.getByTestId('wa-message').filter({ hasText: 'Úloha hotová' })).toHaveCount(1);
+    expect(leaks).toEqual([]);
+  });
+
   test('Digest: each window has its own text, longer in a bigger one; listening says calmly that it is not in the demo', async ({ page }) => {
     const { leaks } = await openDemo(page, '#whatsapp/digest');
     await expect(tab(page, 'Súhrn')).toHaveAttribute('aria-selected', 'true');

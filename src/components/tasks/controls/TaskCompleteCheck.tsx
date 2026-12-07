@@ -17,7 +17,12 @@ export function TaskCompleteCheck({
   size = "md",
   testId,
   className = "",
+  label: labelOverride,
+  title: titleOverride,
 }: {
+  /** A view with its own wording (the WhatsApp panel) passes the accessible name and tooltip. */
+  label?: string;
+  title?: string;
   done: boolean;
   onToggle: () => void;
   /** The signed-in user may change this task. */
@@ -34,8 +39,8 @@ export function TaskCompleteCheck({
   return (
     <button
       type="button"
-      aria-label={label}
-      title={title}
+      aria-label={labelOverride ?? label}
+      title={titleOverride ?? title}
       data-testid={testId}
       disabled={!canEdit || Boolean(archived) || Boolean(isClickUp)}
       onClick={(e) => {
