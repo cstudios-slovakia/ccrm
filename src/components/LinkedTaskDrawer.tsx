@@ -21,6 +21,8 @@ export interface LinkedTaskDrawerProps {
   mailConfigured?: boolean;
   /** Show the agency worker link field (Agency module on, or the task already has one). */
   agencyEnabled?: boolean;
+  /** Open on the "Activity & chat" tab below 1024 px (the row's chat action). */
+  initialChatOpen?: boolean;
   onClose: () => void;
 }
 
@@ -43,6 +45,7 @@ export const LinkedTaskDrawer: React.FC<LinkedTaskDrawerProps> = ({
   currentUser,
   mailConfigured,
   agencyEnabled,
+  initialChatOpen,
   onClose,
 }) => {
   const recurringTemplates = useRecurringTemplates();
@@ -81,6 +84,7 @@ export const LinkedTaskDrawer: React.FC<LinkedTaskDrawerProps> = ({
           : archiveTasksWithUndo({ targets: [next], setTasks, lang: language })
       }
       onDelete={deleteTask}
+      initialChatOpen={initialChatOpen}
       onClose={onClose}
     />
   );

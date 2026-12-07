@@ -18,6 +18,8 @@ import { buildSyncPayload } from './helpers/fixture';
 const PROJECT_NAME = 'Strecha Silvia — etapa 1';
 const TAB = /^(Tasks|Úlohy|Feladatok)/;
 const NEW_TASK_BUTTON = /^(Create New Task|Vytvoriť novú úlohu|Új feladat)$/;
+/** The round complete check of a row (TaskCompleteCheck). */
+const MARK_DONE = /^(Mark as done|Označiť ako hotové|Megjelölés készként)$/;
 /** A missing control fails in seconds, not at the 240 s test timeout. */
 const STEP = { timeout: 10_000 };
 
@@ -125,9 +127,9 @@ test.describe('Project tasks', () => {
       })
       .toBe(true);
 
-    // The checkbox finishes a task: it leaves the open list.
-    await row(page, 'QA úloha jedna').getByRole('checkbox').click();
-    await expect(page.locator('ul').first().locator('li').filter({ hasText: 'QA úloha jedna' })).toHaveCount(0);
+    // The round check finishes a task: it leaves the open list.
+    await row(page, 'QA úloha jedna').getByRole('button', { name: MARK_DONE }).click();
+    await expect(page.getByTestId('entity-tasks-open').locator('li').filter({ hasText: 'QA úloha jedna' })).toHaveCount(0);
     await expect
       .poll(() => {
         const task = [...pushed.values()].find((t) => t.title === 'QA úloha jedna');
