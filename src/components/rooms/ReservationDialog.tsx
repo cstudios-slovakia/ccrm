@@ -51,6 +51,7 @@ import {
   type PersonOption,
   type RepeatState,
 } from "./ReservationExtras";
+import { notifyRoomsChanged } from "./RoomsOccupancy";
 import { RadioRow, SeriesScopePicker } from "./SeriesScopePicker";
 import { ROOM_INPUT_CLS } from "./RoomEditorDrawer";
 import {
@@ -132,6 +133,11 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
   const fromMs = Math.min(addLocalDays(windowMonth, -7), addLocalDays(day, -7));
   const toMs = Math.max(addLocalDays(windowMonth, 45), addLocalDays(day, 8));
   const { data, error, reload, loading } = useRoomsData(fromMs, toMs);
+  // The form mounts once the first load is in; focus the name then (not on phones: no keyboard jump).
+  const loaded = !!data;
+  useEffect(() => {
+    if (loaded && !phone) titleRef.current?.focus();
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [title, setTitle] = useState(editing?.title ?? initial?.title ?? "");
   const [note, setNote] = useState(editing?.note ?? "");
@@ -153,9 +159,6 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
   const titleRef = useRef<HTMLInputElement>(null);
   const monthRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    titleRef.current?.focus();
-  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -278,6 +281,7 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
 
   const finish = (saved: RoomReservation[], skipped = 0) => {
     onSaved?.(saved);
+    notifyRoomsChanged();
     const firstSaved = saved[0];
     const where = firstSaved ? `${room?.name ?? ""} · ${fmtRelativeDay(ms(firstSaved.start), lang, now)} ${fmtRange(ms(firstSaved.start), ms(firstSaved.end))}` : "";
     const head = editing
@@ -393,6 +397,12 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
         value={title}
         maxLength={200}
         onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && canSubmit) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
         placeholder={t("E.g. Weekly team meeting", "Napr. Týždenná porada", "Pl. Heti csapatmegbeszélés")}
         data-testid="reservation-title"
       />

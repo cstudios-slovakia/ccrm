@@ -38,6 +38,8 @@ import { FavoritesDrawer } from "./FavoritesDrawer";
 import { HeaderTimerPill } from "./timeTracking/HeaderTimerPill";
 import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
+import { RoomsHeaderWidget, RoomsMenuGroup, RoomsMobileCard, useRoomsShortcut } from "./rooms/RoomsOccupancy";
+import type { ReservationDialogInitial } from "./rooms/ReservationDialog";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
 
@@ -68,6 +70,9 @@ interface HeaderProps {
     unreadNotifications?: number;
     isNotificationSidebarOpen?: boolean;
     onToggleNotificationSidebar?: () => void;
+    /** Meeting rooms module on and readable: occupancy chip, menu group and the "R" shortcut. */
+    roomsEnabled?: boolean;
+    onBookRoom?: (initial?: ReservationDialogInitial) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -90,12 +95,16 @@ export const Header: React.FC<HeaderProps> = ({
     unreadNotifications = 0,
     isNotificationSidebarOpen = false,
     onToggleNotificationSidebar,
+    roomsEnabled = false,
+    onBookRoom,
 }) => {
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
     const [isProfileOpen, setIsProfileOpen] = React.useState(false);
     const [isClosing, setIsClosing] = React.useState(false);
     const [isMeetingsOpen, setIsMeetingsOpen] = React.useState(false);
+    const bookRoom = React.useCallback(() => onBookRoom?.(), [onBookRoom]);
+    useRoomsShortcut(roomsEnabled && !!onBookRoom, bookRoom);
     const [isFavoritesOpen, setIsFavoritesOpen] = React.useState(false);
     const { favoritesCount } = useFavorites();
     const [isMobileSearchOpen, setIsMobileSearchOpen] = React.useState(false);
@@ -715,6 +724,11 @@ export const Header: React.FC<HeaderProps> = ({
 
                     {/* Utilities */}
                     <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 md:gap-4 shrink-0">
+                        {roomsEnabled && onBookRoom && (
+                            <div className="min-w-0 w-[8.5rem] xs:w-[10.5rem] sm:w-auto sm:max-w-[13rem] lg:max-w-[16rem]">
+                                <RoomsHeaderWidget lang={systemLanguage} onBook={onBookRoom} />
+                            </div>
+                        )}
                         <HeaderTeamTimers deps={timeDeps} />
                         <HeaderTimerPill deps={timeDeps} />
 
@@ -828,7 +842,7 @@ export const Header: React.FC<HeaderProps> = ({
                         />
 
                         {/* Desktop Meetings Button */}
-                        {canOpenRoute("meetings") && (
+                        {(canOpenRoute("meetings") || (roomsEnabled && !!onBookRoom)) && (
                         <div className="relative hidden sm:block" ref={meetingsDropdownRef}>
                             <button
                                 onClick={() => setIsMeetingsOpen(!isMeetingsOpen)}
@@ -853,7 +867,8 @@ export const Header: React.FC<HeaderProps> = ({
 
                             {/* Popover Dropdown Panel */}
                             {isMeetingsOpen && (
-                                <div role="menu" className={`${headerMenuPanel} w-60 flex flex-col gap-0.5`}>
+                                <div role="menu" className={`${headerMenuPanel} w-64 flex flex-col gap-0.5`}>
+                                    {canOpenRoute("meetings") && (<>
                                     <div className={headerMenuLabel}>
                                         {systemLanguage === "sk"
                                             ? "Rýchle akcie zasadačky"
@@ -931,6 +946,19 @@ export const Header: React.FC<HeaderProps> = ({
                                                   : "Show Meetings"}
                                         </span>
                                     </button>
+                                    </>)}
+                                    {roomsEnabled && onBookRoom && (
+                                        <RoomsMenuGroup
+                                            lang={systemLanguage}
+                                            itemClass={headerMenuItem}
+                                            labelClass={headerMenuLabel}
+                                            onBook={() => {
+                                                setIsMeetingsOpen(false);
+                                                onBookRoom();
+                                            }}
+                                            onDone={() => setIsMeetingsOpen(false)}
+                                        />
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -1211,6 +1239,17 @@ export const Header: React.FC<HeaderProps> = ({
                                         </span>
                                     </button>
                                 </div>
+                            )}
+
+                            {roomsEnabled && onBookRoom && (
+                                <RoomsMobileCard
+                                    lang={systemLanguage}
+                                    onBook={() => {
+                                        handleCloseMobileSlider();
+                                        onBookRoom();
+                                    }}
+                                    onDone={handleCloseMobileSlider}
+                                />
                             )}
 
                             {/* Manual Triggers Widget Box (if configured) */}
