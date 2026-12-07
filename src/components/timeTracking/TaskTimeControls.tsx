@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { StartTimeButton } from "./StartTimeButton";
+import { RunningClock } from "./StartTimeButton";
+import { elapsedSeconds } from "../../utils/timeTracking.ts";
 import { TimeApiError, timeErrorMessage, updateEntry } from "../../utils/timeTrackingApi.ts";
 import type { Lead, Project, Task } from "../../types";
 import { requestNewTimeEntry } from "./timeCreateBridge";
@@ -82,13 +83,8 @@ export function TaskTimeControls({
       />
       <span className="grid min-w-0">
         <span className="type-label text-rose-800">
-          {t("You are tracking this task", "Sledujete čas na tejto úlohe", "Ezen a feladaton követi az időt")} · {t("Started", "Začiatok", "Kezdés")}{" "}
-          <StartTimeButton
-            entry={e}
-            align="left"
-            data-testid="task-time-start-time"
-            className="inline-flex items-center gap-1 rounded px-1 font-semibold tabular-nums text-rose-800 underline decoration-dotted underline-offset-2 hover:bg-rose-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity"
-          />
+          {t("You are tracking this task", "Sledujete čas na tejto úlohe", "Ezen a feladaton követi az időt")} ·{" "}
+          <RunningClock entry={e} seconds={elapsedSeconds(e.startAt, tt.nowMs)} align="left" digitsClassName="font-semibold text-rose-800" data-testid="task-time-start-time" />
         </span>
         {e.title && e.title !== task.title && <span className="type-meta truncate text-rose-700">{e.title}</span>}
       </span>

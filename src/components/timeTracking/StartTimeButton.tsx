@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ClockDigits } from "./ClockDigits";
 import { Pencil } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { clockTime, elapsedSeconds, formatDuration, localDateOf, localIsoDate, todayIso, type TimeEntry } from "../../utils/timeTracking.ts";
@@ -21,11 +22,46 @@ interface Props {
 
 const QUICK_SHIFTS = [5, 15, 30, 60] as const;
 
+interface ClockProps {
+  /** The running entry: its start is what the popover edits. */
+  entry: Pick<TimeEntry, "id" | "startAt">;
+  /** What the clock shows (the caller's own count, so it matches the rest of its surface). */
+  seconds: number;
+  /** Size and colour of the digits. */
+  digitsClassName?: string;
+  /** Test id of the digits (the trigger keeps `data-testid`). */
+  digitsTestId?: string;
+  align?: Props["align"];
+  touch?: boolean;
+  "data-testid"?: string;
+}
+
 /**
- * "Started 09:12": the start time of a RUNNING timer, as a button. It opens a small popover to move the start
- * (forgot to press start, or pressed it too early) while the timer keeps running. Used on every surface that
- * shows a running timer: the timer bar and the header panel, the multi-timer container, the phone card, the
- * task drawer's banner and the list rows.
+ * The running clock IS the start-time control: when the time is wrong, the clock is where you look.
+ * Clicking it opens the start-time popover; hovering underlines it and the tooltip names the start.
+ * Without edit rights (or with no start yet) it is only the clock.
+ */
+export function RunningClock({ entry, seconds, digitsClassName = "", digitsTestId, align, touch, "data-testid": testId }: ClockProps) {
+  const { viewer } = useTimeTracking();
+  const digits = (extra = "") => <ClockDigits value={formatDuration(seconds, true)} className={`${digitsClassName} ${extra}`} data-testid={digitsTestId} />;
+  if (!entry.startAt || !viewer.canEdit) return digits();
+  return (
+    <StartTimeButton
+      entry={entry}
+      align={align}
+      touch={touch}
+      data-testid={testId}
+      className={`group/clock -mx-1 inline-flex items-center rounded-md px-1 transition-colors hover:bg-gray-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity ${touch ? "min-h-11" : ""}`}
+      label={() => digits("border-b border-dashed border-transparent group-hover/clock:border-current")}
+    />
+  );
+}
+
+/**
+ * The start time of a RUNNING timer, as a button. It opens a small popover to move the start (forgot to press
+ * start, or pressed it too early) while the timer keeps running. Every surface reaches it through
+ * `RunningClock` (the timer bar and the header panel, the multi-timer container, the phone card, the task
+ * drawer's banner and the list rows).
  *
  * The same rules as the server: not in the future, not more than 24 hours back (src/utils/runningStart.ts).
  */
@@ -115,7 +151,7 @@ export function StartTimeButton({ entry, align = "right", label, className, touc
         onClick={() => (open ? setOpen(false) : openPopover())}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={title}
+        title={`${title} (${dayPrefix}${shown})`}
         aria-label={`${title}: ${dayPrefix}${shown}`}
         data-testid={testId}
         className={buttonClass}

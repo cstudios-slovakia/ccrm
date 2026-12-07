@@ -20,7 +20,7 @@ import { ProjectLabel } from "./ProjectLabel";
 import { ProjectPicker } from "./ProjectPicker";
 import { projectClientName } from "./projectClient";
 import { RoundTimerButton, roundButtonClass, roundButtonRadius } from "./RoundTimerButton";
-import { StartTimeButton } from "./StartTimeButton";
+import { RunningClock } from "./StartTimeButton";
 import { StopReportPopover } from "./StopReportDialog";
 import { TimerContainer } from "./TimerContainer";
 import { canRenameTitle, renameHint, useTimeLookups, type TimeDeps } from "./shared";
@@ -102,7 +102,9 @@ export function TimerBar(props: Props) {
 
 function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, adding, onStarted, onAddTimer, addOpen, presetTask, onPresetProjectChange, compact = false }: Props) {
   const tt = useTimeTracking();
-  const timerButtonSize = compact ? "md" : "lg";
+  const timerButtonSize = compact ? "bar" : "lg";
+  // Compact: the round button sits in a 36px slot, the controls' height, with room for its presence ring.
+  const timerSlot = (node: ReactNode) => (compact ? <span className="inline-flex size-9 shrink-0 items-center justify-center">{node}</span> : node);
   const { t, nowMs, settings } = tt;
   const [mode, setMode] = useState<"timer" | "manual">("timer");
   // In Manual mode the bar's fields belong to the NEW entry, also while a timer runs.
@@ -502,11 +504,12 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         <>
           {live && (
             <>
-              <StartTimeButton entry={live} data-testid="timer-start-time" />
-              <ClockDigits value={formatDuration(elapsedSeconds(live.startAt, nowMs), true)} className="justify-end text-title font-bold text-rose-600" data-testid="timer-elapsed" />
-              <CycleRing swap radius={roundButtonRadius(timerButtonSize)} buttonClass={roundButtonClass(timerButtonSize)}>
-                <RoundTimerButton kind="stop" size={timerButtonSize} label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
-              </CycleRing>
+              <RunningClock entry={live} seconds={elapsedSeconds(live.startAt, nowMs)} digitsClassName="justify-end text-title font-bold text-rose-600" digitsTestId="timer-elapsed" data-testid="timer-start-time" />
+              {timerSlot(
+                <CycleRing swap radius={roundButtonRadius(timerButtonSize)} buttonClass={roundButtonClass(timerButtonSize)}>
+                  <RoundTimerButton kind="stop" size={timerButtonSize} label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
+                </CycleRing>,
+              )}
               <span className="mx-1 hidden h-7 w-px bg-gray-200 ws-sm:block" aria-hidden />
             </>
           )}
@@ -542,8 +545,11 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         </>
       ) : (
         <>
-          {running && <StartTimeButton entry={running} data-testid="timer-start-time" />}
-          <ClockDigits value={formatDuration(elapsed, true)} className={`min-w-24 justify-end text-title font-bold ${running ? "text-rose-600" : "text-gray-500"}`} data-testid="timer-elapsed" />
+          {running ? (
+            <RunningClock entry={running} seconds={elapsed} digitsClassName="min-w-24 justify-end text-title font-bold text-rose-600" digitsTestId="timer-elapsed" data-testid="timer-start-time" />
+          ) : (
+            <ClockDigits value={formatDuration(elapsed, true)} className="min-w-24 justify-end text-title font-bold text-gray-500" data-testid="timer-elapsed" />
+          )}
           {running && onAddTimer && (
             <button
               type="button"
@@ -558,7 +564,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             </button>
           )}
           {running ? (
-            <div className="relative">
+            <div className={`relative ${compact ? "inline-flex size-9 shrink-0 items-center justify-center" : ""}`}>
               <CycleRing swap radius={roundButtonRadius(timerButtonSize)} buttonClass={roundButtonClass(timerButtonSize)}>
                 <RoundTimerButton
                   kind="stop"
@@ -585,7 +591,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
               />
             </div>
           ) : (
-            <RoundTimerButton kind="start" size={timerButtonSize} label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />
+            timerSlot(<RoundTimerButton kind="start" size={timerButtonSize} label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />)
           )}
         </>
       )}
