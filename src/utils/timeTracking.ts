@@ -244,6 +244,30 @@ export const isoFromLocal = (date: string, time: string): string => {
   return new Date(y, mo - 1, d, h || 0, mi || 0, 0, 0).toISOString();
 };
 
+/**
+ * Start and end instants from the entry form's date and two "HH:MM" fields.
+ * The form shows whole minutes, so a field left as it was keeps the seconds of the
+ * instant it was loaded from: an entry 10:00:12–10:00:45 reads 10:00–10:00, and
+ * rebuilding it without its seconds would make end = start, which reads as
+ * "past midnight" and saves as 24 hours. An end before the start crosses midnight.
+ */
+export const spanFromClockFields = (
+  date: string,
+  start: string,
+  end: string,
+  original: { startAt: string | null; endAt: string | null },
+): { startAt: string; endAt: string } => {
+  const seconds = (iso: string | null, field: string): number => {
+    if (!iso || clockTime(iso) !== field) return 0;
+    const ms = Date.parse(iso);
+    return Number.isNaN(ms) ? 0 : ((ms % 60_000) + 60_000) % 60_000;
+  };
+  const s = Date.parse(isoFromLocal(date, start)) + seconds(original.startAt, start);
+  let e = Date.parse(isoFromLocal(date, end)) + seconds(original.endAt, end);
+  if (e <= s) e += 86_400_000; // past midnight
+  return { startAt: new Date(s).toISOString(), endAt: new Date(e).toISOString() };
+};
+
 /** The local date an ISO instant falls on (the entry's day as the viewer sees it). */
 export const localDateOf = (iso: string): string => localIsoDate(new Date(iso));
 

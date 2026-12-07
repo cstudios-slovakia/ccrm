@@ -18,6 +18,7 @@ import {
   isoFromLocal,
   needsLinkConfirmation,
   parseDurationInput,
+  spanFromClockFields,
   todayIso,
   type TimeEntry,
 } from "../../utils/timeTracking.ts";
@@ -136,10 +137,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
     }
     const seconds = parseDurationInput(dur);
     if (start && end) {
-      const s = isoFromLocal(date, start);
-      let e = isoFromLocal(date, end);
-      if (e <= s) e = new Date(new Date(e).getTime() + 86_400_000).toISOString(); // past midnight
-      return { entryDate: date, startAt: s, endAt: e };
+      return { entryDate: date, ...spanFromClockFields(date, start, end, entry) };
     }
     if (start && seconds) return { entryDate: date, startAt: isoFromLocal(date, start), endAt: null, durationSec: seconds };
     if (seconds) return { entryDate: date, startAt: null, endAt: null, durationSec: seconds };

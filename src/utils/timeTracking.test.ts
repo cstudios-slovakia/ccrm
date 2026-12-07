@@ -11,6 +11,7 @@ import {
   needsLinkConfirmation,
   parseDurationInput,
   projectColor,
+  spanFromClockFields,
   targetSeconds,
   totalCost,
   totalSeconds,
@@ -167,4 +168,22 @@ test("linking an entry that has its own different text asks first", () => {
   assert.equal(needsLinkConfirmation(null, "Write the offer"), false);
   assert.equal(needsLinkConfirmation("write the offer", "Write the offer"), false);
   assert.equal(needsLinkConfirmation("Calls", "Write the offer"), true);
+});
+
+test("re-saving an entry shorter than a minute keeps its length, not 24 h", () => {
+  const startAt = new Date(2026, 11, 7, 10, 0, 12).toISOString();
+  const endAt = new Date(2026, 11, 7, 10, 0, 45).toISOString();
+  const span = spanFromClockFields("2026-12-07", "10:00", "10:00", { startAt, endAt });
+  assert.equal(span.startAt, startAt);
+  assert.equal(span.endAt, endAt);
+});
+
+test("an edited clock field drops the seconds; an end before the start crosses midnight", () => {
+  const startAt = new Date(2026, 11, 7, 22, 0, 30).toISOString();
+  const endAt = new Date(2026, 11, 7, 22, 40, 0).toISOString();
+  const moved = spanFromClockFields("2026-12-07", "22:00", "23:15", { startAt, endAt });
+  assert.equal(moved.startAt, startAt);
+  assert.equal(moved.endAt, new Date(2026, 11, 7, 23, 15).toISOString());
+  const overnight = spanFromClockFields("2026-12-07", "22:00", "01:00", { startAt, endAt });
+  assert.equal(overnight.endAt, new Date(2026, 11, 8, 1, 0).toISOString());
 });
