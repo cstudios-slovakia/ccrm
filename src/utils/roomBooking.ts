@@ -133,8 +133,11 @@ export function durationOptions(
   rules: RoomBookingRules = DEFAULT_ROOM_BOOKING_RULES
 ): number[] {
   const window = rules.closeMinute - rules.openMinute;
-  const base = [30, 60, 90, 120, 180, 240, 480];
+  const base = [30, 60, 90, 120, 180, 240, 480, 720, 1440];
   if (rules.stepMinutes < 30) base.unshift(rules.stepMinutes);
+  // A custom maximum (say 2 h 30 min) is offered as its own chip, so the room's limit is bookable.
+  if (hasMaxLimit(maxMinutes) && !base.includes(maxMinutes)) base.push(maxMinutes);
+  base.sort((a, b) => a - b);
   return base.filter(
     (m) =>
       m >= rules.stepMinutes &&

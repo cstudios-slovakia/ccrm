@@ -77,7 +77,9 @@ export const ROOM_COLORS: Array<{ hex: string; en: string; sk: string; hu: strin
 export const isHex = (v: string): boolean => /^#[0-9a-f]{6}$/i.test(v.trim());
 
 /** Max-duration choices of the room editor, in minutes; 0 = no limit. */
-export const ROOM_MAX_CHOICES = [30, 60, 120, 180, 240, 480, 0];
+export const ROOM_MAX_CHOICES = [30, 60, 120, 180, 240, 480, 720, 1440, 0];
+/** Longest booking the server accepts (api/rooms_lib.php caps max_minutes at 1440). */
+export const ROOM_MAX_LIMIT = 1440;
 
 /** "30 min", "1 h", "1 h 30 min", "8 h". */
 export const formatMinutes = (minutes: number): string => {

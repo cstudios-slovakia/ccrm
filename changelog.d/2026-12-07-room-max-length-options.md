@@ -1,0 +1,1 @@
+- **Longer and custom room booking limits** (`RoomEditorDrawer.tsx`, `roomBooking.ts`): "Longest booking" in the room editor adds 12 h, 24 h and Custom (hours and minutes, at most 24 h). The booking dialog offers lengths up to 24 h and the room's custom maximum as its own chip, always within the bookable hours.

@@ -12,6 +12,7 @@ import {
   ROOM_COLORS,
   ROOM_ICONS,
   ROOM_MAX_CHOICES,
+  ROOM_MAX_LIMIT,
   ROOM_INPUT_CLS,
   RoomBadge,
   formatMinutes,
@@ -60,6 +61,7 @@ export const RoomEditorDrawer: React.FC<{
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  const customHoursRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -73,12 +75,24 @@ export const RoomEditorDrawer: React.FC<{
   const set = <K extends keyof RoomInput>(key: K, value: RoomInput[K]) => setDraft((d) => ({ ...d, [key]: value }));
   const title = draft.name.trim() || t("New room", "Nová zasadačka", "Új tárgyaló");
   const max = draft.maxMinutes ?? 0;
+  // "Custom" is open when the user picked it or the saved maximum is not one of the chips.
+  const [customMax, setCustomMax] = useState(() => !ROOM_MAX_CHOICES.includes(draft.maxMinutes ?? 0));
+  const customH = Math.floor(max / 60);
+  const customM = max % 60;
+  const setCustom = (h: number, m: number) =>
+    set("maxMinutes", Math.min(ROOM_MAX_LIMIT, Math.max(0, h) * 60 + Math.min(59, Math.max(0, m))));
+  const digitsOf = (value: string) => Number(value.replace(/\D/g, "").slice(0, 2) || 0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft.name.trim()) {
       setNameError(true);
       nameRef.current?.focus();
+      return;
+    }
+    // An empty custom length would save as "no limit"; make the user enter one or pick No limit.
+    if (customMax && max <= 0) {
+      customHoursRef.current?.focus();
       return;
     }
     setSaving(true);
@@ -173,14 +187,17 @@ export const RoomEditorDrawer: React.FC<{
             <span className="type-label text-gray-700">{t("Longest booking", "Maximálny čas rezervácie", "Leghosszabb foglalás")}</span>
             <div className="flex flex-wrap gap-1.5" role="radiogroup">
               {ROOM_MAX_CHOICES.map((m) => {
-                const on = m === max;
+                const on = !customMax && m === max;
                 return (
                   <button
                     key={m}
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    onClick={() => set("maxMinutes", m)}
+                    onClick={() => {
+                      setCustomMax(false);
+                      set("maxMinutes", m);
+                    }}
                     className={`h-8 rounded-md border px-2.5 text-ui font-semibold shadow-xs transition-colors ${
                       on ? "border-entity-solid bg-entity-subtle text-entity-text" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
                     }`}
@@ -189,7 +206,48 @@ export const RoomEditorDrawer: React.FC<{
                   </button>
                 );
               })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={customMax}
+                onClick={() => {
+                  setCustomMax(true);
+                  if (max <= 0) set("maxMinutes", 90);
+                }}
+                className={`h-8 rounded-md border px-2.5 text-ui font-semibold shadow-xs transition-colors ${
+                  customMax ? "border-entity-solid bg-entity-subtle text-entity-text" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                {t("Custom", "Vlastný", "Egyéni")}
+              </button>
             </div>
+            {customMax && (
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    ref={customHoursRef}
+                    className={`${ROOM_INPUT_CLS} w-16 tabular-nums`}
+                    inputMode="numeric"
+                    aria-invalid={max <= 0}
+                    aria-label={t("Hours", "Hodiny", "Óra")}
+                    value={String(customH)}
+                    onChange={(e) => setCustom(digitsOf(e.target.value), customM)}
+                  />
+                  <span className="text-ui text-gray-600">h</span>
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    className={`${ROOM_INPUT_CLS} w-16 tabular-nums`}
+                    inputMode="numeric"
+                    aria-label={t("Minutes", "Minúty", "Perc")}
+                    value={String(customM)}
+                    onChange={(e) => setCustom(customH, digitsOf(e.target.value))}
+                  />
+                  <span className="text-ui text-gray-600">min</span>
+                </label>
+                <span className="type-meta font-normal text-gray-500">{t("at most 24 h", "najviac 24 h", "legfeljebb 24 óra")}</span>
+              </div>
+            )}
             <span className="type-meta font-normal text-gray-500">
               {t("A longer booking cannot be made.", "Dlhšiu rezerváciu systém nedovolí vytvoriť.", "Hosszabb foglalást a rendszer nem enged.")}
             </span>

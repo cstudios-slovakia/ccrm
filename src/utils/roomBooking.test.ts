@@ -81,6 +81,15 @@ test("durationOptions never offers more than the room's maximum", () => {
   assert.deepEqual(durationOptions(null, { ...RULES, stepMinutes: 15 }), [15, 30, 60, 90, 120, 180, 240, 480]);
 });
 
+test("durationOptions offers long and custom maximums when the bookable window allows them", () => {
+  const allDay = { ...RULES, openMinute: 0, closeMinute: 1440 };
+  assert.deepEqual(durationOptions(720, allDay), [30, 60, 90, 120, 180, 240, 480, 720]);
+  assert.deepEqual(durationOptions(1440, allDay), [30, 60, 90, 120, 180, 240, 480, 720, 1440]);
+  assert.deepEqual(durationOptions(150), [30, 60, 90, 120, 150], "a custom 2 h 30 min maximum is its own chip");
+  assert.deepEqual(durationOptions(720), [30, 60, 90, 120, 180, 240, 480], "never longer than the 8:00-18:00 window");
+  assert.deepEqual(durationOptions(100), [30, 60, 90], "a maximum off the booking step is not offered");
+});
+
 test("free start times skip the past, busy blocks and slots that would run past closing", () => {
   const busy = [{ start: at(2026, 12, 7, 11), end: at(2026, 12, 7, 12) }];
   const free = freeStartTimes(at(2026, 12, 7), 60, busy, RULES, NOW).map((s) => new Date(s).getHours() * 60 + new Date(s).getMinutes());
