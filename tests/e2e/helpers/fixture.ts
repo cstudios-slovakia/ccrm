@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { installTimeTrackingMock, timeTrackingSeed } from './timeTrackingMock';
+import { installRoomsMock } from './roomsMock';
 import { DEFAULT_AGENCY_SETTINGS } from '../../../src/types/agency';
 
 /**
@@ -2081,6 +2082,9 @@ export async function installBackendMocks(
       body: JSON.stringify({ success: true, settings: DEFAULT_AGENCY_SETTINGS }),
     });
   });
+
+  // After the catch-all: the header chip, the rooms page and the dashboard widget need real rooms.
+  await installRoomsMock(page, { meId: signedIn.id, meName: signedIn.name });
 
   await page.addInitScript((userJson: string) => {
     try {

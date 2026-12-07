@@ -128,6 +128,10 @@ const RULES = [
   /* The Newsletter module (list, builder, send, results, Settings > Newsletter), its API mock and spec. The
      title word reaches the journey spec, the crawler's "Newsletter (#newsletter)" and the dark-mode audit. */
   [/^src\/components\/newsletter\/|^tests\/e2e\/(newsletter\.spec\.ts|helpers\/newsletterMock\.ts)/, ['Newsletter']],
+  /* Meeting rooms: the page, the header chip and dialog, its API mock and the smoke spec. The dashboard widget
+     and the task-calendar layer live in the same folder, so those two views are covered with it. */
+  [/^src\/components\/rooms\/(RoomsTodayWidget|useRoomsCalendarLayer)\./, ['Meeting rooms', 'Dashboard', 'Tasks']],
+  [/^src\/components\/rooms\/|^src\/utils\/room(Booking|Occupancy|sCalendarLayer)\.|^tests\/e2e\/(meetingRooms\.spec\.ts|helpers\/roomsMock\.ts)/, ['Meeting rooms']],
   [/^src\/components\/(SocialMediaView|RagAiView|UnifiedEntryView)\./, ['Shell navigation']],
 
   // --- the frame ---------------------------------------------------------
