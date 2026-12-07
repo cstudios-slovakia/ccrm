@@ -9,6 +9,8 @@
  */
 
 import type {
+  RecurringTaskTemplate,
+  Task,
   TaskRecurrence,
   TaskRecurrenceFrequency,
   TaskWeekendRule,
@@ -566,4 +568,59 @@ export function describeRecurrenceWithEnd(
         : " (paused)"
     : "";
   return `${cadence}, ${end}${paused}`;
+}
+
+/** Today as YYYY-MM-DD in local time (task deadlines are local dates, never UTC). */
+function localTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const defaultTemplateId = (): string => `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+
+/**
+ * Turns a single task into the first occurrence of a new recurring series: the template copies the
+ * task's fields and remembers this task as its last occurrence, the task is linked to the template.
+ * The deadline falls back to `today` (local) for a task without one. Pure: the caller stores both
+ * results (template into the recurring list, `updatedTask` over the task) and shows the toast.
+ */
+export function convertTaskToRecurring(
+  task: Task,
+  recurrence: TaskRecurrence,
+  idFactory: () => string = defaultTemplateId,
+  today: string = localTodayIso(),
+): { template: RecurringTaskTemplate; updatedTask: Task } {
+  const templateId = idFactory();
+  const effectiveDeadline = task.deadline || today;
+  const template: RecurringTaskTemplate = {
+    id: templateId,
+    title: task.title,
+    description: task.description,
+    priority: task.priority,
+    deadline: effectiveDeadline,
+    startDate: task.startDate,
+    deadlineTime: task.deadlineTime,
+    owner: task.owner,
+    createdBy: task.createdBy,
+    assignedUsers: task.assignedUsers,
+    relatedLeadId: task.relatedLeadId,
+    relatedProjectId: task.relatedProjectId,
+    relatedAgencyWorkerId: task.relatedAgencyWorkerId ?? null,
+    isLocking: task.isLocking,
+    emailReminders: task.emailReminders,
+    requiresConclusion: task.requiresConclusion,
+    category: task.category ?? null,
+    tags: task.tags,
+    recurrence: {
+      ...recurrence,
+      lastOccurrence: effectiveDeadline,
+      lastOccurrenceId: task.id,
+    },
+  };
+  const updatedTask: Task = {
+    ...task,
+    recurringSourceId: templateId,
+    recurringOccurrenceDate: effectiveDeadline,
+  };
+  return { template, updatedTask };
 }

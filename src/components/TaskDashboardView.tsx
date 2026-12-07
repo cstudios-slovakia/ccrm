@@ -41,7 +41,7 @@ import {
     SlidersHorizontal,
 } from "lucide-react";
 import type { Task, UserProfile, Lead, Project, Ticket, Employee, RecurringTaskTemplate } from "../types";
-import { describeRecurrence, getPlannedOccurrencesInRange } from "../utils/recurringTasks";
+import { convertTaskToRecurring, describeRecurrence, getPlannedOccurrencesInRange } from "../utils/recurringTasks";
 import { TaskRecurringMark } from "./TaskRecurringMark";
 import { excludeClickUpTasks } from "../utils/clickupTasks";
 import { CalendarLensSwitcher } from "./tasks/CalendarLensSwitcher";
@@ -6100,39 +6100,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         }
                     }}
                     onConvertToRecurring={(taskToConvert, recurrenceConfig) => {
-                        const templateId = `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-                        const effectiveDeadline = taskToConvert.deadline || toLocalDateStr(new Date());
-                        const newTemplate: RecurringTaskTemplate = {
-                            id: templateId,
-                            title: taskToConvert.title,
-                            description: taskToConvert.description,
-                            priority: taskToConvert.priority,
-                            deadline: effectiveDeadline,
-                            startDate: taskToConvert.startDate,
-                            deadlineTime: taskToConvert.deadlineTime,
-                            owner: taskToConvert.owner,
-                            createdBy: taskToConvert.createdBy,
-                            assignedUsers: taskToConvert.assignedUsers,
-                            relatedLeadId: taskToConvert.relatedLeadId,
-                            relatedProjectId: taskToConvert.relatedProjectId,
-                            relatedAgencyWorkerId: taskToConvert.relatedAgencyWorkerId ?? null,
-                            isLocking: taskToConvert.isLocking,
-                            emailReminders: taskToConvert.emailReminders,
-                            requiresConclusion: taskToConvert.requiresConclusion,
-                            category: taskToConvert.category ?? null,
-                            tags: taskToConvert.tags,
-                            recurrence: {
-                                ...recurrenceConfig,
-                                lastOccurrence: effectiveDeadline,
-                                lastOccurrenceId: taskToConvert.id,
-                            },
-                        };
-
-                        const updatedTask: Task = {
-                            ...taskToConvert,
-                            recurringSourceId: templateId,
-                            recurringOccurrenceDate: effectiveDeadline,
-                        };
+                        const { template: newTemplate, updatedTask } = convertTaskToRecurring(taskToConvert, recurrenceConfig);
 
                         if (setRecurringTasks) {
                             setRecurringTasks((prev) => [newTemplate, ...(prev || [])]);
