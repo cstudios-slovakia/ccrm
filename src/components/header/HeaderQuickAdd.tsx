@@ -127,7 +127,7 @@ export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onA
           aria-label={label}
           title={label}
           className={cx(
-            "group hidden sm:inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-gray-900 bg-gray-900 pl-2.5 pr-2 xl:pl-3 text-ui font-semibold text-white shadow-2xs transition-colors duration-100 cursor-pointer hover:bg-gray-800 data-[state=open]:bg-gray-800",
+            "group hidden sm:inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 bg-white pl-2.5 pr-2 xl:pl-3 text-ui font-semibold text-gray-900 shadow-2xs transition-colors duration-100 cursor-pointer hover:bg-gray-50 data-[state=open]:bg-gray-50",
             ...focusRing,
           )}
         >
