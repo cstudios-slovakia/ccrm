@@ -46,6 +46,7 @@ require_once __DIR__ . '/mcp_lists_money.php';
 require_once __DIR__ . '/mcp_lists_people.php';
 require_once __DIR__ . '/mcp_ext_modules.php';
 require_once __DIR__ . '/mcp_ext_agency.php';
+require_once __DIR__ . '/mcp_ext_rooms.php';
 require_once __DIR__ . '/mcp_ext_catalog.php';
 require_once __DIR__ . '/mcp_ext_crm_plus.php';
 require_once __DIR__ . '/mcp_ext_commercial.php';
@@ -223,6 +224,7 @@ function mcp_tool_permissions(): array {
     $map += mcp_deleted_permissions();
     $map += mcp_ext_modules_permissions();
     $map += mcp_ext_agency_permissions();
+    $map += mcp_ext_rooms_permissions();
     $map += mcp_ext_catalog_permissions();
     $map += mcp_ext_crm_plus_permissions();
     $map += mcp_ext_commercial_permissions();
@@ -487,6 +489,7 @@ function mcp_get_tool_definitions(): array {
         mcp_deleted_tool_definitions(),
         mcp_get_module_tool_definitions(),
         mcp_get_agency_tool_definitions(),
+        mcp_get_rooms_tool_definitions(),
         mcp_ext_catalog_tool_definitions(),
         mcp_ext_crm_plus_tool_definitions(),
         mcp_ext_commercial_tool_definitions(),
@@ -2107,6 +2110,8 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_modules_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_agency_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_ext_rooms_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_catalog_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
