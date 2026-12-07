@@ -38,10 +38,16 @@ test("quick shifts go earlier and stop at now", () => {
   assert.equal(shiftedStartMs(now + 5 * minute, 0, now), now);
 });
 
-test("the form saves nothing when the start is unchanged to the minute", () => {
-  const started = new Date(now - 42 * minute - 17_000).toISOString();
-  const sameMinute = Math.floor((now - 42 * minute - 17_000) / minute) * minute;
-  assert.equal(startChanged(started, sameMinute), false);
-  assert.equal(startChanged(started, sameMinute - minute), true);
-  assert.equal(startChanged(null, sameMinute), true);
+test("the form saves nothing when the start is unchanged to the second", () => {
+  const started = new Date(now - 42 * minute - 17_400).toISOString();
+  const sameSecond = Math.floor((now - 42 * minute - 17_400) / 1000) * 1000;
+  assert.equal(startChanged(started, sameSecond), false);
+  assert.equal(startChanged(started, sameSecond - 1000), true);
+  assert.equal(startChanged(null, sameSecond), true);
+});
+
+test("localInstantMs reads seconds when the field has them", () => {
+  const d = new Date(localInstantMs("2026-12-02", "09:05:42"));
+  assert.deepEqual([d.getHours(), d.getMinutes(), d.getSeconds()], [9, 5, 42]);
+  assert.ok(Number.isNaN(localInstantMs("2026-12-02", "09:05:4")));
 });

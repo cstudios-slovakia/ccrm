@@ -398,7 +398,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
   const durShown = dur !== "" ? dur : spanSeconds > 0 ? formatDuration(spanSeconds, true) : "";
   const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const dateLabel = date === todayIso() ? t("Today", "Dnes", "Ma") : new Date(`${date}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" });
-  const timeInput = "h-9 w-24 rounded-md border border-gray-200 bg-white px-2 text-center text-ui tabular-nums shadow-2xs";
+  const timeInput = "h-9 w-28 rounded-md border border-gray-200 bg-white px-2 text-center text-ui tabular-nums shadow-2xs";
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200/80 bg-white p-2 pl-3 shadow-sm ws-sm:pl-5" data-testid="timer-bar">
@@ -514,9 +514,9 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             </>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
-            <input type="time" value={from} onChange={(e) => { setFrom(e.target.value); setDur(""); }} className={timeInput} aria-label={t("Start", "Začiatok", "Kezdet")} />
+            <input type="time" step={1} value={from} onChange={(e) => { setFrom(e.target.value); setDur(""); }} className={timeInput} aria-label={t("Start", "Začiatok", "Kezdet")} />
             <ArrowRight className="size-3.5 text-gray-400" aria-hidden />
-            <input type="time" value={to} onChange={(e) => { setTo(e.target.value); setDur(""); }} className={timeInput} aria-label={t("End", "Koniec", "Vég")} />
+            <input type="time" step={1} value={to} onChange={(e) => { setTo(e.target.value); setDur(""); }} className={timeInput} aria-label={t("End", "Koniec", "Vég")} />
             <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-ui font-semibold text-gray-700 shadow-2xs hover:bg-gray-50 focus-within:outline-2 focus-within:outline-entity">
               <CalendarDays className="size-3.5" aria-hidden />
               {dateLabel}

@@ -22,20 +22,20 @@ export const runningStartProblem = (startMs: number, nowMs: number): RunningStar
   return null;
 };
 
-/** The instant for a local date ("YYYY-MM-DD") and time ("HH:MM"); NaN when either is missing or malformed. */
+/** The instant for a local date ("YYYY-MM-DD") and time ("HH:MM" or "HH:MM:SS"); NaN when either is missing or malformed. */
 export const localInstantMs = (date: string, time: string): number => {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const h = /^(\d{1,2}):(\d{2})$/.exec(time);
+  const h = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time);
   if (!d || !h) return NaN;
-  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(h[1]), Number(h[2]), 0, 0).getTime();
+  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(h[1]), Number(h[2]), Number(h[3] ?? 0), 0).getTime();
 };
 
 /** A start moved earlier by `minutes` (the quick "-15 min" buttons); never later than `nowMs`. */
 export const shiftedStartMs = (startMs: number, minutes: number, nowMs: number): number => Math.min(nowMs, startMs - minutes * 60_000);
 
-/** The start the form would save: unchanged to the minute means "no change" (the picker has no seconds). */
+/** The start the form would save: unchanged to the second (the picker's precision) means "no change". */
 export const startChanged = (originalIso: string | null, nextMs: number): boolean => {
   const original = originalIso ? Date.parse(originalIso) : NaN;
   if (!Number.isFinite(original)) return Number.isFinite(nextMs);
-  return Math.floor(original / 60_000) !== Math.floor(nextMs / 60_000);
+  return Math.floor(original / 1000) !== Math.floor(nextMs / 1000);
 };

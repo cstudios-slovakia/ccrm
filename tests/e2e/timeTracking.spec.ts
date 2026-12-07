@@ -252,7 +252,7 @@ test.describe('Time tracking', () => {
     await expect(page.getByText(/vyžaduje úlohu|requires a task|feladatot vagy jegyet kér/).first()).toBeVisible();
     await expect(page.getByTestId('entry-drawer')).toBeVisible();
     await expect(page.getByTestId('entry-title')).toHaveValue('Riadok bez úlohy');
-    await expect(page.getByTestId('entry-duration')).toHaveValue('1:30');
+    await expect(page.getByTestId('entry-duration')).toHaveValue('1:30:00');
     // The page believed the rule was off (it was switched on behind its back): the refusal makes it re-read the rule, so the Task
     // field reads as required, like "Projekt *", and says a ticket also counts.
     const taskLabel = page.getByTestId('entry-drawer').locator('span.type-label', { hasText: /^(Úloha|Task|Feladat)/ });

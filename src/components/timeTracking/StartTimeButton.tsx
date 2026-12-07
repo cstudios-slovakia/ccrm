@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ClockDigits } from "./ClockDigits";
 import { Pencil } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { clockTime, elapsedSeconds, formatDuration, localDateOf, localIsoDate, todayIso, type TimeEntry } from "../../utils/timeTracking.ts";
+import { clockTime, clockTimeSec, elapsedSeconds, formatDuration, localDateOf, localIsoDate, todayIso, type TimeEntry } from "../../utils/timeTracking.ts";
 import { MAX_RUNNING_START_BACK_MS, localInstantMs, runningStartProblem, shiftedStartMs, startChanged } from "../../utils/runningStart.ts";
 import { TimeApiError, timeErrorMessage, updateEntry } from "../../utils/timeTrackingApi.ts";
 
@@ -77,7 +77,7 @@ export function StartTimeButton({ entry, align = "right", label, className, touc
 
   const openPopover = () => {
     setDate(entry.startAt ? localDateOf(entry.startAt) : todayIso());
-    setTime(clockTime(entry.startAt));
+    setTime(clockTimeSec(entry.startAt));
     setOpen(true);
   };
 
@@ -119,7 +119,7 @@ export function StartTimeButton({ entry, align = "right", label, className, touc
     const base = Number.isFinite(nextMs) ? nextMs : Date.parse(entry.startAt!);
     const moved = new Date(shiftedStartMs(base, minutes, nowMs));
     setDate(localIsoDate(moved));
-    setTime(clockTime(moved.toISOString()));
+    setTime(clockTimeSec(moved.toISOString()));
   };
 
   const save = async () => {
@@ -192,6 +192,7 @@ export function StartTimeButton({ entry, align = "right", label, className, touc
             <input
               ref={timeField}
               type="time"
+              step={1}
               value={time}
               onChange={(e) => setTime(e.target.value)}
               onKeyDown={(e) => {
@@ -201,7 +202,7 @@ export function StartTimeButton({ entry, align = "right", label, className, touc
               }}
               aria-label={t("Start", "Začiatok", "Kezdet")}
               data-testid="start-time-input"
-              className={`${fieldClass} w-28`}
+              className={`${fieldClass} w-32`}
             />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={t("Move the start earlier by", "Posunúť začiatok skôr o", "Kezdet korábbra tolása ennyivel")}>
