@@ -344,7 +344,8 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     await expect(page.getByTestId('task-drawer-repeat-settings')).toHaveCount(0);
 
     // The list now shows the series badge on the task
-    await gotoView(page, '#tasks');
+    // In-app navigation: a reload (gotoView) would reseed the QA mock and undo the conversion.
+    await page.evaluate(() => { window.location.hash = '#tasks'; });
     // The list is mounted afresh and its Tomorrow bucket starts folded (the task is due tomorrow), as at the top of this test.
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = page.locator('[data-task-card]').filter({ hasText: taskTitle }).first();

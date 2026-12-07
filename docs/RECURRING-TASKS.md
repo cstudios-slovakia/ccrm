@@ -66,6 +66,16 @@ Monthly on the 15th, `leadDays: 3`, schedule mode:
 
 ---
 
+## 2b. Where a series is made and edited in the UI
+
+- **New task window and Recurring tab:** the repeat switch (shared `TaskSwitchRow` + `TaskRepeatField`) creates a template instead of a task.
+- **Edit sidebar and task detail page:** both have the same repeat switch on a plain task. Turning it on and saving converts the task into the first occurrence of a new series (`convertTaskToRecurring` in `src/utils/recurringTasks.ts`; the template gets `createdAt`, so the sidebar header shows when the series was made).
+- **A task that already belongs to a series** shows a series note instead of the switch. On the detail page, **Edit series** ("Upraviť sériu") opens the series template in the edit sidebar (template mode) on the same page; the sidebar closes back to the task.
+- The sidebar's Activity & Chat column is always shown from 1024 px; there is no chat toggle and no stored preference for it.
+- Slovak wording: the chip on a task and the note say "Opakovaná" (a recurring *task*, feminine).
+
+---
+
 ## 3. Server Generation (`public/api/recurring_tasks.php`)
 
 - Occurrences are generated **only on the server**, never in the browser.

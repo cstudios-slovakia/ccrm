@@ -127,7 +127,7 @@ test.describe('New task window', () => {
 
     const details = popup.getByTestId('task-composer-details');
     await details.getByRole('button', { name: LEAD_TRIGGER }).click();
-    await page.getByRole('option', { name: /Silvia/ }).first().click();
+    await page.getByRole('option', { name: /Alfa Partner/ }).first().click();
 
     const title = popup.locator('textarea').first();
     await title.fill(TITLE_A);

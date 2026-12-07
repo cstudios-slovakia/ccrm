@@ -102,6 +102,9 @@ test.describe('tt pins', () => {
     await gotoView(page, '#tasks');
     await page.getByRole('button', { name: /Budúce|Future|Jövőbeli/ }).click().catch(() => {});
     await page.getByTestId('task-card').filter({ hasText: 'Objednať krytinu' }).getByText('Objednať krytinu').first().click().catch(() => {});
+    // The sidebar's time fold starts closed on a task without time; open it first.
+    const timeFold = page.getByTestId('task-edit-time-section').locator('button[aria-expanded]').first();
+    if ((await timeFold.getAttribute('aria-expanded').catch(() => null)) === 'false') await timeFold.click().catch(() => {});
     await page.getByTestId('task-time-start').scrollIntoViewIfNeeded().catch(() => {});
     await shot(page, 'a-task', [{ n: 'A8', sel: '[data-testid="task-add-time"]', up: 2 }]);
   });

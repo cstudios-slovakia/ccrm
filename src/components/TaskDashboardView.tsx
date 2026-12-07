@@ -60,6 +60,7 @@ import { TaskComposerBar } from "./TaskComposerBar";
 import { TaskPillText, extractTagsFromText, type MentionEntity } from "./TaskPillText";
 import { projectDisplayName } from "../utils/projects";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
+import { Switch } from "./ui/Switch";
 import { taskPriorityLabel, taskStateLabel } from "../utils/taskLabels";
 import { archiveTasksWithUndo, deleteTasksWithUndo } from "../utils/taskActions";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -401,32 +402,6 @@ interface TaskDashboardViewProps {
     hubData?: TaskHubData;
 };
 
-/** A compact micro-switch used on task cards. */
-const TaskCardSwitch: React.FC<{
-    checked: boolean;
-    onChange: (next: boolean) => void;
-    disabled?: boolean;
-    label: string;
-}> = ({ checked, onChange, disabled, label }) => (
-    <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-all duration-150 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring focus-visible:ring-offset-1 ${
-            checked ? "bg-entity-solid" : "bg-gray-300"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer hover:opacity-90"}`}
-    >
-        <span
-            className={`inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-                checked ? "translate-x-3.5" : "translate-x-0.5"
-            }`}
-        />
-    </button>
-);
-
 /** Header bar with discreet toggle switch and configurable days number input to show closed tasks */
 const ClosedTasksToggleBar: React.FC<{
     showClosedTasks: boolean;
@@ -530,7 +505,7 @@ const ClosedTasksToggleBar: React.FC<{
                             {daysLabel}
                         </span>
                     </div>
-                    <TaskCardSwitch
+                    <Switch
                         checked={showClosedTasks}
                         onChange={onToggleShowClosed}
                         label={t(

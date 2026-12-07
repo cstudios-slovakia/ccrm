@@ -180,9 +180,9 @@ test.describe('Edit task sidebar', () => {
     await expect(field).toHaveText(before);
     await field.click();
 
-    // A later quick date postpones, and the hint shows beside the chips without opening the pop-over
+    // A later quick date postpones ("+1 month": always shown and later than the deadline, unlike "+1 week", which the app hides when it equals another pick), and the hint shows beside the chips without opening the pop-over
     await expect(panel.getByTestId('deadline-will-postpone')).toHaveCount(0);
-    await panel.getByRole('button', { name: /^(\+1 week|\+1 týždeň|\+1 hét)$/i }).first().click();
+    await panel.getByRole('button', { name: /^(\+1 month|\+1 mesiac|\+1 hónap)$/i }).first().click();
     await expect(panel.getByTestId('deadline-will-postpone')).toBeVisible();
   });
 
