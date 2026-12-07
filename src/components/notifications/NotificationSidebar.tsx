@@ -41,6 +41,10 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   task_due_today: AlarmClock,
   task_overdue: BellRing,
   task_reminder: Bell,
+  room_reminder: AlarmClock,
+  room_cancelled: BellRing,
+  room_attendee: UserPlus,
+  room_disabled: BellRing,
   mention: AtSign,
   chat_mention: AtSign,
   app_update: Sparkles,
@@ -249,10 +253,13 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
     if (!item.isRead) onMarkRead(item.id);
     const rawHash = (item.url || "").replace(/^\/?#?/, "").trim();
     const isGenericTasks = !rawHash || /^tasks\/?$/i.test(rawHash);
+    // A room reservation opens its card; a room-level notice (switched-off room) keeps its own url.
     const hash =
       isGenericTasks && item.entityType === "task" && item.entityId
         ? `task-${encodeURIComponent(item.entityId)}`
-        : rawHash || "tasks";
+        : !rawHash && item.entityType === "room_reservation" && item.entityId
+          ? `rooms/r/${encodeURIComponent(item.entityId)}`
+          : rawHash || "tasks";
     window.location.hash = hash;
     // Sidebar stays open on click on both desktop and mobile by design.
   };

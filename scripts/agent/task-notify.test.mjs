@@ -66,7 +66,7 @@ test("event catalog matches the C1 table of the plan", () => {
   const planned = [...c1.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]);
   const src = read("public/api/task_notify.php");
   const catalog = src.slice(src.indexOf("function ccrm_task_notify_catalog"), src.indexOf("function ccrm_task_notify_channels"));
-  const implemented = [...catalog.matchAll(/^\s*'(\w+)' => \['(me|watching|deadlines|digest)'/gm)].map((m) => m[1]);
+  const implemented = [...catalog.matchAll(/^\s*'(\w+)' => \['(me|watching|deadlines|digest|rooms)'/gm)].map((m) => m[1]);
   assert.deepEqual(implemented, planned);
   for (const id of implemented) assert.ok(id.length <= 24, `${id} is longer than notifications.kind`);
 });

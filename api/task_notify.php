@@ -42,6 +42,7 @@ if (!function_exists('ccrm_task_notify_catalog')) {
      */
     function ccrm_task_notify_catalog(): array {
         $all = ['inapp', 'push', 'email'];
+        $rp = ['inapp', 'push'];
         return [
             'task_assigned' => ['me', $all, [true, true, true]],
             'task_unassigned' => ['me', $all, [true, false, false]],
@@ -56,6 +57,11 @@ if (!function_exists('ccrm_task_notify_catalog')) {
             'task_overdue' => ['deadlines', $all, [true, false, false]],
             'task_reminder' => ['deadlines', $all, [true, true, true]],
             'daily_digest' => ['digest', ['email'], [false, false, true]],
+            // Meeting rooms (api/rooms_lib.php): in-app and push only, no e-mail.
+            'room_reminder' => ['rooms', $rp, [true, true, false]],
+            'room_cancelled' => ['rooms', $rp, [true, true, false]],
+            'room_attendee' => ['rooms', $rp, [true, true, false]],
+            'room_disabled' => ['rooms', $rp, [true, true, false]],
         ];
     }
 }
@@ -99,7 +105,7 @@ if (!function_exists('ccrm_task_notify_presets')) {
      */
     function ccrm_task_notify_presets(): array {
         $catalog = ccrm_task_notify_catalog();
-        $keepInFocused = ['task_assigned', 'mention', 'task_due_today', 'task_reminder', 'daily_digest'];
+        $keepInFocused = ['task_assigned', 'mention', 'task_due_today', 'task_reminder', 'daily_digest', 'room_reminder'];
         $presets = ['recommended' => [], 'focused' => [], 'all' => [], 'minimal' => []];
         foreach ($catalog as $id => [$group, $channels, $def]) {
             $has = static fn(string $ch): bool => in_array($ch, $channels, true);

@@ -54,6 +54,10 @@ value, ≤ 24 chars):
 | `task_overdue` | owner + assignees, once when the deadline passes | on / off / off |
 | `task_reminder` | the user who set a reminder on the task (WP2) | on / on / on |
 | `daily_digest` | e-mail only: one mail per morning with all my overdue tasks (no age limit, every task listed) + due-today tasks | – / – / on |
+| `room_reminder` | booker and attendees of a meeting room booking, 15 minutes before it starts (in-app and push only) | on / on / – |
+| `room_cancelled` | booker and attendees when someone else cancels the booking | on / on / – |
+| `room_attendee` | a user added to a booking as attendee | on / on / – |
+| `room_disabled` | authors of future bookings in a room that was switched off | on / on / – |
 
 Followers = `ccrm_task_resolve_follower_ids()` (creator, owner, assignees, commenters, explicit
 follows, minus explicit unfollows). The existing `ccrm_task_auto_follow()` stays.

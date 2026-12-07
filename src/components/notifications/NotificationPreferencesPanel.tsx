@@ -50,6 +50,7 @@ const GROUP_TEXT: Record<NotificationGroup, (t: Tr) => string> = {
   watching: (t) => t("Tasks I follow", "Úlohy, ktoré sledujem", "Követett feladatok"),
   deadlines: (t) => t("Deadlines and reminders", "Termíny a pripomienky", "Határidők és emlékeztetők"),
   digest: (t) => t("Daily digest", "Denný prehľad", "Napi összefoglaló"),
+  rooms: (t) => t("Meeting rooms", "Zasadačky", "Tárgyalók"),
 };
 
 const EVENT_TEXT: Record<string, (t: Tr) => { label: string; desc: string }> = {
@@ -66,6 +67,10 @@ const EVENT_TEXT: Record<string, (t: Tr) => { label: string; desc: string }> = {
   task_overdue: (t) => ({ label: t("Overdue", "Po termíne", "Lejárt"), desc: t("Once when a deadline passes.", "Raz, keď termín uplynie.", "Egyszer, amikor a határidő lejár.") }),
   task_reminder: (t) => ({ label: t("My reminders", "Moje pripomienky", "Saját emlékeztetők"), desc: t("Reminders you set on a task.", "Pripomienky, ktoré ste nastavili pri úlohe.", "A feladaton beállított emlékeztetők.") }),
   daily_digest: (t) => ({ label: t("Morning digest", "Ranný prehľad", "Reggeli összefoglaló"), desc: t("One e-mail with your overdue and due-today tasks.", "Jeden e-mail s úlohami po termíne a s termínom dnes.", "Egy e-mail a lejárt és mai határidős feladatokról.") }),
+  room_reminder: (t) => ({ label: t("Meeting room reminder", "Pripomienka zasadačky", "Tárgyaló emlékeztető"), desc: t("15 minutes before a room booking of yours or one you attend.", "15 minút pred vašou rezerváciou zasadačky alebo takou, na ktorej sa zúčastňujete.", "15 perccel a saját vagy a résztvevőként érintett tárgyalófoglalás előtt.") }),
+  room_cancelled: (t) => ({ label: t("Meeting room booking cancelled", "Zrušená rezervácia zasadačky", "Lemondott tárgyalófoglalás"), desc: t("Someone else cancels a booking of yours or one you attend.", "Niekto iný zruší vašu rezerváciu alebo takú, na ktorej sa zúčastňujete.", "Valaki más lemondja a foglalásodat vagy egy olyat, amelyen részt veszel.") }),
+  room_attendee: (t) => ({ label: t("Added as attendee", "Pridaný ako účastník", "Hozzáadva résztvevőként"), desc: t("You are added to a room booking.", "Pridajú vás do rezervácie zasadačky.", "Hozzáadnak egy tárgyalófoglaláshoz.") }),
+  room_disabled: (t) => ({ label: t("Meeting room switched off", "Vypnutá zasadačka", "Kikapcsolt tárgyaló"), desc: t("A room with your future bookings is switched off. The bookings stay.", "Zasadačka s vašimi budúcimi rezerváciami je vypnutá. Rezervácie ostanú.", "Egy tárgyaló, amelyben jövőbeli foglalásod van, ki lett kapcsolva. A foglalások megmaradnak.") }),
 };
 
 const CHANNEL_TEXT: Record<NotificationChannel, (t: Tr) => string> = {
