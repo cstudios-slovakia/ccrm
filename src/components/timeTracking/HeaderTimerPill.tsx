@@ -164,6 +164,7 @@ function HeaderTimerPanel({ deps, onClose }: { deps: TimeDeps; onClose: () => vo
         deps={deps}
         recentProjectIds={recentProjectIds}
         secondsByProject={secondsByProject}
+        compact
         footer={
           <a
             href="#time-tracking"

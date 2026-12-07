@@ -40,6 +40,12 @@ interface Props {
   /** Whether that fresh bar is open (for aria-expanded). */
   addOpen?: boolean;
   /**
+   * The header panel: Start/Stop at the controls' height and the Timer/Manual switch as one small
+   * segmented control. Elsewhere (the Time tracking page, the task page) the big round button and
+   * the stacked mode icons stay.
+   */
+  compact?: boolean;
+  /**
    * The task's own page: the bar always belongs to this task (no search, no unlink) and shows
    * only a timer running on it; another running timer is not this bar's business.
    */
@@ -94,8 +100,9 @@ export function TimerBar(props: Props) {
   );
 }
 
-function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, adding, onStarted, onAddTimer, addOpen, presetTask, onPresetProjectChange }: Props) {
+function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, adding, onStarted, onAddTimer, addOpen, presetTask, onPresetProjectChange, compact = false }: Props) {
   const tt = useTimeTracking();
+  const timerButtonSize = compact ? "md" : "lg";
   const { t, nowMs, settings } = tt;
   const [mode, setMode] = useState<"timer" | "manual">("timer");
   // In Manual mode the bar's fields belong to the NEW entry, also while a timer runs.
@@ -497,8 +504,8 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             <>
               <StartTimeButton entry={live} data-testid="timer-start-time" />
               <ClockDigits value={formatDuration(elapsedSeconds(live.startAt, nowMs), true)} className="justify-end text-title font-bold text-rose-600" data-testid="timer-elapsed" />
-              <CycleRing swap radius={roundButtonRadius("md")} buttonClass={roundButtonClass("md")}>
-                <RoundTimerButton kind="stop" size="md" label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
+              <CycleRing swap radius={roundButtonRadius(timerButtonSize)} buttonClass={roundButtonClass(timerButtonSize)}>
+                <RoundTimerButton kind="stop" size={timerButtonSize} label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
               </CycleRing>
               <span className="mx-1 hidden h-7 w-px bg-gray-200 ws-sm:block" aria-hidden />
             </>
@@ -552,10 +559,10 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
           )}
           {running ? (
             <div className="relative">
-              <CycleRing swap radius={roundButtonRadius("md")} buttonClass={roundButtonClass("md")}>
+              <CycleRing swap radius={roundButtonRadius(timerButtonSize)} buttonClass={roundButtonClass(timerButtonSize)}>
                 <RoundTimerButton
                   kind="stop"
-                  size="md"
+                  size={timerButtonSize}
                   label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")}
                   onClick={() => setReportTarget((curr) => (curr?.id === running.id ? null : running))}
                   disabled={busy}
@@ -578,17 +585,17 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
               />
             </div>
           ) : (
-            <RoundTimerButton kind="start" size="md" label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />
+            <RoundTimerButton kind="start" size={timerButtonSize} label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />
           )}
         </>
       )}
 
-      <div className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-md border border-gray-200 bg-white p-0.5 shadow-2xs" role="group" aria-label={t("Entry mode", "Spôsob zápisu", "Rögzítés módja")}>
+      <div className={compact ? "inline-flex h-9 shrink-0 items-center gap-0.5 rounded-md border border-gray-200 bg-white p-0.5 shadow-2xs" : "flex gap-0.5 ws-sm:flex-col"} role="group" aria-label={t("Entry mode", "Spôsob zápisu", "Rögzítés módja")}>
         {(["timer", "manual"] as const).map((m) => {
           const label = m === "timer" ? t("Timer", "Časovač", "Időzítő") : t("Manual", "Ručne", "Kézi");
           const Icon = m === "timer" ? Clock : ListPlus;
           return (
-            <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} aria-label={label} title={label} data-testid={`timer-mode-${m}`} className={`inline-flex h-full w-7.5 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-entity ${mode === m ? "bg-gray-100 text-gray-900" : "text-gray-400 hover:text-gray-700"}`}>
+            <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} aria-label={label} title={label} data-testid={`timer-mode-${m}`} className={`${compact ? "h-full w-7.5 rounded" : "size-10 rounded-md ws-sm:h-5.5 ws-sm:w-6.5"} inline-flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-entity ${mode === m ? "bg-gray-100 text-gray-900" : "text-gray-400 hover:text-gray-700"}`}>
               <Icon className="size-3.5" />
             </button>
           );
