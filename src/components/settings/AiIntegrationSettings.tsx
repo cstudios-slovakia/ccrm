@@ -462,9 +462,9 @@ export const AiIntegrationSettings: React.FC<AiIntegrationSettingsProps> = ({
                           <p className="leading-relaxed">
                             {sonioxApiKey.trim() !== ""
                               ? t(
-                                  "Speakers are told apart. Meeting Room transcribes recordings through Soniox, live and after you stop, and labels who spoke (Participant 1, 2, …). The AI source above still writes the AI summary.",
-                                  "Hovoriaci sa rozlišujú. Zasadačka prepisuje nahrávky cez Soniox, naživo aj po zastavení, a označí, kto hovoril (Účastník 1, 2, …). AI zhrnutie naďalej píše zdroj AI nastavený vyššie.",
-                                  "A beszélők megkülönböztetve. A Tárgyaló a Sonioxon keresztül írja át a felvételeket, élőben és leállítás után is, és jelöli, ki beszélt (1., 2. résztvevő, …). Az AI-összefoglalót továbbra is a fent beállított AI forrás írja."
+                                  "Speakers are told apart. Meetings transcribes recordings through Soniox, live and after you stop, and labels who spoke (Participant 1, 2, …). The AI source above still writes the AI summary.",
+                                  "Hovoriaci sa rozlišujú. Stretnutia prepisujú nahrávky cez Soniox, naživo aj po zastavení, a označí, kto hovoril (Účastník 1, 2, …). AI zhrnutie naďalej píše zdroj AI nastavený vyššie.",
+                                  "A beszélők megkülönböztetve. A Megbeszélések modul a Sonioxon keresztül írja át a felvételeket, élőben és leállítás után is, és jelöli, ki beszélt (1., 2. résztvevő, …). Az AI-összefoglalót továbbra is a fent beállított AI forrás írja."
                                 )
                               : t(
                                   "Speaker recognition needs a Soniox API key. Meetings are recorded and transcribed the same way without it, through OpenAI or a Gemini connector, but the transcript does not say who spoke. Soniox costs about $0.12 per hour live and $0.10 per hour after you stop. Create a key at soniox.com.",

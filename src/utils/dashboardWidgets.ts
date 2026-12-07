@@ -117,7 +117,7 @@ export const WIDGET_SECTIONS: Record<WidgetSectionId, WidgetSection> = {
   },
   meetings: {
     id: "meetings",
-    title: text("Meeting room", "Zasadačka", "Tárgyaló"),
+    title: text("Meetings", "Stretnutia", "Megbeszélések"),
     accent: "#4f46e5",
     icon: PencilLine,
     route: "meetings"
@@ -591,9 +591,9 @@ const PRESETS: WidgetPreset[] = [
     icon: PencilLine,
     title: text("Recent meetings", "Posledné stretnutia", "Legutóbbi találkozók"),
     description: text(
-      "Latest entries from the meeting room.",
-      "Najnovšie záznamy zo zasadačky.",
-      "A legfrissebb bejegyzések a tárgyalóból."
+      "Latest entries from Meetings.",
+      "Najnovšie záznamy zo stretnutí.",
+      "A legfrissebb bejegyzések a megbeszélésekből."
     ),
     build: () => ({
       type: "timeline",

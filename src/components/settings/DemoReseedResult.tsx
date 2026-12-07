@@ -43,7 +43,7 @@ const MODULE_LABELS: Record<string, [string, string, string]> = {
   time: ["Time tracking", "Sledovanie času", "Időkövetés"],
   whatsapp: ["WhatsApp", "WhatsApp", "WhatsApp"],
   email: ["E-mail", "E-mail", "E-mail"],
-  meetings: ["AI meeting room", "AI zasadačka", "AI tárgyaló"],
+  meetings: ["AI meetings", "AI stretnutia", "AI megbeszélések"],
   workflows: ["Automations", "Automatizácie", "Automatizálások"],
   sai: ["SAI simulations", "SAI simulácie", "SAI szimulációk"],
 };

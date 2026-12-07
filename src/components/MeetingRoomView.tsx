@@ -1797,7 +1797,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
       {viewState === "list" && (
         <PageHeader
           icon={<SectionIcon id="meetings" />}
-          title={t("AI Meeting Room & Note Summarizer", "AI Zasadačka a analýza stretnutí", "AI Tárgyaló és megbeszélés elemzés")}
+          title={t("AI Meetings & Note Summarizer", "AI stretnutia a ich analýza", "AI megbeszélések és elemzésük")}
           subtitle={t(
             "Log call/meeting notes, view raw conversations, and let AI automatically extract key take-aways, sentiment analysis, and follow-up actions.",
             "Nahrávajte stretnutia, sledujte prepisy a nechajte umelú inteligenciu vygenerovať zhrnutia a úlohy.",

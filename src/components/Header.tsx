@@ -848,15 +848,15 @@ export const Header: React.FC<HeaderProps> = ({
                                 aria-haspopup="menu"
                                 className={headerIconButton(isMeetingsOpen)}
                                 aria-label={t(
-                                    "Meeting Room Menu",
-                                    "Menu zasadačky",
-                                    "Tárgyaló menü",
+                                    "Meetings menu",
+                                    "Menu stretnutí",
+                                    "Megbeszélések menü",
                                 )}
                                 title={
                                     systemLanguage === "sk"
-                                        ? "Zasadačka a stretnutia"
+                                        ? "Stretnutia a poznámky"
                                         : systemLanguage === "hu"
-                                          ? "Tárgyaló és megbeszélések"
+                                          ? "Megbeszélések és jegyzetek"
                                           : "Meetings & Notes"
                                 }
                             >
@@ -869,10 +869,10 @@ export const Header: React.FC<HeaderProps> = ({
                                     {canOpenRoute("meetings") && (<>
                                     <div className={headerMenuLabel}>
                                         {systemLanguage === "sk"
-                                            ? "Rýchle akcie zasadačky"
+                                            ? "Rýchle akcie stretnutí"
                                             : systemLanguage === "hu"
-                                              ? "Gyors tárgyaló műveletek"
-                                              : "Meeting Room Quick Actions"}
+                                              ? "Gyors megbeszélés-műveletek"
+                                              : "Meeting quick actions"}
                                     </div>
 
                                     {/* Record Meeting */}
@@ -1184,7 +1184,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                 <PencilLine className="h-3.5 w-3.5" />
                                             </div>
                                             <span className="text-ui font-bold text-slate-800">
-                                                {t("Meeting Room", "Zasadačka a stretnutia", "Tárgyaló és megbeszélések")}
+                                                {t("Meetings & Notes", "Stretnutia a poznámky", "Megbeszélések és jegyzetek")}
                                             </span>
                                         </div>
                                     </div>
