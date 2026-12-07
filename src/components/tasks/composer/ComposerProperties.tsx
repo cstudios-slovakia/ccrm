@@ -1,4 +1,3 @@
-import React from "react";
 import type { Task, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { todayStr } from "../../../utils/taskDeadline";
