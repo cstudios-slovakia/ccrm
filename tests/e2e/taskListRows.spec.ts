@@ -169,7 +169,7 @@ test.describe('Tasks → list rows and bulk bar', () => {
     await page.getByRole('button', { name: 'Globálne úlohy', exact: true }).click();
 
     await row(page, FLAGGED_TASK).getByRole('button', { name: STATUS_CHIP }).click();
-    await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
+    await page.getByRole('option', { name: /^(Done|Hotová|Kész)$/ }).click();
 
     const dialog = page.getByTestId('task-conclusion-dialog');
     await expect(dialog).toBeVisible();
@@ -184,7 +184,7 @@ test.describe('Tasks → list rows and bulk bar', () => {
 
     // With a conclusion it completes, and completedAt is stamped.
     await row(page, FLAGGED_TASK).getByRole('button', { name: STATUS_CHIP }).click();
-    await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
+    await page.getByRole('option', { name: /^(Done|Hotová|Kész)$/ }).click();
     await dialog.locator('textarea').fill(CONCLUSION);
     await confirm.click();
     await expect(dialog).toBeHidden();

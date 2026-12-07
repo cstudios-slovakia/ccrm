@@ -34,7 +34,7 @@ test.describe('Recurring Tasks Module', () => {
     await expect(card.first()).toBeVisible();
 
     // Verify badge with Repeat icon
-    const badge = card.locator('span').filter({ hasText: /Recurring|Opakované|Ismétlődő/i });
+    const badge = card.locator('span').filter({ hasText: /Recurring|Opakovaná|Ismétlődő/i });
     await expect(badge.first()).toBeVisible();
 
     // Its tooltip spells out the series' rule and that it never ends

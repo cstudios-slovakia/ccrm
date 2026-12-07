@@ -349,6 +349,6 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = page.locator('[data-task-card]').filter({ hasText: taskTitle }).first();
     await expect(card).toBeVisible(SETTLE);
-    await expect(card.locator('span').filter({ hasText: /Recurring|Opakované|Ismétlődő/i }).first()).toBeVisible(SETTLE);
+    await expect(card.locator('span').filter({ hasText: /Recurring|Opakovaná|Ismétlődő/i }).first()).toBeVisible(SETTLE);
   });
 });

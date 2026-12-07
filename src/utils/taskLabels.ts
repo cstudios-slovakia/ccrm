@@ -22,13 +22,13 @@ export const taskPriorityLabel = (prio: string, t: Translate): string => {
 export const taskStateLabel = (st: string, t: Translate): string => {
   switch ((st || "").toLowerCase()) {
     case "new":
-      return t("New", "Nové", "Új");
+      return t("New", "Nová", "Új");
     case "in progress":
       return t("In progress", "Prebieha", "Folyamatban");
     case "blocked":
-      return t("Blocked", "Blokované", "Blokkolva");
+      return t("Blocked", "Blokovaná", "Blokkolva");
     case "done":
-      return t("Done", "Hotovo", "Kész");
+      return t("Done", "Hotová", "Kész");
     default:
       return st;
   }

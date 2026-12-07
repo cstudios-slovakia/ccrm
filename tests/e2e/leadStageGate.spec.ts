@@ -47,8 +47,8 @@ test.describe('Lead stage gate card', () => {
 
     // Completing the task unblocks the move.
     await row.getByRole('button', { name: /^Stav úlohy:/ }).click();
-    await page.getByRole('option', { name: 'Hotovo', exact: true }).click();
-    await expect(row.getByRole('button', { name: 'Stav úlohy: Hotovo' })).toBeVisible();
+    await page.getByRole('option', { name: 'Hotová', exact: true }).click();
+    await expect(row.getByRole('button', { name: 'Stav úlohy: Hotová' })).toBeVisible();
 
     await moveStageTo(page, 'contacted');
     await expect(stageSelect(page)).toHaveText(/contacted/i);

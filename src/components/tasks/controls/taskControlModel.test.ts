@@ -18,7 +18,7 @@ test("status options use taskStateLabel and the Settings colours, custom states 
   assert.deepEqual(
     options.map((o) => [o.value, o.label, o.color]),
     [
-      ["New", "Nové", "#111111"],
+      ["New", "Nová", "#111111"],
       ["In Progress", "Prebieha", FALLBACK_STATE_COLOR],
       ["Waiting for client", "Waiting for client", FALLBACK_STATE_COLOR],
     ],
@@ -27,7 +27,7 @@ test("status options use taskStateLabel and the Settings colours, custom states 
 
 test("the chip and the priority flag name the state and priority the way the list announces them", () => {
   assert.equal(taskStatusChipName("In Progress", en), "Task status: In progress");
-  assert.equal(taskStatusChipName("Blocked", sk), "Stav úlohy: Blokované");
+  assert.equal(taskStatusChipName("Blocked", sk), "Stav úlohy: Blokovaná");
   assert.equal(taskPriorityFlagName("high", en), "Priority: High");
   assert.equal(taskPriorityFlagName("medium", sk), "Priorita: Stredná");
 });
