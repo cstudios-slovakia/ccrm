@@ -138,6 +138,14 @@ Planned in phases in ONE file, [`docs/NEWSLETTER.md`](docs/NEWSLETTER.md): campa
 header/footer, a throttled send queue and the unsubscribe page. Phases are split into parallel work packages.
 When asked to "make newsletter phase N", follow its Part A.
 
+## Task views redesign
+
+Planned in phases in ONE file, [`docs/TASK-VIEWS-REDESIGN.md`](docs/TASK-VIEWS-REDESIGN.md): every task view
+(edit sidebar, new task window, list rows and bulk bar, entity tab, lead gate card, WhatsApp, meeting) rebuilt on
+the controls and look of the task detail page, from the two approved Design canvases. Shared pieces come first,
+then one phase per view; decisions still waiting for the owner are in its Part B2. When asked to "make task-views
+phase N", follow its Part A.
+
 ## Things that will bite you
 
 - `npm run build` rewrites `dist/`, which is committed. Use `npm run check`
