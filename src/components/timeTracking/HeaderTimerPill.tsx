@@ -157,7 +157,8 @@ function HeaderTimerPanel({ deps, onClose }: { deps: TimeDeps; onClose: () => vo
       aria-label={t("Running timer", "Bežiaci časovač", "Futó időzítő")}
       data-testid="header-timer-panel"
       style={entityAccentStyle("time-tracking") as React.CSSProperties}
-      className="absolute right-2 top-full z-[950] mt-1 w-[min(46rem,calc(100%-1rem))] rounded-lg shadow-lg animate-in fade-in slide-in-from-top-2 duration-200 sm:right-4"
+      // Its own workspace container: the header is outside <main class="workspace">, so without it every ws-* rule of the bar is dead here.
+      className="@container/workspace absolute right-2 top-full z-[950] mt-1 w-[min(46rem,calc(100%-1rem))] rounded-lg text-ui shadow-lg animate-in fade-in slide-in-from-top-2 duration-200 sm:right-4"
     >
       <TimerBar
         deps={deps}

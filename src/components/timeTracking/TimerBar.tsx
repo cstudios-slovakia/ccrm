@@ -334,7 +334,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
     </div>
   );
 
-  const titleClass = "h-10 w-full min-w-40 rounded-md border border-transparent bg-transparent px-3 text-body outline-none placeholder:text-gray-400 hover:border-gray-200 focus:border-entity focus:bg-white";
+  const titleClass = "h-9 w-full min-w-40 rounded-md border border-transparent bg-transparent px-3 text-body outline-none placeholder:text-gray-400 hover:border-gray-200 focus:border-entity focus:bg-white";
   const titleField = running ? (
     <div ref={box} className="relative min-w-0 flex-1 basis-60">
       <input
@@ -360,7 +360,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
   ) : (
     <div ref={box} className="relative min-w-0 flex-1 basis-60">
       {task || ticket ? (
-        <div className="flex h-10 items-center px-3 text-body font-semibold text-gray-900" data-testid="timer-linked-title">
+        <div className="flex h-9 items-center px-3 text-body font-semibold text-gray-900" data-testid="timer-linked-title">
           <span className="truncate">{linkedName}</span>
         </div>
       ) : (
@@ -378,17 +378,23 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
     </div>
   );
 
-  const iconButton = "inline-flex size-10 shrink-0 items-center justify-center rounded-md transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity";
+  // One look for every control in the bar: 36px high, rounded-md, a hairline border (the header's controls).
+  const control = "inline-flex h-9 shrink-0 items-center rounded-md border shadow-2xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity";
+  const iconButton = `${control} w-9 justify-center`;
+  const idleControl = "border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-800";
+  const staticChip = "inline-flex h-9 items-center rounded-md border border-gray-200 bg-gray-50 px-3 text-ui";
   const manual = mode === "manual";
   // Start → End gives the duration; a typed duration shows instead until those times are filled in.
   const spanSeconds = from && to ? Math.round((new Date(isoFromLocal(date, to)).getTime() - new Date(isoFromLocal(date, from)).getTime()) / 1000) : 0;
   const durShown = dur !== "" ? dur : spanSeconds > 0 ? formatDuration(spanSeconds, true) : "";
   const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const dateLabel = date === todayIso() ? t("Today", "Dnes", "Ma") : new Date(`${date}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" });
-  const timeInput = "h-9 w-24 rounded-md border border-gray-200 bg-white px-2 text-center text-ui tabular-nums";
+  const timeInput = "h-9 w-24 rounded-md border border-gray-200 bg-white px-2 text-center text-ui tabular-nums shadow-2xs";
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200/80 bg-white p-2 pl-3 shadow-sm ws-sm:pl-5" data-testid="timer-bar">
+      {/* Where the bar is narrow (the header panel) the controls move to a second row as one group, instead of wrapping one by one. */}
+      <div className="flex min-w-0 flex-[1_1_30rem] flex-wrap items-center gap-2">
       {titleField}
 
       {presetTask && onPresetProjectChange ? (
@@ -408,16 +414,16 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         />
       ) : linked === "task" ? (
         effectiveProject ? (
-          <span className="inline-flex h-9 max-w-56 items-center rounded-full border border-gray-200 bg-gray-50 px-3 text-ui" data-testid="timer-derived-entity">
+          <span className={`${staticChip} max-w-56`} data-testid="timer-derived-entity">
             <ProjectLabel projectId={effectiveProject} name={lookups.projectName(effectiveProject, running?.projectName)} client={effectiveClientName} />
           </span>
         ) : effectiveClientName ? (
-          <span className="inline-flex h-9 max-w-48 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 text-ui font-medium text-gray-700" data-testid="timer-derived-entity">
+          <span className={`${staticChip} max-w-48 gap-1.5 font-medium text-gray-700`} data-testid="timer-derived-entity">
             <Building2 className="size-3.5 shrink-0 text-gray-500" aria-hidden />
             <span className="truncate">{effectiveClientName}</span>
           </span>
         ) : (
-          <span className="inline-flex h-9 items-center rounded-full border border-gray-200 bg-gray-50 px-3 text-ui font-medium text-gray-500" data-testid="timer-derived-entity">
+          <span className={`${staticChip} font-medium text-gray-500`} data-testid="timer-derived-entity">
             {t("Unsorted", "Nezaradené", "Rendezetlen")}
           </span>
         )
@@ -443,19 +449,22 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
 
       {/* On the task's own page the task is fixed and named in the title: no "Task" chip. */}
       {linked && !presetTask && (
-        <span className="inline-flex h-9 max-w-48 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 pl-3 pr-2 text-ui font-medium text-gray-600" data-testid="timer-linked-task" title={linkedName}>
+        <span className={`${staticChip} max-w-48 gap-1.5 pr-2 font-medium text-gray-600`} data-testid="timer-linked-task" title={linkedName}>
           <CheckSquare className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{linkedKind}</span>
           {running ? (
             <span className="w-1" aria-hidden />
           ) : (
-            <button type="button" onClick={() => { setTask(null); setTicket(null); setProjectId(null); }} aria-label={t("Unlink", "Odpojiť", "Leválasztás")} className="rounded-full p-0.5 text-gray-400 hover:text-gray-800 cursor-pointer">
+            <button type="button" onClick={() => { setTask(null); setTicket(null); setProjectId(null); }} aria-label={t("Unlink", "Odpojiť", "Leválasztás")} className="rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-800 cursor-pointer">
               <X className="size-3.5" />
             </button>
           )}
         </span>
       )}
 
+      </div>
+
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       <button
         type="button"
         onClick={() => setNoteOpen((v) => !v)}
@@ -463,7 +472,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         aria-label={t("Description", "Popis", "Leírás")}
         title={t("Description", "Popis", "Leírás")}
         data-testid="timer-note-toggle"
-        className={`${iconButton} ${noteValue ? "bg-entity-subtle text-entity-text" : "text-gray-500 hover:bg-gray-100"}`}
+        className={`${iconButton} ${noteValue || showNote ? "border-entity-border bg-entity-subtle text-entity-text" : idleControl}`}
       >
         <AlignLeft className="size-4" />
       </button>
@@ -475,7 +484,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         aria-label={t("Billable", "Fakturovateľné", "Számlázható")}
         title={effectiveBillable ? t("Billable", "Fakturovateľné", "Számlázható") : t("Not billable", "Nefakturovateľné", "Nem számlázható")}
         data-testid="timer-billable"
-        className={`${iconButton} ${effectiveBillable ? "bg-emerald-50 text-emerald-700" : "text-gray-400 hover:bg-gray-100 hover:text-gray-600"}`}
+        className={`${iconButton} ${effectiveBillable ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : idleControl}`}
       >
         <Euro className="size-4" />
       </button>
@@ -488,8 +497,8 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             <>
               <StartTimeButton entry={live} data-testid="timer-start-time" />
               <ClockDigits value={formatDuration(elapsedSeconds(live.startAt, nowMs), true)} className="justify-end text-title font-bold text-rose-600" data-testid="timer-elapsed" />
-              <CycleRing swap radius={roundButtonRadius("lg")} buttonClass={roundButtonClass("lg")}>
-                <RoundTimerButton kind="stop" label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
+              <CycleRing swap radius={roundButtonRadius("md")} buttonClass={roundButtonClass("md")}>
+                <RoundTimerButton kind="stop" size="md" label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")} onClick={() => { if (!busy) { setBusy(true); void tt.stop(live.id).finally(() => setBusy(false)); } }} disabled={busy} data-testid="timer-stop" />
               </CycleRing>
               <span className="mx-1 hidden h-7 w-px bg-gray-200 ws-sm:block" aria-hidden />
             </>
@@ -498,7 +507,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             <input type="time" value={from} onChange={(e) => { setFrom(e.target.value); setDur(""); }} className={timeInput} aria-label={t("Start", "Začiatok", "Kezdet")} />
             <ArrowRight className="size-3.5 text-gray-400" aria-hidden />
             <input type="time" value={to} onChange={(e) => { setTo(e.target.value); setDur(""); }} className={timeInput} aria-label={t("End", "Koniec", "Vég")} />
-            <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-ui font-semibold text-gray-700 hover:bg-gray-50 focus-within:outline-2 focus-within:outline-entity">
+            <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-ui font-semibold text-gray-700 shadow-2xs hover:bg-gray-50 focus-within:outline-2 focus-within:outline-entity">
               <CalendarDays className="size-3.5" aria-hidden />
               {dateLabel}
               <input
@@ -515,11 +524,11 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
             value={durShown}
             onChange={(e) => setDur(e.target.value)}
             placeholder="0:00:00"
-            className="h-10 w-28 rounded-md border border-transparent bg-transparent px-2 text-right text-title font-bold tabular-nums text-gray-900 outline-none placeholder:text-gray-300 hover:border-gray-200 focus:border-entity focus:bg-white"
+            className="h-9 w-28 rounded-md border border-transparent bg-transparent px-2 text-right text-title font-bold tabular-nums text-gray-900 outline-none placeholder:text-gray-300 hover:border-gray-200 focus:border-entity focus:bg-white"
             aria-label={t("Duration", "Trvanie", "Időtartam")}
             data-testid="manual-duration"
           />
-          <button type="button" onClick={addManual} disabled={busy} data-testid="manual-add" className="inline-flex h-12 items-center gap-1.5 rounded-full bg-entity-solid px-5 text-ui font-semibold text-white shadow-sm transition-all hover:opacity-90 active:scale-95 disabled:opacity-60 cursor-pointer">
+          <button type="button" onClick={addManual} disabled={busy} data-testid="manual-add" className={`${control} gap-1.5 border-transparent bg-entity-solid px-4 text-ui font-semibold text-white hover:opacity-90 active:scale-95 disabled:opacity-60`}>
             <Plus className="size-4" />
             {t("Add", "Pridať", "Hozzáad")}
           </button>
@@ -535,7 +544,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
               aria-expanded={!!addOpen}
               title={t("Start another timer alongside this one", "Spustiť ďalší časovač popri tomto", "Újabb időzítő indítása emellett")}
               data-testid="timer-add"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-gray-200 bg-white px-3 text-ui font-semibold text-entity-text transition-all hover:bg-gray-100 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity"
+              className={`${control} gap-1.5 border-gray-200 bg-white px-3 text-ui font-semibold text-entity-text hover:bg-gray-50 active:scale-95 motion-reduce:active:scale-100`}
             >
               <Plus className="size-4" />
               {t("Add timer", "Pridať časovač", "Időzítő hozzáadása")}
@@ -543,9 +552,10 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
           )}
           {running ? (
             <div className="relative">
-              <CycleRing swap radius={roundButtonRadius("lg")} buttonClass={roundButtonClass("lg")}>
+              <CycleRing swap radius={roundButtonRadius("md")} buttonClass={roundButtonClass("md")}>
                 <RoundTimerButton
                   kind="stop"
+                  size="md"
                   label={t("Stop timer", "Zastaviť časovač", "Időzítő leállítása")}
                   onClick={() => setReportTarget((curr) => (curr?.id === running.id ? null : running))}
                   disabled={busy}
@@ -568,21 +578,23 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
               />
             </div>
           ) : (
-            <RoundTimerButton kind="start" label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />
+            <RoundTimerButton kind="start" size="md" label={t("Start timer", "Spustiť časovač", "Időzítő indítása")} onClick={onStart} disabled={busy} data-testid="timer-start" />
           )}
         </>
       )}
 
-      <div className="flex gap-0.5 ws-sm:flex-col" role="group" aria-label={t("Entry mode", "Spôsob zápisu", "Rögzítés módja")}>
+      <div className="inline-flex h-9 shrink-0 items-center gap-0.5 rounded-md border border-gray-200 bg-white p-0.5 shadow-2xs" role="group" aria-label={t("Entry mode", "Spôsob zápisu", "Rögzítés módja")}>
         {(["timer", "manual"] as const).map((m) => {
           const label = m === "timer" ? t("Timer", "Časovač", "Időzítő") : t("Manual", "Ručne", "Kézi");
           const Icon = m === "timer" ? Clock : ListPlus;
           return (
-            <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} aria-label={label} title={label} data-testid={`timer-mode-${m}`} className={`inline-flex size-10 ws-sm:h-5.5 ws-sm:w-6.5 items-center justify-center rounded-md transition-colors cursor-pointer ${mode === m ? "bg-gray-100 text-gray-900" : "text-gray-400 hover:text-gray-700"}`}>
+            <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} aria-label={label} title={label} data-testid={`timer-mode-${m}`} className={`inline-flex h-full w-7.5 items-center justify-center rounded transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-entity ${mode === m ? "bg-gray-100 text-gray-900" : "text-gray-400 hover:text-gray-700"}`}>
               <Icon className="size-3.5" />
             </button>
           );
         })}
+      </div>
+
       </div>
 
       {showNote && (
@@ -600,7 +612,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
           placeholder={t("Description (optional)", "Popis (voliteľné)", "Leírás (nem kötelező)")}
           aria-label={t("Description", "Popis", "Leírás")}
           data-testid="timer-note"
-          className="h-9 w-full basis-full rounded-md border border-gray-200 bg-gray-50 px-3 text-ui text-gray-700 outline-none placeholder:text-gray-400 focus:border-entity focus:bg-white"
+          className="h-9 w-full basis-full rounded-md border border-gray-200 bg-white px-3 shadow-2xs text-ui text-gray-700 outline-none placeholder:text-gray-400 focus:border-entity focus:bg-white"
         />
       )}
       {footer}

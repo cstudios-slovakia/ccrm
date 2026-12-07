@@ -148,7 +148,7 @@ export function ProjectPicker({
       onClick={toggle}
       data-testid="project-picker-trigger"
       style={chipColor ? { backgroundColor: `${chipColor}1a`, borderColor: `${chipColor}40` } : undefined}
-      className={`inline-flex h-9 max-w-64 items-center gap-2 rounded-full border px-3 text-ui font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+      className={`inline-flex h-9 max-w-64 items-center gap-2 rounded-md border px-3 text-ui font-semibold shadow-2xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
         selected ? "text-gray-800 hover:brightness-95" : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
       }`}
     >
