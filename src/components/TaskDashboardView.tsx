@@ -26,8 +26,6 @@ import {
     FolderKanban,
     Trash2,
     Users,
-    Flame,
-    Minus,
     CheckCircle2,
     PlusCircle,
     History,
@@ -95,6 +93,10 @@ import { deadlineChange, taskCreatedDate } from "../utils/taskDeadline";
 import { TaskDescriptionMark } from "./TaskDescriptionMark";
 import { TaskActivityMarks } from "./tasks/TaskActivityMarks";
 import { TaskListRow } from "./tasks/list/TaskListRow";
+import { TaskSelectCheckbox } from "./tasks/controls/TaskSelectCheckbox";
+import { TaskStatusSelect } from "./tasks/controls/TaskStatusSelect";
+import { TaskPriorityFlag } from "./tasks/controls/TaskPrioritySegment";
+import { UserAvatar } from "./tasks/controls/TaskAssigneeField";
 import { TaskBulkBar, type BulkMenu } from "./tasks/list/TaskBulkBar";
 import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { useListFilter } from "../hooks/useListFilter";
@@ -1946,8 +1948,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             visibleCount={visibleTasksInCurrentView.length}
             taskStates={taskStates}
             taskStateColors={taskStateColors}
-            stateLabel={stateLabel}
-            priorityLabel={priorityLabel}
             allUsersList={allUsersList}
             myName={myName}
             hasActiveSelected={hasActiveSelected}
@@ -2666,9 +2666,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     };
 
     // One chip per assignee, so a task with several can be narrowed to any one.
-    const renderAssigneeChips = (task: Task, className: string) =>
-        (task.assignedUsers || []).filter(Boolean).map((name) => {
+    // `avatar` swaps the colour dot for the shared initials badge; `compactRest` shows only the first
+    // person's name and the others as bare badges (the name stays in the tooltip).
+    const renderAssigneeChips = (
+        task: Task,
+        className: string,
+        opts: { avatar?: boolean; compactRest?: boolean } = {},
+    ) =>
+        (task.assignedUsers || []).filter(Boolean).map((name, index) => {
             const active = assigneeSel.includes(name);
+            const nameHidden = Boolean(opts.compactRest) && index > 0;
             return (
                 <button
                     key={name}
@@ -2682,8 +2689,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     title={filterByTitle(name, active)}
                     className={`${className} ${filterChipClass(active)}`}
                 >
-                    <span className="h-1.5 w-1.5 rounded-full bg-entity-solid shrink-0" />
-                    <span className="truncate">{name}</span>
+                    {opts.avatar ? (
+                        <UserAvatar name={name} className="size-5.5 shrink-0" />
+                    ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-entity-solid shrink-0" />
+                    )}
+                    {!nameHidden && <span className="truncate">{name}</span>}
                 </button>
             );
         });
@@ -2773,37 +2784,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         );
     };
 
-    const renderPriorityIcon = (priority: Task["priority"], className: string = "h-3.5 w-3.5") => {
-        if (priority === "high") {
-            return (
-                <span
-                    title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("high")}`}
-                    className="shrink-0 flex items-center text-rose-500"
-                >
-                    <Flame className={`${className} fill-rose-500/20`} />
-                </span>
-            );
-        }
-        if (priority === "medium") {
-            return (
-                <span
-                    title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("medium")}`}
-                    className="shrink-0 flex items-center text-amber-500"
-                >
-                    <ArrowUpDown className={`${className} stroke-[2.5]`} />
-                </span>
-            );
-        }
-        return (
-            <span
-                title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("low")}`}
-                className="shrink-0 flex items-center text-slate-400"
-            >
-                <Minus className={`${className} stroke-[3]`} />
-            </span>
-        );
-    };
-
     // One row of the task list (global, my tasks, buckets, calendar day views).
     const renderTaskCard = (task: Task) => (
         <TaskListRow
@@ -2812,9 +2792,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             selectedTaskIds={selectedTaskIds}
             freshTaskIds={freshTaskIds}
             isDoneState={isDoneState}
+            isTaskOverdue={isTaskOverdue}
             taskStates={taskStates}
             taskStateColors={taskStateColors}
-            stateLabel={stateLabel}
             systemLanguage={systemLanguage}
             t={t}
             currentUser={currentUser}
@@ -2837,7 +2817,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             isDelegatedByMe={isDelegatedByMe}
             formatTaskDate={formatTaskDate}
             formatTimeDisplay={formatTimeDisplay}
-            renderPriorityIcon={renderPriorityIcon}
             renderTicketBadge={renderTicketBadge}
             renderLeadBadge={renderLeadBadge}
             renderProjectBadge={renderProjectBadge}
@@ -2870,18 +2849,18 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 } transition-all flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3 text-ui shadow-2xs hover:shadow-xs`}
             >
                 <div className="flex-1 min-w-0 flex items-center gap-3">
-                    <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(task.id);
-                        }}
-                        className="h-4 w-4 rounded border-gray-300 text-entity-text focus:ring-entity-ring cursor-pointer accent-entity-solid shrink-0"
-                        aria-label={`Select ${task.title}`}
+                    <TaskSelectCheckbox checked={isSelected} onChange={() => handleToggleSelect(task.id)} taskTitle={task.title} t={t} />
+                    <TaskStatusSelect
+                        variant="chip"
+                        value={task.status}
+                        disabled
+                        onChange={() => {}}
+                        taskStates={taskStates}
+                        taskStateColors={taskStateColors}
+                        t={t}
+                        className="shrink-0"
                     />
-                    {/* Priority indicator: distinct icon per level */}
-                    {renderPriorityIcon(task.priority, "h-3.5 w-3.5")}
+                    <TaskPriorityFlag priority={task.priority} t={t} />
 
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -2904,7 +2883,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             )}
                             {renderAssigneeChips(
                                 task,
-                                "text-micro font-semibold text-entity-text flex items-center gap-1 bg-entity-subtle border border-entity-border px-1.5 py-0.5 rounded-md truncate max-w-30",
+                                "inline-flex min-w-0 max-w-30 items-center gap-1.5 text-micro font-semibold text-gray-600",
+                                { avatar: true },
                             )}
                             <TaskDescriptionMark
                                 description={task.description}
@@ -3062,25 +3042,18 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 } flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3 text-ui`}
             >
                 <div className="flex-1 min-w-0 flex items-center gap-3">
-                    <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(task.id);
-                        }}
-                        className="h-4 w-4 rounded border-gray-300 text-entity-text focus:ring-entity-ring cursor-pointer accent-entity-solid shrink-0"
-                        aria-label={`Select ${task.title}`}
+                    <TaskSelectCheckbox checked={isSelected} onChange={() => handleToggleSelect(task.id)} taskTitle={task.title} t={t} />
+                    <TaskStatusSelect
+                        variant="chip"
+                        value={task.status}
+                        disabled
+                        onChange={() => {}}
+                        taskStates={taskStates}
+                        taskStateColors={taskStateColors}
+                        t={t}
+                        className="shrink-0"
                     />
-                    <span
-                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                            task.priority === "high"
-                                ? "bg-rose-500"
-                                : task.priority === "medium"
-                                  ? "bg-amber-500"
-                                  : "bg-gray-400"
-                        }`}
-                    />
+                    <TaskPriorityFlag priority={task.priority} t={t} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                             <span
@@ -3103,7 +3076,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             )}
                             {renderAssigneeChips(
                                 task,
-                                "text-micro font-semibold text-entity-text flex items-center gap-1 bg-entity-subtle border border-entity-border px-1.5 py-0.5 rounded-md truncate max-w-30",
+                                "inline-flex min-w-0 max-w-30 items-center gap-1.5 text-micro font-semibold text-gray-600",
+                                { avatar: true },
                             )}
                             <TaskDescriptionMark
                                 description={task.description}

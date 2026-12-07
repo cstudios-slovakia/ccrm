@@ -237,7 +237,7 @@ test.describe('Task: requires conclusion', () => {
 
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nové|Új)$/ }).first().click();
     await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
 
     const dialog = page.getByTestId('task-conclusion-dialog');
@@ -253,7 +253,7 @@ test.describe('Task: requires conclusion', () => {
     expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.status ?? 'New').not.toBe('Done');
 
     // Going through again, with a conclusion, completes it.
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nové|Új)$/ }).first().click();
     await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
     await dialog.locator('textarea').fill(CONCLUSION);
     await expect(confirm).toBeEnabled();
@@ -294,7 +294,7 @@ test.describe('Task: requires conclusion', () => {
 
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nové|Új)$/ }).first().click();
     await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
 
     await expect(page.getByTestId('task-conclusion-dialog')).toHaveCount(0);

@@ -19,7 +19,7 @@ async function openTaskDay(page: Page) {
 
 // A task is a list row now; its checkbox is named for it.
 const taskCard = (page: Page) =>
-  page.locator('div.group').filter({ has: page.getByLabel(`Select ${TASK_TITLE}`) }).last();
+  page.locator('div.group').filter({ has: page.getByLabel(new RegExp(`^(Select|Vybrať|Kijelölés): ${TASK_TITLE}$`)) }).last();
 
 async function expectLeadOpened(page: Page) {
   await expect.poll(() => new URL(page.url()).hash).toBe(LEAD_HASH);

@@ -9,7 +9,7 @@
     "public/sync.php": 7565,
     "src/components/ClientsView.tsx": 7100,
     "src/components/WarehouseView.tsx": 7017,
-    "src/components/TaskDashboardView.tsx": 6285,
+    "src/components/TaskDashboardView.tsx": 5719,
     "src/App.tsx": 5376,
     "src/components/TicketsView.tsx": 5154,
     "src/components/ProjectDetailsView.tsx": 4979,
