@@ -12,6 +12,8 @@
  *                                                the right to edit the task, for someone else
  *   GET  ?action=prefs                           task notification preferences + catalog (task_notify.php)
  *   POST { action: 'save_prefs', prefs }         store the session user's own preferences
+ *   POST { action: 'release_note', version, title }   in-app notice that the installed release has
+ *                                                its Craft release note (once per user and version)
  */
 
 require_once __DIR__ . '/brand.php';
@@ -262,6 +264,30 @@ try {
             }
             ccrm_task_set_follower($pdo, $taskId, $targetId, $follow);
             echo json_encode(['success' => true] + ccrm_task_followers_payload($pdo, $task, $scope), JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($postAction === 'release_note') {
+            // The installed release got its Craft "What's new" note (src/utils/releaseNotifier.ts).
+            // One in-app row per user and version, never Web Push or e-mail; a second tab or
+            // device asking for the same version gets success without a duplicate.
+            $version = trim((string)($body['version'] ?? ''));
+            if (!preg_match('/^\d+(\.\d+){1,3}([-.][A-Za-z0-9]+)?$/', $version)) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'error' => 'Valid version required.']);
+                exit;
+            }
+            $title = trim((string)($body['title'] ?? ''));
+            $title = mb_substr($title !== '' ? $title : $version, 0, 255, 'UTF-8');
+            $stmt = $pdo->prepare(
+                "INSERT INTO `notifications` (`user_id`, `actor_name`, `kind`, `entity_type`, `entity_id`, `title`, `body`, `url`)
+                 SELECT ?, '', 'app_update', 'updates', ?, ?, ?, '#updates' FROM DUAL
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM `notifications` WHERE `user_id` = ? AND `kind` = 'app_update' AND `entity_id` = ?
+                 )"
+            );
+            $stmt->execute([$userId, $version, $title, $version, $userId, $version]);
+            echo json_encode(['success' => true, 'created' => $stmt->rowCount() > 0]);
             exit;
         }
 

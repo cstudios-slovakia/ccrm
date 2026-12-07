@@ -15,7 +15,8 @@ export type NotificationKind =
   | "task_tags"
   | "task_due_today"
   | "task_overdue"
-  | "task_reminder";
+  | "task_reminder"
+  | "app_update";
 
 export interface NotificationItem {
   id: number;
@@ -182,6 +183,8 @@ export function notificationKindLabel(
       return tr("Overdue", "Po termíne", "Lejárt");
     case "task_reminder":
       return tr("Reminder", "Pripomienka", "Emlékeztető");
+    case "app_update":
+      return tr("New version is ready", "Nová verzia je pripravená", "Új verzió érhető el");
     case "chat_mention":
       return `${actor} ${tr("tagged you in chat", "vás označil(a) v chate", "megjelölt a csevegésben")}`;
     default:
@@ -207,6 +210,8 @@ export function notificationEntityLabel(entityType: string, lang: Language): str
       return tr("Meeting", "Stretnutie", "Megbeszélés");
     case "agency_worker":
       return tr("Worker", "Pracovník", "Dolgozó");
+    case "updates":
+      return tr("Updates", "Novinky", "Újdonságok");
     default:
       return tr("CRM", "CRM", "CRM");
   }

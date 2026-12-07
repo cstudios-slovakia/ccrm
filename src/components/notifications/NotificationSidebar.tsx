@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AtSign, Bell, BellRing, CalendarClock, CheckCheck, CheckCircle2, Flag, MessageSquare, PanelRightClose,
-  Tag, UserMinus, UserPlus, Volume2, AlarmClock, Activity,
+  Tag, UserMinus, UserPlus, Volume2, AlarmClock, Activity, Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { UserProfile } from "../../types";
@@ -43,6 +43,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   task_reminder: Bell,
   mention: AtSign,
   chat_mention: AtSign,
+  app_update: Sparkles,
 };
 
 export function useNotifications(
