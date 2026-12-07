@@ -68,6 +68,8 @@ export const widgetQueries = (widget: any): any[] => {
 /** May the caller see this widget? Admin sees everything; otherwise every query's requirements must hold. */
 export const canViewWidget = (widget: any, access: SourceAccess | undefined): boolean => {
   if (!access || access.isAdmin) return true;
+  // The rooms card reads api/rooms.php itself, so it has no query to derive a requirement from.
+  if (widget?.renderer === "roomsToday" && !access.can("rooms")) return false;
   for (const query of widgetQueries(widget)) {
     for (const group of queryRequirements(query)) {
       if (!group.some((key) => key !== ADMIN_ONLY && access.can(key))) return false;

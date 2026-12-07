@@ -1,0 +1,1 @@
+- **"Meeting rooms today" dashboard widget** (`RoomsTodayWidget.tsx`, `dashboardWidgets.ts`): a new card in the dashboard widget library (Meeting rooms group) lists every active room with busy/free until when and the next booking, with a Schedule link and a Book a room button. Hidden for people without the rooms permission, empty when the module is off.

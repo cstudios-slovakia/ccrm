@@ -104,6 +104,7 @@ import {
   type WidgetRenderContext
 } from "./dashboard/presetWidgets";
 import { AddWidgetDrawer } from "./dashboard/AddWidgetDrawer";
+import { RoomsTodayWidget } from "./rooms/RoomsTodayWidget";
 import { WidgetSettingsDrawer } from "./dashboard/WidgetSettingsDrawer";
 import { useProjectStatuses } from "../hooks/useProjectStatuses";
 import { Chart as BundledChart } from "../utils/chartRuntime";
@@ -1602,7 +1603,8 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
     tasksTable: TasksTableWidget,
     stageDonut: StageDonutWidget,
     sourceBars: SourceBarsWidget,
-    taskStatus: TaskStatusWidget
+    taskStatus: TaskStatusWidget,
+    roomsToday: RoomsTodayWidget
   };
 
   /**

@@ -28,6 +28,7 @@ import {
   ChartPie,
   CircleDollarSign,
   Clock,
+  DoorOpen,
   Layers,
   ListChecks,
   ListTodo,
@@ -87,7 +88,7 @@ const text = (en: string, sk: string, hu: string): LocalizedText => ({ en, sk, h
    so the dashboard reads as a summary of the app rather than as a palette.
 --------------------------------------------------------------------------- */
 
-export type WidgetSectionId = "leads" | "tasks" | "meetings";
+export type WidgetSectionId = "leads" | "tasks" | "meetings" | "rooms";
 
 export interface WidgetSection {
   id: WidgetSectionId;
@@ -120,6 +121,13 @@ export const WIDGET_SECTIONS: Record<WidgetSectionId, WidgetSection> = {
     accent: "#4f46e5",
     icon: PencilLine,
     route: "meetings"
+  },
+  rooms: {
+    id: "rooms",
+    title: text("Meeting rooms", "Zasadačky", "Tárgyalók"),
+    accent: "#d9480f",
+    icon: DoorOpen,
+    route: "rooms"
   }
 };
 
@@ -209,7 +217,8 @@ export type WidgetRenderer =
   | "stageDonut"
   | "sourceBars"
   | "taskStatus"
-  | "statusEquation";
+  | "statusEquation"
+  | "roomsToday";
 
 /** Label shown next to a library entry — what kind of card it is. */
 export type WidgetKind = "metric" | "chart" | "table" | "timeline" | "summary";
@@ -594,13 +603,32 @@ const PRESETS: WidgetPreset[] = [
       mapping: { titleKey: "title", dateKey: "created_at" },
       query: { action: "recent_meetings", params: { limit: 6 } }
     })
+  },
+  {
+    id: "rooms_today",
+    section: "rooms",
+    kind: "summary",
+    icon: DoorOpen,
+    title: text("Meeting rooms today", "Zasadačky dnes", "Mai tárgyalók"),
+    description: text(
+      "Every room: busy or free, until when, and the next booking.",
+      "Každá zasadačka: obsadená alebo voľná, dokedy a ďalšia rezervácia.",
+      "Minden tárgyaló: foglalt vagy szabad, meddig, és a következő foglalás."
+    ),
+    // No query: the card reads api/rooms.php itself (the same data as the header chip).
+    build: () => ({
+      type: "summary",
+      renderer: "roomsToday",
+      title: text("Meeting rooms today", "Zasadačky dnes", "Mai tárgyalók"),
+      size: "md"
+    })
   }
 ];
 
 export const WIDGET_PRESETS = PRESETS;
 
 /** The library's groups, in the order the drawer lists them. */
-export const WIDGET_SECTION_ORDER: WidgetSectionId[] = ["leads", "tasks", "meetings"];
+export const WIDGET_SECTION_ORDER: WidgetSectionId[] = ["leads", "tasks", "meetings", "rooms"];
 
 /** Fresh, collision-proof id for a widget added to a live layout. */
 export const newWidgetId = (base: string) =>
