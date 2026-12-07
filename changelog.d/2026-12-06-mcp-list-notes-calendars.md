@@ -1,2 +1,0 @@
-- **MCP: the AI can find notes, calendars and calendar events by itself** (`api/mcp_lists_notes_calendars.php`): new read tools `list_notes` (one record's notes, or a text/author search across every lead, client and project the user may see), `list_custom_calendars` (with event counts) and `list_calendar_events` (by calendar, date range and text). Before, `delete_note`, `delete_custom_calendar` and `delete_calendar_event` needed the ID from the user.
-- **Tests**: probe groups `deletes_modules` (list_notes, project visibility) and `deletes_tasks` (calendar list tools).
