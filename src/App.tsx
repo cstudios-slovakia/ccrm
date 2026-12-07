@@ -4663,6 +4663,7 @@ ${log.payload || ''}
           taskStates, taskStateColors, systemLanguage: userLanguage, currentUser: activeUser,
           taskAccess, mailConfigured: isSystemMailConfigured(integrationsConfig),
           agencyEnabled, leadStageGroups, leadStateParents,
+          recurringTasks, setRecurringTasks: updateRecurringTasksAndSync,
         };
         const routeTaskId = activeRoute.startsWith("tasks/")
           ? decodeURIComponent(activeRoute.slice("tasks/".length))

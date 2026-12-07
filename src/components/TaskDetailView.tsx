@@ -12,11 +12,13 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import type { Lead, Project, Task, TaskFile, Ticket, UserProfile } from "../types";
+import type { Lead, Project, RecurringTaskTemplate, Task, TaskFile, TaskRecurrence, Ticket, UserProfile } from "../types";
 import type { Language } from "../utils/translations";
 import type { TimeDeps } from "./timeTracking/shared";
 import { taskStateLabel, type Translate } from "../utils/taskLabels";
 import { taskCategoryOptions } from "../utils/taskCategory";
+import { convertTaskToRecurring } from "../utils/recurringTasks";
+import { parseCreatedStamp } from "./tasks/panel/taskSidePanelState";
 import { projectDisplayName } from "../utils/projects";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
 import { staleLeadIdsForTasks } from "../utils/taskLeadPicker";
@@ -65,6 +67,7 @@ import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { CustomSelect, type DropdownOption } from "./ui/CustomSelect";
 import { ClientSelect } from "./ui/ClientSelect";
 import { TaskSwitchRow } from "./tasks/controls/TaskSwitchRow";
+import { TaskRepeatField } from "./tasks/detail/TaskRepeatField";
 import { TaskTimeCard } from "./tasks/detail/TaskTimeCard";
 import { TaskActivityPanel } from "./tasks/TaskActivityPanel";
 import { TaskDescriptionFullscreenModal } from "./tasks/TaskDescriptionFullscreenModal";
@@ -92,6 +95,9 @@ interface TaskDetailViewProps {
   onBackToTasks: () => void;
   /** Time tracking's app wiring, for the Time tracking card's timer bar (null when the module is off). */
   timeDeps?: TimeDeps | null;
+  /** The recurring series. Without both of these the "Repeat" row is hidden. */
+  recurringTasks?: RecurringTaskTemplate[];
+  setRecurringTasks?: React.Dispatch<React.SetStateAction<RecurringTaskTemplate[]>>;
 }
 
 const CARD = "rounded-lg border border-gray-200 bg-white shadow-2xs";
@@ -119,6 +125,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   leadStateParents,
   onBackToTasks,
   timeDeps,
+  recurringTasks,
+  setRecurringTasks,
 }) => {
   const t: Translate = (en, sk, hu) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -142,6 +150,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [fullscreenDescOpen, setFullscreenDescOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<TaskFile | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  /** The series the task becomes on "Save changes" (null = the switch is off). */
+  const [repeat, setRepeat] = useState<TaskRecurrence | null>(null);
   const [descToolbar, setDescToolbar] = useState<HTMLDivElement | null>(null);
   const { offerConclusion } = useTaskSettings();
   const { ask: askConclusion, dialog: conclusionDialog } = useTaskConclusionPrompt(systemLanguage);
@@ -149,6 +159,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   useEffect(() => {
     setDraft(task ?? null);
     setDescVersion((v) => v + 1);
+    setRepeat(null);
   }, [task?.id]);
 
   // Keep live comment/reaction/file counters synced into the draft even while editing other fields
@@ -312,10 +323,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     ? leads.find((l) => String(l.id) === String(draft.relatedLeadId))
     : undefined;
 
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(task);
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(task) || repeat !== null;
 
   /** Store `next` as the task: the list, the draft, a toast. */
-  const commit = (next: Task) => {
+  const commit = (next: Task, series?: TaskRecurrence | null) => {
     const sanitizedRequiresConclusion =
       !canUntick && task.requiresConclusion ? true : next.requiresConclusion ? true : undefined;
     const nextTask: Task = {
@@ -327,6 +338,19 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       conclusionSource: conclusionSourceAfterEdit(task, next.conclusion),
       tags: combinedTags,
     };
+    if (series && setRecurringTasks) {
+      // The same conversion as the task list's sidebar: one template, and the task becomes its first occurrence.
+      const { template, updatedTask } = convertTaskToRecurring(nextTask, series);
+      setRecurringTasks((prev) => [template, ...(prev || [])]);
+      setTasks((prev) => prev.map((tk) => (tk.id === updatedTask.id ? updatedTask : tk)));
+      setDraft(updatedTask);
+      setRepeat(null);
+      (window as any).showToast?.(
+        t("Task converted to recurring series", "Úloha bola zmenená na opakovanú sériu", "A feladat ismétlődő sorozattá lett alakítva"),
+        "success",
+      );
+      return;
+    }
     setTasks((prev) => prev.map((tk) => (tk.id === nextTask.id ? nextTask : tk)));
     setDraft(nextTask);
     (window as any).showToast?.(t("Task saved", "Úloha uložená", "Feladat elmentve"), "success");
@@ -348,7 +372,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       if (conclusion === null) return;
       next = { ...draft, conclusion };
     }
-    commit(next);
+    commit(next, repeat);
   };
 
   /** "Complete": the task goes to the done state with every pending edit, asking for the conclusion first when it needs one. */
@@ -385,6 +409,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 
   const hashHref = `#task-${encodeURIComponent(task.id)}`;
   const createdOn = taskCreatedDate(task);
+  const createdTime = parseCreatedStamp(task.createdAt)?.time ?? "";
+  const linkedProject = draft.relatedProjectId ? projects.find((p) => p.id === draft.relatedProjectId) : undefined;
   const copyLink = async () => {
     const fullUrl =
       typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}${hashHref}` : hashHref;
@@ -435,6 +461,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             {createdOn && (
               <span>
                 {t("Created", "Vytvorené", "Létrehozva")} {formatDateLocalized(createdOn, systemLanguage)}
+                {createdTime ? ` ${systemLanguage === "hu" ? "" : `${t("at", "o", "")} `}${createdTime}` : ""}
                 {task.createdBy ? ` · ${task.createdBy}` : ""}
               </span>
             )}
@@ -445,6 +472,21 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   {linkedLead.name}
                   <span className="rounded-full border border-entity-border bg-entity-subtle px-1.5 text-micro font-semibold uppercase tracking-wider">
                     {isClientRecord(linkedLead) ? t("Client", "Klient", "Ügyfél") : "Lead"}
+                  </span>
+                </a>
+              </>
+            )}
+            {linkedProject && (
+              <>
+                {(createdOn || linkedLead) && <span aria-hidden="true">·</span>}
+                <a
+                  href={`#project-${encodeURIComponent(linkedProject.id)}`}
+                  style={entityAccentStyle("projects")}
+                  className="inline-flex items-center gap-1.5 font-semibold text-entity-text hover:underline"
+                >
+                  {projectDisplayName(linkedProject, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"))}
+                  <span className="rounded-full border border-entity-border bg-entity-subtle px-1.5 text-micro font-semibold uppercase tracking-wider">
+                    {t("Project", "Projekt", "Projekt")}
                   </span>
                 </a>
               </>
@@ -671,6 +713,17 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   className={SELECT_TRIGGER}
                 />
               </div>
+
+              <TaskRepeatField
+                task={draft}
+                recurrence={repeat}
+                onRecurrenceChange={setRepeat}
+                canEdit={canEdit}
+                templates={recurringTasks}
+                canConvert={Boolean(recurringTasks && setRecurringTasks)}
+                lang={systemLanguage}
+                t={t}
+              />
 
               <div className="grid min-w-0 gap-1.5">
                 <span className="flex items-center justify-between gap-2">

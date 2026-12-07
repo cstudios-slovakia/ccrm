@@ -304,4 +304,43 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
     await expect(bar.getByTestId('timer-start')).toBeVisible();
     await page.screenshot({ path: 'test-results/task-detail-time-card.png', fullPage: true });
   });
+  test('a plain task becomes a recurring series from its detail page on "Save changes", and an occurrence shows no switch', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#tasks');
+
+    const taskTitle = 'Zavolať klientke Silvii';
+    const tomorrowBtn = page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first();
+    if (await tomorrowBtn.isVisible().catch(() => false)) {
+      await tomorrowBtn.click();
+    }
+    const taskCard = page.locator('[data-task-card]').filter({ hasText: taskTitle }).first();
+    await expect(taskCard).toBeVisible(SETTLE);
+    await taskCard.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
+    await page.getByTestId('task-drawer-open-page-btn').click();
+
+    const detail = page.getByTestId('task-detail-view');
+    await expect(detail).toBeVisible(SETTLE);
+
+    // The Repeat row sits in Details; switching it on only opens the recurrence block, nothing is saved yet
+    const repeat = detail.getByTestId('task-detail-repeat');
+    await expect(repeat).toHaveAttribute('aria-checked', 'false');
+    await expect(detail.getByTestId('task-detail-repeat-fields')).toHaveCount(0);
+    await repeat.click();
+    await expect(repeat).toHaveAttribute('aria-checked', 'true');
+    await expect(detail.getByTestId('task-detail-repeat-fields')).toBeVisible(SETTLE);
+    await expect(detail.getByTestId('task-detail-series-note')).toHaveCount(0);
+
+    // "Save changes" converts: the switch is replaced by the series note, with the link to the series
+    await detail.getByTestId('task-detail-save-btn').click();
+    const note = detail.getByTestId('task-detail-series-note');
+    await expect(note).toBeVisible(SETTLE);
+    await expect(note.getByTestId('task-detail-edit-series')).toBeVisible();
+    await expect(detail.getByTestId('task-detail-repeat')).toHaveCount(0);
+
+    // The list now shows the series badge on the task
+    await gotoView(page, '#tasks');
+    const card = page.locator('[data-task-card]').filter({ hasText: taskTitle }).first();
+    await expect(card).toBeVisible(SETTLE);
+    await expect(card.locator('span').filter({ hasText: /Recurring|Opakované|Ismétlődő/i }).first()).toBeVisible(SETTLE);
+  });
 });
