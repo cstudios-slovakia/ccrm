@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { MeetingRoomField } from "./rooms/MeetingRoomField";
 import { SectionIcon } from "./icons/SectionIcon";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout";
 import { Search, Calendar, User, Users, Clock, Plus, ArrowLeft, Filter, Sparkles, AlertCircle, ChevronDown, X, Archive, Mic, Play, Pause, Square, Volume2, Trash2, Lock, UserPlus, MicOff } from "lucide-react";
@@ -2143,6 +2144,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
           {/* RIGHT COLUMN: AI MEETING ASSISTANT PANEL + ASSIGNMENT CARD */}
           <div className="ws-lg:col-span-1 space-y-6">
             {renderAiAssistantPanel(selectedMeeting)}
+            <MeetingRoomField meetingId={selectedMeeting.id} title={selectedMeeting.title} date={selectedMeeting.date} lang={systemLanguage} card />
 
             {/* Item 8: assign a client or a project manager to this meeting */}
             {(() => {
@@ -2273,6 +2275,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                     className="pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-ui font-bold text-gray-700 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all cursor-pointer"
                   />
                 </div>
+                <MeetingRoomField meetingId={(viewState === "new" ? meetingNotes.find((m) => m.id === currentNoteId)?.id : selectedMeeting?.id) ?? null} title={newTitle} date={newDate} lang={systemLanguage} />
                 {recordingState === "none" && (
                   <button
                     type="button"

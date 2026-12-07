@@ -73,6 +73,8 @@ import { ROOMS_ACCENT, RoomBadge, formatMinutes, maxLabel, plural, roomsErrorTex
 export interface ReservationDialogInitial {
   roomId?: string;
   start?: number;
+  /** Local midnight of a preferred day: the first free start that day (or later) is chosen. */
+  day?: number;
   durationMinutes?: number;
   title?: string;
   meetingId?: string | null;
@@ -125,7 +127,7 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
   }, []);
 
   const firstStart = editing ? ms(editing.start) : initial?.start;
-  const [day, setDay] = useState(() => startOfLocalDay(firstStart ?? now));
+  const [day, setDay] = useState(() => startOfLocalDay(firstStart ?? initial?.day ?? now));
   const [windowMonth, setWindowMonth] = useState(() => {
     const d = new Date(firstStart ?? now);
     return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
@@ -195,10 +197,16 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
     const opts = durationOptions(r.maxMinutes, rules);
     const dur = opts.includes(duration) ? duration : opts.filter((m) => m <= duration).pop() ?? opts[0] ?? rules.stepMinutes;
     setDuration(dur);
+    // Opened from a meeting: bring its team along.
+    if (initial?.meetingId && !initial.attendeeIds) {
+      const m = meetings.find((x) => x.id === initial.meetingId);
+      if (m) pickMeeting(m);
+    }
     if (start !== null) return;
-    let d = startOfLocalDay(now);
+    const firstDay = Math.max(startOfLocalDay(now), initial?.day ? startOfLocalDay(initial.day) : 0);
+    let d = firstDay;
     for (let i = 0; i < 14; i++) {
-      const candidate = addLocalDays(startOfLocalDay(now), i);
+      const candidate = addLocalDays(firstDay, i);
       if (!rules.allowWeekends && isWeekend(candidate)) continue;
       const busy = data.reservations.filter((b) => b.roomId === r.id).map((b) => ({ start: ms(b.start), end: ms(b.end) }));
       const free = nextFreeStart(atLocalMinute(candidate, rules.openMinute), dur, busy, rules, now);
@@ -377,8 +385,14 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
     setMeetingId(m?.id ?? null);
     if (!m) return;
     if (!title.trim() && m.title) setTitle(m.title);
-    const known = new Set(people.map((p) => p.id));
-    const extra = (m.attachedUsers ?? []).filter((id) => known.has(id) && id !== me.id && !attendeeIds.includes(id));
+    // Meetings keep their team as user names (older rows) or ids; match either.
+    const byKey = new Map<string, string>();
+    for (const p of people) {
+      byKey.set(p.id, p.id);
+      byKey.set(p.name, p.id);
+    }
+    const extra = Array.from(new Set((m.attachedUsers ?? []).flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []))))
+      .filter((id) => id !== me.id && !attendeeIds.includes(id));
     if (extra.length) setAttendeeIds([...attendeeIds, ...extra]);
   };
 
