@@ -42,6 +42,12 @@ export interface QuickAddDef {
   via: "hash" | "request" | "direct";
   /** Where to navigate for `hash` and `request`. */
   hash?: string;
+  /**
+   * Add a one-off `?qa=` to the hash. OrdersView handles each `orders/new` route once
+   * (keyed by the full hash) and stays mounted, so a second "Add new → Order" in the
+   * same visit needs a hash it has not seen.
+   */
+  fresh?: boolean;
 }
 
 export const QUICK_ADD_DEFS: readonly QuickAddDef[] = [
@@ -53,7 +59,7 @@ export const QUICK_ADD_DEFS: readonly QuickAddDef[] = [
   { id: "client", group: "sales", route: "clients", permission: "clients", via: "direct" },
   { id: "project", group: "sales", route: "projects", permission: "projects", via: "request", hash: "projects" },
   { id: "price_offer", group: "sales", route: "invoices", permission: "invoices", via: "request", hash: "invoices" },
-  { id: "order", group: "sales", route: "orders", permission: "orders", via: "hash", hash: "orders/new" },
+  { id: "order", group: "sales", route: "orders", permission: "orders", via: "hash", hash: "orders/new", fresh: true },
   { id: "warehouse_item", group: "warehouse", route: "warehouse", permission: "warehouse", via: "hash", hash: "warehouse/new" },
   { id: "goods_receipt", group: "warehouse", route: "warehouse", permission: "warehouse", via: "request", hash: "warehouse" },
   { id: "goods_issue", group: "warehouse", route: "warehouse", permission: "warehouse", via: "hash", hash: "warehouse/issue/new" },
@@ -129,8 +135,9 @@ export const takeQuickAddRequest = (
 export const startQuickAdd = (def: QuickAddDef): void => {
   if (!def.hash) return;
   if (def.via === "request") storeQuickAddRequest(def.id);
-  if (window.location.hash.replace(/^#/, "") !== def.hash) {
-    window.location.hash = def.hash;
+  const target = def.fresh ? `${def.hash}?qa=${Date.now()}` : def.hash;
+  if (window.location.hash.replace(/^#/, "") !== target) {
+    window.location.hash = target;
   }
   if (def.via === "request") {
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { entity: def.id } }));

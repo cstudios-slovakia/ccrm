@@ -11,19 +11,27 @@
 
 import type { UpdateEntry } from "./updateNotes.ts";
 
+/** A note older than this is no news: a new account or the first run after this shipped stays quiet. */
+export const RELEASE_NOTICE_MAX_AGE_DAYS = 14;
+
 /**
  * The note to announce, or null. Only the newest one: a user returning after
  * several releases gets one notification, not a backlog. Skipped when the user
- * already opened that note on the Updates page or was already told about it.
+ * already opened that note on the Updates page, was already told about it, or
+ * the note was published more than RELEASE_NOTICE_MAX_AGE_DAYS ago (Craft's
+ * postDate, "Y-m-d").
  */
 export const pickReleaseToAnnounce = (
   notes: UpdateEntry[],
   seenUpdateId: string | null | undefined,
   notifiedUpdateId: string | null | undefined,
+  now: number = Date.now(),
 ): UpdateEntry | null => {
   const latest = notes[0];
   if (!latest?.id || !latest.version) return null;
   if (latest.id === seenUpdateId || latest.id === notifiedUpdateId) return null;
+  const posted = Date.parse(`${latest.postDate}T00:00:00`);
+  if (Number.isNaN(posted) || now - posted > RELEASE_NOTICE_MAX_AGE_DAYS * 86_400_000) return null;
   return latest;
 };
 

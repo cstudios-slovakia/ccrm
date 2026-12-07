@@ -19,16 +19,16 @@
       "target": "main",
       "selectors": [
         [
-          "aria/Vytvoriť novú úlohu"
-        ],
+          "[data-testid=\"header-quick-add\"]"
+        ]
+      ]
+    },
+    {
+      "type": "click",
+      "target": "main",
+      "selectors": [
         [
-          "text/Vytvoriť novú úlohu"
-        ],
-        [
-          "aria/Create New Task"
-        ],
-        [
-          "text/Create New Task"
+          "[data-testid=\"quick-add-task\"]"
         ]
       ]
     },

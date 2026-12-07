@@ -50,10 +50,12 @@ interface HeaderProps {
     isDemoMode?: boolean;
     onOpenPersonalSettings: () => void;
     onNavigateMeetings?: (action: "list" | "new" | "record") => void;
-    /** Gets the click, so the new-task composer can grow out of the button. */
-    onAddTask?: (e?: React.MouseEvent<HTMLElement>) => void;
+    /** Gets the click or the button it came from, so the new-task composer can grow out of it. */
+    onAddTask?: (e?: React.MouseEvent<HTMLElement>, anchor?: HTMLElement | null) => void;
     /** Entries of the "Add new" menu this user may create (utils/quickAdd.ts allowedQuickAdd). */
     quickAddItems?: QuickAddEntity[];
+    /** Whether release notes arrive as notifications: Updates open to the user and visible, not demo mode. */
+    releaseNotifications?: boolean;
     /** Route gate from the permission resolver; search hits and shortcuts into closed modules are dropped. */
     canOpenRoute?: (routeId: string) => boolean;
     /** Quick-create shortcuts appear only when the role may edit the module. */
@@ -79,6 +81,7 @@ export const Header: React.FC<HeaderProps> = ({
     onNavigateMeetings,
     onAddTask,
     quickAddItems,
+    releaseNotifications,
     canOpenRoute = () => true,
     canCreateTask = true,
     canCreateMeeting = true,
@@ -176,7 +179,7 @@ export const Header: React.FC<HeaderProps> = ({
     }, [handleCloseMobileSlider]);
 
     // The old Updates button is gone: a release with its Craft note arrives as an in-app notification.
-    useReleaseNotifier(systemLanguage, canOpenRoute("updates"));
+    useReleaseNotifier(systemLanguage, releaseNotifications ?? canOpenRoute("updates"));
     const quickAdd = quickAddItems ?? (canCreateTask ? (["task"] as QuickAddEntity[]) : []);
 
     // Search hits carry their hash ("#lead-42", "#meetings/7"); the gate wants the route id.
@@ -821,7 +824,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <HeaderQuickAdd
                             allowed={quickAdd}
                             language={systemLanguage}
-                            onAddTask={() => onAddTask?.()}
+                            onAddTask={(anchor) => onAddTask?.(undefined, anchor)}
                         />
 
                         {/* Desktop Meetings Button */}
@@ -1110,7 +1113,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <MobileQuickAddGrid
                                 allowed={quickAdd}
                                 language={systemLanguage}
-                                onAddTask={() => onAddTask?.()}
+                                onAddTask={(anchor) => onAddTask?.(undefined, anchor)}
                                 onDone={handleCloseMobileSlider}
                             />
 

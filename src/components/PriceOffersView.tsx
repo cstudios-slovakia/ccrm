@@ -66,6 +66,7 @@ import {
 import { DEFAULT_OFFER_SORT, normalizeOfferSort, sortOffers, type OfferSort, type OfferSortKey } from "../utils/offerSort";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { useQuickAddRequest } from "../utils/quickAdd";
 interface PriceOffersViewProps {
   /**
    * The whole shared document list. Invoices and proformas live in the same
@@ -471,6 +472,18 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     setShowSettings(true);
   };
 
+  // Header "Add new" → Price offer. The template is the first choice, so it opens the
+  // "New price offer" menu, leaving the editor or settings first (asking about unsaved work).
+  const [newOfferMenuRequested, setNewOfferMenuRequested] = useState(false);
+  useQuickAddRequest(["price_offer"], async () => {
+    if (!canEdit || !(await confirmDiscard())) return;
+    setEditorSession(null);
+    setEditorDirty(false);
+    setExternalError(null);
+    setShowSettings(false);
+    setNewOfferMenuRequested(true);
+  });
+
   const handleChooseTemplate = (choice: NewOfferChoice) =>
     openEditor({ mode: choice.mode, templateId: choice.templateId, offerId: null });
 
@@ -775,6 +788,8 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                 canConfigure={canConfigure}
                 onOpenSettings={openOfferSettings}
                 onChoose={handleChooseTemplate}
+                openRequested={newOfferMenuRequested}
+                onOpenRequestHandled={() => setNewOfferMenuRequested(false)}
               />
             )}
           </div>

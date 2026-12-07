@@ -75,15 +75,15 @@ const pick = (lang: Language, triple: Triple) => (lang === "sk" ? triple[1] : la
 interface QuickAddProps {
   allowed: readonly QuickAddEntity[];
   language: Language;
-  /** Opens the task composer, the one form the header owns. */
-  onAddTask?: () => void;
+  /** Opens the task composer, the one form the header owns; it grows out of `anchor`. */
+  onAddTask?: (anchor?: HTMLElement | null) => void;
 }
 
 /** Runs one entry: opens its form in place or goes to the view that owns it. */
-const useRunQuickAdd = (onAddTask?: () => void) => {
+const useRunQuickAdd = (onAddTask?: (anchor?: HTMLElement | null) => void) => {
   const quickAddClient = useQuickAddClient();
-  return (def: QuickAddDef) => {
-    if (def.id === "task") onAddTask?.();
+  return (def: QuickAddDef, anchor?: HTMLElement | null) => {
+    if (def.id === "task") onAddTask?.(anchor);
     else if (def.id === "lead" || def.id === "client") quickAddClient.open(undefined, def.id);
     else startQuickAdd(def);
   };
@@ -111,6 +111,7 @@ const ItemIcon: React.FC<{ def: QuickAddDef }> = ({ def }) => {
 /** Desktop: the first header button, "+ Add new" with its menu. */
 export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onAddTask }) => {
   const run = useRunQuickAdd(onAddTask);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   if (allowed.length === 0) return null;
   const byGroup = groupsFor(allowed);
   const columns = COLUMNS.map((col) => col.filter((g) => byGroup.has(g))).filter((col) => col.length > 0);
@@ -120,6 +121,7 @@ export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onA
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           data-testid="header-quick-add"
           aria-label={label}
@@ -155,7 +157,7 @@ export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onA
                       data-testid={`quick-add-${def.id}`}
                       style={entityAccentStyle(def.route) as React.CSSProperties}
                       className="gap-2.5 rounded-md px-2 py-1.5 font-medium text-gray-700"
-                      onSelect={() => run(def)}
+                      onSelect={() => run(def, triggerRef.current)}
                     >
                       <ItemIcon def={def} />
                       <span className="truncate">{pick(language, ITEMS[def.id].label)}</span>
@@ -194,9 +196,10 @@ export const MobileQuickAddGrid: React.FC<QuickAddProps & { onDone: () => void }
           <button
             key={def.id}
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              const anchor = e.currentTarget;
               onDone();
-              run(def);
+              run(def, anchor);
             }}
             className="flex items-center gap-2 rounded-md border border-gray-200 bg-white px-2 py-2 text-left text-ui font-medium text-gray-700 active:bg-gray-50 cursor-pointer"
           >

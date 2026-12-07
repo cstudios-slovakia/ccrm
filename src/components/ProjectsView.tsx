@@ -498,7 +498,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   };
 
   // Header "Add new" → Project: opens the type picker, the same first step as "+ New Project".
-  useQuickAddRequest(["project"], () => { if (canEdit) setIsCreateDropdownOpen(true); });
+  // The picker lives on the list sub-tab, so leave Settings first.
+  useQuickAddRequest(["project"], () => {
+    if (!canEdit) return;
+    setActiveSubTab("list");
+    setIsCreateDropdownOpen(true);
+  });
 
   const handleStartCreateProject = (type: ProjectType) => {
     if (!canEdit) return;

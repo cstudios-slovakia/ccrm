@@ -695,8 +695,8 @@ function App() {
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
   // The header button the composer grew out of; it shrinks back into it on close.
   const [quickTaskOrigin, setQuickTaskOrigin] = useState<ComposerOrigin | undefined>(undefined);
-  const openQuickTask = (e?: ReactMouseEvent<HTMLElement>) => {
-    setQuickTaskOrigin(composerOriginFrom(e, "plain"));
+  const openQuickTask = (e?: ReactMouseEvent<HTMLElement>, anchor?: HTMLElement | null) => {
+    setQuickTaskOrigin(composerOriginFrom(e, "plain", anchor));
     setQuickTaskOpen(true);
   };
   // Server-backed state. The real rows arrive with the first sync GET (see
@@ -5024,7 +5024,8 @@ ${log.payload || ''}
               setActiveTab(targetHash);
               window.location.hash = targetHash;
             }}
-            onAddTask={(e) => openQuickTask(e)}
+            onAddTask={(e, anchor) => openQuickTask(e, anchor)}
+            releaseNotifications={!isDemoMode && access.canOpenRoute("updates") && !(integrationsConfig?.disabledModules || []).includes("updates")}
             quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
             canOpenRoute={access.canOpenRoute}
             canCreateTask={access.canEdit("tasks")}
