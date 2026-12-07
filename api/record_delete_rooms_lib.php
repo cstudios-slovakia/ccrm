@@ -20,14 +20,32 @@ if (!function_exists('ccrm_delete_room_reservation_for_user')) {
      * occurrences stay). The booker may cancel their own; anyone else needs rooms.others.
      * The booker and the attendees are told when someone else cancelled.
      */
-    function ccrm_delete_room_reservation_for_user(\PDO $pdo, array $sessionUser, string $id, string $scopeName = 'one', string $auditPrefix = ''): array {
-        $scope = ccrm_read_scope($pdo, $sessionUser);
-        $caps = ccrm_rooms_caps($scope);
+    function ccrm_delete_room_reservation_for_user(\PDO $pdo, array $sessionUser, string $id, string $scopeName = 'one', string $auditPrefix = '', ?array $partner = null, bool $remoteDone = false): array {
+        if ($partner !== null) {
+            // A partner instance (api/rooms_share.php): no session, no capabilities.
+            $scope = [];
+            $caps = ['view' => true, 'book' => true, 'manageOthers' => false, 'manageRooms' => false, 'seeMeetings' => false];
+        } else {
+            $scope = ccrm_read_scope($pdo, $sessionUser);
+            $caps = ccrm_rooms_caps($scope);
+        }
         $userId = (string)($sessionUser['id'] ?? '');
         $userName = (string)($sessionUser['name'] ?? $sessionUser['email'] ?? 'System');
         $id = trim($id);
         if ($id === '') return ccrm_delete_result(false, 400, 'Missing reservation id', ['code' => 'invalid_input']);
         if (!in_array($scopeName, ['one', 'following', 'all'], true)) $scopeName = 'one';
+
+        if ($partner === null && !$remoteDone) {
+            // A mirror of a booking made in a room of another instance: cancel it at the host first.
+            $peek = ccrm_rooms_get_reservation($pdo, $id);
+            if ($peek && !empty($peek['remote_id'])) {
+                if (!ccrm_rooms_may_change($caps, $peek, $userId)) return ccrm_delete_result(false, 403, 'Forbidden', ['code' => 'forbidden']);
+                require_once __DIR__ . '/rooms_remote_lib.php';
+                $remote = ccrm_rooms_remote_cancel($pdo, $peek, $scopeName);
+                if (!$remote['ok']) return ccrm_delete_result(false, (int)$remote['status'], 'Remote cancel failed.', ['code' => $remote['code']]);
+                $remoteDone = true;
+            }
+        }
 
         $owns = !$pdo->inTransaction();
         if ($owns) $pdo->beginTransaction();
@@ -37,7 +55,7 @@ if (!function_exists('ccrm_delete_room_reservation_for_user')) {
                 if ($owns) $pdo->rollBack();
                 return ccrm_delete_result(false, 404, 'Reservation not found.', ['code' => 'not_found']);
             }
-            if (!ccrm_rooms_may_change($caps, $row, $userId)) {
+            if (!ccrm_rooms_may_change($caps, $row, $userId, $partner)) {
                 if ($owns) $pdo->rollBack();
                 return ccrm_delete_result(false, 403, 'Forbidden', ['code' => 'forbidden']);
             }
@@ -68,7 +86,7 @@ if (!function_exists('ccrm_delete_room_reservation_for_user')) {
         $s = ccrm_rooms_ts_from_sql((string)$row['starts_at']);
         $e = ccrm_rooms_ts_from_sql((string)$row['ends_at']);
         $authorId = (string)$row['user_id'];
-        if ($authorId !== $userId) {
+        if ($authorId !== $userId && $partner === null) {
             $people = [$authorId];
             foreach ($attendees as $list) foreach ($list as $a) $people[] = $a;
             ccrm_rooms_notify($pdo, $people, [
@@ -111,12 +129,18 @@ if (!function_exists('ccrm_delete_room_for_user')) {
             return ccrm_delete_result(false, 409, 'The room has future reservations.', ['code' => 'room_has_reservations', 'count' => count($future)]);
         }
 
+        if ($future && !empty($room['external_url'])) {
+            require_once __DIR__ . '/rooms_remote_lib.php';
+            ccrm_rooms_remote_cancel_all($pdo, $room); // best effort: the host may be unreachable
+        }
         $snap = ccrm_deleted_snapshot($pdo, 'rooms', $id);
         $owns = !$pdo->inTransaction();
         if ($owns) $pdo->beginTransaction();
         try {
             $pdo->prepare("DELETE a FROM `room_reservation_attendees` a JOIN `room_reservations` r ON r.`id` = a.`reservation_id` WHERE r.`room_id` = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM `room_reservations` WHERE `room_id` = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM `meeting_room_partners` WHERE `room_id` = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM `room_remote_cache` WHERE `room_id` = ?")->execute([$id]);
             $del = $pdo->prepare("DELETE FROM `rooms` WHERE `id` = ?");
             $del->execute([$id]);
             if ($del->rowCount() > 0 && $snap) ccrm_record_deleted($pdo, 'rooms', $id, $snap, $userName);

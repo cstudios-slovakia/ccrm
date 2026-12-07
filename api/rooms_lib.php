@@ -81,7 +81,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
      * statements schema.php uses. Never call inside a transaction (DDL commits).
      */
     function ccrm_rooms_ensure_tables(PDO $pdo): void {
-        foreach (['rooms', 'room_reservations', 'room_reservation_attendees'] as $table) {
+        foreach (['rooms', 'room_reservations', 'room_reservation_attendees', 'meeting_room_partners', 'room_remote_cache'] as $table) {
             if (ccrm_table_exists($pdo, $table)) continue;
             foreach (ccrm_schema_statements() as $sql) {
                 if (strpos($sql, "CREATE TABLE IF NOT EXISTS `{$table}`") !== false) {
@@ -90,6 +90,9 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
                 }
             }
         }
+        // Columns of shared rooms (rooms_schema.php), same single list the migration uses.
+        require_once __DIR__ . '/rooms_schema.php';
+        ccrm_rooms_heal_columns($pdo);
     }
 
     function ccrm_rooms_uid(string $prefix): string {
@@ -289,8 +292,28 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
 
     // -------------------------------------------------------------------------------- projection
 
+    /** Who made a partner booking: the person at the partner when known, else the partner company. */
+    function ccrm_rooms_partner_label(array $r): string {
+        $who = trim((string)($r['external_user_name'] ?? ''));
+        return $who !== '' ? $who : (string)($r['partner_name'] ?? '');
+    }
+
     function ccrm_rooms_project_room(array $r): array {
+        $external = null;
+        $rules = null;
+        if (!empty($r['external_url'])) {
+            $external = [
+                'ownerTitle' => (string)($r['external_owner_title'] ?? ''),
+                'url' => (string)$r['external_url'],
+                'status' => (string)($r['external_status'] ?? '') === 'unreachable' ? 'unreachable' : 'ok',
+                'lastSyncAt' => ccrm_rooms_iso((string)($r['external_synced_at'] ?? '')),
+            ];
+            $decoded = !empty($r['external_rules_json']) ? json_decode((string)$r['external_rules_json'], true) : null;
+            $rules = is_array($decoded) ? ccrm_rooms_normalize_settings($decoded) : null;
+        }
         return [
+            'external' => $external,
+            'rules' => $rules,
             'id' => (string)$r['id'],
             'name' => (string)$r['name'],
             'description' => (string)($r['description'] ?? ''),
@@ -334,7 +357,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
      * Rows as the client reads them. Adds attendees, the booker's name, series position
      * ("1 of 17") and the linked meeting's title when the viewer may see meetings.
      */
-    function ccrm_rooms_project_reservations(PDO $pdo, array $rows, bool $canSeeMeetings): array {
+    function ccrm_rooms_project_reservations(PDO $pdo, array $rows, bool $canSeeMeetings, bool $canManageOthers = false): array {
         if (!$rows) return [];
         $ids = array_map(fn($r) => (string)$r['id'], $rows);
         $attendees = ccrm_rooms_load_attendees($pdo, $ids);
@@ -374,12 +397,16 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             }
             $uid = (string)$r['user_id'];
             $meetingId = (string)($r['meeting_id'] ?? '');
+            $isPartner = (string)($r['partner_id'] ?? '') !== '';
             $out[] = [
                 'id' => $id,
                 'roomId' => (string)$r['room_id'],
                 'title' => (string)$r['title'],
                 'userId' => $uid,
-                'userName' => $names[$uid] ?? '',
+                'userName' => $isPartner ? ccrm_rooms_partner_label($r) : ($names[$uid] ?? ''),
+                'source' => $isPartner ? 'partner' : 'local',
+                'partnerName' => $isPartner ? (string)($r['partner_name'] ?? '') : null,
+                'readOnly' => $isPartner && !$canManageOthers,
                 'start' => ccrm_rooms_iso((string)$r['starts_at']),
                 'end' => ccrm_rooms_iso((string)$r['ends_at']),
                 'note' => (string)($r['note'] ?? ''),
@@ -536,7 +563,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
                 'end' => gmdate('Y-m-d\TH:i:s\Z', $intervals[$idx][1]),
                 'blockingId' => (string)$row['id'],
                 'blockingTitle' => (string)$row['title'],
-                'blockingUserName' => $names[(string)$row['user_id']] ?? '',
+                'blockingUserName' => !empty($row['partner_id']) ? ccrm_rooms_partner_label($row) : ($names[(string)$row['user_id']] ?? ''),
                 'blockingStart' => ccrm_rooms_iso((string)$row['starts_at']),
                 'blockingEnd' => ccrm_rooms_iso((string)$row['ends_at']),
             ];
@@ -573,6 +600,13 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         foreach ($userIds as $uid) $ins->execute([$reservationId, $uid]);
     }
 
+    function ccrm_rooms_get_room(PDO $pdo, string $id): ?array {
+        $stmt = $pdo->prepare("SELECT * FROM `rooms` WHERE `id` = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
     function ccrm_rooms_get_reservation(PDO $pdo, string $id, bool $lock = false): ?array {
         $stmt = $pdo->prepare("SELECT * FROM `room_reservations` WHERE `id` = ? LIMIT 1" . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$id]);
@@ -589,8 +623,8 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
      * too_long, outside_hours, weekend, too_far_ahead, room_inactive, conflict (409, with
      * `conflicts`; a series also gets `total`).
      */
-    function ccrm_rooms_create(PDO $pdo, array $scope, array $user, array $input): array {
-        $caps = ccrm_rooms_caps($scope);
+    function ccrm_rooms_create(PDO $pdo, array $scope, array $user, array $input, ?array $partner = null): array {
+        $caps = $partner !== null ? ['view' => true, 'book' => true, 'manageOthers' => false, 'manageRooms' => false, 'seeMeetings' => false] : ccrm_rooms_caps($scope);
         if (!$caps['book']) return ccrm_rooms_result(false, 403, 'forbidden');
         if (!ccrm_rooms_is_module_enabled($pdo)) return ccrm_rooms_result(false, 403, 'module_disabled');
         $userId = (string)($user['id'] ?? '');
@@ -602,11 +636,19 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         if ($title === '' || $roomId === '' || $start === null || $end === null) {
             return ccrm_rooms_result(false, 422, 'invalid_input', ['message' => 'title, roomId, start and end are required.']);
         }
+        if ($partner === null) {
+            // A room of another instance: the host checks and stores first (rooms_remote_lib.php).
+            $extRoom = ccrm_rooms_get_room($pdo, $roomId);
+            if ($extRoom && !empty($extRoom['external_url'])) {
+                require_once __DIR__ . '/rooms_remote_lib.php';
+                return ccrm_rooms_remote_create($pdo, $scope, $user, $extRoom, $input);
+            }
+        }
         $settings = ccrm_rooms_load_settings($pdo);
         $rule = ccrm_rooms_normalize_rule($input['recurrence'] ?? null);
         $note = trim((string)($input['note'] ?? ''));
-        $meetingId = ccrm_rooms_clean_meeting($pdo, $input['meetingId'] ?? null);
-        $attendees = ccrm_rooms_clean_attendees($pdo, $input['attendeeIds'] ?? [], $userId);
+        $meetingId = $partner === null ? ccrm_rooms_clean_meeting($pdo, $input['meetingId'] ?? null) : null;
+        $attendees = $partner === null ? ccrm_rooms_clean_attendees($pdo, $input['attendeeIds'] ?? [], $userId) : [];
         $now = time();
 
         $pdo->beginTransaction();
@@ -638,14 +680,17 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             $seriesId = count($intervals) > 1 || $rule ? ccrm_rooms_uid('rrs') : null;
             $nowSql = ccrm_rooms_utc_sql($now);
             $ins = $pdo->prepare(
-                "INSERT INTO `room_reservations` (`id`, `room_id`, `title`, `user_id`, `starts_at`, `ends_at`, `note`, `meeting_id`, `series_id`, `recurrence_json`, `created_at`, `updated_at`)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO `room_reservations` (`id`, `room_id`, `title`, `user_id`, `starts_at`, `ends_at`, `note`, `meeting_id`, `series_id`, `recurrence_json`, `created_at`, `updated_at`, `partner_id`, `partner_name`, `external_user_name`, `external_ref`)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );
+            $pcols = $partner !== null
+                ? [(string)$partner['id'], (string)$partner['name'], (string)($partner['userName'] ?? '') ?: null, (string)($partner['ref'] ?? '') ?: null]
+                : [null, null, null, null];
             $ids = [];
             foreach ($intervals as [$s, $e]) {
                 $id = ccrm_rooms_uid('rr');
                 $ins->execute([$id, $roomId, $title, $userId, ccrm_rooms_utc_sql($s), ccrm_rooms_utc_sql($e), $note !== '' ? $note : null,
-                    $meetingId, $seriesId, $rule ? json_encode($rule) : null, $nowSql, $nowSql]);
+                    $meetingId, $seriesId, $rule ? json_encode($rule) : null, $nowSql, $nowSql, $pcols[0], $pcols[1], $pcols[2], $pcols[3]]);
                 ccrm_rooms_set_attendees($pdo, $id, $attendees);
                 $ids[] = $id;
             }
@@ -657,7 +702,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
 
         $rows = [];
         foreach ($ids as $id) { $r = ccrm_rooms_get_reservation($pdo, $id); if ($r) $rows[] = $r; }
-        $projected = ccrm_rooms_project_reservations($pdo, $rows, $caps['seeMeetings']);
+        $projected = ccrm_rooms_project_reservations($pdo, $rows, $caps['seeMeetings'], $caps['manageOthers']);
         if ($attendees) {
             ccrm_rooms_notify($pdo, $attendees, [
                 'kind' => 'room_attendee',
@@ -673,9 +718,12 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
     }
 
     /** True when the user booked it or may change other people's bookings. */
-    function ccrm_rooms_may_change(array $caps, array $row, string $userId): bool {
+    function ccrm_rooms_may_change(array $caps, array $row, string $userId, ?array $partner = null): bool {
+        if ($partner !== null) { // a partner instance changes only what it booked itself
+            return (string)($row['partner_id'] ?? '') !== '' && (string)$row['partner_id'] === (string)$partner['id'];
+        }
         if (!$caps['book']) return false;
-        return (string)$row['user_id'] === $userId || $caps['manageOthers'];
+        return (!empty($row['partner_id']) ? false : (string)$row['user_id'] === $userId) || $caps['manageOthers'];
     }
 
     /**
@@ -699,8 +747,16 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
      * $scopeName one | following | all. For a series the time-of-day, length and day shift of
      * the edited occurrence apply to every touched occurrence. Same error codes as create.
      */
-    function ccrm_rooms_update(PDO $pdo, array $scope, array $user, string $id, array $input, string $scopeName = 'one'): array {
-        $caps = ccrm_rooms_caps($scope);
+    function ccrm_rooms_update(PDO $pdo, array $scope, array $user, string $id, array $input, string $scopeName = 'one', ?array $partner = null): array {
+        $caps = $partner !== null ? ['view' => true, 'book' => true, 'manageOthers' => false, 'manageRooms' => false, 'seeMeetings' => false] : ccrm_rooms_caps($scope);
+        if ($partner === null) {
+            $peek = ccrm_rooms_get_reservation($pdo, $id);
+            if ($peek && (!empty($peek['remote_id']) || !empty($peek['partner_id']))) {
+                if (!empty($peek['partner_id'])) return ccrm_rooms_result(false, 403, 'forbidden'); // a partner's booking is the partner's to change
+                require_once __DIR__ . '/rooms_remote_lib.php';
+                return ccrm_rooms_remote_update($pdo, $scope, $user, $peek, $input, $scopeName);
+            }
+        }
         $userId = (string)($user['id'] ?? '');
         if (!in_array($scopeName, ['one', 'following', 'all'], true)) $scopeName = 'one';
         $settings = ccrm_rooms_load_settings($pdo);
@@ -710,7 +766,8 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         try {
             $row = ccrm_rooms_get_reservation($pdo, $id, true);
             if (!$row) { $pdo->rollBack(); return ccrm_rooms_result(false, 404, 'not_found'); }
-            if (!ccrm_rooms_may_change($caps, $row, $userId)) { $pdo->rollBack(); return ccrm_rooms_result(false, 403, 'forbidden'); }
+            if (!ccrm_rooms_may_change($caps, $row, $userId, $partner)) { $pdo->rollBack(); return ccrm_rooms_result(false, 403, 'forbidden'); }
+            if ($partner !== null) unset($input['roomId'], $input['meetingId'], $input['attendeeIds']);
             $targetRoomId = trim((string)($input['roomId'] ?? $row['room_id']));
             $room = ccrm_rooms_lock_room($pdo, $targetRoomId);
             if (!$room) { $pdo->rollBack(); return ccrm_rooms_result(false, 404, 'not_found'); }
@@ -798,7 +855,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             }
         }
         ccrm_audit_log($pdo, $user, 'rooms.reservation_update', count($ids) . " reservation(s) ({$scopeName}) from {$id}: \"{$title}\"");
-        return ccrm_rooms_result(true, 200, '', ['reservations' => ccrm_rooms_project_reservations($pdo, $rows, $caps['seeMeetings'])]);
+        return ccrm_rooms_result(true, 200, '', ['reservations' => ccrm_rooms_project_reservations($pdo, $rows, $caps['seeMeetings'], $caps['manageOthers'])]);
     }
 
     // -------------------------------------------------------------------------------- rooms
@@ -828,7 +885,12 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
             if (!$existing) return ccrm_rooms_result(false, 404, 'not_found');
         }
-        if ($existing) {
+        if ($existing && !empty($existing['external_url'])) {
+            // Name, icon, colour, capacity and length come from the host; only "active" is local.
+            $pdo->prepare("UPDATE `rooms` SET `active` = ? WHERE `id` = ?")->execute([$active, $id]);
+            if ((int)$existing['active'] === 1 && $active === 0) ccrm_rooms_notify_room_disabled($pdo, $existing, $user);
+            ccrm_audit_log($pdo, $user, 'rooms.room_update', "External room {$id} \"" . (string)$existing['name'] . "\" active={$active}");
+        } elseif ($existing) {
             $pdo->prepare("UPDATE `rooms` SET `name` = ?, `description` = ?, `capacity` = ?, `max_minutes` = ?, `icon` = ?, `color` = ?, `active` = ? WHERE `id` = ?")
                 ->execute([$name, $description !== '' ? $description : null, $capacity, $max, $icon, strtolower($color), $active, $id]);
             if ((int)$existing['active'] === 1 && $active === 0) {
@@ -884,7 +946,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         $now = $nowTs ?? time();
         $stmt = $pdo->prepare(
             "SELECT r.*, rm.`name` AS room_name FROM `room_reservations` r JOIN `rooms` rm ON rm.`id` = r.`room_id`
-             WHERE r.`reminded_at` IS NULL AND r.`starts_at` > ? AND r.`starts_at` <= ? ORDER BY r.`starts_at` LIMIT 200"
+             WHERE r.`reminded_at` IS NULL AND r.`partner_id` IS NULL AND r.`starts_at` > ? AND r.`starts_at` <= ? ORDER BY r.`starts_at` LIMIT 200"
         );
         $stmt->execute([ccrm_rooms_utc_sql($now), ccrm_rooms_utc_sql($now + 15 * 60)]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);

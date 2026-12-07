@@ -2,7 +2,7 @@
 /**
  * CCRM MCP Server Extensions — Meeting rooms (`rooms`, "Zasadačky")
  *
- * Tools: list_rooms, list_room_reservations, create_room_reservation,
+ * Tools: list_rooms, get_room_occupancy, list_room_reservations, create_room_reservation,
  * update_room_reservation, cancel_room_reservation. Not the Meetings module (meeting_notes).
  *
  * Every rule (overlap, hours, length, weekend, look-ahead, series scope, who may change a
@@ -13,10 +13,12 @@
 
 require_once __DIR__ . '/rooms_lib.php';
 require_once __DIR__ . '/record_delete_rooms_lib.php';
+require_once __DIR__ . '/rooms_occupancy_lib.php';
 
 function mcp_ext_rooms_permissions(): array {
     return [
         'list_rooms'              => ['view' => ['rooms']],
+        'get_room_occupancy'      => ['view' => ['rooms']],
         'list_room_reservations'  => ['view' => ['rooms']],
         'create_room_reservation' => ['edit' => ['rooms']],
         'update_room_reservation' => ['edit' => ['rooms']],
@@ -40,7 +42,7 @@ function mcp_get_rooms_tool_definitions(): array {
     return [
         [
             'name' => 'list_rooms',
-            'description' => 'List the meeting rooms that can be booked (name, capacity, longest booking in minutes, active) and the bookable hours / look-ahead settings. Meeting rooms are bookable spaces, not the Meetings module.',
+            'description' => 'List the meeting rooms that can be booked (name, capacity, longest booking in minutes, active) and the bookable hours / look-ahead settings. A room with an "external" field is owned by another Koperniq instance and shared with this one (its booking rules are in "rules"; external.status "unreachable" means its owner cannot be reached right now). Meeting rooms are bookable spaces, not the Meetings module.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -49,8 +51,13 @@ function mcp_get_rooms_tool_definitions(): array {
             ],
         ],
         [
+            'name' => 'get_room_occupancy',
+            'description' => 'For every active meeting room the caller can see: is it free now, the current booking (title, organiser, until), when it is free again, the next booking, how long it stays free (freeUntil, null = nothing in the next 7 days) and the longest booking that can be made right now (respects the room\'s longest booking time, the closing time and the next booking; 0 with notBookableReason busy|closed|weekend). Rooms owned by another instance count with their owner\'s bookings; an owner that hides titles shows an empty title and the company as organiser. Use it to answer "which room is free" before create_room_reservation.',
+            'inputSchema' => ['type' => 'object', 'properties' => new \stdClass()],
+        ],
+        [
             'name' => 'list_room_reservations',
-            'description' => 'List meeting room bookings that overlap a time window, oldest first. Defaults to the next 7 days. ' . $tz,
+            'description' => 'List meeting room bookings that overlap a time window, oldest first. Defaults to the next 7 days. Bookings made by another instance in a shared room come back with source "remote" (or "partner" in a room this instance owns), read-only. ' . $tz,
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -63,7 +70,7 @@ function mcp_get_rooms_tool_definitions(): array {
         ],
         [
             'name' => 'create_room_reservation',
-            'description' => 'Book a meeting room, once or as a recurring series. The server refuses overlaps (conflict, with the conflicting bookings), bookings in the past, outside bookable hours, on weekends, too far ahead, longer than the room allows or in a switched-off room. For a series pass skipConflicts=true to skip clashing occurrences instead of refusing all. ' . $tz,
+            'description' => 'Book a meeting room, once or as a recurring series. Works for a room owned by another instance too (its owner checks the booking with its own rules and may answer remote_unavailable when it cannot be reached). The server refuses overlaps (conflict, with the conflicting bookings), bookings in the past, outside bookable hours, on weekends, too far ahead, longer than the room allows or in a switched-off room. For a series pass skipConflicts=true to skip clashing occurrences instead of refusing all. ' . $tz,
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -139,10 +146,16 @@ function mcp_ext_rooms_execute(\PDO $pdo, array $user, string $tool, array $args
     switch ($tool) {
         case 'list_rooms': {
             if (!$caps['view']) throw new \Exception('forbidden');
+            ccrm_rooms_remote_window($pdo, time(), time() + 3600); // refreshes external rooms' data and status
             $rooms = array_map('ccrm_rooms_project_room',
                 $pdo->query("SELECT * FROM `rooms` ORDER BY `sort_order` ASC, `name` ASC")->fetchAll(\PDO::FETCH_ASSOC));
             if (empty($args['includeInactive'])) $rooms = array_values(array_filter($rooms, fn($r) => $r['active']));
             return ['rooms' => $rooms, 'settings' => ccrm_rooms_load_settings($pdo), 'timeZone' => date_default_timezone_get()];
+        }
+
+        case 'get_room_occupancy': {
+            if (!$caps['view']) throw new \Exception('forbidden');
+            return ccrm_rooms_occupancy($pdo, $caps);
         }
 
         case 'list_room_reservations': {
@@ -152,9 +165,9 @@ function mcp_ext_rooms_execute(\PDO $pdo, array $user, string $tool, array $args
             if ($to <= $from) throw new \InvalidArgumentException("'to' must be after 'from'.");
             if ($to - $from > 400 * 86400) $to = $from + 400 * 86400;
             $roomId = trim((string)($args['roomId'] ?? ''));
-            $rows = ccrm_rooms_fetch_window($pdo, $from, $to, $roomId !== '' ? $roomId : null, !empty($args['mine']) ? $userId : null);
+            $reservations = ccrm_rooms_window_reservations($pdo, $from, $to, $caps, $roomId !== '' ? $roomId : null, !empty($args['mine']) ? $userId : null);
             return [
-                'reservations' => ccrm_rooms_project_reservations($pdo, $rows, $caps['seeMeetings']),
+                'reservations' => $reservations,
                 'window' => ['from' => gmdate('Y-m-d\TH:i:s\Z', $from), 'to' => gmdate('Y-m-d\TH:i:s\Z', $to)],
             ];
         }
