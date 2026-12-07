@@ -1206,9 +1206,7 @@ ${log.payload || ''}
         case "agency":
           viewName = getTranslation(userLanguage, "sidebar.agency");
           break;
-        case "rooms":
-          viewName = t("Meeting rooms", "Zasadačky", "Tárgyalók");
-          break;
+        case "rooms": viewName = t("Meeting rooms", "Zasadačky", "Tárgyalók"); break;
         case "invoices":
           viewName = t("Price Offers", "Cenové ponuky", "Árajánlatok");
           break;
@@ -4618,9 +4616,7 @@ ${log.payload || ''}
           />
         );
       case "rooms":
-        return roomsEnabled ? (
-          <RoomsPage route={activeRoute} lang={userLanguage} people={users} onNavigate={(route) => { setActiveTab(route); window.location.hash = route; }} />
-        ) : null;
+        return roomsEnabled ? <RoomsPage route={activeRoute} lang={userLanguage} people={users} onNavigate={(route) => { setActiveTab(route); window.location.hash = route; }} /> : null;
       case "agency":
         return agencyEnabled ? (
           <AgencyView
