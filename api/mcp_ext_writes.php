@@ -623,7 +623,9 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             if ($c !== '' && mb_substr($c, 0, 5000) !== trim((string)($row['conclusion'] ?? ''))) $conclusionVia = 'ai';
         }
     }
-    if (array_key_exists('owner', $args)) { $newOwner = mcp_user_exists($pdo, mcp_require_string($args, 'owner')); $add('owner', $newOwner); }
+    // An empty owner unassigns, as the app's "Unassigned" pick does (ccrm_task_unassign_owner, inside the transaction).
+    $unassignOwner = array_key_exists('owner', $args) && trim((string)($args['owner'] ?? '')) === '';
+    if (array_key_exists('owner', $args) && !$unassignOwner) { $newOwner = mcp_user_exists($pdo, mcp_require_string($args, 'owner')); $add('owner', $newOwner); }
     foreach (['related_project_id' => 'project_id', 'related_lead_id' => 'client_id', 'related_agency_worker_id' => 'related_agency_worker_id'] as $col => $arg) {
         foreach ($col === $arg ? [$col] : [$col, $arg] as $k) {
             if (array_key_exists($k, $args)) {
@@ -648,11 +650,11 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
     if ($catWrite) $add('category', $category);
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
-    if (!$sets && $ticketId === null && !$hasTags) return ['success' => true, 'message' => 'No fields updated'];
+    if (!$sets && $ticketId === null && !$hasTags && !$unassignOwner) return ['success' => true, 'message' => 'No fields updated'];
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $conclusionVia) {
+    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $unassignOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $conclusionVia) {
         if ($sets) {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
         }
@@ -666,6 +668,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         // The assignee list is the visibility rule, so a new owner must be on it. The previous owner stays
         // on as an assignee; remove_task_assignees takes them off when the user asks for that.
         if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
+        if ($unassignOwner) { require_once __DIR__ . '/record_delete_lib.php'; ccrm_task_unassign_owner($pdo, $id); }
         if ($hasTags) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");
             $insLink = $pdo->prepare("INSERT IGNORE INTO task_tags (task_id, tag_name) VALUES (?, ?)");
@@ -680,6 +683,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         }
         $afterAssMcp = $oldAssMcp;
         if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
+        if ($unassignOwner) { $q = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?"); $q->execute([$id]); $afterAssMcp = $q->fetchAll(\PDO::FETCH_COLUMN) ?: []; }
         ccrm_record_task_changes($pdo, $id, [
             'status' => $row['status'] ?? null,
             'priority' => $row['priority'] ?? null,

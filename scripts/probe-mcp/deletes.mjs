@@ -78,13 +78,18 @@ export async function deleteChecks({ tokens, call, listTools, check, section, sq
   const other = r.id;
   check("someone else's task needs tasks.delete", isErr(await call(E, 'delete_task', { id: other }), /permission/) && !gone('tasks', other), '');
 
-  // Assignees and tags: the opposite of set_task_*; the owner always stays.
+  // Assignees and tags: the opposite of set_task_*. Removing the owner is the app's "Unassigned" pick.
   await call(A, 'set_task_assignees', { task_id: other, assignees: ['Probe Admin', 'Probe Viewer'] });
-  check('the owner cannot be removed', isErr(await call(A, 'remove_task_assignees', { task_id: other, assignees: ['Probe Editor'] }), /owns this task/), '');
   check('a non-user is refused', isErr(await call(A, 'remove_task_assignees', { task_id: other, assignees: ['Ghost'] }), /not a registered user/), '');
   r = await call(A, 'remove_task_assignees', { task_id: other, assignees: ['probe viewer'] });
   check('remove_task_assignees takes a person off (case-insensitive)', r.success && r.removed?.join() === 'Probe Viewer'
     && rows(`SELECT user_name FROM task_assignees WHERE task_id=${sq(other)} ORDER BY 1`).map((x) => x[0]).join() === 'Probe Admin,Probe Editor', JSON.stringify(r));
+  r = await call(A, 'remove_task_assignees', { task_id: other, assignees: ['Probe Editor'] });
+  check('removing the owner hands the task to the next assignee', r.success && r.removed?.join() === 'Probe Editor' && r.owner === 'Probe Admin'
+    && cell(`SELECT owner FROM tasks WHERE id=${sq(other)}`) === 'Probe Admin', JSON.stringify(r));
+  r = await call(A, 'update_task', { id: other, owner: '' });
+  check('update_task owner "" leaves the task unassigned', r.success !== false && !isErr(r)
+    && cell(`SELECT CONCAT(COALESCE(owner, ''), ':', (SELECT COUNT(*) FROM task_assignees WHERE task_id=${sq(other)}))  FROM tasks WHERE id=${sq(other)}`) === ':0', JSON.stringify(r));
   await call(A, 'set_task_tags', { task_id: other, tags: ['dkeep', 'dgone'] });
   r = await call(A, 'remove_task_tags', { task_id: other, tags: ['#DGONE'] });
   check('remove_task_tags takes a tag off and keeps the rest', r.success && rows(`SELECT tag_name FROM task_tags WHERE task_id=${sq(other)} ORDER BY 1`).map((x) => x[0]).join() === 'dkeep', JSON.stringify(r));

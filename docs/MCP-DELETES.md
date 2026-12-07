@@ -40,7 +40,7 @@ and `mcp_ext_deletes_modules.php`; the app functions in `record_delete_lib.php`,
 | Tool | Entity | Permission | Side effects |
 |---|---|---|---|
 | `delete_task` | task | `tasks.delete` or creator | comments, activity, files go; recurring templates and ClickUp tasks refused |
-| `remove_task_assignees` | task_assignees | edit on tasks | owner always stays |
+| `remove_task_assignees` | task_assignees | edit on tasks | removing the owner = the app's "Unassigned": next assignee becomes owner, or nobody (2026-12-07) |
 | `remove_task_tags` | task_tags | edit on tasks | tag stays in the tag list |
 | `delete_lead` / `delete_client` | leads | `leads.delete` / `clients.delete` | the classifier `ccrm_is_client_record` decides which |
 | `delete_project` | projects | `projects.delete` | tasks stay, unlinked |

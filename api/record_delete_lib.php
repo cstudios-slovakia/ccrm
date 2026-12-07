@@ -148,25 +148,64 @@ function ccrm_delete_ticket_rows(\PDO $pdo, array $ticketIds, bool $explicit): v
 }
 
 /**
- * Take people off a task (task_assignees), as unticking them in the task editor does. The owner
- * stays: the owner column keeps the task on their calendar and is changed through the owner
- * field, never by removing an assignee. Returns the names actually removed. The caller has
- * checked edit rights and that the task is visible.
+ * A task's assignee names with the owner first. The app treats the first assignee as the task's main
+ * person (the Assignee picker), while task_assignees comes back in key order, so without this a
+ * co-assignee whose name sorts first showed up as the main person. An owner not on the list changes nothing.
+ */
+function ccrm_task_assignees_owner_first(array $names, $owner): array {
+    $o = mb_strtolower(trim((string)$owner));
+    if ($o === '') return array_values($names);
+    $first = []; $rest = [];
+    foreach ($names as $n) {
+        if (!$first && mb_strtolower(trim((string)$n)) === $o) $first[] = $n; else $rest[] = $n;
+    }
+    return array_merge($first, $rest);
+}
+
+/**
+ * Take people off a task (task_assignees), as unticking them in the task editor does. Removing the
+ * owner works like picking "Unassigned" in the app: the next remaining assignee (in the order the
+ * app lists them) becomes the owner, and with nobody left the task is unassigned (owner ''). Returns
+ * the names actually removed. The caller has checked edit rights and that the task is visible.
  */
 function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames): array {
     $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
     $own->execute([$taskId]);
-    $owner = strtolower(trim((string)$own->fetchColumn()));
+    $owner = mb_strtolower(trim((string)$own->fetchColumn()));
     $del = $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?");
     $removed = [];
+    $ownerRemoved = false;
     foreach ($userNames as $n) {
-        if ($owner !== '' && strtolower(trim((string)$n)) === $owner) continue;
+        if ($owner !== '' && mb_strtolower(trim((string)$n)) === $owner) $ownerRemoved = true;
         $del->execute([$taskId, $n]);
         if ($del->rowCount() > 0) $removed[] = $n;
     }
+    if ($ownerRemoved) ccrm_task_promote_next_owner($pdo, $taskId);
     // Assignees are not a column of tasks, so mark the task as changed by hand.
-    if ($removed) $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$taskId]); /* recurring-template: by-id touch, any task kind */
+    if ($removed || $ownerRemoved) $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$taskId]); /* recurring-template: by-id touch, any task kind */
     return $removed;
+}
+
+/**
+ * Leave a task without its owner, as picking "Unassigned" in the app's Assignee field does: the owner
+ * comes off task_assignees and the next remaining assignee becomes the owner, or '' when nobody is left.
+ * Returns the new owner ('' = unassigned).
+ */
+function ccrm_task_unassign_owner(\PDO $pdo, string $taskId): string {
+    $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
+    $own->execute([$taskId]);
+    $owner = trim((string)$own->fetchColumn());
+    if ($owner !== '') $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?")->execute([$taskId, $owner]);
+    return ccrm_task_promote_next_owner($pdo, $taskId);
+}
+
+/** Owner := the first remaining assignee in key order (the app's order after the owner), or '' when none is left. */
+function ccrm_task_promote_next_owner(\PDO $pdo, string $taskId): string {
+    $next = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ? ORDER BY user_name LIMIT 1");
+    $next->execute([$taskId]);
+    $newOwner = (string)($next->fetchColumn() ?: '');
+    $pdo->prepare("UPDATE tasks SET owner = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$newOwner, $taskId]); /* recurring-template: by-id write, any task kind */
+    return $newOwner;
 }
 
 /** Take tags off a task (task_tags). The tag itself stays in the tag list. Returns those removed. */

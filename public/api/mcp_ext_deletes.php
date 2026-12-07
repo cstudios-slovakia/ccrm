@@ -71,7 +71,7 @@ function mcp_ext_deletes_tool_definitions(): array {
         ],
         [
             'name' => 'remove_task_assignees',
-            'description' => 'Take people off a task (the opposite of set_task_assignees). The task owner always stays; change the owner with update_task. Names must be registered users. If the user named someone by a nickname or part of a name, first confirm which registered user they mean.',
+            'description' => 'Take people off a task (the opposite of set_task_assignees). Removing the owner works like picking "Unassigned" in the app: the next remaining assignee becomes the owner, or the task is left with nobody assigned (the result says who owns it now). Names must be registered users. If the user named someone by a nickname or part of a name, first confirm which registered user they mean.',
             'inputSchema' => ['type' => 'object', 'properties' => [
                 'task_id' => $id('Task ID'),
                 'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names to remove'],
@@ -232,16 +232,16 @@ function mcp_ext_deletes_execute(\PDO $pdo, array $user, string $tool, array $ar
             foreach ($args['assignees'] as $a) {
                 $k = strtolower(trim((string)$a));
                 if (!isset($canon[$k])) throw new \InvalidArgumentException("'" . $a . "' is not a registered user.");
-                if ($task['owner'] !== null && strtolower(trim((string)$task['owner'])) === $k) {
-                    throw new \InvalidArgumentException("{$canon[$k]} owns this task and stays on it; change the owner with update_task first.");
-                }
                 $names[$canon[$k]] = true;
             }
             $removed = mcp_tx($pdo, fn() => ccrm_remove_task_assignees($pdo, $taskId, array_keys($names)));
             if ($removed) mcp_audit($pdo, $user, 'task_assignees_remove', "Task {$taskId}: removed " . implode(', ', $removed));
             $cur = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ? ORDER BY user_name");
             $cur->execute([$taskId]);
-            return ['success' => true, 'task_id' => $taskId, 'removed' => $removed, 'assignees' => $cur->fetchAll(\PDO::FETCH_COLUMN)];
+            $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of the task resolved above */
+            $own->execute([$taskId]);
+            $ownerNow = trim((string)$own->fetchColumn());
+            return ['success' => true, 'task_id' => $taskId, 'removed' => $removed, 'assignees' => $cur->fetchAll(\PDO::FETCH_COLUMN), 'owner' => $ownerNow !== '' ? $ownerNow : null];
         }
 
         case 'remove_task_tags': {

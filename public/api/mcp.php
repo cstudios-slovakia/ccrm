@@ -751,7 +751,7 @@ function mcp_core_tool_definitions(): array {
                     'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set (requires_conclusion = true in get_task and list_tasks) to a done status: write it yourself when you know how the task ended, otherwise ask the user for it first. The answer returns the stored conclusion: when you wrote it yourself, tell the user the exact text. Never add a conclusion silently.'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name. The new owner is added to the assignee list; nobody is removed from it.'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name. The new owner is added to the assignee list; nobody is removed from it. An empty string unassigns the task, like picking "Unassigned" in the app: the owner comes off the task and the next remaining assignee becomes the owner, or the task is left with nobody assigned.'],
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID; empty string unlinks'],
                     'client_id' => ['type' => 'string', 'description' => 'Linked client / lead ID (from list_clients, list_leads or search_entities); empty string unlinks'],
                     'related_agency_worker_id' => ['type' => 'string', 'description' => 'Linked agency worker ID; empty string unlinks'],

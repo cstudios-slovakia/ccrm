@@ -996,7 +996,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $tasksStmt = $pdo->query("SELECT *, UNIX_TIMESTAMP(`created_at`) AS `created_ts` FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
         while ($row = $tasksStmt->fetch()) {
             $taskId = $row['id'];
-            $assignedUsers = $assigneesByTask[$taskId] ?? [];
+            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$taskId] ?? [], $row['owner'] ?? ''); // the app reads [0] as the main person
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id'])
                 ? $row['related_ticket_id']
                 : ($ticketByTask[$taskId] ?? null));
@@ -1065,7 +1065,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $recStmt = $pdo->query("SELECT * FROM `tasks` WHERE `task_kind` = 'recurring' ORDER BY `created_at` DESC"); /* recurring-template: fetch recurring task templates */
         while ($row = $recStmt->fetch()) {
             $rId = $row['id'];
-            $assignedUsers = $assigneesByTask[$rId] ?? [];
+            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$rId] ?? [], $row['owner'] ?? '');
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id']) ? $row['related_ticket_id'] : ($ticketByTask[$rId] ?? null));
             $relAgencyWorkerId = ($canAgency && !empty($row['related_agency_worker_id'])) ? (string)$row['related_agency_worker_id'] : null;
             if ($relAgencyWorkerId !== null) {
