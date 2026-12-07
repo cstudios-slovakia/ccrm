@@ -163,6 +163,15 @@ try {
     if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
 }
 
+// 2. Meeting-room reminders, 15 minutes before a booking
+$roomReminders = null;
+try {
+    require_once __DIR__ . '/rooms_lib.php';
+    $roomReminders = ccrm_rooms_process_reminders($pdo);
+} catch (Throwable $e) {
+    if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
+}
+
 // 2. Task notifications: due-today / overdue notices, daily digest, then the e-mail queue
 $taskNotifications = null;
 try {
@@ -283,6 +292,7 @@ try {
         'success' => true,
         'message' => 'Queue processed successfully.',
         'taskReminders' => $taskReminders,
+        'roomReminders' => $roomReminders,
         'taskNotifications' => $taskNotifications,
         'ticketPoll' => $ticketPollResult,
         'holidayRefresh' => $holidayRefresh,

@@ -199,6 +199,16 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     permissions: [access("meetings"), deleteToggle("meetings")],
   },
   {
+    // Meeting rooms ("Zasadačky", api/rooms.php). Not the Meetings module above. Existing roles may see
+    // the schedule and book (edit); changing other people's bookings and managing rooms are granted.
+    id: "rooms",
+    permissions: [
+      access("rooms", "edit", "nothing"),
+      toggle("rooms.others", "nothing", "nothing", { key: "rooms", level: "edit" }),
+      toggle("rooms.manage", "nothing", "nothing", { key: "rooms", level: "view" }),
+    ],
+  },
+  {
     // Everyone who may use the module tracks their own time, in parallel too (C4: on by default);
     // team, costs and the salary report are what a manager adds.
     id: "time_tracking",
@@ -397,6 +407,9 @@ export const employeeRolePermissions = (): Record<string, PermissionValue> => ({
   "agency.payments": "nothing",
   meetings: "nothing",
   "meetings.delete": "nothing",
+  rooms: "edit",
+  "rooms.others": "nothing",
+  "rooms.manage": "nothing",
   time_tracking: "edit",
   time_tracking_team: "nothing",
   time_tracking_costs: "nothing",
@@ -545,6 +558,7 @@ export const permissionKeyForRoute = (routeId: string): string | null => {
   if (base === "time-tracking") return "time_tracking";
   if (base === "whatsapp") return "whatsapp";
   if (base === "newsletter") return "newsletter";
+  if (base === "rooms") return "rooms";
   // SAI rehearses sales conversations against the lead / client base. It has no permission key of
   // its own; it follows leads so a role with no sales access (Employee) is not offered it.
   if (base === "sai") return "leads";
@@ -627,6 +641,6 @@ export const buildAccess = (user: UserProfile | null | undefined, roles: RolePer
 
 /** The first route the user may open, for a landing page or a denied redirect. */
 export const firstAllowedRoute = (accessResolver: AccessResolver): string | null => {
-  const candidates = ["dashboard", "tasks", "leads", "clients", "projects", "tickets", "invoices", "orders", "warehouse", "financial", "employees", "meetings", "files", "email", "automation", "overview", "updates", "settings", "personal-settings"];
+  const candidates = ["dashboard", "tasks", "leads", "clients", "projects", "tickets", "invoices", "orders", "warehouse", "financial", "employees", "meetings", "rooms", "files", "email", "automation", "overview", "updates", "settings", "personal-settings"];
   return candidates.find((r) => accessResolver.canOpenRoute(r)) ?? null;
 };

@@ -1344,3 +1344,47 @@ Explicit follow/mute overrides per task (`following = 1` subscribed, `following 
 * `task_id` VARCHAR(50) [PK]
 * `user_id` VARCHAR(64) [PK]
 * `following` TINYINT(1)
+
+---
+
+## 14. Meeting rooms ("Zasadačky")
+
+Room booking, served by `api/rooms.php` (never `sync.php`). Not the Meetings module (`meeting_notes`). Spec: `docs/MEETING-ROOMS.md`. All times are UTC.
+
+### `rooms`
+A bookable room.
+* `id` VARCHAR(50) [PK] (`rm-<16 hex>`)
+* `name` VARCHAR(150)
+* `description` TEXT [NULLable] (Location, seats, equipment, rules)
+* `capacity` INT UNSIGNED [NULLable] (Seats; NULL = not set, no capacity warning)
+* `max_minutes` INT UNSIGNED [NULLable] (Longest booking; NULL or 0 = no limit)
+* `icon` VARCHAR(40) (One of 16 lucide keys, `ccrm_rooms_icon_keys()`)
+* `color` VARCHAR(20) (`#rrggbb`)
+* `active` TINYINT(1) (0 = not offered for booking; existing bookings stay)
+* `sort_order` INT
+* `created_by` VARCHAR(100) [NULLable] (`users.id`)
+* `created_at` TIMESTAMP
+* `updated_at` TIMESTAMP
+
+### `room_reservations`
+One booking, or one occurrence of a recurring booking. Overlaps in the same room are refused on the server under a `FOR UPDATE` lock on the `rooms` row. Cancelling deletes the row and leaves a `deleted_records` tombstone.
+* `id` VARCHAR(50) [PK] (`rr-<16 hex>`)
+* `room_id` VARCHAR(50) (References `rooms.id`)
+* `title` VARCHAR(255) (Name of the meeting)
+* `user_id` VARCHAR(50) (Who booked it, `users.id`)
+* `starts_at` DATETIME (UTC)
+* `ends_at` DATETIME (UTC)
+* `note` TEXT [NULLable]
+* `meeting_id` VARCHAR(50) [NULLable] (References `meeting_notes.id`)
+* `series_id` VARCHAR(50) [NULLable] (`rrs-<16 hex>`, shared by the occurrences of one recurring booking)
+* `recurrence_json` TEXT [NULLable] (`{freq: daily|weekly|biweekly|monthly, weekdays?: [1..7], until?: YYYY-MM-DD, count?: n}`)
+* `reminded_at` DATETIME [NULLable] (UTC; the 15-minute reminder went out)
+* `created_at` DATETIME (UTC)
+* `updated_at` DATETIME (UTC)
+
+### `room_reservation_attendees`
+Colleagues invited to a booking (the booker is implied, not listed).
+* `reservation_id` VARCHAR(50) [PK] (References `room_reservations.id`)
+* `user_id` VARCHAR(50) [PK] (References `users.id`)
+
+Module settings live in `system_settings.MEETING_ROOMS_SETTINGS`: `{ openMinute (480), closeMinute (1080), stepMinutes 15|30|60 (30), maxDaysAhead 0..365 (30), allowWeekends (false) }`.

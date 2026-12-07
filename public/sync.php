@@ -743,6 +743,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         ccrm_maybe_process_task_reminders($pdo);
         ccrm_task_notify_maybe_run($pdo); // task notification e-mail queue + due/overdue/digest (api/task_notify.php)
         ccrm_maybe_process_recurring_tasks($pdo);
+        // Meeting-room reminders, 15 minutes before a booking (api/rooms_lib.php).
+        require_once __DIR__ . '/api/rooms_lib.php';
+        ccrm_rooms_maybe_process_reminders($pdo);
     });
 
     // Identity of the session, resolved from `users` rather than taken from the

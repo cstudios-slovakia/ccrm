@@ -128,6 +128,12 @@ if (!function_exists('ccrm_permission_sections')) {
                 $toggle('self.account', 'edit', 'nothing'),
             ]],
             ['id' => 'meetings', 'permissions' => [$access('meetings'), $deleteToggle('meetings')]],
+            // Meeting rooms (api/rooms.php), not the Meetings module above. Mirrors src/utils/permissions.ts.
+            ['id' => 'rooms', 'permissions' => [
+                $access('rooms', 'edit', 'nothing'),
+                $toggle('rooms.others', 'nothing', 'nothing', ['key' => 'rooms', 'level' => 'edit']),
+                $toggle('rooms.manage', 'nothing', 'nothing', ['key' => 'rooms', 'level' => 'view']),
+            ]],
             ['id' => 'time_tracking', 'permissions' => [
                 $access('time_tracking', 'edit', 'nothing'),
                 $toggle('time_tracking_team', 'nothing', 'nothing', ['key' => 'time_tracking', 'level' => 'view']),
@@ -286,6 +292,9 @@ if (!function_exists('ccrm_permission_sections')) {
                     'agency.payments' => 'nothing',
                     'meetings' => 'edit',
                     'meetings.delete' => 'edit',
+                    'rooms' => 'edit',
+                    'rooms.others' => 'edit',
+                    'rooms.manage' => 'nothing',
                     'time_tracking' => 'edit',
                     'time_tracking_team' => 'edit',
                     'time_tracking_costs' => 'nothing',
@@ -459,6 +468,9 @@ if (!function_exists('ccrm_permission_sections')) {
             'agency.payments' => 'nothing',
             'meetings' => 'nothing',
             'meetings.delete' => 'nothing',
+            'rooms' => 'edit',
+            'rooms.others' => 'nothing',
+            'rooms.manage' => 'nothing',
             'time_tracking' => 'edit',
             'time_tracking_team' => 'nothing',
             'time_tracking_costs' => 'nothing',
