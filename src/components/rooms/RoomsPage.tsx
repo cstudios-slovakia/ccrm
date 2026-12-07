@@ -292,7 +292,7 @@ export const RoomsPage: React.FC<{
 const Tile: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="flex flex-col gap-1 rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-xs">
     <span className="type-overline text-gray-500">{label}</span>
-    <span className="text-2xl font-semibold tabular-nums text-gray-900">{value}</span>
+    <span className="type-metric tabular-nums text-gray-900">{value}</span>
   </div>
 );
 
