@@ -23,7 +23,12 @@ export function useTaskPanelClose(onClose: () => void): { closing: boolean; requ
   const requestClose = useCallback(() => {
     if (timer.current !== null) return;
     setClosing(true);
-    timer.current = window.setTimeout(() => onCloseRef.current(), TASK_PANEL_CLOSE_ANIMATION_MS);
+    timer.current = window.setTimeout(() => {
+      // Reset, so a host that outlives the panel can open and close the next one.
+      timer.current = null;
+      setClosing(false);
+      onCloseRef.current();
+    }, TASK_PANEL_CLOSE_ANIMATION_MS);
   }, []);
 
   return { closing, requestClose };

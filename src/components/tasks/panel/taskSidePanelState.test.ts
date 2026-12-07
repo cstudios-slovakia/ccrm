@@ -72,6 +72,10 @@ describe("task side panel: Escape", () => {
     assert.equal(isPopupOpen({ querySelector: () => ({}) as Element }), true);
     assert.equal(isPopupOpen({ querySelector: () => null }), false);
     assert.equal(isPopupOpen(undefined), false);
+    // The deadline and followers popovers are role="dialog"; they are found by their own marker.
+    let asked = "";
+    isPopupOpen({ querySelector: (sel: string) => ((asked = sel), null) });
+    assert.ok(asked.includes("[data-anchored-popover]"));
   });
 });
 

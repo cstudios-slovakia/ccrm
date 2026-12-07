@@ -27,8 +27,11 @@ export function activityCountLabel(count: number | null | undefined): string {
   return n > 99 ? "99+" : String(n);
 }
 
-/** Roles of popups that handle Escape themselves (the "…" menu, a dropdown list) while they are open. */
-const OWN_ESCAPE_SELECTOR = '[role="menu"], [role="listbox"], [data-dropdown-panel]';
+/**
+ * Popups that handle Escape themselves while they are open: the "…" menu, a dropdown list, and an
+ * `AnchoredPopover` (deadline picker, followers), which is a `role="dialog"` and so needs its own marker.
+ */
+export const OWN_ESCAPE_SELECTOR = '[role="menu"], [role="listbox"], [data-dropdown-panel], [data-anchored-popover]';
 
 /**
  * Whether an Escape key press should close the panel. Not when something already handled the key
@@ -43,7 +46,7 @@ export function shouldCloseOnEscape(
   return !opts.blocked && !opts.popupOpen;
 }
 
-/** True while a menu or dropdown list is open anywhere in the document (it will consume Escape). */
+/** True while a menu, dropdown list or anchored popover is open anywhere in the document (it will consume Escape). */
 export function isPopupOpen(doc: Pick<Document, "querySelector"> | undefined): boolean {
   return Boolean(doc?.querySelector(OWN_ESCAPE_SELECTOR));
 }

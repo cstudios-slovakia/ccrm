@@ -201,9 +201,9 @@ export function TaskPanelHeader({
         </button>
       </div>
 
-      <h1 id={titleId} className="type-page-title wrap-anywhere text-gray-900">
+      <h2 id={titleId} className="type-page-title wrap-anywhere text-gray-900">
         {title || t("Untitled task", "Úloha bez názvu", "Névtelen feladat")}
-      </h1>
+      </h2>
 
       {hasLine && (
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 type-meta text-gray-500" data-testid="task-panel-header-line">

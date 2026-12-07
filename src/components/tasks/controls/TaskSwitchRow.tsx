@@ -37,7 +37,7 @@ export function TaskSwitchRow({
   const cursor = disabled ? "cursor-not-allowed" : "cursor-pointer";
   if (density === "inline") {
     return (
-      <label title={tooltip ?? hint} className={`flex h-9 items-center gap-2.5 rounded-md border border-gray-200 bg-gray-50 px-3 ${cursor} ${className}`}>
+      <label title={tooltip ?? hint} className={`flex h-9 items-center gap-2.5 rounded-md border border-gray-200 bg-gray-50 px-3 cursor-pointer ${className}`}>
         {icon && <span className="grid shrink-0 place-items-center text-gray-400 [&>svg]:size-4">{icon}</span>}
         <span className="min-w-0 flex-1 truncate text-ui font-medium text-gray-800">{title}</span>
         <Switch checked={checked} disabled={disabled} testId={testId} onChange={onChange} />

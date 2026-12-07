@@ -105,6 +105,8 @@ export function TaskSidePanel({
 
   const onDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Tab" || !dialogRef.current) return;
+    // React key events bubble through portals: Tab inside a popover or dropdown the panel opened is theirs.
+    if (!dialogRef.current.contains(document.activeElement)) return;
     const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
       (el) => el.offsetParent !== null,
     );
