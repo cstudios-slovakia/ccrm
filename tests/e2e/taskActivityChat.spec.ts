@@ -23,15 +23,11 @@ test.describe('Tasks — Expandable Activity & Chat Panel, Reactions & State His
     await expect(taskCard).toBeVisible(SETTLE);
     await taskCard.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
 
-    // Expanded by default on desktop
+    // Always beside the edit pane on desktop: no toggle, and the panel has no collapse button
     const activityPanel = page.getByTestId('task-activity-panel');
     await expect(activityPanel).toBeVisible(SETTLE);
-
-    // Toggle collapse and expand again
-    await page.getByTestId('task-activity-collapse-btn').click();
-    await expect(activityPanel).toBeHidden(SETTLE);
-    await page.getByTestId('task-drawer-chat-toggle').click();
-    await expect(activityPanel).toBeVisible(SETTLE);
+    await expect(page.getByTestId('task-drawer-chat-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('task-activity-collapse-btn')).toHaveCount(0);
 
     // React to the task directly with 👍
     await page.getByTestId('task-quick-react-👍').click();

@@ -111,10 +111,10 @@ test.describe('Project tasks', () => {
 
     // Clicking a row opens the full task drawer; a change there is saved.
     await row(page, 'QA hromadná druhá').getByRole('button', { name: /^QA hromadná druhá/ }).click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     await expect(drawer).toBeVisible();
     await page.screenshot({ path: 'test-results/project-tasks-drawer.png', fullPage: false });
-    const title = drawer.locator('form input[type="text"]').first();
+    const title = drawer.getByLabel(/^(Task title|Názov úlohy|Feladat címe)$/);
     await title.fill('QA hromadná druhá — upravená');
     await drawer.locator('button[type="submit"]').click();
     await expect(drawer).toBeHidden();

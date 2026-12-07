@@ -47,7 +47,7 @@ test.describe('Task → lead link', () => {
     await openTaskDay(page);
 
     await taskCard(page).getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése|View Task|Zobraziť úlohu|Feladat megtekintése)$/).filter({ visible: true }).click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     const link = drawer.getByTestId('task-drawer-lead-link');
     await expect(link).toBeVisible();
 

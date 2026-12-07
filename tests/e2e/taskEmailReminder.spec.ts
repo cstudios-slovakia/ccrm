@@ -40,7 +40,7 @@ async function openEditDrawer(page: Page) {
   // breakpoint, only one of them shown.
   const row = page.locator('div.group').filter({ has: page.getByLabel(new RegExp(`^(Select|Vybrať|Kijelölés): ${EDIT_TASK}$`)) }).last();
   await row.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).filter({ visible: true }).click();
-  return page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+  return page.getByTestId('task-side-panel');
 }
 
 const pushedByTitle = (pushed: Map<string, Record<string, unknown>>, title: string) =>

@@ -106,7 +106,7 @@ async function openEditDrawer(page: Page) {
   const card = taskCard(page);
   // The card renders a desktop and a mobile row; only one is visible.
   await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-  return page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+  return page.getByTestId('task-side-panel');
 }
 
 /** Picks a task state in the drawer's status dropdown. */
@@ -333,7 +333,7 @@ test.describe('Task: requires conclusion', () => {
 
     // In the drawer the mark sits next to the "Conclusion" label and says where the text came from.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     const mark = drawer.getByTestId('conclusion-ai-mark');
     await expect(mark).toBeVisible();
     await expect(mark).toHaveText(/via AI assistant|cez AI asistenta|MI asszisztensen keresztül/);
@@ -360,7 +360,7 @@ test.describe('Task: requires conclusion', () => {
 
     // The drawer shows the conclusion with the mark, although "Requires conclusion" is not ticked.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     await expect(drawer.getByTestId('task-requires-conclusion')).not.toBeChecked();
     await expect(drawer.getByTestId('task-conclusion-input')).toHaveValue(CONCLUSION);
     await expect(drawer.getByTestId('conclusion-ai-mark')).toBeVisible();

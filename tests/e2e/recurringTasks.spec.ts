@@ -68,7 +68,11 @@ test.describe('Recurring Tasks Module', () => {
 
     // Clicking Edit series opens template drawer
     await editSeriesBtn.click();
-    await expect(page.getByText(/Edit Recurring Task|Upraviť opakovanú úlohu|Ismétlődő feladat szerkesztése/i).first()).toBeVisible();
+    await expect(
+      page.getByTestId('task-panel-header').getByText(/Recurring task|Opakovaná úloha|Ismétlődő feladat/i).first(),
+    ).toBeVisible();
+    // A series template has no activity pane and no status
+    await expect(page.getByTestId('task-activity-panel')).toHaveCount(0);
   });
 
   test('standalone task in edit drawer has "Make this task repeat" switch', async ({ page }) => {
