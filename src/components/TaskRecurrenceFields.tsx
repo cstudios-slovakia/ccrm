@@ -14,6 +14,7 @@ import {
 import { formatDateLocalized } from "../utils/localTime";
 import { recurrenceUnitOptions, repeatEveryLabel } from "../utils/recurrenceLabels";
 import type { Language } from "../utils/translations";
+import { DeadlineTimePicker } from "./tasks/edit/DeadlineTimePicker";
 
 export type Translate = (en: string, sk: string, hu: string) => string;
 
@@ -23,6 +24,14 @@ interface TaskRecurrenceFieldsProps {
   t: Translate;
   /** Formats the preview dates the way the rest of the app shows dates. */
   language: Language;
+  /**
+   * The deadline's time of day, shown next to the frequency ("Čas termínu"). A series has no deadline
+   * date of its own, only a time, so the task sidebar edits it here. Left out, the cell is not drawn.
+   */
+  deadlineTime?: string;
+  onDeadlineTimeChange?: (time: string) => void;
+  /** Draws the rule above the fields (the default, for hosts that have no heading of their own). */
+  bordered?: boolean;
 }
 
 export const createDefaultRecurrence = (initialDate?: string): TaskRecurrence => {
@@ -49,11 +58,70 @@ export const createDefaultRecurrence = (initialDate?: string): TaskRecurrence =>
 const defaultLeadDays = (freq: TaskRecurrenceFrequency): number =>
   freq === "daily" ? 0 : freq === "weekly" ? 1 : freq === "yearly" ? 14 : 3;
 
+const LABEL = "type-label text-gray-600";
+const SELECT_TRIGGER =
+  "h-9 w-full justify-between gap-2 rounded-md border border-gray-200 bg-white px-3 text-left text-ui font-medium text-gray-800 shadow-2xs hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring";
+const INPUT =
+  "h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui font-medium tabular-nums text-gray-800 shadow-2xs outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring";
+/** Equal-width cells that wrap, two to a row in the panel (the sidebar artboards' `flex: 1 1 190px`). */
+const CELL = "flex min-w-0 grow basis-47 flex-col gap-1.5";
+const CELL_FULL = "flex min-w-0 basis-full flex-col gap-1.5";
+
+/** The segment control of the detail page's priority row, for a two-way choice. */
+const Segment: React.FC<{
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  options: Array<{ value: string; label: string }>;
+}> = ({ label, value, onChange, options }) => (
+  <div role="group" aria-label={label} className="flex h-9 gap-0.5 rounded-lg border border-gray-200 bg-gray-100 p-0.5">
+    {options.map((o) => {
+      const on = o.value === value;
+      return (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={on}
+          onClick={() => onChange(o.value)}
+          className={`flex min-w-0 flex-1 items-center justify-center truncate rounded-md px-1.5 text-ui font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring ${
+            on ? "bg-white text-entity-text shadow-2xs ring-1 ring-entity-border" : "text-gray-600 hover:bg-white/60 hover:text-gray-900"
+          }`}
+        >
+          {o.label}
+        </button>
+      );
+    })}
+  </div>
+);
+
+const WEEKDAYS = (t: Translate) => [
+  { value: "1", label: t("Monday", "Pondelok", "Hétfő") },
+  { value: "2", label: t("Tuesday", "Utorok", "Kedd") },
+  { value: "3", label: t("Wednesday", "Streda", "Szerda") },
+  { value: "4", label: t("Thursday", "Štvrtok", "Csütörtök") },
+  { value: "5", label: t("Friday", "Piatok", "Péntek") },
+  { value: "6", label: t("Saturday", "Sobota", "Szombat") },
+  { value: "0", label: t("Sunday", "Nedeľa", "Vasárnap") },
+];
+
+/** "Úloha sa v zozname objaví 3 dni pred termínom." */
+const leadDaysHint = (n: number, t: Translate): string =>
+  n <= 0
+    ? t("The task appears in the list on its deadline.", "Úloha sa v zozname objaví v deň termínu.", "A feladat a határidő napján jelenik meg a listában.")
+    : t(
+        `The task appears in the list ${n} ${n === 1 ? "day" : "days"} before the deadline.`,
+        `Úloha sa v zozname objaví ${n} ${n === 1 ? "deň" : n < 5 ? "dni" : "dní"} pred termínom.`,
+        `A feladat a határidő előtt ${n} nappal jelenik meg a listában.`,
+      );
+
 export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
   recurrence,
   onChange: onChangeRaw,
   t,
   language,
+  deadlineTime,
+  onDeadlineTimeChange,
+  bordered = true,
 }) => {
   // A series that repeats every single day has no use for lead days: the field is
   // hidden and the value is cleared so a stale one never lingers in the summary.
@@ -104,7 +172,7 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
     });
   };
 
-  // Live preview
+  // Live preview: the first task and the five after it
   const upcomingPreview = useMemo(() => {
     if (recurrence.mode === "after_completion") {
       const sample = getNextAfterCompletion(
@@ -117,7 +185,7 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
       );
       return { sampleAfter: sample, dates: [] };
     }
-    const dates = getNextDueDates(recurrence, 5);
+    const dates = getNextDueDates(recurrence, 6);
     return { sampleAfter: null, dates };
   }, [recurrence, today]);
 
@@ -126,47 +194,33 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
     recurrence.startsOn &&
     recurrence.startsOn < today
   );
+  const monthly = recurrence.mode === "schedule" && recurrence.frequency === "monthly";
+  const nthWeekday = recurrence.config?.monthlyType === "nth_weekday";
+  const showTime = typeof deadlineTime === "string" && Boolean(onDeadlineTimeChange);
+  const [firstDue, ...nextDue] = upcomingPreview.dates;
 
   return (
-    <div className="space-y-4 pt-2 border-t border-gray-200">
-      {/* 1. Mode selector */}
-      <div>
-        <label className="text-caption font-semibold text-gray-700 block mb-1.5">
-          {t("Repeat Mode", "Režim opakovania", "Ismétlési mód")}
-        </label>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => update({ mode: "schedule" })}
-            className={`py-2 px-3 rounded-md text-ui font-semibold transition-all cursor-pointer border ${
-              recurrence.mode === "schedule"
-                ? "bg-entity-solid text-white border-entity-solid shadow-2xs"
-                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
-            }`}
-          >
-            {t("On a schedule", "Podľa kalendára", "Ütemezés szerint")}
-          </button>
-          <button
-            type="button"
-            onClick={() => update({ mode: "after_completion" })}
-            className={`py-2 px-3 rounded-md text-ui font-semibold transition-all cursor-pointer border ${
-              recurrence.mode === "after_completion"
-                ? "bg-entity-solid text-white border-entity-solid shadow-2xs"
-                : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
-            }`}
-          >
-            {t("After completion", "Po dokončení", "Befejezés után")}
-          </button>
+    <div className={`flex flex-col gap-3.5 ${bordered ? "border-t border-gray-200 pt-3" : ""}`}>
+      <div className="flex flex-wrap gap-x-3 gap-y-3.5">
+        {/* 1. Mode selector */}
+        <div className={CELL_FULL}>
+          <span className={LABEL}>{t("Repeat Mode", "Režim opakovania", "Ismétlési mód")}</span>
+          <Segment
+            label={t("Repeat Mode", "Režim opakovania", "Ismétlési mód")}
+            value={recurrence.mode}
+            onChange={(mode) => update({ mode: mode as TaskRecurrence["mode"] })}
+            options={[
+              { value: "schedule", label: t("On a schedule", "Podľa kalendára", "Ütemezés szerint") },
+              { value: "after_completion", label: t("After completion", "Po dokončení", "Befejezés után") },
+            ]}
+          />
         </div>
-      </div>
 
-      {/* 2. Cadence: a preset, or Custom → every N days / weeks / months / years */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="text-caption font-semibold text-gray-700 block mb-1">
-            {t("Frequency", "Periodicita", "Gyakoriság")}
-          </label>
+        {/* 2. Cadence: a preset, or Custom → every N days / weeks / months / years */}
+        <div className={CELL}>
+          <span className={LABEL}>{t("Frequency", "Periodicita", "Gyakoriság")}</span>
           <CustomSelect
+            unstyled
             value={isCustom ? "custom" : recurrence.frequency}
             onChange={handleCadenceChange}
             options={[
@@ -176,17 +230,21 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
               { value: "yearly", label: t("Yearly", "Ročne", "Évente") },
               { value: "custom", label: t("Custom", "Vlastné", "Egyéni") },
             ]}
-            size="sm"
-            className="w-full text-ui font-semibold rounded-md"
+            className={SELECT_TRIGGER}
           />
         </div>
 
+        {showTime && (
+          <div className={CELL}>
+            <span className={LABEL}>{t("Deadline Time", "Čas termínu", "Határidő időpontja")}</span>
+            <DeadlineTimePicker value={deadlineTime ?? ""} onChange={(v) => onDeadlineTimeChange?.(v)} t={t} />
+          </div>
+        )}
+
         {isCustom && (
-          <div className="animate-in fade-in">
-            <label className="text-caption font-semibold text-gray-700 block mb-1">
-              {repeatEveryLabel(recurrence.interval || 1, t)}
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+          <div className={CELL_FULL}>
+            <span className={LABEL}>{repeatEveryLabel(recurrence.interval || 1, t)}</span>
+            <div className="grid grid-cols-2 gap-3">
               <input
                 type="number"
                 min="1"
@@ -194,182 +252,141 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
                 aria-label={t("Interval", "Interval", "Intervallum")}
                 value={recurrence.interval || 1}
                 onChange={(e) => update({ interval: Math.min(999, Math.max(1, parseInt(e.target.value) || 1)) })}
-                className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
+                className={INPUT}
               />
               <CustomSelect
+                unstyled
                 value={recurrence.frequency}
                 onChange={(val) => handleFrequencyChange(val as TaskRecurrenceFrequency)}
                 options={recurrenceUnitOptions(["daily", "weekly", "monthly", "yearly"], recurrence.interval || 1, t)}
-                size="sm"
-                className="w-full text-ui font-semibold rounded-md"
+                className={SELECT_TRIGGER}
               />
             </div>
           </div>
         )}
-      </div>
 
-      {/* 3. Schedule-specific Day Settings */}
-      {recurrence.mode === "schedule" && (
-        <>
-          {recurrence.frequency === "weekly" && (
-            <div className="animate-in fade-in">
-              <label className="text-caption font-semibold text-gray-700 block mb-1">
-                {t("Day of the Week", "Deň v týždni", "A hét napja")}
-              </label>
-              <CustomSelect
-                value={String(recurrence.config?.dayOfWeek ?? 1)}
-                onChange={(val) => updateConfig({ dayOfWeek: parseInt(val) })}
-                options={[
-                  { value: "1", label: t("Monday", "Pondelok", "Hétfő") },
-                  { value: "2", label: t("Tuesday", "Utorok", "Kedd") },
-                  { value: "3", label: t("Wednesday", "Streda", "Szerda") },
-                  { value: "4", label: t("Thursday", "Štvrtok", "Csütörtök") },
-                  { value: "5", label: t("Friday", "Piatok", "Péntek") },
-                  { value: "6", label: t("Saturday", "Sobota", "Szombat") },
-                  { value: "0", label: t("Sunday", "Nedeľa", "Vasárnap") },
-                ]}
-                size="sm"
-                className="w-full text-ui font-semibold rounded-md"
-              />
-            </div>
-          )}
-
-          {recurrence.frequency === "monthly" && (
-            <div className="space-y-2 animate-in fade-in">
-              <div className="flex flex-wrap items-center gap-4 text-ui font-medium text-gray-700">
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="taskMonthlyType"
-                    checked={recurrence.config?.monthlyType !== "nth_weekday"}
-                    onChange={() => updateConfig({ monthlyType: "day_of_month" })}
-                    className="accent-entity-solid"
-                  />
-                  <span>{t("Specific Day of Month", "Konkrétny deň v mesiaci", "A hónap adott napja")}</span>
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="taskMonthlyType"
-                    checked={recurrence.config?.monthlyType === "nth_weekday"}
-                    onChange={() => updateConfig({ monthlyType: "nth_weekday" })}
-                    className="accent-entity-solid"
-                  />
-                  <span>{t("Relative Day (e.g. 1st Monday)", "Relatívny deň (napr. 1. pondelok)", "Relatív nap (pl. 1. hétfő)")}</span>
-                </label>
-              </div>
-
-              {recurrence.config?.monthlyType === "nth_weekday" ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-caption font-semibold text-gray-500 block mb-1">
-                      {t("Week of Month", "Týždeň v mesiaci", "Hét a hónapban")}
-                    </label>
-                    <CustomSelect
-                      value={String(recurrence.config?.weekOfMonth ?? 1)}
-                      onChange={(val) => updateConfig({ weekOfMonth: parseInt(val) })}
-                      options={[
-                        { value: "1", label: t("1st (First)", "1. (Prvý)", "1. (Első)") },
-                        { value: "2", label: t("2nd (Second)", "2. (Druhý)", "2. (Második)") },
-                        { value: "3", label: t("3rd (Third)", "3. (Tretí)", "3. (Harmadik)") },
-                        { value: "4", label: t("4th (Fourth)", "4. (Štvrtý)", "4. (Negyedik)") },
-                        { value: "-1", label: t("Last", "Posledný", "Utolsó") },
-                      ]}
-                      size="sm"
-                      className="w-full text-ui font-semibold rounded-md"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-caption font-semibold text-gray-500 block mb-1">
-                      {t("Weekday", "Deň v týždni", "Hétköznap")}
-                    </label>
-                    <CustomSelect
-                      value={String(recurrence.config?.dayOfWeek ?? 1)}
-                      onChange={(val) => updateConfig({ dayOfWeek: parseInt(val) })}
-                      options={[
-                        { value: "1", label: t("Monday", "Pondelok", "Hétfő") },
-                        { value: "2", label: t("Tuesday", "Utorok", "Kedd") },
-                        { value: "3", label: t("Wednesday", "Streda", "Szerda") },
-                        { value: "4", label: t("Thursday", "Štvrtok", "Csütörtök") },
-                        { value: "5", label: t("Friday", "Piatok", "Péntek") },
-                        { value: "6", label: t("Saturday", "Sobota", "Szombat") },
-                        { value: "0", label: t("Sunday", "Nedeľa", "Vasárnap") },
-                      ]}
-                      size="sm"
-                      className="w-full text-ui font-semibold rounded-md"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="text-caption font-semibold text-gray-500 block mb-1">
-                    {t("Day of Month (1 - 31)", "Deň v mesiaci (1 - 31)", "Nap (1 - 31)")}
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="31"
-                    value={recurrence.config?.dayOfMonth ?? 15}
-                    onChange={(e) => updateConfig({ dayOfMonth: parseInt(e.target.value) || 1 })}
-                    className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {recurrence.frequency === "yearly" && (
-            <div className="grid grid-cols-2 gap-2 animate-in fade-in">
-              <div>
-                <label className="text-caption font-semibold text-gray-500 block mb-1">
-                  {t("Month of Year", "Mesiac v roku", "Hónap")}
-                </label>
+        {/* 3. Schedule-specific Day Settings */}
+        {recurrence.mode === "schedule" && (
+          <>
+            {recurrence.frequency === "weekly" && (
+              <div className={CELL_FULL}>
+                <span className={LABEL}>{t("Day of the Week", "Deň v týždni", "A hét napja")}</span>
                 <CustomSelect
-                  value={String(recurrence.config?.month ?? 1)}
-                  onChange={(val) => updateConfig({ month: parseInt(val) })}
-                  options={[
-                    { value: "1", label: t("January", "Január", "Január") },
-                    { value: "2", label: t("February", "Február", "Február") },
-                    { value: "3", label: t("March", "Marec", "Március") },
-                    { value: "4", label: t("April", "Apríl", "Április") },
-                    { value: "5", label: t("May", "Máj", "Május") },
-                    { value: "6", label: t("June", "Jún", "Június") },
-                    { value: "7", label: t("July", "Júl", "Július") },
-                    { value: "8", label: t("August", "August", "Augusztus") },
-                    { value: "9", label: t("September", "September", "Szeptember") },
-                    { value: "10", label: t("October", "Október", "Október") },
-                    { value: "11", label: t("November", "November", "November") },
-                    { value: "12", label: t("December", "December", "December") },
-                  ]}
-                  size="sm"
-                  className="w-full text-ui font-semibold rounded-md"
+                  unstyled
+                  value={String(recurrence.config?.dayOfWeek ?? 1)}
+                  onChange={(val) => updateConfig({ dayOfWeek: parseInt(val) })}
+                  options={WEEKDAYS(t)}
+                  className={SELECT_TRIGGER}
                 />
               </div>
-              <div>
-                <label className="text-caption font-semibold text-gray-500 block mb-1">
-                  {t("Day of Month (1 - 31)", "Deň v mesiaci (1 - 31)", "Nap (1 - 31)")}
-                </label>
+            )}
+
+            {monthly && (
+              <div className={CELL_FULL}>
+                <span className={LABEL}>{t("Repeat day", "Deň opakovania", "Ismétlés napja")}</span>
+                <Segment
+                  label={t("Repeat day", "Deň opakovania", "Ismétlés napja")}
+                  value={nthWeekday ? "nth_weekday" : "day_of_month"}
+                  onChange={(monthlyType) => updateConfig({ monthlyType: monthlyType as "day_of_month" | "nth_weekday" })}
+                  options={[
+                    { value: "day_of_month", label: t("Specific Day of Month", "Konkrétny deň v mesiaci", "A hónap adott napja") },
+                    { value: "nth_weekday", label: t("Relative Day (e.g. 1st Monday)", "Relatívny deň (napr. 1. pondelok)", "Relatív nap (pl. 1. hétfő)") },
+                  ]}
+                />
+              </div>
+            )}
+
+            {monthly && nthWeekday && (
+              <>
+                <div className={CELL}>
+                  <span className={LABEL}>{t("Week of Month", "Týždeň v mesiaci", "Hét a hónapban")}</span>
+                  <CustomSelect
+                    unstyled
+                    value={String(recurrence.config?.weekOfMonth ?? 1)}
+                    onChange={(val) => updateConfig({ weekOfMonth: parseInt(val) })}
+                    options={[
+                      { value: "1", label: t("1st (First)", "1. (Prvý)", "1. (Első)") },
+                      { value: "2", label: t("2nd (Second)", "2. (Druhý)", "2. (Második)") },
+                      { value: "3", label: t("3rd (Third)", "3. (Tretí)", "3. (Harmadik)") },
+                      { value: "4", label: t("4th (Fourth)", "4. (Štvrtý)", "4. (Negyedik)") },
+                      { value: "-1", label: t("Last", "Posledný", "Utolsó") },
+                    ]}
+                    className={SELECT_TRIGGER}
+                  />
+                </div>
+                <div className={CELL}>
+                  <span className={LABEL}>{t("Weekday", "Deň v týždni", "Hétköznap")}</span>
+                  <CustomSelect
+                    unstyled
+                    value={String(recurrence.config?.dayOfWeek ?? 1)}
+                    onChange={(val) => updateConfig({ dayOfWeek: parseInt(val) })}
+                    options={WEEKDAYS(t)}
+                    className={SELECT_TRIGGER}
+                  />
+                </div>
+              </>
+            )}
+
+            {monthly && !nthWeekday && (
+              <div className={CELL}>
+                <span className={LABEL}>{t("Day of Month (1 - 31)", "Deň v mesiaci (1 - 31)", "Nap (1 - 31)")}</span>
                 <input
                   type="number"
                   min="1"
                   max="31"
-                  value={recurrence.config?.dayOfMonth ?? 1}
+                  value={recurrence.config?.dayOfMonth ?? 15}
                   onChange={(e) => updateConfig({ dayOfMonth: parseInt(e.target.value) || 1 })}
-                  className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
+                  className={INPUT}
                 />
               </div>
-            </div>
-          )}
-        </>
-      )}
+            )}
 
-      {/* 4. Weekend Rule & Lead Days */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="text-caption font-semibold text-gray-700 block mb-1">
-            {t("Weekend Rule", "Pravidlo pre víkend", "Hétvégi szabály")}
-          </label>
+            {recurrence.frequency === "yearly" && (
+              <>
+                <div className={CELL}>
+                  <span className={LABEL}>{t("Month of Year", "Mesiac v roku", "Hónap")}</span>
+                  <CustomSelect
+                    unstyled
+                    value={String(recurrence.config?.month ?? 1)}
+                    onChange={(val) => updateConfig({ month: parseInt(val) })}
+                    options={[
+                      { value: "1", label: t("January", "Január", "Január") },
+                      { value: "2", label: t("February", "Február", "Február") },
+                      { value: "3", label: t("March", "Marec", "Március") },
+                      { value: "4", label: t("April", "Apríl", "Április") },
+                      { value: "5", label: t("May", "Máj", "Május") },
+                      { value: "6", label: t("June", "Jún", "Június") },
+                      { value: "7", label: t("July", "Júl", "Július") },
+                      { value: "8", label: t("August", "August", "Augusztus") },
+                      { value: "9", label: t("September", "September", "Szeptember") },
+                      { value: "10", label: t("October", "Október", "Október") },
+                      { value: "11", label: t("November", "November", "November") },
+                      { value: "12", label: t("December", "December", "December") },
+                    ]}
+                    className={SELECT_TRIGGER}
+                  />
+                </div>
+                <div className={CELL}>
+                  <span className={LABEL}>{t("Day of Month (1 - 31)", "Deň v mesiaci (1 - 31)", "Nap (1 - 31)")}</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    value={recurrence.config?.dayOfMonth ?? 1}
+                    onChange={(e) => updateConfig({ dayOfMonth: parseInt(e.target.value) || 1 })}
+                    className={INPUT}
+                  />
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {/* 4. Weekend rule */}
+        <div className={CELL}>
+          <span className={LABEL}>{t("Weekend Rule", "Pravidlo pre víkend", "Hétvégi szabály")}</span>
           <CustomSelect
+            unstyled
             value={recurrence.weekendRule}
             onChange={(val) => update({ weekendRule: val as TaskWeekendRule })}
             options={
@@ -384,70 +401,70 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
                     { value: "after", label: t("Move to Monday after", "Presunúť na pondelok po", "Áthelyezés következő hétfőre") },
                   ]
             }
-            size="sm"
-            className="w-full text-ui font-semibold rounded-md"
+            className={SELECT_TRIGGER}
           />
         </div>
 
-        {leadDaysApplies(recurrence) && (
-        <div>
-          <label className="text-caption font-semibold text-gray-700 block mb-1">
-            {t("Show N days before due", "Zobraziť N dní vopred", "Megjelenítés N nappal előbb")}
-          </label>
+        {/* 5. Starts On & Ends On */}
+        <div className={CELL}>
+          <label htmlFor="recurrence-starts-on" className={LABEL}>{t("Starts on", "Začína dňa", "Kezdés dátuma")}</label>
           <input
-            type="number"
-            min="0"
-            max="365"
-            value={recurrence.leadDays ?? 0}
-            onChange={(e) => update({ leadDays: Math.max(0, Math.min(365, parseInt(e.target.value) || 0)) })}
-            className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
-          />
-        </div>
-        )}
-      </div>
-
-      {/* 5. Starts On & Ends On */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="text-caption font-semibold text-gray-700 block mb-1">
-            {t("Starts on", "Začína dňa", "Kezdés dátuma")}
-          </label>
-          <input
+            id="recurrence-starts-on"
             type="date"
             value={recurrence.startsOn || today}
             onChange={(e) => update({ startsOn: e.target.value || today })}
-            className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
+            className={INPUT}
           />
         </div>
 
-        <div>
-          <label className="text-caption font-semibold text-gray-700 block mb-1">
-            {t("Ends on (optional)", "Končí dňa (voliteľné)", "Befejezés dátuma (opcionális)")}
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={recurrence.endsOn || ""}
-              onChange={(e) => update({ endsOn: e.target.value ? e.target.value : null })}
-              className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-semibold focus:outline-none focus:border-entity-solid"
-            />
+        <div className={CELL}>
+          <span className="flex items-center justify-between gap-2">
+            <label htmlFor="recurrence-ends-on" className={LABEL}>{t("Ends on (optional)", "Končí dňa (voliteľné)", "Befejezés dátuma (opcionális)")}</label>
             {recurrence.endsOn && (
               <button
                 type="button"
                 onClick={() => update({ endsOn: null })}
-                className="px-2.5 py-1.5 text-caption font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded-md transition-all cursor-pointer whitespace-nowrap"
+                className="type-meta font-semibold text-entity-text hover:underline cursor-pointer"
               >
                 {t("Clear", "Zrušiť", "Törlés")}
               </button>
             )}
-          </div>
+          </span>
+          <input
+            id="recurrence-ends-on"
+            type="date"
+            value={recurrence.endsOn || ""}
+            onChange={(e) => update({ endsOn: e.target.value ? e.target.value : null })}
+            className={INPUT}
+          />
         </div>
+
+        {/* Lead days */}
+        {leadDaysApplies(recurrence) && (
+          <div className={CELL_FULL}>
+            <label htmlFor="recurrence-lead-days" className={LABEL}>
+              {t("Show N days before due", "Zobraziť N dní vopred", "Megjelenítés N nappal előbb")}
+            </label>
+            <div className="flex items-center gap-2.5">
+              <input
+                id="recurrence-lead-days"
+                type="number"
+                min="0"
+                max="365"
+                value={recurrence.leadDays ?? 0}
+                onChange={(e) => update({ leadDays: Math.max(0, Math.min(365, parseInt(e.target.value) || 0)) })}
+                className={`${INPUT} w-24 shrink-0`}
+              />
+              <span className="type-meta text-gray-500">{leadDaysHint(recurrence.leadDays ?? 0, t)}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Rule 8: Overdue warning if startsOn is in the past */}
       {isStartsOnPast && (
-        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-amber-900 text-caption font-medium">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 px-3.5 py-3 text-caption font-medium text-amber-900">
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-amber-600" />
           <span>
             {t(
               "The start date is in the past. The first task will already be created as overdue.",
@@ -459,55 +476,54 @@ export const TaskRecurrenceFields: React.FC<TaskRecurrenceFieldsProps> = ({
       )}
 
       {/* 6. Live preview */}
-      <div className="p-3 bg-gray-50 border border-gray-200 rounded-lg space-y-1.5">
-        <div className="flex items-center gap-1.5 text-caption font-semibold text-gray-700">
-          <Calendar className="w-3.5 h-3.5 text-entity-text" />
+      <div className="flex flex-col gap-2.5 rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3" data-testid="task-recurrence-preview">
+        <div className="type-overline flex items-center gap-1.5 text-gray-500">
+          <Calendar className="size-3" aria-hidden="true" />
           <span>{t("Schedule Preview", "Náhľad plánu", "Ütemezés előnézete")}</span>
         </div>
 
         {recurrence.mode === "after_completion" ? (
-          <p className="text-caption text-gray-600">
+          <p className="m-0 text-ui text-gray-600">
             {t(
               "Each task appears after the previous occurrence is closed.",
               "Každá nová úloha sa vytvorí až po uzavretí predchádzajúcej.",
               "Minden új feladat az előző lezárása után jön létre."
             )}
           </p>
-        ) : (
-          <div>
-            {upcomingPreview.dates.length > 0 ? (
-              <div className="space-y-1">
-                <p className="text-caption font-semibold text-gray-700">
-                  {t("First task", "Prvá úloha", "Első feladat")}:{" "}
-                  <span className="text-entity-text font-bold">
-                    {t("due", "termín", "határidő")} {fmt(upcomingPreview.dates[0].deadline)}
-                  </span>
-                  {recurrence.leadDays > 0 && (
-                    <span className="text-gray-500">
-                      {" "}
-                      ({t("appears", "zobrazí sa", "megjelenik")} {fmt(upcomingPreview.dates[0].startDate)})
+        ) : firstDue ? (
+          <>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui text-gray-600">
+              <span>
+                {t("First task", "Prvá úloha", "Első feladat")}: {t("due", "termín", "határidő")}{" "}
+                <b className="font-bold tabular-nums text-gray-900">{fmt(firstDue.deadline)}</b>
+              </span>
+              {recurrence.leadDays > 0 && (
+                <span>
+                  {t("appears", "zobrazí sa", "megjelenik")}{" "}
+                  <b className="font-bold tabular-nums text-gray-900">{fmt(firstDue.startDate)}</b>
+                </span>
+              )}
+            </div>
+            {nextDue.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="type-label text-gray-500">{t("Next 5 due dates", "Ďalších 5 termínov", "Következő 5 határidő")}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {nextDue.map((d, i) => (
+                    <span
+                      key={i}
+                      className="inline-flex h-5.5 items-center rounded-md border border-gray-200 bg-gray-100 px-2 type-meta font-semibold tabular-nums text-gray-600"
+                    >
+                      {fmt(d.deadline)}
                     </span>
-                  )}
-                </p>
-                {upcomingPreview.dates.length > 1 && (
-                  <div className="pt-1 border-t border-gray-200 text-caption text-gray-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-semibold text-gray-600">
-                      {t("Next 5 due dates", "Ďalších 5 termínov", "Következő 5 határidő")}:
-                    </span>
-                    {upcomingPreview.dates.map((d, i) => (
-                      <span key={i} className="inline-block px-1.5 py-0.5 bg-white border border-gray-200 rounded-md text-gray-700 tabular-nums text-caption">
-                        {fmt(d.deadline)}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
-            ) : (
-              <p className="text-caption text-gray-500">
-                {t("No upcoming occurrences within schedule limits.", "Žiadne nadchádzajúce výskyty v rámci limitov plánu.", "Nincsenek közelgő előfordulások az ütemezés határain belül.")}
-              </p>
             )}
-          </div>
+          </>
+        ) : (
+          <p className="m-0 text-ui text-gray-500">
+            {t("No upcoming occurrences within schedule limits.", "Žiadne nadchádzajúce výskyty v rámci limitov plánu.", "Nincsenek közelgő előfordulások az ütemezés határain belül.")}
+          </p>
         )}
       </div>
     </div>

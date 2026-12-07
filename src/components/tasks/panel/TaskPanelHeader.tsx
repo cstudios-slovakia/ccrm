@@ -34,6 +34,8 @@ export interface TaskPanelHeaderProps {
   title: string;
   /** Id of the heading, for `aria-labelledby`. */
   titleId?: string;
+  /** Replaces the heading with an editable title field (the sidebar edits the title in place, like the detail page). */
+  titleSlot?: React.ReactNode;
   /** Header line: "Created <date> at <time> · <creator>". Omitted entirely when `createdAt` is no date. */
   createdAt?: string | null;
   createdBy?: string | null;
@@ -41,6 +43,8 @@ export interface TaskPanelHeaderProps {
   /** Tags as `#tag` chips; the × shows only when `onRemoveTag` is given (the viewer may edit). */
   tags?: string[];
   onRemoveTag?: (tag: string) => void;
+  /** Makes the `#tag` label a button (the list filters by that tag); the caller closes the panel. */
+  onTagClick?: (tag: string) => void;
   /** Extra badges at the end of the header line (archived, ClickUp, WhatsApp marks). */
   meta?: React.ReactNode;
   /** `task-<id>` (no `#`): shows "Copy link", which copies the full URL to that hash. */
@@ -49,8 +53,8 @@ export interface TaskPanelHeaderProps {
   onOpenFull?: () => void;
   /** Archive / unarchive / delete of the "…" menu. Without it (and without `menuChildren`) there is no "…". */
   menu?: TaskPanelMenu;
-  /** Extra rows of the "…" menu, after Delete (build them with `TASK_MORE_MENU_ITEM`). */
-  menuChildren?: React.ReactNode;
+  /** Extra rows of the "…" menu, after Delete (build them with `TASK_MORE_MENU_ITEM`). A function gets `close`, which shuts the menu. */
+  menuChildren?: React.ReactNode | ((close: () => void) => React.ReactNode);
   onClose: () => void;
   /** Title of the task, for the hold-to-confirm text of the menu. Defaults to `title`. */
   menuWhat?: string;
@@ -74,11 +78,13 @@ export function TaskPanelHeader({
   overline,
   title,
   titleId,
+  titleSlot,
   createdAt,
   createdBy,
   linkedEntity,
   tags = [],
   onRemoveTag,
+  onTagClick,
   meta,
   taskHash,
   onOpenFull,
@@ -201,9 +207,11 @@ export function TaskPanelHeader({
         </button>
       </div>
 
-      <h2 id={titleId} className="type-page-title wrap-anywhere text-gray-900">
-        {title || t("Untitled task", "Úloha bez názvu", "Névtelen feladat")}
-      </h2>
+      {titleSlot ?? (
+        <h2 id={titleId} className="type-page-title wrap-anywhere text-gray-900">
+          {title || t("Untitled task", "Úloha bez názvu", "Névtelen feladat")}
+        </h2>
+      )}
 
       {hasLine && (
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 type-meta text-gray-500" data-testid="task-panel-header-line">
@@ -230,8 +238,22 @@ export function TaskPanelHeader({
               key={tag}
               className="inline-flex items-center gap-1 rounded-md border border-entity-border bg-entity-subtle px-1.5 type-overline text-entity-text"
             >
-              <Hash className="size-2.5 opacity-70" />
-              <span>{tag}</span>
+              {onTagClick ? (
+                <button
+                  type="button"
+                  onClick={() => onTagClick(tag)}
+                  title={t("Filter by this tag", "Filtrovať podľa tohto tagu", "Szűrés erre a címkére")}
+                  className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
+                >
+                  <Hash className="size-2.5 opacity-70" />
+                  <span>{tag}</span>
+                </button>
+              ) : (
+                <>
+                  <Hash className="size-2.5 opacity-70" />
+                  <span>{tag}</span>
+                </>
+              )}
               {onRemoveTag && (
                 <button
                   type="button"

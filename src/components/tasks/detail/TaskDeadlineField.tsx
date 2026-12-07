@@ -6,7 +6,7 @@ import type { Translate } from "../../../utils/taskLabels";
 import { clampDeadline, daysPastDeadline, todayStr } from "../../../utils/taskDeadline";
 import { formatDateLocalized } from "../../../utils/localTime";
 import { DeadlinePostponedBadge, QuickDeadlineChips } from "../../TaskDeadlineExtras";
-import { DeadlineTimePicker } from "../../TaskEditDrawer";
+import { DeadlineTimePicker } from "../edit/DeadlineTimePicker";
 import { AnchoredPopover } from "./AnchoredPopover";
 
 /**

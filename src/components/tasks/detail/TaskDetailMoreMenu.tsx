@@ -38,7 +38,8 @@ export function TaskDetailMoreMenu({
   onDelete: () => void;
   lang: Language;
   t: Translate;
-  children?: ReactNode;
+  /** Extra rows; a function gets `close`, so a row that opens a dialog can shut the menu first. */
+  children?: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -108,7 +109,7 @@ export function TaskDetailMoreMenu({
             {t("Delete", "Odstrániť", "Törlés")}
           </HoldToConfirmButton>
         )}
-        {children}
+        {typeof children === "function" ? children(() => setOpen(false)) : children}
       </AnchoredPopover>
     </>
   );
