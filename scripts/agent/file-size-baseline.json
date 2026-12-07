@@ -16,7 +16,7 @@
     "src/components/AutomationView.tsx": 3944,
     "public/api/schema.php": 3827,
     "src/components/ProjectsView.tsx": 2739,
-    "src/components/MeetingRoomView.tsx": 2990,
+    "src/components/MeetingRoomView.tsx": 2738,
     "public/api/auth.php": 2903,
     "src/components/DynamicDashboardView.tsx": 2841,
     "src/components/Dashboard.tsx": 2442,
