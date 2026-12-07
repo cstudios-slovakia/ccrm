@@ -1,4 +1,5 @@
 import type { Language } from "./translations.ts";
+import { PRODUCT_NAME } from "./brand.ts";
 import type { NotificationPrefs, NotificationPrefsResponse } from "./notificationPrefs.ts";
 import { formatDateLocalized, formatTimestampLocalized } from "./localTime.ts";
 
@@ -213,7 +214,8 @@ export function notificationEntityLabel(entityType: string, lang: Language): str
     case "updates":
       return tr("Updates", "Novinky", "Újdonságok");
     default:
-      return tr("CRM", "CRM", "CRM");
+      // A module without its own label: the product name, never "CRM" (docs/BRANDING.md).
+      return PRODUCT_NAME;
   }
 }
 

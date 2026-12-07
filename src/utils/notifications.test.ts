@@ -54,6 +54,7 @@ describe("notifications utils", () => {
     assert.match(notificationKindLabel("mention", "", "en"), /Someone mentioned you/);
     assert.equal(notificationKindLabel("app_update", "", "sk"), "Nová verzia je pripravená");
     assert.equal(notificationEntityLabel("updates", "en"), "Updates");
+    assert.equal(notificationEntityLabel("something_new", "sk"), "Koperniq");
 
     assert.equal(notificationEntityLabel("task", "sk"), "Úloha");
     assert.equal(notificationEntityLabel("ticket", "en"), "Ticket");
