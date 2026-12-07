@@ -4,7 +4,7 @@ import { fetchWithTimeout } from "../utils/fetchWithTimeout";
 import { Search, Calendar, User, Users, Clock, Plus, ArrowLeft, Filter, Sparkles, AlertCircle, ChevronDown, X, Archive, Mic, Play, Pause, Square, Volume2, Trash2, Lock, UserPlus, MicOff } from "lucide-react";
 import type { Lead, UserProfile, Task } from "../types";
 import { cn } from "../utils/cn";
-import { doneTaskState } from "../utils/projectTasks";
+import { meetingStatusToTaskState } from "./meeting/meetingTaskStatus";
 import { isSuggestionConverted, meetingSuggestionTaskId } from "../utils/meetingSuggestions";
 import { hasAiConfigured, hasAudioTranscriptionSource } from "../utils/aiConfig";
 import { BlockEditor } from "./BlockEditor";
@@ -85,6 +85,8 @@ interface MeetingRoomViewProps {
   tasks: Task[];
   setTasks: (newTasks: Task[] | ((prev: Task[]) => Task[])) => void;
   taskStates?: string[];
+  /** Colours of the task states (Settings), for the status control of the suggestion panel. */
+  taskStateColors?: Record<string, string>;
 }
 
 export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
@@ -100,7 +102,8 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
   integrationsConfig,
   tasks = [],
   setTasks: setTasksRaw,
-  taskStates = ["New", "In progress", "Blocked", "Done"]
+  taskStates = ["New", "In progress", "Blocked", "Done"],
+  taskStateColors
 }) => {
   const t = (en: string, sk: string, hu: string) => systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
   const canEdit = access.edit;
@@ -1209,20 +1212,12 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
    * badge can check that the task exists and a repeat cannot add a second one.
    */
   const createTaskFromSuggestion = (targetTask: MeetingTask, username: string) => {
-      const mapMeetingTaskStatusToCrmStatus = (status: "todo" | "in_progress" | "done") => {
-        if (status === "done") return doneTaskState(taskStates);
-        if (status === "in_progress") {
-          const found = taskStates.find(s => s.toLowerCase() === "in progress" || s.toLowerCase() === "in_progress");
-          return found || taskStates[1] || "In progress";
-        }
-        return taskStates[0] || "New";
-      };
 
       const newCrmTask: Task = {
         id: meetingSuggestionTaskId(targetTask.id),
         title: targetTask.title,
         description: targetTask.description || `AI extracted suggestion from meeting notes`,
-        status: mapMeetingTaskStatusToCrmStatus(targetTask.status),
+        status: meetingStatusToTaskState(targetTask.status, taskStates),
         priority: targetTask.priority || "medium",
         startDate: targetTask.startDate || todayLocal(),
         deadline: targetTask.dueDate || todayLocalPlusDays(1),
@@ -1699,6 +1694,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
     const automatedTasks = meeting.automatedTasks || [];
 
     return (
+      <>
       <div className="bg-white p-6 rounded-lg border border-gray-200/80 shadow-sm space-y-6">
         {/* TOP: MAKE SUMMARY / RESUMMARIZE BUTTON */}
         {summaryGenerated ? (
@@ -1775,6 +1771,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
             </div>
           </div>
         )}
+      </div>
 
         {summaryGenerated && !isGeneratingDetailSummary && (
           <MeetingTaskSuggestions
@@ -1784,10 +1781,11 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
             systemLanguage={systemLanguage}
             onAssign={updateTaskAssignment}
             onEdit={setActiveTaskForEdit}
+            editingId={activeTaskForEdit?.id ?? null}
             t={t}
           />
         )}
-      </div>
+      </>
     );
   };
 
@@ -2662,7 +2660,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
               </div>
 
               {/* RIGHT COLUMN: AI MEETING ASSISTANT PANEL */}
-              <div className="ws-lg:col-span-1">
+              <div className="ws-lg:col-span-1 space-y-6">
                 {renderAiAssistantPanel(synthesizedMeeting)}
               </div>
             </div>
@@ -2726,7 +2724,11 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
         <MeetingTaskEditPanel
           key={activeTaskForEdit.id}
           task={activeTaskForEdit}
+          meetingDate={viewState === "new" ? newDate : selectedMeeting?.date}
+          created={isSuggestionConverted(activeTaskForEdit, tasks)}
           users={users}
+          taskStates={taskStates}
+          taskStateColors={taskStateColors}
           systemLanguage={systemLanguage}
           onSave={handleSaveTaskDetails}
           onClose={() => setActiveTaskForEdit(null)}
