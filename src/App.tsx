@@ -214,7 +214,7 @@ const EmailView = safeLazy(() => import("./components/EmailView").then(m => ({ d
 const RagAiView = safeLazy(() => import("./components/RagAiView").then(m => ({ default: m.RagAiView })));
 const SaiModule = safeLazy(() => import("./components/sai/SaiModule").then(m => ({ default: m.SaiModule })));
 const ProjectsView = safeLazy(() => import("./components/ProjectsView").then(m => ({ default: m.ProjectsView })));
-import { RoomsDialogHost, openRoomBooking } from "./components/rooms/RoomsDialogHost";
+import { RoomsDialogHost } from "./components/rooms/RoomsDialogHost";
 const MeetingRoomView = safeLazy(() => import("./components/MeetingRoomView").then(m => ({ default: m.MeetingRoomView })));
 const UnifiedEntryView = safeLazy(() => import("./components/UnifiedEntryView").then(m => ({ default: m.UnifiedEntryView })));
 const DynamicDashboardView = safeLazy(() => import("./components/DynamicDashboardView").then(m => ({ default: m.DynamicDashboardView })));
@@ -5044,7 +5044,6 @@ ${log.payload || ''}
             isNotificationSidebarOpen={isNotificationSidebarOpen}
             onToggleNotificationSidebar={() => setNotificationSidebarOpen(!isNotificationSidebarOpen)}
             roomsEnabled={roomsEnabled}
-            onBookRoom={openRoomBooking}
           />
           <RoomsDialogHost enabled={roomsEnabled} lang={userLanguage} people={users} meetings={access.can("meetings") ? meetingNotes : []} />
           {quickTaskOpen && taskAccess.create && (
