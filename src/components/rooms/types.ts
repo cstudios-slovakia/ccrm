@@ -34,6 +34,11 @@ export interface Room {
   external?: RoomExternal | null;
   /** This instance owns the room and may share it; only sent to users with rooms.manage. */
   share?: RoomShare | null;
+  /**
+   * External rooms only: the host's booking rules (hours, step, look-ahead, weekends). Use
+   * `room.rules ?? bootstrap.settings`. Null or absent for rooms this instance owns.
+   */
+  rules?: RoomBookingRules | null;
 }
 
 /**
