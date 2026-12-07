@@ -143,7 +143,7 @@ When asked to "make newsletter phase N", follow its Part A.
 Planned in phases in ONE file, [`docs/TASK-VIEWS-REDESIGN.md`](docs/TASK-VIEWS-REDESIGN.md): every task view
 (edit sidebar, new task window, list rows and bulk bar, entity tab, lead gate card, WhatsApp, meeting) rebuilt on
 the controls and look of the task detail page, from the two approved Design canvases. Shared pieces come first,
-then one phase per view; decisions still waiting for the owner are in its Part B2. When asked to "make task-views
+then one phase per view; the owner's decisions are in its Part B (all confirmed). When asked to "make task-views
 phase N", follow its Part A.
 
 ## Things that will bite you
