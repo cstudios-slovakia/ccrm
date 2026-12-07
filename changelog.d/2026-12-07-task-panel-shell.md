@@ -1,0 +1,2 @@
+- **Task side panel pieces, no visible change yet** (`src/components/tasks/panel/*`, `recurringTasks.ts`): the panel frame, header and footer that the redesigned task views will share are built and unit-tested but not mounted anywhere; "make this task repeat" now lives in `convertTaskToRecurring`, which the task list calls.
+- **Tests**: `taskSidePanelState.test.ts` (tab state, width, Escape and focus rules), `recurringTasks.test.ts` (`convertTaskToRecurring`).
