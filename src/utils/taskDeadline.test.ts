@@ -83,6 +83,31 @@ describe("quick deadlines", () => {
     const dates = quickDeadlines("", sunday).map((q) => q.date);
     assert.equal(new Set(dates).size, dates.length);
   });
+
+  it("offers the picks a caller names, in its order, with the coming Friday", () => {
+    const picks = ["today", "tomorrow", "friday", "plusWeek"] as const;
+    assert.deepEqual(
+      quickDeadlines("", NOW, picks).map((q) => [q.key, q.date]),
+      [
+        ["today", "2026-11-04"],
+        ["tomorrow", "2026-11-05"],
+        ["friday", "2026-11-06"],
+        ["plusWeek", "2026-11-11"],
+      ],
+    );
+  });
+
+  it("hides Friday when it is today or tomorrow, and finds the next one from the weekend", () => {
+    const picks = ["today", "tomorrow", "friday", "plusWeek"] as const;
+    const thursday = new Date(2026, 10, 5, 10, 0, 0);
+    assert.deepEqual(quickDeadlines("", thursday, picks).map((q) => q.key), ["today", "tomorrow", "plusWeek"]);
+    const friday = new Date(2026, 10, 6, 10, 0, 0);
+    assert.deepEqual(quickDeadlines("", friday, picks).map((q) => q.key), ["today", "tomorrow", "plusWeek"]);
+    const saturday = new Date(2026, 10, 7, 10, 0, 0);
+    assert.equal(quickDeadlines("", saturday, picks).find((q) => q.key === "friday")?.date, "2026-11-13");
+    const sunday = new Date(2026, 10, 8, 10, 0, 0);
+    assert.equal(quickDeadlines("", sunday, picks).find((q) => q.key === "friday")?.date, "2026-11-13");
+  });
 });
 
 describe("daysPastDeadline", () => {

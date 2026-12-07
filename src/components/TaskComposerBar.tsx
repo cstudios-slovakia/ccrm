@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Mic, Plus } from "lucide-react";
 import type { Language } from "../utils/translations";
-import { composerOriginFrom, type ComposerOrigin } from "./QuickTaskModal";
+import { entityAccentStyle } from "../utils/entityAccent";
+import { composerOriginFrom, type ComposerOrigin } from "./tasks/composer/composerModel";
 
 /** "granted" | "denied" | "prompt" | "unknown" — never throws (Safari lacks the query). */
 const microphonePermission = async (): Promise<"granted" | "denied" | "prompt" | "unknown"> => {
@@ -79,21 +80,14 @@ export const TaskComposerBar: React.FC<TaskComposerBarProps> = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [armRequest]);
 
+    // The recipe of the List artboard's two buttons: 36 px, rounded-md, "Diktovať" white, create in the entity colour.
+    const button = `nt-press inline-flex shrink-0 items-center justify-center gap-2 rounded-md px-3.5 text-ui font-semibold shadow-2xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring ${
+        compact ? "h-8" : "h-9"
+    }`;
+
     return (
-        <div className="w-full flex flex-col gap-1.5">
-            <div className={`w-full flex items-center ${compact ? "gap-2" : "gap-3"}`}>
-                <button
-                    type="button"
-                    disabled={!canCreate}
-                    onClick={(e) => onCreate(composerOriginFrom(e, "create"))}
-                    title={t("Create New Task", "Vytvoriť novú úlohu", "Új feladat")}
-                    className={`nt-press flex-grow min-w-0 border-0 bg-[#ff5d00] hover:bg-[#e05200] text-white font-bold flex items-center justify-center shadow-[0_4px_6px_-1px_rgba(255,93,0,0.25)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff5d00] ${
-                        compact ? "h-9.5 rounded-lg text-ui gap-1.5" : "h-13 rounded-2xl text-body gap-2.5"
-                    }`}
-                >
-                    <Plus aria-hidden="true" className={compact ? "h-4 w-4 shrink-0" : "h-4.5 w-4.5 shrink-0"} strokeWidth={2.25} />
-                    <span className="truncate">{t("Create New Task", "Vytvoriť novú úlohu", "Új feladat")}</span>
-                </button>
+        <div style={entityAccentStyle("tasks")} className="w-full flex flex-col items-end gap-1.5">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
                 <button
                     type="button"
                     ref={micRef}
@@ -105,12 +99,22 @@ export const TaskComposerBar: React.FC<TaskComposerBarProps> = ({
                         onDictate(composerOriginFrom(e, "mic"));
                     }}
                     title={t("Dictate a task", "Nadiktovať úlohu", "Feladat diktálása")}
-                    className={`nt-press shrink-0 p-0 border-0 bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center justify-center shadow-[0_4px_6px_-1px_rgba(225,29,72,0.25)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 outline-none focus-visible:ring-4 focus-visible:ring-rose-300/70 ${
-                        compact ? "w-28 h-9.5 rounded-lg text-ui gap-1.5" : "w-33 h-13 rounded-2xl text-body gap-2"
-                    } ${returned ? "nt-fade-in" : ""} ${armed ? "ring-4 ring-rose-300/70 animate-pulse" : ""}`}
+                    className={`${button} border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-900 ${returned ? "nt-fade-in" : ""} ${
+                        armed ? "ring-4 ring-rose-300/70 animate-pulse" : ""
+                    }`}
                 >
-                    <Mic aria-hidden="true" className={compact ? "h-4 w-4 shrink-0" : "h-4.5 w-4.5 shrink-0"} />
+                    <Mic aria-hidden="true" className="size-4 shrink-0" />
                     <span>{t("Dictate", "Diktovať", "Diktálás")}</span>
+                </button>
+                <button
+                    type="button"
+                    disabled={!canCreate}
+                    onClick={(e) => onCreate(composerOriginFrom(e, "create"))}
+                    title={t("Create New Task", "Vytvoriť novú úlohu", "Új feladat")}
+                    className={`${button} bg-entity-solid text-white hover:opacity-90`}
+                >
+                    <Plus aria-hidden="true" className="size-4 shrink-0" strokeWidth={2.25} />
+                    <span className="truncate">{t("Create New Task", "Vytvoriť novú úlohu", "Új feladat")}</span>
                 </button>
             </div>
             {armed && (

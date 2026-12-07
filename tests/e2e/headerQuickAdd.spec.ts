@@ -34,6 +34,29 @@ test.describe('Header: Add new', () => {
     await expect(page.getByRole('heading', { name: TICKET_FORM })).toBeVisible();
   });
 
+  test('a task opens the new task window over the current page', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#dashboard');
+
+    await page.locator('header').getByTestId('header-quick-add').click();
+    await page.getByTestId('quick-add-task').click();
+
+    const popup = page.getByRole('dialog');
+    await expect(popup).toBeVisible();
+    expect(new URL(page.url()).hash).toBe('#dashboard');
+    // The window of the redesign: heading, dictation, the strip, the Details card and the footer.
+    await expect(popup.getByRole('heading', { name: /^(New task|Nová úloha|Új feladat)$/ })).toBeVisible();
+    await expect(popup.getByTestId('voice-record-button')).toBeVisible();
+    await expect(popup.getByTestId('task-composer-properties')).toBeVisible();
+    await expect(popup.getByTestId('task-composer-details')).toBeVisible();
+    await expect(popup.getByRole('button', { name: /^(Create task|Vytvoriť úlohu|Feladat létrehozása)$/ })).toBeVisible();
+    await expect(popup.getByRole('button', { name: /^(Create & next|Vytvoriť a ďalšia|Létrehozás és következő)$/ })).toBeVisible();
+
+    await popup.getByRole('button', { name: /^(Close|Zavrieť|Bezárás)$/ }).click();
+    await expect(popup).toBeHidden();
+    expect(new URL(page.url()).hash).toBe('#dashboard');
+  });
+
   test('a lead opens the quick lead / client form in place', async ({ page }) => {
     await startSession(page);
     await gotoView(page, '#dashboard');
