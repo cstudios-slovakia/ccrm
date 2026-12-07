@@ -28,7 +28,7 @@ function mcp_get_rooms_tool_definitions(): array {
     $tz = 'Times are ISO 8601 with a zone (2026-12-08T09:00:00+01:00 or ...Z); a time without a zone is read as company local time. Times come back as UTC ISO.';
     $recurrence = [
         'type' => 'object',
-        'description' => 'Repeat the booking: freq daily|weekly|biweekly|monthly, optional weekdays (0=Sunday..6=Saturday) for weekly, and either until (ISO date) or count. At most 200 occurrences and 366 days. Creates one booking per occurrence.',
+        'description' => 'Repeat the booking: freq daily|weekly|biweekly|monthly, optional weekdays (1=Monday..7=Sunday) for weekly and biweekly, and either until (YYYY-MM-DD) or count; a rule with neither is ignored and one booking is made. At most 200 occurrences and 366 days. Creates one booking per occurrence.',
         'properties' => [
             'freq' => ['type' => 'string', 'enum' => ['daily', 'weekly', 'biweekly', 'monthly']],
             'weekdays' => ['type' => 'array', 'items' => ['type' => 'integer']],
