@@ -138,6 +138,14 @@ Planned in phases in ONE file, [`docs/NEWSLETTER.md`](docs/NEWSLETTER.md): campa
 header/footer, a throttled send queue and the unsubscribe page. Phases are split into parallel work packages.
 When asked to "make newsletter phase N", follow its Part A.
 
+## Task views redesign
+
+Planned in phases in ONE file, [`docs/TASK-VIEWS-REDESIGN.md`](docs/TASK-VIEWS-REDESIGN.md): every task view
+(edit sidebar, new task window, list rows and bulk bar, entity tab, lead gate card, WhatsApp, meeting) rebuilt on
+the controls and look of the task detail page, from the two approved Design canvases. Shared pieces come first,
+then one phase per view; decisions still waiting for the owner are in its Part B2. When asked to "make task-views
+phase N", follow its Part A.
+
 ## Things that will bite you
 
 - `npm run build` rewrites `dist/`, which is committed. Use `npm run check`
@@ -186,12 +194,13 @@ When asked to "make newsletter phase N", follow its Part A.
 - The production server has **no build step**. The compiled frontend is built
   locally and committed to `dist/`, then published by `php kprnq update`.
 - A `tasks` row with `task_kind = 'recurring'` is a template; read tasks through `ccrm_sql_real_tasks()`. The guard test enforces it.
-- **Two 1.14 branches, one switch**: `1.14-orange` ships to every customer, `1.14-css` only to our
-  own install. They differ in one line, `NEW_DASHBOARD_EDITION` in `src/utils/dashboardSection.ts`
-  (`true` on `1.14-css`: the KPI Performance Dashboard; `false`: widget board plus
-  `LegacyPerformanceDashboard.tsx`). Work lands on `1.14-orange` and is merged into `1.14-css`, never
-  the other way. A `1.14-css` build is made after merging a `1.14-orange` build: it takes that build's
-  number with a `-CSS` suffix in `version.ts` (`1.14.21-Orange` -> `1.14.21-Orange-CSS`), runs
-  `npm run build` and commits `dist/` + `version.ts`. It has no fragments and no changelog section of
-  its own (the changelog comes with the merge), so it does not run `collect-changelog.mjs`.
+- **One 1.14 branch**: `1.14-orange` ships to every install, ours included. `1.14-css` is retired:
+  v1.14.24-Orange turned the KPI Performance Dashboard on for everyone (`NEW_DASHBOARD_EDITION = true`
+  in `src/utils/dashboardSection.ts`), and `deploy/branch-successor.txt` on `1.14-css` moves an install
+  on it to `1.14-orange` at its next update (README, "Retiring a branch"). Never merge `1.14-css` into
+  `1.14-orange`, and make no `-CSS` builds. The widget board at `#dashboard` and
+  `LegacyPerformanceDashboard.tsx` stay in the code behind `LEGACY_WIDGET_DASHBOARD` (now `false`);
+  a spec of the board at `#dashboard` skips itself on that flag. A spec of a single widget opens it on a
+  custom dashboard (`#dash_<id>`, the same `DynamicDashboardView`) instead, as
+  `tests/e2e/dashboardStageDonut.spec.ts` does, so the widget stays tested.
 - **Agency & Workforce Leasing module**: one file owns the spec and phased plan: [`docs/AGENCY-MODULE.md`](docs/AGENCY-MODULE.md). Rented employees (`agency_workers`) are a permanent entity separate from `leads` (contacts).

@@ -252,7 +252,7 @@ test.describe('Time tracking', () => {
     await expect(page.getByText(/vyžaduje úlohu|requires a task|feladatot vagy jegyet kér/).first()).toBeVisible();
     await expect(page.getByTestId('entry-drawer')).toBeVisible();
     await expect(page.getByTestId('entry-title')).toHaveValue('Riadok bez úlohy');
-    await expect(page.getByTestId('entry-duration')).toHaveValue('1:30');
+    await expect(page.getByTestId('entry-duration')).toHaveValue('1:30:00');
     // The page believed the rule was off (it was switched on behind its back): the refusal makes it re-read the rule, so the Task
     // field reads as required, like "Projekt *", and says a ticket also counts.
     const taskLabel = page.getByTestId('entry-drawer').locator('span.type-label', { hasText: /^(Úloha|Task|Feladat)/ });
@@ -653,6 +653,92 @@ test.describe('Time tracking', () => {
     await expect(page.getByTestId('header-timer-panel')).toHaveCount(0);
     await expect(page.getByTestId('header-timer-start')).toBeVisible();
     await expect(page.getByTestId('header-timer-panel')).toHaveCount(0);
+  });
+
+  test('the start of a running timer moves from the timer bar and the header panel; the future and more than 24 h back are refused', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#time-tracking');
+    await page.getByTestId('timer-title').fill('Zabudnutý štart');
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-elapsed')).toContainText(/^0:00:/);
+
+    // Forgot to press Start 15 minutes ago: -15 min, Save, the timer keeps running and shows the new elapsed time.
+    await page.getByTestId('timer-start-time').click();
+    const popover = page.getByTestId('start-time-popover');
+    await expect(popover).toBeVisible();
+    await expect(page.getByTestId('start-time-save')).toBeDisabled(); // nothing changed yet
+    await page.getByTestId('start-time-shift-15').click();
+    await expect(page.getByTestId('start-time-preview')).toContainText(/0:1[56]:/);
+    await page.getByTestId('start-time-save').click();
+    await expect(popover).toHaveCount(0);
+    await expect(page.getByTestId('timer-elapsed')).toContainText(/^0:1[56]:/);
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+
+    // A start in the future (tomorrow) and one three days back are refused before any request, with a reason.
+    const day = (offset: number) => page.evaluate((o) => {
+      const d = new Date();
+      d.setDate(d.getDate() + o);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }, offset);
+    await page.getByTestId('timer-start-time').click();
+    await page.getByTestId('start-time-date').fill(await day(1));
+    await expect(page.getByTestId('start-time-preview')).toContainText(/budúcnosti|future|jövőben/);
+    await expect(page.getByTestId('start-time-save')).toBeDisabled();
+    await page.getByTestId('start-time-date').fill(await day(-3));
+    await expect(page.getByTestId('start-time-preview')).toContainText(/24/);
+    await expect(page.getByTestId('start-time-save')).toBeDisabled();
+
+    // Escape closes only the popover; the same button now lives in the header panel too.
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    await page.getByTestId('header-timer-elapsed').click();
+    const panel = page.getByTestId('header-timer-panel');
+    await expect(panel.getByTestId('timer-start-time')).toBeVisible();
+    await panel.getByTestId('timer-start-time').click();
+    await page.getByTestId('start-time-shift-30').click();
+    await expect(page.getByTestId('start-time-preview')).toContainText(/0:4[56]:/);
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+    await expect(panel).toBeVisible();
+  });
+
+  test('a running entry\'s start moves from its row and from the entry drawer', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#time-tracking');
+    await page.getByTestId('timer-title').fill('Posun z riadku');
+    await page.getByTestId('timer-start').click();
+    const running = row(page, 'Posun z riadku');
+    await expect(running).toBeVisible();
+
+    await running.getByTestId('time-entry-start-time').click();
+    await page.getByTestId('start-time-shift-60').click();
+    await page.getByTestId('start-time-save').click();
+    await expect(running.getByTestId('time-entry-duration')).toContainText(/^1:0[01]:/);
+
+    // The drawer keeps the seconds of an untouched start: saving only a note does not move it.
+    await running.getByTestId('time-entry-title').click();
+    const before = await page.getByTestId('entry-start').inputValue();
+    await page.getByTestId('entry-start').fill(before); // same minute
+    await page.getByTestId('entry-save').click();
+    await expect(running.getByTestId('time-entry-duration')).toContainText(/^1:0[01]:/);
+  });
+
+  test('a start time of a running timer cannot be saved in the future from the entry drawer', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#time-tracking');
+    await page.getByTestId('timer-title').fill('Budúci štart');
+    await page.getByTestId('timer-start').click();
+    const running = row(page, 'Budúci štart');
+    await running.getByTestId('time-entry-title').click();
+    // Tomorrow, same clock time.
+    await page.getByTestId('entry-date').fill(await page.evaluate(() => {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }));
+    await page.getByTestId('entry-save').click();
+    await expect(page.getByTestId('entry-start')).toBeVisible(); // the drawer stays open
+    await expect(page.getByText(/budúcnosti|future|jövőben/)).toBeVisible();
   });
 
   test('a grouped row sums its entries and expands to list each one', async ({ page }) => {

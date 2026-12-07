@@ -5,10 +5,12 @@ import type { Language } from "../utils/translations";
 import { asLang } from "../utils/undoMessages";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { useConfirmDialog } from "./ui/ConfirmDialog";
-import { MCP_KEY_PLACEHOLDER, buildAgentPrompt, buildCliCommand, buildEditorConfig, buildStdioConfig } from "../utils/mcpConnect";
+import { MCP_KEY_PLACEHOLDER, buildAgentPrompt, buildCliCommand, buildStdioConfig } from "../utils/mcpConnect";
+import { McpEditorConfigPanel } from "./mcp/McpEditorConfigPanel";
 import { PRODUCT_NAME } from "../utils/brand";
 import { CopyField, Disclosure, showToast, type T } from "./mcp/mcpUi";
 import { McpWebConnectPanel } from "./mcp/McpWebConnectPanel";
+import { McpSignInCard } from "./mcp/McpSignInCard";
 
 interface McpKeyInfo {
   id: number;
@@ -286,6 +288,22 @@ export const McpAssistantSettings: React.FC<McpAssistantSettingsProps> = ({ curr
         </div>
       </div>
 
+      {/* Signing in (OAuth): no key needed */}
+      <McpSignInCard t={t} activeLang={activeLang} origin={origin} />
+
+      <div className="px-1" data-testid="mcp-key-intro">
+        <h4 className="text-ui font-bold text-gray-800">
+          {t("Or connect with a personal key", "Alebo sa pripojte osobným kľúčom", "Vagy csatlakozzon személyes kulccsal")}
+        </h4>
+        <p className="text-caption text-gray-500 font-medium mt-0.5">
+          {t(
+            "For apps that ask for an API key or a header instead of a sign-in, for config files and scripts. Connections made this way keep working.",
+            "Pre aplikácie, ktoré namiesto prihlásenia žiadajú API kľúč alebo hlavičku, pre konfiguračné súbory a skripty. Takto vytvorené pripojenia fungujú ďalej.",
+            "Olyan alkalmazásokhoz, amelyek bejelentkezés helyett API-kulcsot vagy fejlécet kérnek, valamint konfigurációs fájlokhoz és szkriptekhez. Az így létrehozott kapcsolatok továbbra is működnek."
+          )}
+        </p>
+      </div>
+
       {/* Step 1 — the key */}
       <section className={CARD} aria-labelledby={`${tabsId}-step1`} data-testid="mcp-step-key">
         <div id={`${tabsId}-step1`}>
@@ -473,25 +491,12 @@ export const McpAssistantSettings: React.FC<McpAssistantSettingsProps> = ({ curr
             <>
               <p className="text-ui text-gray-600 font-medium">
                 {t(
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (through its config file) and similar apps.",
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (cez konfiguračný súbor) a podobné aplikácie.",
-                  "Cursor, VS Code, Windsurf, Antigravity, Claude Desktop (a konfigurációs fájlján keresztül) és hasonló alkalmazások."
+                  "For code editors that keep their MCP servers in a file. Each one names the fields a little differently, so pick yours.",
+                  "Pre editory kódu, ktoré majú MCP servery v súbore. Každý pomenúva polia trochu inak, preto vyberte svoj.",
+                  "Olyan kódszerkesztőkhöz, amelyek fájlban tárolják az MCP szervereket. Mindegyik kicsit másképp nevezi a mezőket, ezért válassza ki a sajátját."
                 )}
               </p>
-              <p className="text-caption text-gray-500 font-medium">
-                {t(
-                  "Add this to your app's MCP configuration file (often called mcp.json or mcp_config.json). If the file already has an mcpServers block, add only the ccrm entry.",
-                  "Pridajte to do konfiguračného súboru MCP vašej aplikácie (často sa volá mcp.json alebo mcp_config.json). Ak súbor už obsahuje blok mcpServers, pridajte iba položku ccrm.",
-                  "Adja hozzá az alkalmazás MCP konfigurációs fájljához (gyakran mcp.json vagy mcp_config.json a neve). Ha a fájlban már van mcpServers blokk, csak a ccrm bejegyzést adja hozzá."
-                )}
-              </p>
-              <CopyField
-                testId="mcp-field-editor"
-                t={t}
-                label={t("MCP configuration (JSON)", "Konfigurácia MCP (JSON)", "MCP konfiguráció (JSON)")}
-                value={buildEditorConfig(origin, newKey)}
-                placeholderWarning={replaceWarning}
-              />
+              <McpEditorConfigPanel t={t} origin={origin} newKey={newKey} replaceWarning={replaceWarning} />
             </>
           )}
 

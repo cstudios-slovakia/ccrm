@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "./brand.ts";
+import { browserPushOptedOut, setBrowserPushOptedOut } from "./notificationDevice.ts";
 
 // Web Push / Browser Notification Utility for Koperniq (Desktop & PWA Mobile)
 
@@ -48,6 +49,8 @@ export const registerWebPushSubscription = async (
   ) {
     return false;
   }
+  // Switched off on this device: the app's start-up re-registration must not undo that.
+  if (browserPushOptedOut()) return false;
 
   try {
     const registration = await navigator.serviceWorker.ready;
@@ -182,7 +185,9 @@ export const requestBrowserNotificationPermission = async (
   if (typeof window === "undefined" || !("Notification" in window)) {
     return false;
   }
+  // Every caller is an explicit "enable" click, which undoes a switch-off on this device.
   if (Notification.permission === "granted") {
+    setBrowserPushOptedOut(false);
     registerWebPushSubscription(user).catch(() => {});
     return true;
   }
@@ -190,6 +195,7 @@ export const requestBrowserNotificationPermission = async (
     try {
       const permission = await Notification.requestPermission();
       if (permission === "granted") {
+        setBrowserPushOptedOut(false);
         registerWebPushSubscription(user).catch(() => {});
         return true;
       }
@@ -272,10 +278,16 @@ export const sendBrowserNotification = (
     },
   };
 
-  // If Service Worker is supported and ready, use showNotification (works on iOS & Android standalone PWAs!)
+  // If a Service Worker is registered, use showNotification (works on iOS & Android standalone PWAs!).
+  // getRegistration, not `ready`: `ready` never settles when no worker is registered, which
+  // silently dropped the notification instead of reaching the fallback.
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.ready
+    navigator.serviceWorker.getRegistration()
       .then((reg) => {
+        if (!reg) {
+          fallbackWindowNotification(title, options);
+          return;
+        }
         reg.showNotification(title, notificationOptions).catch(() => {
           fallbackWindowNotification(title, options);
         });

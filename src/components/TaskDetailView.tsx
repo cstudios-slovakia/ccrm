@@ -1,30 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Archive as ArchiveIcon,
   ArrowLeft,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   CheckSquare,
-  Copy,
-  FolderKanban,
   Hash,
+  Link2,
   Lock,
-  RotateCcw,
   Save,
-  Ticket as TicketIcon,
-  Timer,
-  Trash2,
   UserCheck,
   X,
 } from "lucide-react";
 import type { Lead, Project, Task, TaskFile, Ticket, UserProfile } from "../types";
 import type { Language } from "../utils/translations";
-import { taskPriorityLabel, taskStateLabel, type Translate } from "../utils/taskLabels";
+import type { TimeDeps } from "./timeTracking/shared";
+import { taskStateLabel, type Translate } from "../utils/taskLabels";
 import { taskCategoryOptions } from "../utils/taskCategory";
 import { projectDisplayName } from "../utils/projects";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
 import { staleLeadIdsForTasks } from "../utils/taskLeadPicker";
-import { isDoneTaskState, localStampStr } from "../utils/projectTasks";
+import { doneTaskState, isDoneTaskState, localStampStr } from "../utils/projectTasks";
 import {
   canArchiveTask,
   canDeleteTask,
@@ -34,8 +30,18 @@ import {
   type TaskAccess,
 } from "../utils/taskSelectors";
 import { archiveTasksWithUndo, deleteTasksWithUndo } from "../utils/taskActions";
-import { clampDeadline, deadlineChange, minDeadlineFor, taskCreatedDate } from "../utils/taskDeadline";
-import { CONCLUSION_MAX, cleanConclusion, canUntickConclusion, needsConclusionToFinish } from "../utils/taskConclusion";
+import { deadlineChange, minDeadlineFor, taskCreatedDate } from "../utils/taskDeadline";
+import {
+  CONCLUSION_MAX,
+  cleanConclusion,
+  canUntickConclusion,
+  conclusionSourceAfterEdit,
+  hasConclusion,
+  needsConclusionToFinish,
+  showsConclusionField,
+} from "../utils/taskConclusion";
+import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
+import { formatDateLocalized } from "../utils/localTime";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { isClickUpTask } from "../utils/clickupTasks";
 import {
@@ -49,21 +55,22 @@ import { useTaskSettings } from "../hooks/useTaskSettings";
 import { BlockEditor } from "./BlockEditor";
 import { extractTagsFromText, type MentionEntity } from "./TaskPillText";
 import { TaskTagMentionInput } from "./TaskTagMentionInput";
-import { TaskConclusionToggle } from "./TaskConclusionToggle";
-import { DeadlinePostponedBadge, QuickDeadlineChips, formatDeadlineDate } from "./TaskDeadlineExtras";
+import { conclusionHint } from "./TaskConclusionToggle";
+import { useTaskConclusionPrompt, type ConclusionTransition } from "./TaskConclusionDialog";
 import { TaskEmailReminderField } from "./TaskEmailReminderField";
-import { DeadlineTimePicker, taskProjectOptions } from "./TaskEditDrawer";
+import { taskProjectOptions } from "./TaskEditDrawer";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
 import { ClickUpTaskBadge } from "./projects/ClickUpTaskBadge";
 import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { CustomSelect, type DropdownOption } from "./ui/CustomSelect";
 import { ClientSelect } from "./ui/ClientSelect";
-import { HoldToConfirmButton } from "./ui/HoldToConfirm";
-import { TaskAddTimeLink, TaskTimeControls } from "./timeTracking/TaskTimeControls";
-import { TaskTimeBreakdown } from "./timeTracking/TaskTimeBreakdown";
+import { Switch } from "./ui/Switch";
+import { TaskTimeCard } from "./tasks/detail/TaskTimeCard";
 import { TaskActivityPanel } from "./tasks/TaskActivityPanel";
 import { TaskDescriptionFullscreenModal } from "./tasks/TaskDescriptionFullscreenModal";
 import { TaskFilePreviewModal } from "./tasks/TaskFilePreviewModal";
+import { TaskDetailMoreMenu } from "./tasks/detail/TaskDetailMoreMenu";
+import { TaskPropertiesStrip } from "./tasks/detail/TaskPropertiesStrip";
 
 interface TaskDetailViewProps {
   taskId: string;
@@ -83,7 +90,15 @@ interface TaskDetailViewProps {
   leadStageGroups?: Record<string, string>;
   leadStateParents?: Record<string, string>;
   onBackToTasks: () => void;
+  /** Time tracking's app wiring, for the Time tracking card's timer bar (null when the module is off). */
+  timeDeps?: TimeDeps | null;
 }
+
+const CARD = "rounded-lg border border-gray-200 bg-white shadow-2xs";
+const FIELD_LABEL = "type-label text-gray-600";
+const OPEN_LINK = "type-meta font-semibold text-entity-text hover:underline inline-flex items-center gap-0.5";
+const SELECT_TRIGGER =
+  "h-9 w-full justify-between gap-2 rounded-md border border-gray-200 bg-white px-3 text-left text-ui font-medium text-gray-800 shadow-2xs hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring";
 
 export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   taskId,
@@ -103,6 +118,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   leadStageGroups,
   leadStateParents,
   onBackToTasks,
+  timeDeps,
 }) => {
   const t: Translate = (en, sk, hu) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -126,14 +142,13 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [fullscreenDescOpen, setFullscreenDescOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<TaskFile | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [conclusionMissing, setConclusionMissing] = useState(false);
-  const conclusionRef = useRef<HTMLTextAreaElement>(null);
+  const [descToolbar, setDescToolbar] = useState<HTMLDivElement | null>(null);
   const { offerConclusion } = useTaskSettings();
+  const { ask: askConclusion, dialog: conclusionDialog } = useTaskConclusionPrompt(systemLanguage);
 
   useEffect(() => {
     setDraft(task ?? null);
     setDescVersion((v) => v + 1);
-    setConclusionMissing(false);
   }, [task?.id]);
 
   // Keep live comment/reaction/file counters synced into the draft even while editing other fields
@@ -260,15 +275,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 
   const canUntick = canUntickConclusion(task, effectiveUser);
   const conclusionToggleDisabled = !canEdit || (!canUntick && Boolean(task.requiresConclusion));
-  const finishingWithoutConclusion = needsConclusionToFinish(
-    { ...task, requiresConclusion: draft.requiresConclusion, conclusion: draft.conclusion },
-    draft.status,
-    taskStates,
-  );
   const draftIsDone = isDoneTaskState(draft.status, taskStates);
-  const showConclusion = Boolean(draft.requiresConclusion) && (draftIsDone || Boolean(draft.conclusion?.trim()));
+  const showConclusion = showsConclusionField(task, draft, draftIsDone);
   const minDeadline = minDeadlineFor(task);
   const draftPostpones = Boolean(draft.deadline && task.deadline && draft.deadline > task.deadline);
+  const stateColor = (st: string) => taskStateColors[st] || "#64748b";
+  const transitionTo = (toStatus: string): ConclusionTransition => ({
+    from: { label: taskStateLabel(task.status, t), color: stateColor(task.status) },
+    to: { label: taskStateLabel(toStatus, t), color: stateColor(toStatus) },
+  });
 
   const projectOptions = taskProjectOptions(projects, leads, t);
   if (draft.relatedProjectId && !projects.some((p) => p.id === draft.relatedProjectId)) {
@@ -299,44 +314,60 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(task);
 
-  const handleSave = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!canEdit) return;
-    if (!draft.title.trim()) {
-      (window as any).showToast?.(
-        t("Task title is required.", "Názov úlohy je povinný.", "A feladat címe kötelező."),
-        "warning",
-      );
-      return;
-    }
-    if (finishingWithoutConclusion) {
-      setConclusionMissing(true);
-      conclusionRef.current?.focus();
-      (window as any).showToast?.(
-        t(
-          "Write the conclusion before completing this task.",
-          "Pred dokončením úlohy napíšte záver.",
-          "A feladat befejezése előtt írja meg az összegzést.",
-        ),
-        "warning",
-      );
-      return;
-    }
+  /** Store `next` as the task: the list, the draft, a toast. */
+  const commit = (next: Task) => {
     const sanitizedRequiresConclusion =
-      !canUntick && task.requiresConclusion ? true : draft.requiresConclusion ? true : undefined;
+      !canUntick && task.requiresConclusion ? true : next.requiresConclusion ? true : undefined;
     const nextTask: Task = {
-      ...draft,
-      ...deadlineChange(task, draft.deadline),
+      ...next,
+      ...deadlineChange(task, next.deadline),
       requiresConclusion: sanitizedRequiresConclusion,
-      conclusion: cleanConclusion(draft.conclusion ?? ""),
+      conclusion: cleanConclusion(next.conclusion ?? ""),
+      // A rewritten conclusion loses the "via AI assistant" mark (the server decides the same on save).
+      conclusionSource: conclusionSourceAfterEdit(task, next.conclusion),
       tags: combinedTags,
     };
     setTasks((prev) => prev.map((tk) => (tk.id === nextTask.id ? nextTask : tk)));
     setDraft(nextTask);
-    (window as any).showToast?.(
-      t("Task saved", "Úloha uložená", "Feladat elmentve"),
-      "success",
-    );
+    (window as any).showToast?.(t("Task saved", "Úloha uložená", "Feladat elmentve"), "success");
+  };
+
+  const titleMissing = () => {
+    if (draft.title.trim()) return false;
+    (window as any).showToast?.(t("Task title is required.", "Názov úlohy je povinný.", "A feladat címe kötelező."), "warning");
+    return true;
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canEdit || titleMissing()) return;
+    let next = draft;
+    // The status was moved to done by hand: the conclusion is asked for before saving.
+    if (needsConclusionToFinish({ ...task, requiresConclusion: draft.requiresConclusion, conclusion: draft.conclusion }, draft.status, taskStates)) {
+      const conclusion = await askConclusion(draft, transitionTo(draft.status));
+      if (conclusion === null) return;
+      next = { ...draft, conclusion };
+    }
+    commit(next);
+  };
+
+  /** "Complete": the task goes to the done state with every pending edit, asking for the conclusion first when it needs one. */
+  const handleComplete = async () => {
+    if (!canEdit || titleMissing()) return;
+    const doneState = doneTaskState(taskStates);
+    let conclusion = draft.conclusion;
+    if (draft.requiresConclusion && !hasConclusion(draft)) {
+      const written = await askConclusion(draft, transitionTo(doneState));
+      if (written === null) return;
+      conclusion = written;
+    }
+    commit({
+      ...draft,
+      status: doneState,
+      completedBy: currentUserName || undefined,
+      completedAt: localStampStr(new Date()),
+      conclusion,
+    });
   };
 
   const handleAssignEntity = (entity: MentionEntity) => {
@@ -352,110 +383,146 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     }
   };
 
-  const statusColor = taskStateColors[draft.status] || "#64748b";
   const hashHref = `#task-${encodeURIComponent(task.id)}`;
+  const createdOn = taskCreatedDate(task);
+  const copyLink = async () => {
+    const fullUrl =
+      typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}${hashHref}` : hashHref;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+  const leadKind = linkedLead && isClientRecord(linkedLead) ? "clients" : "leads";
 
   return (
-    <div style={entityAccentStyle("tasks")} data-testid="task-detail-view" className="w-full px-4 sm:px-6 py-4 sm:py-6 space-y-5">
-      {/* Top sticky-style bar */}
-      <div className="bg-white rounded-2xl border border-gray-200 px-4 sm:px-5 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center flex-wrap gap-2.5 min-w-0">
-          <button
-            type="button"
-            data-testid="task-detail-back-btn"
-            onClick={onBackToTasks}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-caption font-semibold text-gray-700 cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz")}</span>
-          </button>
-          <span
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-micro font-bold border border-gray-200 bg-gray-50 text-gray-800"
-          >
-            <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: statusColor }} />
-            <span>{taskStateLabel(draft.status, t)}</span>
-          </span>
-          {draft.archived && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-micro font-bold">
-              {t("Archived", "Archivované", "Archivált")}
-            </span>
-          )}
-          {isClickUp && (
-            <ClickUpTaskBadge task={task} showListName showLink userLanguage={systemLanguage} />
-          )}
+    <div style={entityAccentStyle("tasks")} data-testid="task-detail-view" className="w-full px-4 sm:px-6 py-4 sm:py-6 flex flex-col gap-4">
+      {/* Header: back, title and meta, actions */}
+      <header className="flex flex-wrap items-start gap-3 border-b border-gray-200 pb-4">
+        <button
+          type="button"
+          data-testid="task-detail-back-btn"
+          onClick={onBackToTasks}
+          aria-label={t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz")}
+          title={t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz")}
+          className="grid size-9 shrink-0 place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
+        >
+          <ArrowLeft className="size-4" />
+        </button>
+
+        <div className="flex min-w-0 grow-[999] basis-105 flex-col gap-1">
+          <TaskTagMentionInput
+            value={draft.title}
+            disabled={!canEdit}
+            maxLength={255}
+            onChange={(val) => update({ title: val })}
+            existingTags={combinedTags}
+            onTagAdded={(tag) => {
+              const current = draft.tags || [];
+              if (!current.includes(tag)) update({ tags: [...current, tag] });
+            }}
+            mentionEntities={mentionEntities}
+            onAssignEntity={handleAssignEntity}
+            ariaLabel={t("Task title", "Názov úlohy", "Feladat címe")}
+            placeholder={t("Task title…", "Názov úlohy…", "Feladat címe…")}
+            className="-mx-1.5 w-[calc(100%+0.75rem)] rounded-md border border-transparent bg-transparent px-1.5 py-0.5 type-page-title text-gray-900 outline-none transition-colors placeholder:text-gray-300 hover:border-gray-200 focus:border-entity-solid focus:bg-white focus:ring-2 focus:ring-entity-ring disabled:hover:border-transparent"
+            required
+          />
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 type-meta text-gray-500">
+            {createdOn && (
+              <span>
+                {t("Created", "Vytvorené", "Létrehozva")} {formatDateLocalized(createdOn, systemLanguage)}
+                {task.createdBy ? ` · ${task.createdBy}` : ""}
+              </span>
+            )}
+            {linkedLead && (
+              <>
+                {createdOn && <span aria-hidden="true">·</span>}
+                <a href={recordHref(linkedLead)} style={entityAccentStyle(leadKind)} className="inline-flex items-center gap-1.5 font-semibold text-entity-text hover:underline">
+                  {linkedLead.name}
+                  <span className="rounded-full border border-entity-border bg-entity-subtle px-1.5 text-micro font-semibold uppercase tracking-wider">
+                    {isClientRecord(linkedLead) ? t("Client", "Klient", "Ügyfél") : "Lead"}
+                  </span>
+                </a>
+              </>
+            )}
+            {draft.archived && (
+              <span className="rounded-full bg-amber-100 px-2 text-micro font-bold text-amber-800">{t("Archived", "Archivované", "Archivált")}</span>
+            )}
+            {isClickUp && <ClickUpTaskBadge task={task} showListName showLink userLanguage={systemLanguage} />}
+            {task.externalSource === "waai" && <TaskWhatsAppMarks task={task} userLanguage={systemLanguage} />}
+            {combinedTags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 rounded-md border border-entity-border bg-entity-subtle px-1.5 type-overline text-entity-text"
+              >
+                <Hash className="size-2.5 opacity-70" />
+                <span>{tag}</span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    aria-label={t(`Remove tag ${tag}`, `Odstrániť tag ${tag}`, `${tag} címke eltávolítása`)}
+                    onClick={() => {
+                      const tagRegex = new RegExp(`#${tag}\\b`, "gi");
+                      setDescVersion((v) => v + 1);
+                      update({
+                        tags: (draft.tags || []).filter((tItem) => tItem !== tag),
+                        title: draft.title.replace(tagRegex, "").trim(),
+                        description: removeTagFromDescription(draft.description, tag),
+                      });
+                    }}
+                    className="ml-0.5 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             data-testid="task-detail-copy-link-btn"
-            onClick={async () => {
-              const fullUrl =
-                typeof window !== "undefined"
-                  ? `${window.location.origin}${window.location.pathname}${hashHref}`
-                  : hashHref;
-              try {
-                await navigator.clipboard.writeText(fullUrl);
-                setCopiedLink(true);
-                window.setTimeout(() => setCopiedLink(false), 1800);
-              } catch {
-                // ignore
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-caption font-semibold text-gray-700 cursor-pointer"
+            onClick={() => void copyLink()}
+            aria-label={copiedLink ? t("Copied link", "Odkaz skopírovaný", "Link másolva") : t("Copy link", "Kopírovať odkaz", "Link másolása")}
+            title={copiedLink ? t("Copied link", "Odkaz skopírovaný", "Link másolva") : t("Copy link", "Kopírovať odkaz", "Link másolása")}
+            className="grid size-9 shrink-0 place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
           >
-            {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copiedLink ? t("Copied link", "Odkaz skopírovaný", "Link másolva") : t("Copy link", "Kopírovať odkaz", "Link másolása")}</span>
+            {copiedLink ? <Check className="size-4 text-emerald-600" /> : <Link2 className="size-4" />}
           </button>
 
-          {canArchive && (
-            draft.archived ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = { ...draft, archived: false };
-                  setTasks((prev) => prev.map((tk) => (tk.id === next.id ? next : tk)));
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-caption font-semibold text-gray-700 cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{t("Unarchive", "Obnoviť", "Visszaállítás")}</span>
-              </button>
-            ) : (
-              <HoldToConfirmButton
-                tone="archive"
-                lang={systemLanguage}
-                what={draft.title}
-                onConfirm={() =>
-                  archiveTasksWithUndo({ targets: [task], setTasks, lang: systemLanguage })
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-caption font-semibold text-gray-700"
-                icon={<ArchiveIcon className="h-3.5 w-3.5" />}
-              >
-                {t("Archive", "Archivovať", "Archiválás")}
-              </HoldToConfirmButton>
-            )
-          )}
+          <TaskDetailMoreMenu
+            title={draft.title}
+            archived={Boolean(draft.archived)}
+            canArchive={canArchive}
+            canDelete={canDelete}
+            onArchive={() => archiveTasksWithUndo({ targets: [task], setTasks, lang: systemLanguage })}
+            onUnarchive={() => {
+              const next = { ...draft, archived: false };
+              setTasks((prev) => prev.map((tk) => (tk.id === next.id ? next : tk)));
+            }}
+            onDelete={() =>
+              deleteTasksWithUndo({ allTasks: tasks, targets: [task], setTasks, lang: systemLanguage, onApplied: onBackToTasks })
+            }
+            lang={systemLanguage}
+            t={t}
+          />
 
-          {canDelete && (
-            <HoldToConfirmButton
-              tone="danger"
-              lang={systemLanguage}
-              what={draft.title}
-              onConfirm={() => {
-                deleteTasksWithUndo({
-                  allTasks: tasks,
-                  targets: [task],
-                  setTasks,
-                  lang: systemLanguage,
-                  onApplied: onBackToTasks,
-                });
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-caption font-semibold text-rose-600"
-              icon={<Trash2 className="h-3.5 w-3.5" />}
+          {canEdit && !isDoneTaskState(task.status, taskStates) && (
+            <button
+              type="button"
+              data-testid="task-detail-complete-btn"
+              onClick={() => void handleComplete()}
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-ui font-semibold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-900 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
             >
-              {t("Delete", "Odstrániť", "Törlés")}
-            </HoldToConfirmButton>
+              <CheckCircle2 className="size-4" />
+              {t("Complete", "Dokončiť", "Befejezés")}
+            </button>
           )}
 
           {!isClickUp && (
@@ -463,389 +530,165 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               type="button"
               data-testid="task-detail-save-btn"
               disabled={!canEdit}
-              onClick={() => handleSave()}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-caption font-semibold shadow-2xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                isDirty
-                  ? "bg-entity-solid text-white hover:opacity-90"
-                  : "bg-entity-solid/90 text-white hover:opacity-100"
+              onClick={() => void handleSave()}
+              className={`inline-flex h-9 items-center gap-2 rounded-md bg-entity-solid px-3.5 text-ui font-semibold text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring focus-visible:ring-offset-2 ${
+                isDirty ? "hover:opacity-90" : "opacity-90 hover:opacity-100"
               }`}
             >
-              <Save className="h-3.5 w-3.5" />
-              <span>{t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}</span>
+              <Save className="size-4" />
+              {t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Main 2-column grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-5 items-start">
-        {/* Left column */}
-        <form onSubmit={handleSave} className="space-y-5 min-w-0">
-          {/* Title & Description Card */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-5 sm:p-6 shadow-2xs space-y-4">
-            <div className="space-y-1.5">
-              <label className="type-overline text-gray-500 flex items-center justify-between gap-2">
-                <span>{t("Task Title", "Názov úlohy", "Feladat címe")}</span>
-                <span className="text-micro font-normal text-entity-text">
-                  {t("Use # for tags · @ for assigning", "Použite # pre tagy · @ pre priradenie", "Használjon # jelet címkékhez · @ hozzárendeléshez")}
-                </span>
-              </label>
-              <TaskTagMentionInput
-                value={draft.title}
-                disabled={!canEdit}
-                maxLength={255}
-                onChange={(val) => update({ title: val })}
-                existingTags={combinedTags}
-                onTagAdded={(tag) => {
-                  const current = draft.tags || [];
-                  if (!current.includes(tag)) update({ tags: [...current, tag] });
+      <TaskPropertiesStrip
+        task={task}
+        draft={draft}
+        update={update}
+        canEdit={canEdit}
+        taskStates={taskStates}
+        taskStateColors={taskStateColors}
+        users={users}
+        currentUserName={currentUserName}
+        minDeadline={minDeadline}
+        postpones={draftPostpones}
+        lang={systemLanguage}
+        t={t}
+      />
+
+      <div className="grid grid-cols-1 items-start gap-4 ws-xl:grid-cols-[minmax(0,1fr)_minmax(calc(var(--spacing)*110),46%)]">
+        <form onSubmit={(e) => void handleSave(e)} className="flex min-w-0 flex-col gap-4">
+          {/* Description */}
+          <section className={`${CARD} flex flex-col gap-3 p-5`}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <h2 className="type-card-title text-gray-900">{t("Description", "Popis", "Leírás")}</h2>
+              <div ref={setDescToolbar} className="flex flex-wrap" />
+            </div>
+            <div className="min-h-[18rem] rounded-md transition-colors focus-within:ring-2 focus-within:ring-entity-ring sm:pl-10">
+              <BlockEditor
+                key={`detail-${draft.id}-${descVersion}`}
+                fillHeight
+                readOnly={!canEdit}
+                initialBlocks={parseNotesToBlocks(draft.description)}
+                onChange={(blocks) => update({ description: serializeTaskDescription(blocks) })}
+                systemLanguage={systemLanguage}
+                exportTitle={draft.title}
+                onUploadFile={canEdit ? handleDescriptionFileUpload : undefined}
+                onPreviewFile={setPreviewFile}
+                insertFileSignal={!fullscreenDescOpen ? insertFileSignal : null}
+                onInsertFileHandled={handleInsertFileHandled}
+                toolbarTarget={descToolbar}
+                onOpenFullscreen={() => {
+                  setInsertFileSignal(null);
+                  setFullscreenDescOpen(true);
                 }}
-                mentionEntities={mentionEntities}
-                onAssignEntity={handleAssignEntity}
-                placeholder={t("Task title…", "Názov úlohy…", "Feladat címe…")}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:border-entity-solid focus:outline-none text-title font-heading font-bold text-gray-900 disabled:bg-gray-50"
-                required
+                placeholder={t(
+                  "Write detailed task notes... (type '/' for blocks or /file)",
+                  "Napíšte podrobný popis úlohy... (napíšte '/' pre bloky alebo /file)",
+                  "Írja be a részletes leírást... ('/' a blokkokhoz vagy /file)",
+                )}
               />
             </div>
-
-            {combinedTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {combinedTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md type-overline bg-entity-subtle text-entity-text border border-entity-border"
-                  >
-                    <Hash className="h-2.5 w-2.5 opacity-70" />
-                    <span>{tag}</span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const tagRegex = new RegExp(`#${tag}\\b`, "gi");
-                          setDescVersion((v) => v + 1);
-                          update({
-                            tags: (draft.tags || []).filter((tItem) => tItem !== tag),
-                            title: draft.title.replace(tagRegex, "").trim(),
-                            description: removeTagFromDescription(draft.description, tag),
-                          });
-                        }}
-                        className="hover:text-rose-600 ml-0.5 cursor-pointer"
-                      >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
+            {canEdit && (
+              <p className="type-meta text-gray-500">
+                {t("Type '/' for blocks & /file · drag-drop or paste files", "Napíšte „/“ pre bloky a /file · presuňte alebo vložte súbory", "Írjon '/' jelet a blokkokhoz és /file-hoz · húzzon be vagy illesszen be fájlokat")}
+              </p>
             )}
 
-            <div className="space-y-1.5">
-              <label className="type-overline text-gray-500 flex items-center justify-between gap-2">
-                <span>{t("Description", "Popis", "Leírás")}</span>
-                <span className="text-micro font-normal text-entity-text text-right">
-                  {t("Type '/' for blocks & /file · drag-drop or paste files", "Napíšte '/' pre bloky a /file · presuňte alebo vložte súbory", "Írjon '/' jelet a blokkokhoz és /file-hoz")}
+            {(offerConclusion || draft.requiresConclusion) && (
+              <label
+                title={conclusionToggleDisabled && task.requiresConclusion ? undefined : conclusionHint(t)}
+                className={`flex items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3.5 py-3 ${conclusionToggleDisabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+              >
+                <Switch
+                  checked={Boolean(draft.requiresConclusion)}
+                  disabled={conclusionToggleDisabled}
+                  testId="task-requires-conclusion"
+                  onChange={(next) => {
+                    if (!next && !canUntick && task.requiresConclusion) return;
+                    update({ requiresConclusion: next || undefined });
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block text-ui font-semibold text-gray-800">{t("Requires conclusion", "Vyžaduje záver", "Záró összegzés szükséges")}</span>
+                  <span className="block type-meta text-gray-500">
+                    {t(
+                      "Whoever completes the task must write a short conclusion.",
+                      "Pri dokončení musí ten, kto úlohu uzatvára, napísať krátky záver.",
+                      "A feladat lezárójának rövid összegzést kell írnia.",
+                    )}
+                  </span>
                 </span>
               </label>
-              <div className="rounded-xl border border-gray-200 p-4 sm:pl-14 bg-white min-h-[18rem] focus-within:border-entity-solid focus-within:ring-2 focus-within:ring-entity-ring transition-colors">
-                <BlockEditor
-                  key={`detail-${draft.id}-${descVersion}`}
-                  fillHeight
-                  readOnly={!canEdit}
-                  initialBlocks={parseNotesToBlocks(draft.description)}
-                  onChange={(blocks) => update({ description: serializeTaskDescription(blocks) })}
-                  systemLanguage={systemLanguage}
-                  exportTitle={draft.title}
-                  onUploadFile={canEdit ? handleDescriptionFileUpload : undefined}
-                  onPreviewFile={setPreviewFile}
-                  insertFileSignal={!fullscreenDescOpen ? insertFileSignal : null}
-                  onInsertFileHandled={handleInsertFileHandled}
-                  onOpenFullscreen={() => {
-                    setInsertFileSignal(null);
-                    setFullscreenDescOpen(true);
-                  }}
-                  placeholder={t(
-                    "Write detailed task notes... (type '/' for blocks or /file)",
-                    "Napíšte podrobný popis úlohy... (napíšte '/' pre bloky alebo /file)",
-                    "Írja be a részletes leírást... ('/' a blokkokhoz vagy /file)",
-                  )}
-                />
-              </div>
-            </div>
-
-            {(offerConclusion || draft.requiresConclusion) && (
-              <TaskConclusionToggle
-                checked={Boolean(draft.requiresConclusion)}
-                onChange={(next) => {
-                  if (!next && !canUntick && task.requiresConclusion) return;
-                  update({ requiresConclusion: next || undefined });
-                }}
-                t={t}
-                disabled={conclusionToggleDisabled}
-              />
             )}
 
             {showConclusion && (
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500 flex items-center justify-between">
-                  <span>{t("Conclusion", "Záver", "Összegzés")}</span>
-                  {draftIsDone && canEdit && (
-                    <span className="text-micro font-normal text-rose-500">
-                      {t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}
-                    </span>
+              <label className="grid gap-1.5">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={FIELD_LABEL}>{t("Conclusion", "Záver", "Összegzés")}</span>
+                    <ConclusionAiMark task={task} shownText={draft.conclusion ?? ""} t={t} />
+                  </span>
+                  {draft.requiresConclusion && draftIsDone && canEdit && (
+                    <span className="type-meta text-rose-600">{t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}</span>
                   )}
-                </label>
+                </span>
                 <textarea
-                  ref={conclusionRef}
                   rows={3}
                   maxLength={CONCLUSION_MAX}
                   value={draft.conclusion ?? ""}
                   disabled={!canEdit}
-                  onChange={(e) => {
-                    setConclusionMissing(false);
-                    update({ conclusion: e.target.value });
-                  }}
+                  data-testid="task-detail-conclusion"
+                  onChange={(e) => update({ conclusion: e.target.value })}
                   placeholder={t(
                     "A short note or report on how the task was finished…",
                     "Krátka poznámka o tom, ako úloha dopadla…",
                     "Rövid beszámoló a feladat lezárásáról…",
                   )}
-                  className={`w-full px-3 py-2 rounded-md border focus:outline-none resize-none disabled:bg-gray-50 text-ui font-medium ${
-                    conclusionMissing && finishingWithoutConclusion
-                      ? "border-rose-400 focus:border-rose-500"
-                      : "border-gray-200 focus:border-entity-solid"
-                  }`}
+                  className="w-full resize-none rounded-md border border-gray-200 px-3 py-2 type-body outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
                 />
-              </div>
+              </label>
             )}
-          </div>
+          </section>
 
-          {/* Time Tracking Card */}
-          <div style={entityAccentStyle("time_tracking")} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs space-y-3">
-            <div className="type-label flex items-center gap-1.5 text-gray-700">
-              <Timer className="size-4 shrink-0 text-entity-text" />
-              {t("Time tracking", "Evidencia času", "Időkövetés")}
-              <TaskAddTimeLink task={draft} projects={projects} leads={leads} />
-            </div>
-            <TaskTimeControls
-              task={draft}
-              projects={projects}
-              leads={leads}
-              onSaveProject={(_id, projectId) => update({ relatedProjectId: projectId })}
-            />
-            <TaskTimeBreakdown taskId={draft.id} users={users} />
-            <label className="grid gap-1">
-              <span className="type-overline text-gray-500">{t("Estimate (minutes)", "Odhad (minúty)", "Becslés (perc)")}</span>
-              <input
-                type="number"
-                min={0}
-                disabled={!canEdit}
-                value={draft.estimateMinutes ?? ""}
-                onChange={(e) => update({ estimateMinutes: e.target.value === "" ? null : Math.max(0, Number(e.target.value)) })}
-                className="h-10 w-32 rounded-md border border-gray-200 bg-white px-3 text-ui tabular-nums outline-none focus:border-entity-solid disabled:opacity-60"
-              />
-            </label>
-          </div>
-
-          {/* Properties Card */}
-          <fieldset disabled={!canEdit} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-2xs space-y-4 text-ui font-bold">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500">{t("Task Status", "Stav úlohy", "Feladat állapota")}</label>
-                <CustomSelect
-                  value={draft.status}
-                  disabled={!canEdit}
-                  onChange={(val) => {
-                    const done = isDoneTaskState(val, taskStates);
-                    update({
-                      status: val,
-                      completedBy: done ? currentUserName || undefined : undefined,
-                      completedAt: done ? localStampStr(new Date()) : undefined,
-                    });
-                  }}
-                  options={taskStates.map((st) => ({ value: st, label: taskStateLabel(st, t), color: taskStateColors[st] || "#64748b" }))}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="type-overline text-gray-500">{t("Priority", "Priorita", "Prioritás")}</label>
-                <div className="grid grid-cols-3 gap-2 bg-gray-100 p-1 rounded-lg border border-gray-200">
-                  {(["low", "medium", "high"] as const).map((prio) => (
-                    <button
-                      key={prio}
-                      type="button"
-                      onClick={() => update({ priority: prio })}
-                      className={`py-1.5 rounded-md type-overline transition-all ${
-                        draft.priority === prio
-                          ? prio === "high"
-                            ? "bg-rose-600 text-white"
-                            : prio === "medium"
-                              ? "bg-amber-500 text-white"
-                              : "bg-gray-600 text-white"
-                          : "bg-white text-gray-500 hover:bg-gray-50"
-                      }`}
-                    >
-                      {taskPriorityLabel(prio, t)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="type-overline text-gray-500">{t("Start Date", "Dátum začiatku", "Kezdő dátum")}</label>
+          {/* Details */}
+          <fieldset disabled={!canEdit} className={`${CARD} flex min-w-0 flex-col gap-3.5 p-5`}>
+            <legend className="sr-only">{t("Details", "Detaily", "Részletek")}</legend>
+            <h2 className="type-card-title text-gray-900">{t("Details", "Detaily", "Részletek")}</h2>
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3.5 ws-md:grid-cols-2">
+              <label className="grid min-w-0 gap-1.5">
+                <span className={FIELD_LABEL}>{t("Start date", "Dátum začiatku", "Kezdő dátum")}</span>
                 <input
                   type="date"
                   value={draft.startDate || ""}
                   onChange={(e) => update({ startDate: e.target.value })}
-                  className="w-full px-3 py-2 rounded-md border border-gray-200 focus:border-entity-solid focus:outline-none disabled:bg-gray-50"
+                  className="h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui tabular-nums shadow-2xs outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
                 />
-              </div>
+              </label>
 
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500">{t("Category", "Kategória", "Kategória")}</label>
+              <div className="grid min-w-0 gap-1.5">
+                <span className={FIELD_LABEL}>{t("Category", "Kategória", "Kategória")}</span>
                 <CustomSelect
+                  unstyled
                   value={draft.category || ""}
                   disabled={!canEdit}
                   onChange={(v) => update({ category: v || null })}
                   options={taskCategoryOptions(t)}
+                  className={SELECT_TRIGGER}
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500">{t("Deadline Date", "Termín", "Határidő")}</label>
-                <input
-                  type="date"
-                  required
-                  value={draft.deadline}
-                  min={minDeadline || undefined}
-                  onChange={(e) => update({ deadline: clampDeadline(e.target.value, minDeadline) })}
-                  className="w-full px-3 py-2 rounded-md border border-gray-200 focus:border-entity-solid focus:outline-none disabled:bg-gray-50"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500">{t("Deadline Time", "Čas termínu", "Határidő időpontja")}</label>
-                <DeadlineTimePicker
-                  value={draft.deadlineTime || ""}
-                  onChange={(val) => update({ deadlineTime: val })}
-                  t={t}
-                  disabled={!canEdit}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <QuickDeadlineChips value={draft.deadline} min={minDeadline} onPick={(date) => update({ deadline: date })} t={t} disabled={!canEdit} />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <DeadlinePostponedBadge task={task} language={systemLanguage} t={t} />
-                {draftPostpones && (
-                  <span className="text-micro font-semibold text-amber-600">
-                    {t("Saving counts as a postponement", "Uložením sa to započíta ako posunutie termínu", "A mentés halasztásnak számít")}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {task.externalSource === "waai" && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <TaskWhatsAppMarks task={task} userLanguage={systemLanguage} />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="type-overline text-slate-500">{t("Assign Project Manager", "Priradiť riešiteľa", "Felelős kijelölése")}</label>
-                <CustomSelect
-                  value={draft.assignedUsers?.[0] || ""}
-                  disabled={!canEdit}
-                  onChange={(v) => update({ assignedUsers: v ? [v] : [], owner: v })}
-                  options={[
-                    { value: "", label: t("-- Unassigned --", "-- Nepriradený --", "-- Kijelöletlen --") },
-                    ...users.map((u) => ({ value: u.name, label: `${u.name} (${u.role})` })),
-                  ]}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="type-overline text-slate-500 flex items-center gap-1">
-                    <FolderKanban className="h-3 w-3" />
-                    {t("Project", "Projekt", "Projekt")}
-                  </label>
-                  {draft.relatedProjectId && (
-                    <a
-                      href={`#project-${encodeURIComponent(draft.relatedProjectId)}`}
-                      className="type-overline text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5"
-                    >
-                      {t("Open project", "Otvoriť projekt", "Projekt megnyitása")}
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-                <CustomSelect
-                  searchable
-                  value={draft.relatedProjectId || ""}
-                  disabled={!canEdit}
-                  onChange={(v) => update({ relatedProjectId: v || undefined })}
-                  options={projectOptions}
-                />
-              </div>
-
-              {agencyEnabled && (
-                <div className="space-y-1">
-                  <label className="type-overline text-slate-500 flex items-center gap-1">
-                    <UserCheck className="h-3 w-3 text-emerald-600" />
-                    {t("Rented Employee", "Prenajatý zamestnanec", "Kölcsönzött munkavállaló")}
-                  </label>
-                  <AgencyWorkerSelect
-                    value={draft.relatedAgencyWorkerId || ""}
-                    onChange={(v) => update({ relatedAgencyWorkerId: v || undefined })}
-                    lang={systemLanguage}
-                    disabled={!canEdit}
-                  />
-                </div>
-              )}
-
-              {(tickets.length > 0 || resolvedTicketId) && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="type-overline text-slate-500 flex items-center gap-1">
-                      <TicketIcon className="h-3 w-3 text-indigo-600" />
-                      {t("Support Ticket", "Podporný tiket", "Támogatási jegy")}
-                    </label>
-                    {resolvedTicketId && (
-                      <a
-                        href={`#tickets/${encodeURIComponent(linkedTicket?.id || resolvedTicketId)}`}
-                        className="type-overline text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5"
-                      >
-                        {t("Open ticket", "Otvoriť tiket", "Jegy megnyitása")}
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-                  <CustomSelect
-                    searchable
-                    value={resolvedTicketId}
-                    disabled={!canEdit}
-                    onChange={(v) => update({ relatedTicketId: v || undefined })}
-                    options={ticketOptions}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="type-overline text-slate-500">
-                    {t("Link to Lead / Client", "Prepojiť s leadom / klientom", "Összekapcsolás leaddel / ügyféllel")}
-                  </label>
+              <div className="grid min-w-0 gap-1.5">
+                <span className="flex items-center justify-between gap-2">
+                  <span className={FIELD_LABEL}>{t("Lead / client", "Lead / klient", "Lead / ügyfél")}</span>
                   {linkedLead && (
-                    <a href={recordHref(linkedLead)} className="type-overline text-indigo-600 hover:text-indigo-800 flex items-center gap-0.5">
-                      {isClientRecord(linkedLead)
-                        ? t("Open client", "Otvoriť klienta", "Ügyfél megnyitása")
-                        : t("Open lead", "Otvoriť lead", "Lead megnyitása")}
-                      <ArrowUpRight className="h-3 w-3" />
+                    <a href={recordHref(linkedLead)} className={OPEN_LINK}>
+                      {isClientRecord(linkedLead) ? t("Open client", "Otvoriť klienta", "Ügyfél megnyitása") : t("Open lead", "Otvoriť lead", "Lead megnyitása")}
+                      <ArrowUpRight className="size-3" />
                     </a>
                   )}
-                </div>
+                </span>
                 <ClientSelect
                   leads={leads}
                   excludeIds={staleLeadIdsForTasks(
@@ -869,50 +712,116 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   noneLabel={t("-- None --", "-- Žiadny --", "-- Nincs --")}
                 />
               </div>
-            </div>
 
-            {draft.relatedLeadId && (
-              <div style={entityAccentStyle("leads")} className="p-3 rounded-lg bg-entity-subtle border border-entity-border flex items-center justify-between">
-                <span className="type-overline text-entity-text flex items-center gap-1">
-                  <Lock className="h-3 w-3" />
-                  {t("Block Pipeline Stage", "Zablokovať fázu pipeline", "Folyamat szakasz zárolása")}
+              <div className="grid min-w-0 gap-1.5">
+                <span className="flex items-center justify-between gap-2">
+                  <span className={FIELD_LABEL}>{t("Project", "Projekt", "Projekt")}</span>
+                  {draft.relatedProjectId && (
+                    <a href={`#project-${encodeURIComponent(draft.relatedProjectId)}`} className={OPEN_LINK}>
+                      {t("Open project", "Otvoriť projekt", "Projekt megnyitása")}
+                      <ArrowUpRight className="size-3" />
+                    </a>
+                  )}
                 </span>
-                <input
-                  type="checkbox"
-                  checked={draft.isLocking || false}
-                  onChange={(e) => update({ isLocking: e.target.checked })}
-                  className="h-4 w-4 cursor-pointer accent-entity-solid"
+                <CustomSelect
+                  unstyled
+                  searchable
+                  value={draft.relatedProjectId || ""}
+                  disabled={!canEdit}
+                  onChange={(v) => update({ relatedProjectId: v || undefined })}
+                  options={projectOptions}
+                  className={SELECT_TRIGGER}
                 />
               </div>
-            )}
 
-            {!isClickUp && (
-              <TaskEmailReminderField
-                task={draft}
-                onChange={(emailReminders) => update({ emailReminders })}
-                currentUserName={currentUserName}
-                users={users}
-                systemLanguage={systemLanguage}
-                t={t}
-                disabled={!canEdit}
-                mailConfigured={mailConfigured}
-              />
-            )}
+              {(tickets.length > 0 || resolvedTicketId) && (
+                <div className="grid min-w-0 gap-1.5">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className={FIELD_LABEL}>{t("Support ticket", "Podporný tiket", "Támogatási jegy")}</span>
+                    {resolvedTicketId && (
+                      <a href={`#tickets/${encodeURIComponent(linkedTicket?.id || resolvedTicketId)}`} className={OPEN_LINK}>
+                        {t("Open ticket", "Otvoriť tiket", "Jegy megnyitása")}
+                        <ArrowUpRight className="size-3" />
+                      </a>
+                    )}
+                  </span>
+                  <CustomSelect
+                    unstyled
+                    searchable
+                    value={resolvedTicketId}
+                    disabled={!canEdit}
+                    onChange={(v) => update({ relatedTicketId: v || undefined })}
+                    options={ticketOptions}
+                    className={SELECT_TRIGGER}
+                  />
+                </div>
+              )}
 
-            {taskCreatedDate(task) && (
-              <p className="type-meta font-medium text-gray-400">
-                {t("Created on", "Vytvorené", "Létrehozva")}{" "}
-                <span className="font-semibold text-gray-500">
-                  {formatDeadlineDate(taskCreatedDate(task), systemLanguage)}
-                </span>
-                {task.createdBy ? <> · <span className="font-semibold text-gray-500">{task.createdBy}</span></> : null}
-              </p>
-            )}
+              {agencyEnabled && (
+                <div className="grid min-w-0 gap-1.5">
+                  <span className={`${FIELD_LABEL} flex items-center gap-1`}>
+                    <UserCheck className="size-3.5 text-emerald-600" />
+                    {t("Rented employee", "Prenajatý zamestnanec", "Kölcsönzött munkavállaló")}
+                  </span>
+                  <AgencyWorkerSelect
+                    value={draft.relatedAgencyWorkerId || ""}
+                    onChange={(v) => update({ relatedAgencyWorkerId: v || undefined })}
+                    lang={systemLanguage}
+                    disabled={!canEdit}
+                  />
+                </div>
+              )}
+
+              {draft.relatedLeadId && (
+                <div className="grid min-w-0 gap-1.5">
+                  <span className={FIELD_LABEL}>{t("Pipeline", "Pipeline", "Folyamat")}</span>
+                  <label className="flex h-9 items-center gap-2.5 rounded-md border border-gray-200 bg-gray-50 px-3 cursor-pointer">
+                    <Lock className="size-4 shrink-0 text-gray-400" />
+                    <span className="min-w-0 flex-1 truncate text-ui font-medium text-gray-800">
+                      {t("Block pipeline stage", "Zablokovať fázu pipeline", "Folyamat szakasz zárolása")}
+                    </span>
+                    <Switch
+                      checked={draft.isLocking || false}
+                      disabled={!canEdit}
+                      testId="task-detail-pipeline-lock"
+                      onChange={(next) => update({ isLocking: next })}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
           </fieldset>
+
+          {/* The timer bar needs the full width to stay on one line, so the cards stack */}
+          <div className="grid grid-cols-1 gap-4">
+            {/* Time tracking: overview + this task's timer bar */}
+            <TaskTimeCard draft={draft} canEdit={canEdit} users={users} timeDeps={timeDeps} onChange={update} className={CARD} t={t} />
+
+            {/* Reminders */}
+            {!isClickUp && (
+              <section className={`${CARD} flex min-w-0 flex-col gap-2.5 p-5`}>
+                <h2 className="type-card-title text-gray-900">{t("Remind me", "Pripomenúť mi", "Emlékeztess")}</h2>
+                <TaskEmailReminderField
+                  bare
+                  task={draft}
+                  onChange={(emailReminders) => update({ emailReminders })}
+                  currentUserName={currentUserName}
+                  users={users}
+                  systemLanguage={systemLanguage}
+                  t={t}
+                  disabled={!canEdit}
+                  mailConfigured={mailConfigured}
+                  knownTasks={tasks}
+                />
+              </section>
+            )}
+          </div>
         </form>
 
-        {/* Right sticky column: Activity, Chat, History & Files */}
-        <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-2xs xl:sticky xl:top-4 min-h-96 max-h-[calc(100vh-8rem)] flex flex-col">
+        {/* Activity, chat, history and files: as tall as its content, up to the screen, then the stream scrolls
+            (a fixed height left a large empty band under a short thread). The minimum leaves room for the
+            emoji pickers, which open upwards from the composer inside this clipped card. */}
+        <div className={`${CARD} flex max-h-[70dvh] min-h-112 flex-col overflow-hidden [&>*]:flex-1 ws-xl:sticky ws-xl:top-4 ws-xl:max-h-[calc(100dvh-2rem)]`}>
           <TaskActivityPanel
             task={draft}
             users={users}
@@ -959,6 +868,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         systemLanguage={systemLanguage}
         onClose={() => setPreviewFile(null)}
       />
+      {conclusionDialog}
     </div>
   );
 };

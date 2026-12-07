@@ -54,6 +54,7 @@ require_once __DIR__ . '/time_parallel.php';
 require_once __DIR__ . '/time_pause_lib.php';
 require_once __DIR__ . '/time_presence_lib.php';
 require_once __DIR__ . '/time_presence_cron.php';
+require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -187,25 +188,10 @@ function ccrm_te_origin($v): ?string {
  * @param list<array<string, mixed>> $rows
  */
 function ccrm_te_refuse_locked(\PDO $pdo, array $sessionUser, array $rows, array $settings): void {
-    $today = ccrm_tt_local_date(ccrm_tt_now_utc());
-    $reason = null;
-    $id = 'new';
-    foreach ($rows as $row) {
-        $found = ccrm_te_lock_reason_of($pdo, $row, $settings, $today);
-        if ($found !== null) {
-            $reason = $found;
-            $id = (string)($row['id'] ?? 'new');
-            break;
-        }
+    $reason = ccrm_te_locked_reason_for_user($pdo, $sessionUser, $rows, $settings); // record_delete_tasks_lib.php
+    if ($reason !== null) {
+        ccrm_te_fail('entry_locked', 403, ['reason' => $reason]);
     }
-    if ($reason === null) {
-        return;
-    }
-    if (ccrm_is_admin($sessionUser)) {
-        ccrm_audit_log($pdo, $sessionUser, 'time_entry.lock_override', "Admin changed locked time entry {$id} ({$reason})");
-        return;
-    }
-    ccrm_te_fail('entry_locked', 403, ['reason' => $reason]);
 }
 
 /** D3.3 for REST: refuse (entry_locked, 403) when an interval of $userId overlaps a locked entry; admins pass. */
@@ -214,16 +200,6 @@ function ccrm_te_refuse_neighbours(\PDO $pdo, array $sessionUser, string $userId
     if ($hit !== null) {
         ccrm_te_fail('entry_locked', 403, ['reason' => $hit['reason']]);
     }
-}
-
-/** [startUtc, endUtc|null] of a stored row by the D2 interval (start + duration); null end = running. */
-function ccrm_te_interval_of(array $row): array {
-    $start = $row['start_at'] ?? null;
-    if ($start === null || $start === '' || empty($row['end_at'])) {
-        return [$start ?: null, null];
-    }
-    $dur = $row['duration_sec'] ?? null;
-    return [$start, is_numeric($dur) ? gmdate('Y-m-d H:i:s', strtotime($start . ' UTC') + (int)$dur) : $row['end_at']];
 }
 
 /** Flag each listed entry whose employee has a paid salary for that month. */
@@ -1913,7 +1889,16 @@ if ($action === 'undo_start') {
     ccrm_te_respond(['entry' => $reopenedJson[0] ?? null, 'reopened' => $reopenedJson]);
 }
 
-if ($action === 'delete' || $action === 'restore') {
+if ($action === 'delete') {
+    // The delete itself is shared with the MCP tool delete_time_entry (record_delete_tasks_lib.php).
+    $r = ccrm_delete_time_entry_for_user($pdo, $sessionUser, (string)($body['id'] ?? ''));
+    if (!$r['ok']) {
+        ccrm_te_fail($r['code'], $r['status'], isset($r['reason']) ? ['reason' => $r['reason']] : []);
+    }
+    ccrm_te_respond(['id' => $r['id']]);
+}
+
+if ($action === 'restore') {
     $id = ccrm_tt_nullable_id($body['id'] ?? null);
     if ($id === null) {
         ccrm_te_fail('bad_request', 400);
@@ -1937,33 +1922,9 @@ if ($action === 'delete' || $action === 'restore') {
     if ($isTimer) {
         ccrm_tt_lock_prepare($pdo, (string)$row['user_id']);
     }
-    $ownerCanParallel = $action === 'restore' && $isTimer
+    $ownerCanParallel = $isTimer
         ? ccrm_te_owner_can_parallel($pdo, (string)$row['user_id'], $callerId, $canParallel)
         : $canParallel;
-    if ($action === 'delete') {
-        try {
-            $pdo->beginTransaction();
-            if ($isTimer) {
-                ccrm_tt_lock_user($pdo, (string)$row['user_id']);
-            }
-            $pdo->prepare("UPDATE `time_entries` SET `deleted_at` = UTC_TIMESTAMP() WHERE `id` = ? AND `deleted_at` IS NULL")->execute([$id]);
-            ccrm_tt_settle_rows($pdo, [$row]); // its neighbours get its share back
-            if ($isTimer) {
-                ccrm_tt_presence_touch($pdo, (string)$row['user_id'], ccrm_tt_now_utc(), false); // the last running one gone: NULL
-            }
-            $pdo->commit();
-        } catch (\Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            ccrm_log_exception($e);
-            ccrm_te_fail('save_failed', 500);
-        }
-        if ((string)$row['user_id'] !== $callerId) {
-            ccrm_audit_log($pdo, $sessionUser, 'time_entry.delete', "Deleted time entry {$id} of user {$row['user_id']}");
-        }
-        ccrm_te_respond(['id' => $id]);
-    }
     try {
         $pdo->beginTransaction();
         if ($isTimer && $row['deleted_at'] !== null) {
@@ -2173,6 +2134,19 @@ if ($action === 'update') {
         ccrm_te_fail($time, 422);
     }
     [$startUtc, $endUtc, $duration, $entryDate] = $time;
+    // A running timer whose start is moved by hand: not into the future, not more than 24 h back.
+    if ($wasRunning && $endUtc === null && $startUtc !== null && $startUtc !== $row['start_at']) {
+        [$checkedStart, $startError] = ccrm_tt_check_running_start($startUtc, ccrm_tt_now_utc());
+        if ($startError !== null) {
+            ccrm_te_fail($startError, 422);
+        }
+        if ($checkedStart !== $startUtc) { // clamped to now: the day follows, unless the caller named one
+            $startUtc = $checkedStart;
+            if (!($has('entryDate') && ccrm_tt_valid_date((string)$body['entryDate']))) {
+                $entryDate = ccrm_tt_local_date($startUtc);
+            }
+        }
+    }
     // "Require a task on every entry": reject only a request that removes the task/ticket of a linked entry, or that finishes a
     // running one without any. An entry that predates the rule (never had a task) stays editable in its other fields.
     if (!empty($settings['requireTask']) && ($startUtc === null || $endUtc !== null) && !$isLinkedNow && ($wasLinked || $wasRunning)) {

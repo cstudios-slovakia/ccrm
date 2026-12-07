@@ -58,7 +58,7 @@ export const buildSetupPrompt = ({ origin, key, titleWithProduct, userName, lang
 - Authentication: send this HTTP header with every request:
   ${h}: ${k}
   It is the raw key, with no "Bearer" in front. Only if your app cannot set a custom header, use "Authorization: Bearer <the key>" or its bearer-token field instead.
-- There is no OAuth sign-in. The header is the only credential.
+- The server also offers OAuth sign-in: an app that supports it for custom connectors needs only the Server URL, and I approve access on a page that opens. The header is the credential when you connect with the key.
 
 ## Handle the key like a password
 Whoever has the key can act in ${PRODUCT_NAME} as ${userName}, with their permissions.
@@ -70,7 +70,7 @@ Whoever has the key can act in ${PRODUCT_NAME} as ${userName}, with their permis
 ## What to do
 First work out which app you are running in and what you are able to do there.
 
-A) You can run commands or edit files on this computer (for example Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, VS Code with Copilot, Cline, Zed):
+A) You can run commands or edit files on this computer (for example Claude Code, Codex CLI, Gemini CLI, Cursor, Windsurf, Antigravity, VS Code with Copilot, Cline, Zed):
 1. Tell me in one sentence which file you will change or which command you will run, then do it, the way your app documents adding a remote HTTP MCP server for the current user. Known recipes; if you know your app's current format better, use yours:
    - Claude Code: claude mcp add --transport http --scope user ${name} ${url} --header "${h}: ${k}"
    - Codex CLI, in ~/.codex/config.toml:
@@ -80,12 +80,13 @@ A) You can run commands or edit files on this computer (for example Claude Code,
    - Gemini CLI, in ~/.gemini/settings.json under "mcpServers": ${json(`"httpUrl": "${url}"`)}
    - Cursor, in ~/.cursor/mcp.json under "mcpServers": ${json(`"url": "${url}"`)}
    - Windsurf, in ~/.codeium/windsurf/mcp_config.json under "mcpServers": ${json(`"serverUrl": "${url}"`)}
+   - Antigravity, in ~/.gemini/config/mcp_config.json under "mcpServers" (it reads "serverUrl", not "url"): ${json(`"serverUrl": "${url}"`)}
    - VS Code, in the user-level mcp.json (command "MCP: Open User Configuration") under "servers": ${json(`"type": "http", "url": "${url}"`)}
    When the file already exists, merge: keep every other server and setting, and keep the file valid.
 2. Check that the server answers: send one HTTP POST to the Server URL with the headers "Content-Type: application/json" and "${h}: <the key>", body {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}. On Windows PowerShell use curl.exe or Invoke-RestMethod, not the curl alias. A JSON reply containing "serverInfo" means it works. HTTP 401 means the key is wrong or was revoked. For anything else, tell me the status code and the error, without the key.
 3. Tell me whether I have to restart or reload the app before the new tools appear, and how.
 
-B) You are a chat app and cannot change your own settings (for example claude.ai, Claude Desktop, ChatGPT, Le Chat, Microsoft Copilot, Gemini on the web): say so plainly and do not claim you have connected. Then guide me step by step through adding a custom connector or MCP server in your app's settings with the details above. Name only menus and fields you are sure exist in your app. If your app has no field for a custom header, an API key or a bearer token, tell me it cannot connect with a key, and do not suggest a workaround that puts the key in the URL.
+B) You are a chat app and cannot change your own settings (for example claude.ai, Claude Desktop, ChatGPT, Le Chat, Microsoft Copilot, Gemini on the web): say so plainly and do not claim you have connected. Then guide me step by step through adding a custom connector or MCP server in your app's settings with the details above. Name only menus and fields you are sure exist in your app. If your app offers sign-in (OAuth) for a custom connector, prefer it: I add only the Server URL, choose sign-in and approve access, and the key is not needed. If your app has neither sign-in nor a field for a custom header, an API key or a bearer token, tell me it cannot connect, and do not suggest a workaround that puts the key in the URL.
 
 ## Finish
 Once the connection works, prove it by calling one tool of the "${name}" server, for example list my open tasks. Then remind me that this conversation contains the key: if the app keeps chat history, I should delete this conversation, and if it was ever shared, generate a new key in ${PRODUCT_NAME}.`;

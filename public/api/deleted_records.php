@@ -51,6 +51,14 @@ if (!function_exists('ccrm_deleted_entities')) {
             'orders' => "COALESCE(NULLIF(`order_number`, ''), `id`)",
             'weekly_plan_cards' => 'LEFT(`content`, 120)',
             'agency_workers' => '`full_name`',
+            'tickets' => "CONCAT(`ticket_number`, ' ', `title`)",
+            'support_contracts' => 'NULL',
+            'client_contacts' => '`name`',
+            'financial_categories' => '`name`',
+            'client_categories' => '`name`',
+            'offer_categories' => '`name`',
+            'custom_dashboards' => '`name`',
+            'ai_custom_templates' => '`name`',
         ];
     }
 }

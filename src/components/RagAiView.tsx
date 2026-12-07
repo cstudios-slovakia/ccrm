@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import type { Language } from "../utils/translations";
 import { Markdown } from "../utils/markdown";
-import { localeCodeFor } from "../utils/localTime";
+import { localeCodeFor, formatDateLocalized } from "../utils/localTime";
 import { useUserPref } from "../utils/userPrefs";
 import { VERSION, VERSION_CODENAME } from "../utils/version";
 import type { Lead } from "../types";
@@ -1389,8 +1389,8 @@ export const RagAiView: React.FC<RagAiViewProps> = ({ systemLanguage, currentUse
                     {(d.owner || d.deadline) && (
                       <div className="flex items-center gap-3 text-micro text-gray-500 font-semibold pt-1 border-t border-gray-100">
                         {d.owner && <span>👤 Owner: {d.owner}</span>}
-                        {d.deadline && <span>📅 Deadline: {d.deadline}</span>}
-                        {d.created_at && <span className="ml-auto text-gray-400">{d.created_at.slice(0, 10)}</span>}
+                        {d.deadline && <span>📅 Deadline: {formatDateLocalized(d.deadline, systemLanguage)}</span>}
+                        {d.created_at && <span className="ml-auto text-gray-400">{formatDateLocalized(d.created_at, systemLanguage)}</span>}
                       </div>
                     )}
                   </div>

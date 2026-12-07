@@ -59,6 +59,32 @@ One row per browser that ticked "Remember me" on the login screen. The `CCRM_REM
 * `user_agent` VARCHAR(255) [NULLable] (display / audit only)
 * Indexes: `selector` (unique), `user_id`, `expires_at`
 
+### OAuth sign-in for the MCP gateway (`oauth_clients`, `oauth_codes`, `oauth_grants`, `oauth_tokens`)
+An AI app given only the MCP URL signs the user in with OAuth 2.1 instead of a personal key (`mcp_keys` keeps working beside it). Defined once in `api/oauth_schema.php`: merged into `ccrm_schema_statements()` (and listed in `ccrm_schema_fingerprint()`), and created lazily by `ccrm_oauth_ensure_tables()` for the OAuth endpoints, which do not load `schema.php`. Logic: `api/oauth_lib.php`. Every secret is stored only as its SHA-256. All dates are database-clock values. `sync.php` never writes these tables.
+
+`oauth_clients`: an app that registered itself (Dynamic Client Registration) or a cached Client ID Metadata Document.
+* `client_id` VARCHAR(500) ascii [PK] (`kpc_<32 hex>`, or the metadata document's https URL)
+* `client_secret_hash` CHAR(64) [NULLable] (NULL for a public client)
+* `client_name` VARCHAR(255), `client_uri` VARCHAR(500) [NULLable]
+* `redirect_uris` TEXT (JSON array)
+* `token_endpoint_auth_method` VARCHAR(40) (`none`, `client_secret_basic`, `client_secret_post`)
+* `kind` VARCHAR(10) (`dcr` | `cimd`)
+* `registered_ip` VARCHAR(45) [NULLable] (registration rate limit), `metadata_fetched_at` DATETIME [NULLable] (CIMD cache, one day)
+* `created_at` DATETIME, `last_used_at` DATETIME [NULLable] (a registration never used is deleted after 30 days)
+
+`oauth_codes`: one-time authorization codes, 5 minutes.
+* `code_hash` CHAR(64) [PK], `client_id`, `user_id` VARCHAR(50), `redirect_uri` TEXT, `code_challenge` VARCHAR(128) (PKCE S256), `scope`, `resource` VARCHAR(500) [NULLable]
+* `grant_id` VARCHAR(50) [NULLable] (set when redeemed; a replayed code revokes that grant)
+* `created_at`, `expires_at`, `used_at` [NULLable] DATETIME
+
+`oauth_grants`: a connected app, one approval by one user; shown and revoked in Settings → AI assistant (`api/oauth_grants.php`).
+* `id` VARCHAR(50) [PK] (`oag_<16 hex>`), `user_id` VARCHAR(50) [FK → `users.id` ON DELETE CASCADE], `client_id`, `client_name` (snapshot), `scope`, `resource` [NULLable]
+* `created_at` DATETIME (a grant older than `users.sessions_valid_from` is dead), `last_used_at` DATETIME [NULLable], `revoked_at` DATETIME [NULLable]
+
+`oauth_tokens`: access tokens (`kpat_…`, 1 hour) and refresh tokens (`kprt_…`, 60 days, rotated on every use).
+* `token_hash` CHAR(64) [PK], `grant_id` VARCHAR(50) [FK → `oauth_grants.id` ON DELETE CASCADE], `kind` (`access` | `refresh`)
+* `created_at`, `expires_at` DATETIME, `rotated_at` DATETIME [NULLable] (a rotated refresh token presented again after 30 s revokes its grant)
+
 ---
 
 ## 2. Customer Relations Management (CRM)
@@ -152,7 +178,8 @@ Interaction history logged against leads (emails, call logs, meetings).
 * `content` TEXT
 * `author` VARCHAR(100) (CRM user whose action produced the entry; NULL for entries nobody triggered here — incoming mail, public-form inquiries, imports — and for rows written before the column existed)
 * `external_url` VARCHAR(255) [NULLable] (deep link path into the external system, e.g. /c/<id>?m=<id>)
-* `task_id` VARCHAR(50) [NULLable, indexed `idx_event_task`] (the task a "Comment on task: <title>" note belongs to; written by the MCP `add_task_comment` tool, NULL for every other entry. No foreign key: the note stays on the client timeline when the task goes. The app never sends it, so `sync.php` carries it over by event id when it rewrites a lead's timeline. Older comments are linked by title in `ccrm_migrate_timeline_task_link()`, only where one task of that client has the title.)
+* `task_id` VARCHAR(50) [NULLable, indexed `idx_event_task`] (the task a "Comment on task: <title>" note belongs to; written by the MCP `add_task_comment` tool before it moved to the task chat (`task_activities`), so only older notes carry it; NULL for every other entry. No foreign key: the note stays on the client timeline when the task goes. The app never sends it, so `sync.php` carries it over by event id when it rewrites a lead's timeline. Older comments are linked by title in `ccrm_migrate_timeline_task_link()`, only where one task of that client has the title.)
+* `written_at` TIMESTAMP(3) [NULLable, DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)] (when the row was last inserted or updated. `sync.php` rewrites a saved lead's timeline by deleting its rows and inserting the payload; it only deletes rows written at or before the browser's snapshot (`baseSyncedAt`), so an entry another writer added in the meantime (MCP `log_communication`, WhatsApp, a voice note) survives a save from an older copy, a rename for example. Rows that predate the column are NULL and count as seen. Added by `ccrm_ensure_timeline_written_at()` in `api/lead_save_guards.php`, from the schema migration and from `sync.php`'s pre-transaction healing.)
 * `created_at` TIMESTAMP
 
 ### `notes`
@@ -193,6 +220,7 @@ General system and operational tasks.
 * `first_started_at` DATETIME [NULLable] (first time the task moved out of its initial unstarted status or was completed; server-maintained)
 * `reopened_count` INT NOT NULL DEFAULT 0 (how many times the task was moved out of a done state back to an open status; server-maintained)
 * `category` VARCHAR(32) [NULLable] (task category slug: `NULL` = none, `'bug'` = Bug; a string so more categories need no migration. Written by the sync upsert for tasks and recurring templates (a client that omits the key leaves the stored value alone) and copied from a template to each occurrence; read by the dashboard's "Utilizácia · čas na bugoch" widget)
+* `conclusion_source` VARCHAR(20) [NULLable] (who stored the current `conclusion`: `'ai'` = through an AI assistant (the MCP tools `complete_task` / `update_task`), `NULL` = a person in the app, or no conclusion. The mark belongs to the text: the MCP sets it when it stores a new conclusion, the sync upsert clears it whenever the saved text differs from the stored one and never takes it from the client, and the machine API clears it when it stores a new conclusion. Rules in `api/task_conclusion.php`; sent to the app as `conclusionSource`, shown as "via AI assistant" next to the conclusion. A `conclusion` event in `task_activities` written by the MCP carries `"via": "ai"` in `meta_json`)
 * `reopens_json` TEXT [NULLable] (every reopening of a finished task as JSON `[{"at": "<UTC ISO 8601 with Z>", "by": "<user name or null>"}]`, oldest first; `NULL` = never reopened. Written only by the server through `ccrm_task_record_reopen()` in `api/task_done.php`, called from the sync upsert and MCP `update_task` when a finished task is saved with an open status; a client-sent value is ignored. Returned by the sync GET as `reopens`; series templates never carry one. Reopenings made before the column existed are not recorded)
 * `owner` VARCHAR(100) (primary assignee; empty when unassigned)
 * `created_by` VARCHAR(100) (immutable creator name; nullable for legacy rows)
@@ -1274,7 +1302,7 @@ Persistent per-user notification feed for task assignments, completions, followe
 * `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
 * `user_id` VARCHAR(64)
 * `actor_name` VARCHAR(100)
-* `kind` VARCHAR(24) (`task_assigned`, `task_comment`, `task_completed`, `chat_mention`, `mention`)
+* `kind` VARCHAR(24) (task events of `api/task_notify.php`: `task_assigned`, `task_unassigned`, `mention`, `task_comment`, `task_status`, `task_completed`, `task_priority`, `task_dates`, `task_tags`, `task_due_today`, `task_overdue`, `task_reminder`; plus `chat_mention` for tickets and older rows)
 * `entity_type` VARCHAR(24)
 * `entity_id` VARCHAR(80)
 * `title` VARCHAR(255)
@@ -1282,6 +1310,34 @@ Persistent per-user notification feed for task assignments, completions, followe
 * `url` VARCHAR(255)
 * `is_read` TINYINT(1)
 * `created_at` DATETIME(3)
+
+### `notification_prefs`
+Per-user task notification preferences (`api/task_notify.php`, `GET/POST api/notifications.php?action=prefs|save_prefs`; docs/TASK-NOTIFICATIONS.md C4). A missing row means the recommended defaults. Not written by `sync.php`.
+* `user_id` VARCHAR(64) [PK] (`users.id`)
+* `prefs_json` MEDIUMTEXT (`{version, preset, events: {<event id>: {inapp, push, email}}, options: {smartEmail, digestTime, digestWeekdaysOnly, emailLowPriorityAssigned, autoFollowCreated, autoFollowCommented}}`, stored merged and validated)
+* `updated_at` DATETIME
+
+### `notification_email_queue`
+Task notification e-mails waiting to be sent, plus 30 days of history (`api/task_notify.php`, processed by `api/cron.php` and opportunistically after `sync.php` requests). Rows due for one user are sent as one mail. Rows are inserted inside the sync transaction; nothing here is network I/O.
+* `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
+* `user_id` VARCHAR(64)
+* `email` VARCHAR(255)
+* `kind` VARCHAR(24) (event id, as `notifications.kind`, or `daily_digest`)
+* `entity_id` VARCHAR(80) (task id, '' for the digest)
+* `notification_id` BIGINT UNSIGNED [NULLable] (the in-app `notifications` row; read before `send_after` = skipped when the user has smart e-mail on)
+* `subject` VARCHAR(255)
+* `body_html` MEDIUMTEXT (inner HTML; the frame and settings footer are added at send time)
+* `send_after` DATETIME (server-local time; now + 10 min with smart e-mail)
+* `status` VARCHAR(12) (`pending`, `sent`, `skipped`, `failed`)
+* `attempts` TINYINT UNSIGNED (max 3)
+* `created_at` DATETIME
+* `sent_at` DATETIME [NULLable]
+* INDEX `idx_neq_status_after` (`status`, `send_after`)
+
+### `notification_event_log`
+Once-only keys for the task notification daily job: `due:<task>:<user>:<date>`, `overdue:<task>:<user>:<deadline>`, `digest:<user>:<date>`. Pruned after 60 days.
+* `dedupe_key` VARCHAR(191) [PK]
+* `created_at` DATETIME
 
 ### `task_followers`
 Explicit follow/mute overrides per task (`following = 1` subscribed, `following = 0` muted; overrides implicit creator/owner/assignee follow).

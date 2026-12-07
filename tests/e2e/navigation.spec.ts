@@ -28,6 +28,10 @@ const headerSignature = (page: Page) =>
       .join('\n'),
   );
 
+/** Side panels beside <main> (the notifications sidebar): readViewState only reads <main>. */
+const sidePanelCount = (page: Page) =>
+  page.evaluate(() => Array.from(document.querySelectorAll('aside[aria-label]')).filter((el) => !el.closest('main')).length);
+
 test.describe('Shell navigation', () => {
   let consoleCapture: ConsoleCapture;
 
@@ -210,6 +214,7 @@ test.describe('Shell navigation', () => {
 
       const before = await readViewState(page);
       const headerBefore = await headerSignature(page);
+      const panelsBefore = await sidePanelCount(page);
       const clicked = await button.click({ timeout: 3500 }).then(
         () => true,
         () => false,
@@ -246,7 +251,8 @@ test.describe('Shell navigation', () => {
         after.fingerprint === before.fingerprint &&
         after.overlayCount === before.overlayCount &&
         // A control that changes the header itself (Start timer becomes the running timer) did something visible.
-        (await headerSignature(page)) === headerBefore
+        (await headerSignature(page)) === headerBefore &&
+        (await sidePanelCount(page)) === panelsBefore
       ) {
         // Popovers are not `inset-0` overlays, so check for one explicitly
         // before calling a control inert.

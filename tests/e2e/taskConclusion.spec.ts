@@ -24,7 +24,10 @@ const NEW_TASK_BUTTON = /Create New Task|Vytvoriť novú úlohu|Új feladat/;
  * flagged. The fixture discards writes, which would flip the switch back on the
  * next pull, so the pushed value is remembered and served from then on.
  */
-async function serveSettings(page: Page, opts: { offer: boolean; defaultRequires?: boolean; flagTask?: boolean }) {
+async function serveSettings(
+  page: Page,
+  opts: { offer: boolean; defaultRequires?: boolean; flagTask?: boolean; aiConclusion?: string },
+) {
   let offer = opts.offer;
   let defaultRequires = opts.defaultRequires ?? false;
   await page.route('**/sync.php**', (route) => {
@@ -49,7 +52,14 @@ async function serveSettings(page: Page, opts: { offer: boolean; defaultRequires
       body: JSON.stringify({
         ...payload,
         tasks: payload.tasks.map((task) =>
-          opts.flagTask && task.id === 'task-1' ? { ...task, requiresConclusion: true } : task,
+          task.id !== 'task-1'
+            ? task
+            : {
+                ...task,
+                ...(opts.flagTask ? { requiresConclusion: true } : {}),
+                // A conclusion an AI assistant stored through MCP: the server marks it with conclusionSource.
+                ...(opts.aiConclusion ? { conclusion: opts.aiConclusion, conclusionSource: 'ai' } : {}),
+              },
         ),
         settings: {
           ...payload.settings,
@@ -253,6 +263,29 @@ test.describe('Task: requires conclusion', () => {
     expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe(CONCLUSION);
   });
 
+  test('the task detail page: Complete asks for the conclusion and shows the status change', async ({ page }) => {
+    await startSession(page);
+    await serveSettings(page, { offer: true, flagTask: true });
+    const pushes = recordPushes(page);
+    await gotoView(page, '#task-task-1');
+
+    const detail = page.getByTestId('task-detail-view');
+    await expect(detail).toBeVisible();
+    await detail.getByTestId('task-detail-complete-btn').click();
+    const dialog = page.getByTestId('task-conclusion-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('task-conclusion-transition')).toContainText(/Done|Hotovo|Kész/);
+    await dialog.locator('textarea').fill(CONCLUSION);
+    await expect(dialog).toContainText(`${CONCLUSION.length} / 5000`);
+    await page.screenshot({ path: 'test-results/task-detail-conclusion-dialog.png' });
+    await dialog.getByRole('button', { name: /Complete task|Dokončiť úlohu|Feladat befejezése/ }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.status).toBe('Done');
+    expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe(CONCLUSION);
+    // A done task offers no Complete button.
+    await expect(detail.getByTestId('task-detail-complete-btn')).toHaveCount(0);
+  });
+
   test('a task without the flag completes straight away', async ({ page }) => {
     await startSession(page);
     await serveSettings(page, { offer: true });
@@ -284,6 +317,59 @@ test.describe('Task: requires conclusion', () => {
     await expect(box).not.toBeChecked();
     await drawer.getByRole('button', { name: SAVE }).click();
     await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.requiresConclusion ?? false).toBe(false);
+  });
+
+  test('a conclusion stored by an AI assistant is marked until someone rewrites it', async ({ page }) => {
+    await startSession(page);
+    await serveSettings(page, { offer: true, flagTask: true, aiConclusion: CONCLUSION });
+    const pushes = recordPushes(page);
+    await gotoView(page, '#tasks');
+
+    // On the board the conclusion chip carries the compact mark.
+    // (The Tomorrow list starts collapsed; openEditDrawer would click its heading a second time and fold it again.)
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
+    const card = taskCard(page);
+    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+
+    // In the drawer the mark sits next to the "Conclusion" label and says where the text came from.
+    await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
+    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const mark = drawer.getByTestId('conclusion-ai-mark');
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveText(/via AI assistant|cez AI asistenta|MI asszisztensen keresztül/);
+    await page.screenshot({ path: 'test-results/task-conclusion-ai-mark.png' });
+
+    // Rewriting the text makes it the user's own: the mark goes, and it is not sent back as "ai".
+    await drawer.getByTestId('task-conclusion-input').fill('Prepísané človekom.');
+    await expect(mark).toHaveCount(0);
+    await drawer.getByRole('button', { name: SAVE }).click();
+    await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusion).toBe('Prepísané človekom.');
+    expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.conclusionSource ?? null).toBeNull();
+  });
+
+  test('an AI conclusion is shown and marked on a task that does not require one', async ({ page }) => {
+    await startSession(page);
+    // No flagTask: the assistant finished a task nobody asked a conclusion for.
+    await serveSettings(page, { offer: true, aiConclusion: CONCLUSION });
+    await gotoView(page, '#tasks');
+
+    // The board chip and its mark do not depend on the flag.
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
+    const card = taskCard(page);
+    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+
+    // The drawer shows the conclusion with the mark, although "Requires conclusion" is not ticked.
+    await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
+    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    await expect(drawer.getByTestId('task-requires-conclusion')).not.toBeChecked();
+    await expect(drawer.getByTestId('task-conclusion-input')).toHaveValue(CONCLUSION);
+    await expect(drawer.getByTestId('conclusion-ai-mark')).toBeVisible();
+
+    // So does the task's own page.
+    await gotoView(page, '#task-task-1');
+    await expect(page.getByTestId('task-detail-conclusion')).toHaveValue(CONCLUSION);
+    await expect(page.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-conclusion-ai-mark.png' });
   });
 });
 

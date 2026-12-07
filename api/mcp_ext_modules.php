@@ -9,7 +9,7 @@
  *   - Weekly plan board (get week, create/update cards, set day note)
  *   - Price offers & recurring task templates
  *
- * Non-destructive: no tool deletes rows. Included by mcp.php.
+ * Non-destructive: no tool here deletes rows (deletes live in mcp_ext_deletes.php). Included by mcp.php.
  */
 
 require_once __DIR__ . '/recurring_tasks.php';
@@ -303,7 +303,7 @@ function mcp_get_module_tool_definitions(): array {
                 'type' => 'object',
                 'properties' => [
                     'type' => ['type' => 'string', 'description' => 'Order type: sales or purchase'],
-                    'status' => ['type' => 'string', 'description' => 'Order status (e.g. new, confirmed, processing, shipped, delivered, cancelled)'],
+                    'status' => ['type' => 'string', 'description' => 'Order status (a configured order status key, e.g. new, processing, shipped, delivered, cancelled; unknown keys are refused)'],
                     'payment_status' => ['type' => 'string', 'description' => 'Payment status: unpaid, partially_paid, paid, refunded'],
                     'client_id' => ['type' => 'string', 'description' => 'Filter by client ID'],
                     'supplier_id' => ['type' => 'string', 'description' => 'Filter by supplier ID (from list_suppliers)'],
@@ -399,7 +399,7 @@ function mcp_get_module_tool_definitions(): array {
                 'type' => 'object',
                 'properties' => [
                     'id' => ['type' => 'string', 'description' => 'Order ID'],
-                    'status' => ['type' => 'string', 'description' => 'Updated status (e.g. new, confirmed, processing, shipped, delivered, cancelled)'],
+                    'status' => ['type' => 'string', 'description' => 'Updated status (a configured order status key, e.g. new, processing, shipped, delivered, cancelled; unknown keys are refused)'],
                     'payment_status' => ['type' => 'string', 'description' => 'Payment status: unpaid, partially_paid, paid, refunded'],
                     'paid_at' => ['type' => 'string', 'description' => 'Payment timestamp/date YYYY-MM-DD'],
                     'payment_reference' => ['type' => 'string', 'description' => 'Payment reference / VS'],
@@ -574,6 +574,31 @@ function mcp_get_module_tool_definitions(): array {
 // ============================================================================
 
 /** Enforce the same lock / approved / paid-payroll rules as time_entries.php. */
+/**
+ * Order status keys configured in Settings -> Orders (system_settings ORDER_STATUSES), falling back to the
+ * built-in list exactly as normalizeOrderStatusDefs does (not an array, or no 'new'-group status -> defaults).
+ * Returns [allowedKeys, defaultKey].
+ */
+function mcp_mod_order_statuses(\PDO $pdo): array {
+    $defaults = ['new' => 'new', 'awaiting_payment' => 'new', 'processing' => 'processing', 'in_packing' => 'processing',
+        'ready_to_ship' => 'processing', 'shipped' => 'shipped', 'delivered' => 'delivered', 'cancelled' => 'cancelled', 'returned' => 'cancelled'];
+    $st = $pdo->prepare("SELECT `value` FROM system_settings WHERE `key` = 'ORDER_STATUSES' LIMIT 1");
+    $st->execute();
+    $raw = json_decode((string)$st->fetchColumn(), true);
+    $defs = [];
+    if (is_array($raw)) {
+        foreach ($raw as $item) {
+            if (is_string($item)) { $k = trim($item); $g = $defaults[$k] ?? 'processing'; }
+            elseif (is_array($item)) { $k = trim((string)($item['key'] ?? '')); $g = (string)($item['group'] ?? ($defaults[$k] ?? 'processing')); }
+            else continue;
+            if ($k !== '' && !isset($defs[$k])) $defs[$k] = $g;
+        }
+    }
+    if (!in_array('new', $defs, true)) $defs = $defaults;
+    $default = array_search('new', $defs, true);
+    return [array_keys($defs), $default === false ? 'new' : (string)$default];
+}
+
 function mcp_mod_assert_te_unlocked(\PDO $pdo, array $user, string $entryDate, string $ownerUserId, ?string $approvalStatus, array $settings): void {
     if (ccrm_is_admin($user)) return;
     if ($approvalStatus === 'approved') {
@@ -1357,6 +1382,12 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                     if (in_array($st, ['resolved', 'closed'], true) && empty($cur['resolved_at'])) {
                         $sets[] = 'resolved_at = NOW()';
                     }
+                    // Same closed_at handling as update_ticket.
+                    if ($st === 'closed' && empty($cur['closed_at'])) {
+                        $sets[] = 'closed_at = NOW()';
+                    } elseif ($st !== 'closed' && !empty($cur['closed_at'])) {
+                        $sets[] = 'closed_at = NULL';
+                    }
                 }
                 $params[] = $cur['id'];
                 $pdo->prepare('UPDATE tickets SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
@@ -1455,7 +1486,11 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $type = mcp_enum($args, 'type', ['sales', 'purchase'], 'sales');
             $orderDate = mcp_optional_date($args, 'order_date') ?? mcp_today();
             $reqDelivery = mcp_optional_date($args, 'requested_delivery_date');
-            $status = trim((string)($args['status'] ?? 'new')) ?: 'new';
+            [$orderStatusKeys, $orderStatusDefault] = mcp_mod_order_statuses($pdo);
+            $status = trim((string)($args['status'] ?? '')) ?: $orderStatusDefault;
+            if (!in_array($status, $orderStatusKeys, true)) {
+                throw new \InvalidArgumentException('status must be one of the configured order statuses: ' . implode(', ', $orderStatusKeys));
+            }
             $payStatus = mcp_enum($args, 'payment_status', ['unpaid', 'partially_paid', 'paid', 'refunded'], 'unpaid');
             $currency = strtoupper(trim((string)($args['currency'] ?? mcp_currency($pdo))));
             if (!preg_match('/^[A-Z]{3}$/', $currency)) throw new \InvalidArgumentException("'currency' must be a 3-letter code.");
@@ -1560,7 +1595,14 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             mcp_mod_row_exists($pdo, 'orders', $id, 'Order');
             $sets = [];
             $params = [];
-            if (!empty($args['status'])) { $sets[] = 'status = ?'; $params[] = trim((string)$args['status']); }
+            if (!empty($args['status'])) {
+                $newStatus = trim((string)$args['status']);
+                [$orderStatusKeys] = mcp_mod_order_statuses($pdo);
+                if (!in_array($newStatus, $orderStatusKeys, true)) {
+                    throw new \InvalidArgumentException('status must be one of the configured order statuses: ' . implode(', ', $orderStatusKeys));
+                }
+                $sets[] = 'status = ?'; $params[] = $newStatus;
+            }
             if (!empty($args['payment_status'])) {
                 $sets[] = 'payment_status = ?';
                 $params[] = mcp_enum($args, 'payment_status', ['unpaid', 'partially_paid', 'paid', 'refunded'], 'unpaid');

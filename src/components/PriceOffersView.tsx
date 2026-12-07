@@ -66,6 +66,7 @@ import {
 import { DEFAULT_OFFER_SORT, normalizeOfferSort, sortOffers, type OfferSort, type OfferSortKey } from "../utils/offerSort";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { useQuickAddRequest } from "../utils/quickAdd";
 interface PriceOffersViewProps {
   /**
    * The whole shared document list. Invoices and proformas live in the same
@@ -128,6 +129,8 @@ interface EditorSession {
   templateId?: string;
   /** The saved offer being edited; null for a new one. */
   offerId: string | null;
+  /** A new offer pre-filled from this unsaved copy (Duplicate). */
+  copyOf?: InvoiceOffer;
 }
 
 export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
@@ -469,6 +472,18 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     setShowSettings(true);
   };
 
+  // Header "Add new" → Price offer. The template is the first choice, so it opens the
+  // "New price offer" menu, leaving the editor or settings first (asking about unsaved work).
+  const [newOfferMenuRequested, setNewOfferMenuRequested] = useState(false);
+  useQuickAddRequest(["price_offer"], async () => {
+    if (!canEdit || !(await confirmDiscard())) return;
+    setEditorSession(null);
+    setEditorDirty(false);
+    setExternalError(null);
+    setShowSettings(false);
+    setNewOfferMenuRequested(true);
+  });
+
   const handleChooseTemplate = (choice: NewOfferChoice) =>
     openEditor({ mode: choice.mode, templateId: choice.templateId, offerId: null });
 
@@ -476,11 +491,12 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     openEditor({ mode: offer.mode, templateId: offer.customTemplateId || undefined, offerId: offer.id });
 
   // ------------------------------------------------------------------- actions
-  /** Issues a copy of the offer right away, with no review step in between. */
-  const handleDuplicateOffer = async (offer: InvoiceOffer) => {
-    if (!canEdit || isExternalLoading) return;
-    // Issuing closes the open editor, so unsaved changes are asked about first.
-    if (!(await confirmDiscard())) return;
+  /**
+   * Opens a copy of the offer in the editor as a new, unsaved offer. Nothing is
+   * saved or sent to SuperFaktúra/iDoklad until the user issues it there, the
+   * same as a brand-new offer.
+   */
+  const handleDuplicateOffer = (offer: InvoiceOffer) => {
     const copy = duplicateOffer(offer, {
       id: "io-" + Math.random().toString(36).slice(2, 11),
       documentNumber: nextDocumentNumber(),
@@ -488,32 +504,27 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
       status: defaultOfferStatus(offerStatuses),
       createdBy: currentUser?.name
     });
-    await handleSaveOffer(copy, offer.externalProvider ?? enabledProviders[0] ?? "superfaktura", true);
+    return openEditor({ mode: offer.mode, templateId: offer.customTemplateId || undefined, offerId: null, copyOf: copy });
   };
 
   /** Saves the document the editor built; for the accounting-service mode it is issued upstream first. */
-  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider, asNew = false) => {
-    if (!canEdit) return;
-
-    // A copy is issued without the editor open, so its failure has to surface as a toast.
-    const reportError = (message: string) => {
-      setExternalError(message);
-      if (asNew) toast(message, "error");
-    };
+  /** Returns the saved document, or null when nothing was saved. */
+  const handleSaveOffer = async (doc: InvoiceOffer, externalProvider: ExternalInvoiceProvider): Promise<InvoiceOffer | null> => {
+    if (!canEdit) return null;
 
     // Only issue upstream once. Re-saving an edit of an already-issued
     // document must not create a second copy in the accounting service.
     const alreadyIssuedExternally = Boolean(doc.externalId);
     if (doc.mode === "external" && !alreadyIssuedExternally) {
       if (!enabledProviders.length) {
-        reportError(
+        setExternalError(
           t(
             "No external accounting service is enabled. Configure SuperFaktúra or iDoklad in the offer settings.",
             "Nie je zapnutá žiadna externá účtovná služba. Nastavte SuperFaktúru alebo iDoklad v nastaveniach cenových ponúk.",
             "Nincs engedélyezve külső számlázó. Állítsa be a SuperFaktúrát vagy az iDokladot az árajánlat-beállításokban."
           )
         );
-        return;
+        return null;
       }
       const provider = enabledProviders.includes(externalProvider) ? externalProvider : enabledProviders[0];
       setIsExternalLoading(true);
@@ -543,9 +554,9 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           );
         }
         if (!res.ok || !data?.success) {
-          reportError(data?.message || `HTTP ${res.status}`);
+          setExternalError(data?.message || `HTTP ${res.status}`);
           setIsExternalLoading(false);
-          return;
+          return null;
         }
         doc.externalProvider = provider;
         doc.externalId = data.externalId ?? null;
@@ -555,18 +566,18 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
         doc.status = firstOfferStatusOf("open", offerStatuses) ?? doc.status;
       } catch (err) {
         const isAbort = err instanceof Error && err.name === "AbortError";
-        reportError(
+        setExternalError(
           isAbort
             ? t("The external service did not respond in time.", "Externá služba neodpovedala včas.", "A külső szolgáltatás nem válaszolt időben.")
             : t("External API call failed: ", "Volanie externého API zlyhalo: ", "A külső API hívása sikertelen: ") + (err instanceof Error ? err.message : String(err))
         );
         setIsExternalLoading(false);
-        return;
+        return null;
       }
       setIsExternalLoading(false);
     }
 
-    const isEdit = !asNew && Boolean(editorSession?.offerId);
+    const isEdit = Boolean(editorSession?.offerId);
     setInvoicesOffers(prev =>
       isEdit ? prev.map(o => (o.id === doc.id ? doc : o)) : [doc, ...prev]
     );
@@ -607,6 +618,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
     );
     setEditorSession(null);
     setEditorDirty(false);
+    return doc;
   };
 
   const handleChangeStatus = (offerId: string, status: string) => {
@@ -717,6 +729,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           mode={editorSession.mode}
           initialTemplateId={editorSession.templateId}
           existing={editingOffer}
+          copyOf={editorSession.copyOf ?? null}
           leads={leads}
           setLeads={setLeads}
           warehouseItems={warehouseItems}
@@ -736,7 +749,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           nextDocumentNumber={nextDocumentNumber}
           saving={isExternalLoading}
           saveError={externalError}
-          onIssue={handleSaveOffer}
+          onIssue={async (doc, provider) => { await handleSaveOffer(doc, provider); }}
           onCancel={closeEditor}
           onDirtyChange={setEditorDirty}
         />
@@ -775,6 +788,8 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                 canConfigure={canConfigure}
                 onOpenSettings={openOfferSettings}
                 onChoose={handleChooseTemplate}
+                openRequested={newOfferMenuRequested}
+                onOpenRequestHandled={() => setNewOfferMenuRequested(false)}
               />
             )}
           </div>
@@ -950,7 +965,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                     className="group hover:bg-entity-subtle/40 transition-colors cursor-pointer"
                   >
                     {columns.map(col => renderCell(offer, col.key))}
-                    <td className="p-4 align-top text-right sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-entity-subtle/40">
+                    <td className="p-4 align-top text-right sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-[linear-gradient(color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent),color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent))]">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           onClick={() => setPreviewOffer(offer)}

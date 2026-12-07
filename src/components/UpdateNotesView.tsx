@@ -168,7 +168,7 @@ export const UpdateNotesView: React.FC<UpdateNotesViewProps> = ({
                                                     ? "sk-SK"
                                                     : systemLanguage === "hu"
                                                       ? "hu-HU"
-                                                      : "en-US",
+                                                      : "en-GB",
                                                 {
                                                     year: "numeric",
                                                     month: "short",
@@ -209,7 +209,7 @@ export const UpdateNotesView: React.FC<UpdateNotesViewProps> = ({
                                                 ? "sk-SK"
                                                 : systemLanguage === "hu"
                                                   ? "hu-HU"
-                                                  : "en-US",
+                                                  : "en-GB",
                                             {
                                                 year: "numeric",
                                                 month: "long",

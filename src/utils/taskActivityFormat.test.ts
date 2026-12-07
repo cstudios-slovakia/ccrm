@@ -142,6 +142,18 @@ test("formatStateChange localizes status, priority, and postponed deadlines", ()
   assert.equal(deadlineEv.toValue, "25. 11. 2026");
 });
 
+test("formatStateChange says when a conclusion was stored through an AI assistant", () => {
+  const byPerson = formatStateChange({ eventType: "conclusion", meta: { text: "Shipped." } }, "en");
+  const byAi = formatStateChange({ eventType: "conclusion", meta: { text: "Shipped.", via: "ai" } }, "en");
+  assert.equal(byPerson.label, "updated conclusion");
+  assert.equal(byAi.label, "updated conclusion via AI assistant");
+  assert.equal(byAi.singleText, "Shipped.");
+  assert.equal(
+    formatStateChange({ eventType: "conclusion", meta: { text: "Hotovo.", via: "ai" } }, "sk").label,
+    "aktualizoval(a) záver cez AI asistenta",
+  );
+});
+
 test("formatActivityTimestamp shows HH:MM for same day and date+time otherwise", () => {
   const now = new Date(2026, 10, 22, 15, 0, 0); // 2026-11-22
   assert.equal(formatActivityTimestamp("2026-11-22 14:35:10.123", "en", now), "14:35");

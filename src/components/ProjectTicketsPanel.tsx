@@ -39,6 +39,7 @@ import type {
   UserProfile,
 } from "../types";
 import type { Language } from "../utils/translations";
+import { formatDateLocalized } from "../utils/localTime";
 import {
   clampRetainerResetDay,
   computeProjectRetainerUsage,
@@ -94,6 +95,7 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
 }) => {
   const tr = (sk: string, en: string, hu: string) =>
     userLanguage === "en" ? en : userLanguage === "hu" ? hu : sk;
+  const fmtD = (iso: string) => formatDateLocalized(iso, userLanguage);
 
   const [subView, setSubView] = useState<"tickets" | "retainer" | "widget">("tickets");
   const [domainDraft, setDomainDraft] = useState("");
@@ -575,9 +577,9 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
                       <span className="px-2 py-0.5 rounded-md text-micro font-semibold bg-slate-100 text-slate-600 inline-flex items-center gap-1">
                         <CalendarClock className="w-3 h-3 text-emerald-600" />
                         {tr(
-                          `Reset: ${retainerUsage.resetDay}. deň v mesiaci (${retainerUsage.periodStart} → ${retainerUsage.nextResetDate})`,
-                          `Resets on day ${retainerUsage.resetDay} of month (${retainerUsage.periodStart} → ${retainerUsage.nextResetDate})`,
-                          `Nullázódás: hó ${retainerUsage.resetDay}. napján (${retainerUsage.periodStart} → ${retainerUsage.nextResetDate})`,
+                          `Reset: ${retainerUsage.resetDay}. deň v mesiaci (${fmtD(retainerUsage.periodStart)} → ${fmtD(retainerUsage.nextResetDate)})`,
+                          `Resets on day ${retainerUsage.resetDay} of month (${fmtD(retainerUsage.periodStart)} → ${fmtD(retainerUsage.nextResetDate)})`,
+                          `Nullázódás: hó ${retainerUsage.resetDay}. napján (${fmtD(retainerUsage.periodStart)} → ${fmtD(retainerUsage.nextResetDate)})`,
                         )}
                       </span>
                     </div>
@@ -957,7 +959,7 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
               </div>
               <span className="px-2.5 py-1 rounded-lg text-micro font-mono font-bold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
                 {tr("Aktuálne obdobie", "Active Period", "Aktuális időszak")}:{" "}
-                {retainerUsage.periodStart} → {retainerUsage.nextResetDate}
+                {fmtD(retainerUsage.periodStart)} → {fmtD(retainerUsage.nextResetDate)}
               </span>
             </div>
 
@@ -1001,7 +1003,7 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
                   {tr("Najbližší reset", "Next Reset Date", "Következő nullázás")}
                 </span>
                 <span className="text-ui font-extrabold font-mono text-slate-900 block mt-0.5">
-                  {retainerUsage.nextResetDate}{" "}
+                  {fmtD(retainerUsage.nextResetDate)}{" "}
                   <span className="text-micro font-semibold text-slate-500">
                     ({retainerUsage.resetDay}.)
                   </span>

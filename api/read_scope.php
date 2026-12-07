@@ -354,6 +354,40 @@ if (!function_exists('ccrm_json_same')) {
     }
 }
 
+if (!function_exists('ccrm_setting_value_same')) {
+    /**
+     * Whether an inbound system_settings value says the same as the stored one.
+     * Strings are not enough: a value written by an older encoder ("Nový",
+     * "[]") equals the one sync.php writes now, and every secret is encrypted
+     * again on each save with a fresh IV, so a legacy plaintext IMAP password or
+     * accounting key never compared equal to its own echo. Secrets are decrypted
+     * on both sides before the structural compare.
+     */
+    function ccrm_setting_value_same(string $key, string $stored, string $inbound): bool {
+        if ($stored === $inbound) {
+            return true;
+        }
+        $a = json_decode($stored, true);
+        $b = json_decode($inbound, true);
+        if ($a === null || $b === null) {
+            return false;
+        }
+        if (is_array($a) && is_array($b)) {
+            if ($key === 'TICKET_SETTINGS' && function_exists('ccrm_decrypt_config_secrets')) {
+                $a = ccrm_decrypt_config_secrets($a, ['imapPassword', 'openAiKey']);
+                $b = ccrm_decrypt_config_secrets($b, ['imapPassword', 'openAiKey']);
+            } elseif ($key === 'INTEGRATIONS_CONFIG' && function_exists('ccrm_integration_secret_keys')) {
+                $a = ccrm_decrypt_config_secrets($a, ccrm_integration_secret_keys());
+                $b = ccrm_decrypt_config_secrets($b, ccrm_integration_secret_keys());
+            } elseif ($key === 'INVOICING_INTEGRATIONS' && function_exists('ccrm_decrypt_invoicing_secrets')) {
+                $a = ccrm_decrypt_invoicing_secrets($a);
+                $b = ccrm_decrypt_invoicing_secrets($b);
+            }
+        }
+        return ccrm_json_same($a, $b);
+    }
+}
+
 /**
  * Project employeeSettings according to caller scope.
  */

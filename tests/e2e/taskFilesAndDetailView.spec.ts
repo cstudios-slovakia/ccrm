@@ -250,6 +250,58 @@ test.describe('Tasks — Files, Inline Description Blocks, Fullscreen & Linkable
 
     // Direct navigation to #task-<id> loads the detail page cleanly
     await gotoView(page, currentHash);
-    await expect(page.getByTestId('task-detail-view')).toBeVisible(SETTLE);
+    const detail = page.getByTestId('task-detail-view');
+    await expect(detail).toBeVisible(SETTLE);
+
+    // Redesigned layout: properties strip, Archive / Delete only inside the "…" menu
+    await expect(detail.getByTestId('task-detail-properties')).toBeVisible(SETTLE);
+    await expect(page.getByTestId('task-detail-archive')).toHaveCount(0);
+    await expect(page.getByTestId('task-detail-delete')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/task-detail-view.png', fullPage: true });
+    await detail.getByTestId('task-detail-more-btn').click();
+    const more = page.getByTestId('task-detail-more-menu');
+    await expect(more).toBeVisible(SETTLE);
+    await expect(more.getByTestId('task-detail-delete')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-more-menu.png' });
+    await page.keyboard.press('Escape');
+    await expect(more).toHaveCount(0);
+
+    // The deadline pop-over holds the date, the time and the quick dates
+    await detail.getByTestId('task-detail-deadline').click();
+    const deadline = page.getByTestId('task-detail-deadline-popover');
+    await expect(deadline.getByTestId('quick-deadline-chips')).toBeVisible(SETTLE);
+    await page.keyboard.press('Escape');
+    await expect(deadline).toHaveCount(0);
+
+    // The Following menu opens from the Activity & Chat header
+    await detail.getByTestId('task-followers-button').click();
+    await expect(page.getByTestId('task-followers-menu')).toBeVisible(SETTLE);
+    await page.screenshot({ path: 'test-results/task-detail-followers.png' });
+    await page.keyboard.press('Escape');
+
+    // The task's reactions sit in the composer, on the left of Send
+    await detail.getByTestId('task-activity-filter-all').click();
+    const reactions = await detail.getByTestId('task-reactions').boundingBox();
+    const send = await detail.getByTestId('task-activity-send-btn').boundingBox();
+    expect(reactions && send).toBeTruthy();
+    if (reactions && send) {
+      expect(Math.abs(reactions.y + reactions.height / 2 - (send.y + send.height / 2))).toBeLessThan(12);
+      expect(reactions.x + reactions.width).toBeLessThanOrEqual(send.x + 1);
+    }
+
+    // Time tracking card: the overview edits the estimate in place, then this task's timer bar
+    const timeCard = detail.getByTestId('task-time-card');
+    await timeCard.scrollIntoViewIfNeeded();
+    await expect(timeCard.getByText(/Estimate \(minutes\)|Odhad \(minúty\)|Becslés \(perc\)/)).toHaveCount(0);
+    await expect(timeCard.getByTestId('task-add-time')).toHaveCount(0); // the bar's manual mode replaces it
+    await timeCard.getByTestId('task-estimate-edit').click();
+    await timeCard.getByTestId('task-estimate-input').fill('1:30');
+    await page.keyboard.press('Enter');
+    await expect(timeCard.getByTestId('task-estimate-edit')).toContainText('1:30');
+    const bar = timeCard.getByTestId('timer-bar');
+    await expect(bar.getByTestId('timer-linked-title')).toBeVisible();
+    await expect(bar.getByTestId('timer-title')).toHaveCount(0);
+    await expect(bar.getByTestId('timer-start')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-detail-time-card.png', fullPage: true });
   });
 });

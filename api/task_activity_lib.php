@@ -202,7 +202,10 @@ if (!function_exists('ccrm_record_task_changes')) {
                 $oldConc = trim((string)($before['conclusion'] ?? ''));
                 $newConc = trim((string)($after['conclusion'] ?? ''));
                 if ($newConc !== '' && $oldConc !== $newConc) {
-                    $events[] = ['conclusion', ['text' => mb_substr($newConc, 0, 240, 'UTF-8')]];
+                    $concMeta = ['text' => mb_substr($newConc, 0, 240, 'UTF-8')];
+                    // Stored through an AI assistant (the MCP passes conclusion_source = 'ai'): the timeline says so.
+                    if (($after['conclusion_source'] ?? null) === 'ai') $concMeta['via'] = 'ai';
+                    $events[] = ['conclusion', $concMeta];
                 }
             }
 
@@ -300,7 +303,8 @@ if (!function_exists('ccrm_delete_task_activities')) {
 
 if (!function_exists('ccrm_notify_task_comment')) {
     /**
-     * Notify task followers and @mentioned users via Sidebar + Web Push (no email).
+     * Notify task followers (task_comment) and @mentioned users (mention) through the task
+     * notification dispatcher: in-app, push and e-mail as each recipient's preferences allow.
      */
     function ccrm_notify_task_comment(PDO $pdo, string $taskId, string $authorName, string $body, array $images = []): void {
         require_once __DIR__ . '/notifications_lib.php';

@@ -163,6 +163,15 @@ try {
     if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
 }
 
+// 2. Task notifications: due-today / overdue notices, daily digest, then the e-mail queue
+$taskNotifications = null;
+try {
+    require_once __DIR__ . '/task_notify.php';
+    $taskNotifications = ccrm_task_notify_run($pdo);
+} catch (Throwable $e) {
+    if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
+}
+
 // 2. Recurring task generation
 $recurringTasks = null;
 try {
@@ -274,6 +283,7 @@ try {
         'success' => true,
         'message' => 'Queue processed successfully.',
         'taskReminders' => $taskReminders,
+        'taskNotifications' => $taskNotifications,
         'ticketPoll' => $ticketPollResult,
         'holidayRefresh' => $holidayRefresh,
         'activityPurge' => $activityPurge,

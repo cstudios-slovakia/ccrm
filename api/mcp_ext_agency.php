@@ -256,7 +256,7 @@ function mcp_get_agency_tool_definitions(): array {
         ],
         [
             'name' => 'log_agency_shifts',
-            'description' => 'Log or update one or more shifts on the Agency work schedule. Respects paid-period locks for non-administrators and records compact work_log or sick_leave timeline events.',
+            'description' => 'Log or update one or more shifts on the Agency work schedule. Like the app, status defaults to scheduled and hours to 0 (pass status worked and hours to record worked time). Respects paid-period locks for non-administrators and records compact work_log or sick_leave timeline events.',
             'inputSchema' => [
                 'type' => 'object',
                 'required' => ['shifts'],
@@ -749,6 +749,8 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
             $workerStatus = !empty($args['workerStatus'])
                 ? mcp_enum($args, 'workerStatus', ['candidate', 'rented', 'bench', 'archived'], 'candidate')
                 : 'candidate';
+            // As the app: a worker created in the placed group is rented unless a status was given.
+            $workerStatus = ccrm_agency_derive_worker_status($settings, null, $stageId, $workerStatus, !empty($args['workerStatus']));
 
             $id = ccrm_agency_uid('agw');
             $workerCode = trim((string)($args['workerCode'] ?? '')) ?: ('AGW-' . strtoupper(substr(md5($id), 0, 5)));
@@ -847,6 +849,8 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
             $workerStatus = array_key_exists('workerStatus', $args)
                 ? mcp_enum($args, 'workerStatus', ['candidate', 'rented', 'bench', 'archived'])
                 : (string)$existing['worker_status'];
+            // As the app: a stage change moves the status with it (placed -> rented, a rented worker leaving -> candidate).
+            $workerStatus = ccrm_agency_derive_worker_status($settings, (string)$existing['stage_id'], $stageId, $workerStatus, array_key_exists('workerStatus', $args));
             $nationality = ($canPersonal && array_key_exists('nationality', $args))
                 ? trim((string)$args['nationality'])
                 : (string)$existing['nationality'];
@@ -908,14 +912,15 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
             if (!empty($validStages) && !in_array($stageId, $validStages, true)) {
                 throw new \InvalidArgumentException("Invalid recruitment stageId: {$stageId}");
             }
-            $st = $pdo->prepare("SELECT `stage_id`, `full_name` FROM `agency_workers` WHERE `id` = ? LIMIT 1");
+            $st = $pdo->prepare("SELECT `stage_id`, `full_name`, `worker_status` FROM `agency_workers` WHERE `id` = ? LIMIT 1");
             $st->execute([$id]);
             $row = $st->fetch(\PDO::FETCH_ASSOC);
             if (!$row) {
                 throw new \Exception('Agency worker not found.');
             }
             $from = (string)$row['stage_id'];
-            $pdo->prepare("UPDATE `agency_workers` SET `stage_id` = ? WHERE `id` = ?")->execute([$stageId, $id]);
+            $newStatus = ccrm_agency_derive_worker_status($settings, $from, $stageId, (string)$row['worker_status'], false);
+            $pdo->prepare("UPDATE `agency_workers` SET `stage_id` = ?, `worker_status` = ? WHERE `id` = ?")->execute([$stageId, $newStatus, $id]);
             $note = trim((string)($args['note'] ?? ''));
             ccrm_agency_log_timeline($pdo, $id, 'stage_change', "Stage: {$from} → {$stageId}", $note, ['fromStage' => $from, 'toStage' => $stageId], null, $userName);
             mcp_audit($pdo, $user, 'agency_worker_stage', "Moved {$id} from {$from} to {$stageId}");
@@ -1133,8 +1138,8 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
                 $prevStmt->execute([$workerId, $workDate, $companyClientId]);
                 $prevStatus = $prevStmt->fetchColumn();
 
-                $status = mcp_enum($sh, 'status', ['scheduled', 'worked', 'sick', 'absent', 'holiday'], 'worked');
-                $hours = ($status === 'sick' || $status === 'absent') ? 0.0 : floatval($sh['hours'] ?? 8);
+                $status = mcp_enum($sh, 'status', ['scheduled', 'worked', 'sick', 'absent', 'holiday'], 'scheduled');
+                $hours = ($status === 'sick' || $status === 'absent') ? 0.0 : floatval($sh['hours'] ?? 0);
                 $ot = ($status === 'sick' || $status === 'absent') ? 0.0 : floatval($sh['overtimeHours'] ?? 0);
                 $sickNote = (string)($sh['sickNote'] ?? '');
                 $shiftLabel = (string)($sh['shiftLabel'] ?? '');
@@ -1187,6 +1192,16 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
                 $dates[] = $cur;
                 $cur = mcp_iso_shift($cur, 1);
             }
+            // As the UI: a timeline entry only when some day was not already sick.
+            $prevSick = $pdo->prepare("SELECT `status` FROM `agency_shifts` WHERE `worker_id` = ? AND `work_date` = ? AND `company_client_id` = ? LIMIT 1");
+            $statusChanged = false;
+            foreach ($dates as $d) {
+                $prevSick->execute([$workerId, $d, $companyClientId]);
+                if ($prevSick->fetchColumn() !== 'sick') {
+                    $statusChanged = true;
+                    break;
+                }
+            }
             $ins = $pdo->prepare(
                 "INSERT INTO `agency_shifts`
                   (`id`, `worker_id`, `placement_id`, `company_client_id`, `workplace_id`, `work_date`, `shift_label`, `hours`, `overtime_hours`, `status`, `sick_note`, `notes`, `created_by`)
@@ -1206,7 +1221,7 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
                 ]);
             }
             $rangeTitle = $fromDate === $toDate ? "Sick leave logged ({$fromDate})" : "Sick leave logged ({$fromDate} → {$toDate})";
-            $event = ccrm_agency_log_timeline($pdo, $workerId, 'sick_leave', $rangeTitle, $sickNote, ['fromDate' => $fromDate, 'toDate' => $toDate, 'days' => count($dates), 'companyClientId' => $companyClientId], $fromDate, $userName);
+            $event = !$statusChanged ? null : ccrm_agency_log_timeline($pdo, $workerId, 'sick_leave', $rangeTitle, $sickNote, ['fromDate' => $fromDate, 'toDate' => $toDate, 'days' => count($dates), 'companyClientId' => $companyClientId], $fromDate, $userName);
             mcp_audit($pdo, $user, 'agency_sick_leave', "Logged sick leave for {$workerId} ({$fromDate}..{$toDate})");
             return ['success' => true, 'daysLogged' => count($dates), 'timelineEvent' => $event];
         }

@@ -56,22 +56,74 @@ test.describe('Task e-mail reminder', () => {
     const field = drawer.getByTestId('task-email-reminder');
 
     await expect(field).toContainText('Mária');
-    const toggle = field.getByTestId('task-email-reminder-toggle');
-    await expect(toggle).not.toBeChecked();
+    const morning = field.getByTestId('task-email-reminder-morning');
+    const hour = field.getByTestId('task-email-reminder-1h');
+    await expect(morning).toHaveAttribute('aria-checked', 'false');
 
-    await toggle.check();
-    // Ticking it picks "in the morning", the day the task is due.
-    await expect(field.getByTestId('task-email-reminder-morning')).toHaveAttribute('aria-checked', 'true');
-    await field.getByTestId('task-email-reminder-1h').click();
-    await expect(field.getByTestId('task-email-reminder-1h')).toHaveAttribute('aria-checked', 'true');
-    // The fixture task is due tomorrow at 10:00, so the mail is due at 09:00.
-    await expect(field.getByTestId('task-email-reminder-hint')).toContainText('09:00');
+    // Rows are a multi-select: two presets at once, each with its own time.
+    await morning.click();
+    await hour.click();
+    await expect(morning).toHaveAttribute('aria-checked', 'true');
+    await expect(hour).toHaveAttribute('aria-checked', 'true');
+    // The fixture task is due tomorrow at 10:00, so "1 hour before" fires at 09:00.
+    await expect(field.getByTestId('task-email-reminder-when-1h-deadline')).toContainText('09:00');
+    await expect(field.getByTestId('task-email-reminder-when-morning-deadline')).toContainText('08:00');
     await expect(field.getByTestId('task-email-reminder-hint')).toContainText('erik@crm.com');
     await field.scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'test-results/task-email-reminder-edit.png' });
 
+    // Unticking one leaves the other.
+    await morning.click();
+    await expect(morning).toHaveAttribute('aria-checked', 'false');
+
     await drawer.getByRole('button', { name: /Save Changes|Uložiť zmeny|Módosítások mentése/ }).click();
-    await expect.poll(() => pushedByTitle(pushed, EDIT_TASK)?.emailReminders).toEqual({ Mária: '1d', Erik: '1h' });
+    await expect
+      .poll(() => pushedByTitle(pushed, EDIT_TASK)?.emailReminders)
+      .toEqual({ Mária: '1d', Erik: [{ kind: '1h', anchor: 'deadline' }] });
+  });
+
+  test('a preset counts from the start date, and a custom reminder can be added and re-offered', async ({ page }) => {
+    await startSession(page);
+    const pushed = recordSyncedTasks(page);
+    await gotoView(page, '#tasks');
+
+    const drawer = await openEditDrawer(page);
+    const field = drawer.getByTestId('task-email-reminder');
+
+    // The Start | Deadline switch picks the anchor and ticks the row.
+    await field.getByTestId('task-email-reminder-anchor-morning-start').click();
+    await expect(field.getByTestId('task-email-reminder-anchor-morning-start')).toHaveAttribute('aria-checked', 'true');
+    await expect(field.getByTestId('task-email-reminder-morning')).toHaveAttribute('aria-checked', 'true');
+    await expect(field.getByTestId('task-email-reminder-when-morning-start')).toBeVisible();
+
+    // Custom: 3 days before the deadline, from the inline editor.
+    await field.getByTestId('task-email-reminder-add-custom').click();
+    const amount = field.getByTestId('task-email-reminder-custom-amount');
+    await amount.fill('3');
+    await field.getByTestId('task-email-reminder-custom-unit').selectOption('days');
+    await amount.press('Enter');
+    const customRow = field.getByTestId('task-email-reminder-row-custom-3d-before-deadline');
+    await expect(customRow).toBeVisible();
+    await expect(field.getByTestId('task-email-reminder-last-custom')).toHaveCount(0);
+
+    // Removed, it comes back as the dashed "last custom" suggestion; one click re-adds it.
+    await field.getByTestId('task-email-reminder-remove-custom-3d-before-deadline').click();
+    await expect(customRow).toHaveCount(0);
+    const suggestion = field.getByTestId('task-email-reminder-last-custom');
+    await expect(suggestion).toBeVisible();
+    await suggestion.click();
+    await expect(customRow).toBeVisible();
+
+    await drawer.getByRole('button', { name: /Save Changes|Uložiť zmeny|Módosítások mentése/ }).click();
+    await expect
+      .poll(() => pushedByTitle(pushed, EDIT_TASK)?.emailReminders)
+      .toEqual({
+        Mária: '1d',
+        Erik: [
+          { kind: 'morning', anchor: 'start' },
+          { kind: 'custom', anchor: 'deadline', amount: 3, unit: 'days', direction: 'before' },
+        ],
+      });
   });
 
   test('the Tasks page form creates the task with my reminder', async ({ page }) => {
@@ -95,14 +147,15 @@ test.describe('Task e-mail reminder', () => {
     await expect.poll(() => pushedByTitle(pushed, NEW_TASK)?.emailReminders).toEqual({ Erik: '1d' });
   });
 
-  // The header's quick-create button is a popup over whatever page is open: it
+  // The header's "Add new" → Task is a popup over whatever page is open: it
   // must not navigate to the Tasks board.
   test('the header button opens the popup without leaving the page', async ({ page }) => {
     await startSession(page);
     const pushed = recordSyncedTasks(page);
     await gotoView(page, '#dashboard');
 
-    await page.locator('header').getByRole('button', { name: /Create New Task|Vytvoriť novú úlohu|Új feladat/ }).click();
+    await page.locator('header').getByTestId('header-quick-add').click();
+    await page.getByTestId('quick-add-task').click();
     const popup = page.getByRole('dialog');
     await expect(popup).toBeVisible();
     expect(new URL(page.url()).hash).toBe('#dashboard');
@@ -131,7 +184,7 @@ test.describe('Task e-mail reminder', () => {
 
     const drawer = await openEditDrawer(page);
     const field = drawer.getByTestId('task-email-reminder');
-    await field.getByTestId('task-email-reminder-toggle').check();
+    await field.getByTestId('task-email-reminder-morning').click();
     const hint = field.getByTestId('task-email-reminder-hint');
     await expect(hint).toContainText(/Email Server|E-mailový server|E-mail szerver/);
     await expect(hint).not.toContainText('erik@crm.com');
@@ -143,11 +196,13 @@ test.describe('Task e-mail reminder', () => {
     await gotoView(page, '#tasks');
 
     const drawer = await openEditDrawer(page);
-    const toggle = drawer.getByTestId('task-email-reminder-toggle');
+    const toggle = drawer.getByTestId('task-email-reminder-morning');
 
-    await toggle.check();
-    await toggle.uncheck();
-    await expect(drawer.getByTestId('task-email-reminder-morning')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(drawer.getByTestId('task-email-reminder-when-morning-deadline')).toHaveCount(0);
 
     await drawer.getByRole('button', { name: /Save Changes|Uložiť zmeny|Módosítások mentése/ }).click();
     await expect.poll(() => pushedByTitle(pushed, EDIT_TASK)?.emailReminders).toEqual({ Mária: '1d' });

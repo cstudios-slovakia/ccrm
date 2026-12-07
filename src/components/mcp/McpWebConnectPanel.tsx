@@ -278,9 +278,9 @@ export const McpWebConnectPanel: React.FC<McpWebConnectPanelProps> = ({
             </Disclosure>
             <p className="text-caption text-slate-500 font-medium">
               {t(
-                "Apps that only offer sign-in (OAuth) and no custom header or API key cannot connect with a key yet.",
-                "Aplikácie, ktoré ponúkajú iba prihlásenie (OAuth) a nemajú vlastnú hlavičku ani API kľúč, sa zatiaľ nedajú pripojiť kľúčom.",
-                "Az olyan alkalmazások, amelyek csak bejelentkezést (OAuth) kínálnak, egyéni fejléc vagy API-kulcs nélkül, egyelőre nem csatlakoztathatók kulccsal."
+                "Apps that only offer sign-in (OAuth) connect without a key: use “Connect by signing in” above.",
+                "Aplikácie, ktoré ponúkajú iba prihlásenie (OAuth), sa pripájajú bez kľúča: použite „Pripojenie prihlásením“ vyššie.",
+                "A csak bejelentkezést (OAuth) kínáló alkalmazások kulcs nélkül csatlakoznak: használja fent a „Csatlakozás bejelentkezéssel” részt."
               )}
             </p>
           </>

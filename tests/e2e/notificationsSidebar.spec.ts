@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { gotoView, startSession } from './helpers/appDriver';
+import { SECOND_USER } from './helpers/fixture';
 
 test.describe('Notifications — Persistent Right Sidebar & Task Following', () => {
   const seededNotifications = [
@@ -99,14 +100,38 @@ test.describe('Notifications — Persistent Right Sidebar & Task Following', () 
     await expect(page.getByTestId('notification-sidebar')).toBeVisible();
     await expect(page.getByTestId('notification-bell-badge')).toHaveText('1');
 
-    // 7. Follow / Following toggle inside task Activity & Chat header works
+    // 7. The Following menu in the task's Activity & Chat header: own switch, adding and removing a follower
+    const followersBtn = page.getByTestId('task-followers-button');
+    await expect(followersBtn).toBeVisible();
+    await followersBtn.click();
     const followBtn = page.getByTestId('task-follow-toggle');
-    await expect(followBtn).toBeVisible();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'true');
     await followBtn.click();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'false');
     await followBtn.click();
-    await expect(followBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(followBtn).toHaveAttribute('aria-checked', 'true');
+    const menu = page.getByTestId('task-followers-menu');
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(1);
+    await menu.getByTestId('task-follower-add').filter({ hasText: SECOND_USER.name }).click();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(2);
+    await expect(followersBtn).toContainText('2');
+    await menu.getByTestId('task-follower-remove').click();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    // A task the server does not have yet: the menu says why, and the switch cannot be flipped
+    const isFollowersList = (url: URL) => url.pathname.endsWith('/api/notifications.php') && url.searchParams.get('action') === 'task_followers';
+    const notSaved = (route: import('@playwright/test').Route) =>
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'Task not found.' }) });
+    await page.route(isFollowersList, notSaved);
+    await followersBtn.click();
+    await expect(menu.getByTestId('task-followers-unavailable')).toContainText(/not saved on the server|nie je uložená na serveri|nincs elmentve a szerveren/);
+    await expect(followBtn).toBeDisabled();
+    await expect(menu.getByTestId('task-follower-row')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/task-followers-unavailable.png' });
+    await page.keyboard.press('Escape');
+    await page.unroute(isFollowersList, notSaved);
 
     // 8. Mark all read clears remaining unread count
     await page.getByTestId('notif-mark-all-read').click();

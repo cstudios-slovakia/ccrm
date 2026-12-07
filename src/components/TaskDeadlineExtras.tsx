@@ -16,7 +16,7 @@ const QUICK_LABEL: Record<QuickDeadlineKey, [string, string, string]> = {
 export const formatDeadlineDate = (dateStr: string, language: string): string => {
   const [y, m, d] = (dateStr || "").split("-").map(Number);
   if (!y || !m || !d) return dateStr;
-  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-US";
+  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-GB";
   return new Date(y, m - 1, d).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 };
 

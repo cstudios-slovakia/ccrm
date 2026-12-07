@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { baselineOf, diffRecords, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, skippedCollection, stockRowId, withStockRowIds } from "./syncDiff.ts";
+import { adoptServerChange, baselineOf, diffRecords, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, skippedCollection, stockRowId, withStockRowIds } from "./syncDiff.ts";
 
 test("a reason suffix belongs to its collection", () => {
   assert.equal(skippedCollection("users:nameTaken"), "users");
@@ -47,6 +47,33 @@ test("an untouched custom-entry map is not unsaved work", () => {
   assert.equal(skipIsLostWork("unifiedEntriesData", { unifiedEntriesData: { e1: [{ id: "r1" }] } }), true);
   assert.equal(skipIsLostWork("unifiedEntriesData:delete", { deleted: { unifiedEntriesData: { e1: ["r1"] } } }), true);
   assert.equal(skipIsLostWork("unifiedEntriesData:delete", { deleted: {} }), false);
+});
+
+test("an untouched client-contact list is not unsaved work", () => {
+  // Every push carries clientContacts (usually []), and sync.php names it for any
+  // role without edit (or delete) on Clients. Read as an unknown tag, it warned an
+  // employee on every push, starting right after login.
+  assert.equal(skipIsLostWork("clientContacts", { clientContacts: [] }), false);
+  assert.equal(skipIsLostWork("clientContacts:delete", { clientContacts: [] }), false);
+  assert.equal(skipIsLostWork("clientContacts", { clientContacts: [{ id: "c1" }] }), true);
+  assert.equal(skipIsLostWork("clientContacts:delete", { deleted: { clientContacts: ["c1"] } }), true);
+  assert.equal(skipHoldsBaseline(new Set(["clientContacts:delete"]), "clientContacts"), true);
+});
+
+test("a refused finance blob counts only when the push sent it", () => {
+  assert.equal(skipIsLostWork("financialTrend", {}), false);
+  assert.equal(skipIsLostWork("financialTrend", { financialTrend: { currentBankBalance: 5 } }), true);
+  assert.equal(skipIsLostWork("financialMode", { financialMode: "simplified" }), true);
+});
+
+test("a tasks refusal covers the recurring templates", () => {
+  // sync.php refuses recurringTasks under the `tasks` tag.
+  assert.equal(skipIsLostWork("tasks", { tasks: [], recurringTasks: [{ id: "rt1" }] }), true);
+  assert.equal(skipIsLostWork("tasks", { tasks: [], recurringTasks: [] }), false);
+  assert.equal(skipIsLostWork("tasks:delete", { deleted: { recurringTasks: ["rt1"] } }), true);
+  assert.equal(skipHoldsBaseline(new Set(["tasks"]), "recurringTasks"), true);
+  assert.equal(skipHoldsBaseline(new Set(["tasks:outside-scope"]), "recurringTasks"), true);
+  assert.equal(skipHoldsBaseline(new Set(["leads"]), "recurringTasks"), false);
 });
 
 test("a refused registry counts only when the push changed it", () => {
@@ -125,4 +152,31 @@ test("an order whose project link is set, changed or cleared goes out in the nex
   const { changed, deletedIds } = diffRecords(local, baseline);
   assert.deepEqual(changed.map((o) => [o.id, o.projectId]), [["o1", "p2"], ["o2", null]]);
   assert.deepEqual(deletedIds, []);
+});
+
+test("a server-assigned owner joins the baseline, so the next push does not resend the lead", () => {
+  const sent = { id: "l1", name: "Acme", owner: "" };
+  const baseline = baselineOf([sent]);
+  const adopted = { ...sent, owner: "Eva" };
+  adoptServerChange(baseline, sent, adopted);
+  assert.deepEqual(diffRecords([adopted], baseline).changed, []);
+});
+
+test("a lead edited since the push keeps its old entry and still goes out", () => {
+  const sent = { id: "l1", name: "Acme", owner: "" };
+  const baseline = baselineOf([sent]);
+  const editedHere = { ...sent, name: "Acme Ltd" };
+  const adopted = { ...editedHere, owner: "Eva" };
+  adoptServerChange(baseline, editedHere, adopted);
+  assert.deepEqual(diffRecords([adopted], baseline).changed, [adopted]);
+});
+
+test("a project the server created joins the baseline once, and only when it is new", () => {
+  const baseline = baselineOf([{ id: "p0", name: "Old" }]);
+  const created = { id: "p1", name: "Auto" };
+  adoptServerChange(baseline, undefined, created);
+  assert.deepEqual(diffRecords([{ id: "p0", name: "Old" }, created], baseline).changed, []);
+  adoptServerChange(baseline, undefined, { id: "p0", name: "Overwritten" });
+  assert.equal(baseline.get("p0"), JSON.stringify({ id: "p0", name: "Old" }));
+  adoptServerChange(undefined, undefined, created); // no baseline yet: nothing to record
 });

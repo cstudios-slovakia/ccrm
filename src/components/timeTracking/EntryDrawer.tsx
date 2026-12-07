@@ -13,15 +13,18 @@ import { isEntryLocked, lockReason, type LockReasonCode } from "../../utils/time
 import { isAdminRoleName } from "../../utils/permissions.ts";
 import {
   clockTime,
+  clockTimeSec,
   formatDuration,
   importedFrom,
   isoFromLocal,
   needsLinkConfirmation,
   parseDurationInput,
+  spanFromClockFields,
   todayIso,
   type TimeEntry,
 } from "../../utils/timeTracking.ts";
 import { duplicateInput } from "./entryDuplicate";
+import { localInstantMs, runningStartProblem } from "../../utils/runningStart.ts";
 import { TimeApiError, createEntry, timeErrorMessage, updateEntry, type EntryInput } from "../../utils/timeTrackingApi.ts";
 import type { Task } from "../../types";
 import { ProjectPicker } from "./ProjectPicker";
@@ -76,9 +79,9 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
   const [taskQuery, setTaskQuery] = useState("");
   const [ticketQuery, setTicketQuery] = useState("");
   const [date, setDate] = useState(entry.entryDate);
-  const [start, setStart] = useState(clockTime(entry.startAt));
-  const [end, setEnd] = useState(clockTime(entry.endAt));
-  const [dur, setDur] = useState(entry.durationSec !== null ? formatDuration(entry.durationSec) : "");
+  const [start, setStart] = useState(clockTimeSec(entry.startAt));
+  const [end, setEnd] = useState(clockTimeSec(entry.endAt));
+  const [dur, setDur] = useState(entry.durationSec !== null ? formatDuration(entry.durationSec, true) : "");
   const [person, setPerson] = useState(entry.userId);
   const [billable, setBillable] = useState(entry.billable);
   const [tags, setTags] = useState(entry.tags.join(", "));
@@ -127,14 +130,15 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
 
   const buildTimes = (): Partial<EntryInput> | string => {
     if (entry.running) {
-      return start ? { startAt: isoFromLocal(date, start), entryDate: date } : { entryDate: date };
+      // The start moves only when it was edited (an untouched one would lose its seconds), and only to a time the timer can have.
+      if (!start || (start === clockTimeSec(entry.startAt) && date === entry.entryDate)) return { entryDate: date };
+      const problem = runningStartProblem(localInstantMs(date, start), tt.nowMs);
+      if (problem) return problem;
+      return { startAt: isoFromLocal(date, start), entryDate: date };
     }
     const seconds = parseDurationInput(dur);
     if (start && end) {
-      const s = isoFromLocal(date, start);
-      let e = isoFromLocal(date, end);
-      if (e <= s) e = new Date(new Date(e).getTime() + 86_400_000).toISOString(); // past midnight
-      return { entryDate: date, startAt: s, endAt: e };
+      return { entryDate: date, ...spanFromClockFields(date, start, end, entry) };
     }
     if (start && seconds) return { entryDate: date, startAt: isoFromLocal(date, start), endAt: null, durationSec: seconds };
     if (seconds) return { entryDate: date, startAt: null, endAt: null, durationSec: seconds };
@@ -450,11 +454,11 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
             </label>
             <label className="grid min-w-0 gap-1">
               <span className="type-label text-gray-600">{t("Start", "Začiatok", "Kezdet")}</span>
-              <input type="time" value={start} onChange={(e) => setStart(e.target.value)} readOnly={readOnly} className="h-10 w-full min-w-0 rounded-md border border-gray-200 px-2 text-ui tabular-nums outline-none focus:border-entity" data-testid="entry-start" />
+              <input type="time" step={1} value={start} onChange={(e) => setStart(e.target.value)} readOnly={readOnly} className="h-10 w-full min-w-0 rounded-md border border-gray-200 px-2 text-ui tabular-nums outline-none focus:border-entity" data-testid="entry-start" />
             </label>
             <label className="grid min-w-0 gap-1">
               <span className="type-label text-gray-600">{t("End", "Koniec", "Vég")}</span>
-              <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} readOnly={readOnly || entry.running} className="h-10 w-full min-w-0 rounded-md border border-gray-200 px-2 text-ui tabular-nums outline-none focus:border-entity" data-testid="entry-end" />
+              <input type="time" step={1} value={end} onChange={(e) => setEnd(e.target.value)} readOnly={readOnly || entry.running} className="h-10 w-full min-w-0 rounded-md border border-gray-200 px-2 text-ui tabular-nums outline-none focus:border-entity" data-testid="entry-end" />
             </label>
             {!entry.running && (
               <label className="grid min-w-0 gap-1">

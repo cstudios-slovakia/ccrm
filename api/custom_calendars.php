@@ -13,6 +13,7 @@ require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 ccrm_send_cors('GET, POST, OPTIONS');
@@ -214,15 +215,14 @@ try {
     }
 
     if ($action === 'delete_calendar') {
-        $id = trim((string)($body['id'] ?? ''));
-        if ($id === '') {
-            http_response_code(400);
-            echo json_encode(['error' => 'Calendar id is required.']);
+        // Shared with the MCP tool delete_custom_calendar / delete_calendar_event (record_delete_tasks_lib.php).
+        // An id that is not there still answers ok, as the app always did.
+        $r = ccrm_delete_custom_calendar_for_user($pdo, $user, (string)($body['id'] ?? ''));
+        if (!$r['ok'] && $r['status'] !== 404) {
+            http_response_code($r['status']);
+            echo json_encode(['error' => $r['message']]);
             exit;
         }
-        $pdo->prepare("UPDATE `custom_calendars` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$id]);
-        $pdo->prepare("UPDATE `custom_calendar_events` SET `deleted_at` = NOW() WHERE `calendar_id` = ?")->execute([$id]);
-        ccrm_record_deleted($pdo, 'custom_calendars', [$id], $actorName);
         echo json_encode(['ok' => true]);
         exit;
     }
@@ -299,14 +299,14 @@ try {
     }
 
     if ($action === 'delete_event') {
-        $id = trim((string)($body['id'] ?? ''));
-        if ($id === '') {
-            http_response_code(400);
-            echo json_encode(['error' => 'Event id is required.']);
+        // Shared with the MCP tool delete_custom_calendar / delete_calendar_event (record_delete_tasks_lib.php).
+        // An id that is not there still answers ok, as the app always did.
+        $r = ccrm_delete_calendar_event_for_user($pdo, $user, (string)($body['id'] ?? ''));
+        if (!$r['ok'] && $r['status'] !== 404) {
+            http_response_code($r['status']);
+            echo json_encode(['error' => $r['message']]);
             exit;
         }
-        $pdo->prepare("UPDATE `custom_calendar_events` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$id]);
-        ccrm_record_deleted($pdo, 'custom_calendar_events', [$id], $actorName);
         echo json_encode(['ok' => true]);
         exit;
     }

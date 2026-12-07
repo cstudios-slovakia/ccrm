@@ -1,11 +1,23 @@
 import type { Language } from "./translations.ts";
+import { PRODUCT_NAME } from "./brand.ts";
+import type { NotificationPrefs, NotificationPrefsResponse } from "./notificationPrefs.ts";
+import { formatDateLocalized, formatTimestampLocalized } from "./localTime.ts";
 
 export type NotificationKind =
   | "task_assigned"
   | "task_comment"
   | "task_completed"
   | "chat_mention"
-  | "mention";
+  | "mention"
+  | "task_unassigned"
+  | "task_status"
+  | "task_priority"
+  | "task_dates"
+  | "task_tags"
+  | "task_due_today"
+  | "task_overdue"
+  | "task_reminder"
+  | "app_update";
 
 export interface NotificationItem {
   id: number;
@@ -51,6 +63,41 @@ export async function fetchNotifications(opts?: {
     unreadCount: Number(data.unreadCount ?? 0),
     latestId: Number(data.latestId ?? 0),
   };
+}
+
+export async function fetchNotificationPrefs(signal?: AbortSignal): Promise<NotificationPrefsResponse> {
+  const res = await fetch("/api/notifications.php?action=prefs", { signal, credentials: "same-origin" });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success || !data.prefs || !Array.isArray(data.events)) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return {
+    prefs: data.prefs,
+    defaults: data.defaults ?? data.prefs,
+    presets: data.presets ?? {},
+    events: data.events,
+    mailConfigured: !!data.mailConfigured,
+    hasEmail: !!data.hasEmail,
+  };
+}
+
+export async function saveNotificationPrefs(
+  prefs: NotificationPrefs,
+  opts: { keepalive?: boolean } = {}
+): Promise<NotificationPrefs> {
+  const res = await fetch("/api/notifications.php", {
+    method: "POST",
+    credentials: "same-origin",
+    // keepalive lets the request finish after the panel unmounts or the page unloads.
+    keepalive: opts.keepalive === true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "save_prefs", prefs }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return (data.prefs as NotificationPrefs) ?? prefs;
 }
 
 export async function markNotificationRead(id: number): Promise<void> {
@@ -121,6 +168,24 @@ export function notificationKindLabel(
       return `${actor} ${tr("closed this task", "uzavrel(a) túto úlohu", "lezárta ezt a feladatot")}`;
     case "task_comment":
       return `${actor} ${tr("commented", "komentoval(a)", "hozzászólt")}`;
+    case "task_unassigned":
+      return `${actor} ${tr("removed you from a task", "vás odstránil(a) z úlohy", "eltávolított a feladatból")}`;
+    case "task_status":
+      return `${actor} ${tr("changed the status", "zmenil(a) stav", "módosította az állapotot")}`;
+    case "task_priority":
+      return `${actor} ${tr("changed the priority", "zmenil(a) prioritu", "módosította a prioritást")}`;
+    case "task_dates":
+      return `${actor} ${tr("changed the dates", "zmenil(a) termíny", "módosította a határidőt")}`;
+    case "task_tags":
+      return `${actor} ${tr("changed the tags", "zmenil(a) štítky", "módosította a címkéket")}`;
+    case "task_due_today":
+      return tr("Due today", "Termín dnes", "Ma esedékes");
+    case "task_overdue":
+      return tr("Overdue", "Po termíne", "Lejárt");
+    case "task_reminder":
+      return tr("Reminder", "Pripomienka", "Emlékeztető");
+    case "app_update":
+      return tr("New version is ready", "Nová verzia je pripravená", "Új verzió érhető el");
     case "chat_mention":
       return `${actor} ${tr("tagged you in chat", "vás označil(a) v chate", "megjelölt a csevegésben")}`;
     default:
@@ -146,8 +211,11 @@ export function notificationEntityLabel(entityType: string, lang: Language): str
       return tr("Meeting", "Stretnutie", "Megbeszélés");
     case "agency_worker":
       return tr("Worker", "Pracovník", "Dolgozó");
+    case "updates":
+      return tr("Updates", "Novinky", "Újdonságok");
     default:
-      return tr("CRM", "CRM", "CRM");
+      // A module without its own label: the product name, never "CRM" (docs/BRANDING.md).
+      return PRODUCT_NAME;
   }
 }
 
@@ -157,7 +225,7 @@ export function formatRelativeNotificationTime(
   nowMs = Date.now()
 ): string {
   const parsed = Date.parse(iso.replace(" ", "T"));
-  if (Number.isNaN(parsed)) return iso.slice(0, 16);
+  if (Number.isNaN(parsed)) return formatTimestampLocalized(iso, lang);
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   if (diffSec < 60) return lang === "sk" ? "teraz" : lang === "hu" ? "most" : "now";
   const mins = Math.floor(diffSec / 60);
@@ -166,5 +234,5 @@ export function formatRelativeNotificationTime(
   if (hrs < 24) return `${hrs}h`;
   const days = Math.floor(hrs / 24);
   if (days < 7) return `${days}d`;
-  return iso.slice(0, 10);
+  return formatDateLocalized(iso, lang);
 }

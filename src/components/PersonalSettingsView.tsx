@@ -1,12 +1,14 @@
 import React, { useState } from "react";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
-import { User, Mail, Settings, Save, RefreshCw, CheckCircle2, AlertCircle, AlertOctagon, Bot, Bell, Volume2 } from "lucide-react";
+import { User, Mail, Settings, Save, RefreshCw, CheckCircle2, AlertCircle, AlertOctagon, Bot, Bell } from "lucide-react";
 import { PasswordInput } from "./PasswordInput";
 import { PasskeySettings } from "./PasskeySettings";
 import { McpAssistantSettings } from "./McpAssistantSettings";
+import { NotificationPreferencesPanel } from "./notifications/NotificationPreferencesPanel";
 import type { UserProfile } from "../types";
 import { getTranslation, type Language } from "../utils/translations";
+import { formatTimestampLocalized } from "../utils/localTime";
 import type { Appearance, ThemeMode } from "../utils/theme";
 import { CustomSelect } from "./ui/CustomSelect";
 import { ThemeSettings } from "./ThemeSettings";
@@ -21,13 +23,6 @@ import {
   microsoftProfileAfterSignIn,
   microsoftProfileNeedsReconnect,
 } from "../utils/microsoftMail";
-import {
-  requestBrowserNotificationPermission,
-  getBrowserNotificationPermission,
-  sendTaskPushNotification,
-  sendTestPushNotification,
-  type NotificationPermissionState,
-} from "../utils/browserNotifications";
 import { PageHeader } from "./layout";
 import { PwaInstallCard } from "./PwaInstallCard";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -58,7 +53,7 @@ interface PersonalSettingsViewProps {
   canChangeAccount?: boolean;
 }
 
-const SUB_TABS = ["profile", "email", "mcp", "errors"] as const;
+const SUB_TABS = ["profile", "notifications", "email", "mcp", "errors"] as const;
 type SubTab = (typeof SUB_TABS)[number];
 
 export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
@@ -89,41 +84,6 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
   const [tableWrapRef, tableWrapEl] = useStickyTableHead();
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
-
-  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>(() => getBrowserNotificationPermission());
-
-  React.useEffect(() => {
-    const update = () => setNotifPermission(getBrowserNotificationPermission());
-    window.addEventListener("focus", update);
-    return () => window.removeEventListener("focus", update);
-  }, []);
-
-  const handleEnableNotifications = async () => {
-    const granted = await requestBrowserNotificationPermission(currentUser);
-    setNotifPermission(getBrowserNotificationPermission());
-    if (granted) {
-      sendTaskPushNotification({
-        title: t("Notifications Active", "Upozornenia aktívne", "Értesítések bekapcsolva"),
-        body: t("You will now receive alerts for task updates.", "Budete dostávať hlásenia o úlohách.", "Mostantól értesítéseket kap a feladatokról."),
-        type: "info",
-      });
-    } else if (Notification.permission === "denied") {
-      (window as any).showToast?.(t(
-        "Notifications are blocked by your browser. Please allow notifications in site settings (click the lock icon in the browser address bar).",
-        "Upozornenia sú zablokované prehliadačom. Povoľte ich v nastaveniach stránky (kliknite na zámok v paneli adries).",
-        "Az értesítések le vannak tiltva a böngészőben. Engedélyezze őket az oldal beállításaiban (kattintson a lakat ikonra a címsorban)."
-      ), "warning");
-    }
-  };
-
-  const handleTestNotification = () => {
-    sendTaskPushNotification({
-      title: t("Test Notification", "Testovacie upozornenie", "Teszt értesítés"),
-      body: t("Desktop & sound alerts are working perfectly!", "Upozornenia na ploche a zvuky fungujú správne!", "Az asztali és hangértesítések hibátlanul működnek!"),
-      type: "info",
-    });
-    sendTestPushNotification(currentUser).catch(() => {});
-  };
 
   const fetchErrorLogs = async () => {
     setIsLoadingLogs(true);
@@ -426,6 +386,17 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveSubTab("notifications")}
+              className={`w-full text-left px-4 py-3 rounded-lg type-overline transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === "notifications"
+                  ? "bg-entity-solid text-white shadow-xs border border-indigo-700"
+                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50 border border-transparent"
+              }`}
+            >
+              <Bell className="h-4 w-4" /> {t("Notifications", "Upozornenia", "Értesítések")}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSubTab("email")}
               className={`w-full text-left px-4 py-3 rounded-lg type-overline transition-all flex items-center gap-2 cursor-pointer ${
                 activeSubTab === "email"
@@ -551,59 +522,6 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               <ViewSizeSettings systemLanguage={activeLang} />
 
               <SidebarSettings systemLanguage={activeLang} />
-
-              {/* Notification Settings */}
-              <div className="space-y-2 border-t border-gray-200/80 pt-4">
-                <div className="flex items-center justify-between">
-                  <label className="type-overline text-gray-600 flex items-center gap-1.5">
-                    <Bell className="h-3.5 w-3.5 text-entity-text" />
-                    {t("Desktop & Push Notifications", "Upozornenia na ploche", "Asztali értesítések")}
-                  </label>
-                  <span className={`px-2.5 py-0.5 rounded-lg type-overline ${
-                    notifPermission === "granted"
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      : notifPermission === "denied"
-                      ? "bg-rose-50 text-rose-700 border border-rose-200"
-                      : "bg-amber-50 text-amber-700 border border-amber-200"
-                  }`}>
-                    {notifPermission === "granted"
-                      ? t("Active / Allowed", "Aktívne / Povolené", "Aktív / Engedélyezve")
-                      : notifPermission === "denied"
-                      ? t("Blocked by browser", "Zablokované prehliadačom", "Letiltva a böngészőben")
-                      : t("Not enabled", "Nepovolené", "Nincs engedélyezve")}
-                  </span>
-                </div>
-                <div className="bg-gray-50 border border-gray-200/80 rounded-lg p-4 flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3">
-                  <p className="text-ui text-gray-600 leading-relaxed max-w-md font-medium">
-                    {t(
-                      "Get alerted with an audio chime and desktop notification when a new task is assigned to you or completed.",
-                      "Získajte okamžité zvukové a obrazové upozornenie pri priradení novej úlohy alebo jej dokončení.",
-                      "Azonnali hang- és asztali értesítést kap, ha feladatot rendelnek Önhöz vagy befejeznek."
-                    )}
-                  </p>
-                  <div className="shrink-0 flex items-center gap-2">
-                    {notifPermission !== "granted" ? (
-                      <button
-                        type="button"
-                        onClick={handleEnableNotifications}
-                        className="px-4 py-2 bg-entity-solid hover:bg-entity-solid rounded-md text-ui font-bold text-white shadow-xs active:scale-95 transition flex items-center gap-2 cursor-pointer"
-                      >
-                        <Bell className="h-4 w-4" />
-                        <span>{t("Enable Notifications", "Zapnúť upozornenia", "Értesítések bekapcsolása")}</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleTestNotification}
-                        className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 rounded-md text-ui font-bold text-gray-700 shadow-2xs active:scale-95 transition flex items-center gap-2 cursor-pointer"
-                      >
-                        <Volume2 className="h-4 w-4 text-entity-text" />
-                        <span>{t("Test Alert", "Otestovať zvuk a hlásenie", "Riasztás tesztelése")}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
 
               <PwaInstallCard systemLanguage={activeLang} userKey={currentUser.email || currentUser.name || "anon"} />
 
@@ -1040,6 +958,8 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
             </div>
           )}
 
+          {activeSubTab === "notifications" && <NotificationPreferencesPanel currentUser={currentUser} activeLang={activeLang} />}
+
           {/* TAB 3: MCP (Model Context Protocol) AI Integration */}
           {activeSubTab === "mcp" && <McpAssistantSettings currentUser={currentUser} activeLang={activeLang} />}
 
@@ -1182,7 +1102,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               <div className="grid grid-cols-1 ws-md:grid-cols-3 gap-4 border-b border-gray-100 pb-4">
                 <div>
                   <span className="type-overline text-gray-400 block">{t("Date & Time", "Dátum a čas", "Dátum és idő")}</span>
-                  <span className="font-mono text-micro text-gray-700 font-bold">{selectedLog.created_at}</span>
+                  <span className="font-mono text-micro text-gray-700 font-bold">{formatTimestampLocalized(selectedLog.created_at, activeLang)}</span>
                 </div>
                 <div>
                   <span className="type-overline text-gray-400 block">{t("Method & URI", "Metóda & URI", "Metódus és URI")}</span>

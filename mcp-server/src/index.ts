@@ -7,12 +7,8 @@
  * control CCRM business domains.
  */
 
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import { Server } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 const API_URL = (process.env.CCRM_API_URL || "http://localhost:8085/api").replace(/\/$/, "");
 const MCP_KEY = process.env.CCRM_MCP_KEY || "";
@@ -56,71 +52,78 @@ async function callCcrmRpc(method: string, params: Record<string, unknown> = {})
   return json.result;
 }
 
-const server = new Server(
-  {
-    name: "ccrm-mcp-server",
-    version: "1.0.0",
-  },
-  {
-    capabilities: {
-      tools: {},
+/**
+ * A low-level Server on purpose: this is a proxy, so tool definitions and results pass through as
+ * the gateway sent them, with no schema of our own in between.
+ */
+function buildServer(): Server {
+  const server = new Server(
+    {
+      name: "ccrm-mcp-server",
+      version: "1.0.0",
     },
-  }
-);
+    {
+      capabilities: {
+        tools: {},
+      },
+    }
+  );
 
-// Handler for listing available tools
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  try {
-    const result = await callCcrmRpc("tools/list");
-    return {
-      tools: result.tools || [],
-    };
-  } catch (err: any) {
-    console.error("[ccrm-mcp] Failed to fetch tools:", err.message);
-    throw err;
-  }
-});
+  // Handler for listing available tools
+  server.setRequestHandler("tools/list", async () => {
+    try {
+      const result = await callCcrmRpc("tools/list");
+      return {
+        tools: result.tools || [],
+      };
+    } catch (err: any) {
+      console.error("[ccrm-mcp] Failed to fetch tools:", err.message);
+      throw err;
+    }
+  });
 
-// Handler for tool execution
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const toolName = request.params.name;
-  const toolArgs = request.params.arguments || {};
+  // Handler for tool execution
+  server.setRequestHandler("tools/call", async (request) => {
+    const toolName = request.params.name;
+    const toolArgs = request.params.arguments || {};
 
-  try {
-    const result = await callCcrmRpc("tools/call", {
-      name: toolName,
-      arguments: toolArgs,
-    });
+    try {
+      const result = await callCcrmRpc("tools/call", {
+        name: toolName,
+        arguments: toolArgs,
+      });
 
-    return {
-      content: result.content || [
-        {
-          type: "text",
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-      isError: result.isError === true,
-    };
-  } catch (err: any) {
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Tool execution failed: ${err.message}`,
-        },
-      ],
-      isError: true,
-    };
-  }
-});
+      return {
+        content: result.content || [
+          {
+            type: "text",
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+        isError: result.isError === true,
+      };
+    } catch (err: any) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Tool execution failed: ${err.message}`,
+          },
+        ],
+        isError: true,
+      };
+    }
+  });
 
-async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error("[ccrm-mcp] CCRM MCP Server running on stdio transport connected to", API_URL);
+  return server;
 }
 
-main().catch((error) => {
-  console.error("[ccrm-mcp] Fatal error in main():", error);
+// serveStdio answers both kinds of client from the one factory: those that open with `initialize`
+// (2025-11-25 and earlier) and those that speak the stateless 2026-07-28 revision.
+try {
+  serveStdio(buildServer);
+  console.error("[ccrm-mcp] CCRM MCP Server running on stdio transport connected to", API_URL);
+} catch (error) {
+  console.error("[ccrm-mcp] Fatal error starting the server:", error);
   process.exit(1);
-});
+}

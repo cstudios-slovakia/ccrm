@@ -74,6 +74,24 @@ test.describe('Time tracking: parallel timers', () => {
     await expect(page.getByTestId('header-timer-running')).toHaveCount(1);
   });
 
+  test('every running row of the container has its own start time; moving one leaves the other alone', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#time-tracking');
+    await setParallel(page, true);
+    await gotoView(page, '#time-tracking');
+    await startTwoTimers(page);
+    await page.getByTestId('start-mode-parallel').click();
+    await expect(page.getByTestId('timer-container-row')).toHaveCount(2);
+    await expect(page.getByTestId('timer-container-start-time')).toHaveCount(2);
+
+    const rows = page.getByTestId('timer-container-row');
+    await rows.nth(0).getByTestId('timer-container-start-time').click();
+    await page.getByTestId('start-time-shift-30').click();
+    await page.getByTestId('start-time-save').click();
+    await expect(rows.nth(0).getByTestId('timer-container-elapsed')).toContainText(/^0:3[01]:/);
+    await expect(rows.nth(1).getByTestId('timer-container-elapsed')).toContainText(/^0:00:/);
+  });
+
   test('"+ Add timer" next to a single running timer starts a new one in parallel, no popover', async ({ page }) => {
     await startSession(page);
     await gotoView(page, '#time-tracking');

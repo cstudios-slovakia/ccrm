@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
+import { replacePrimaryAssignee } from "../utils/taskAssignees";
+import { TaskCoAssignees } from "./tasks/TaskCoAssignees";
 import {
     Archive as ArchiveIcon,
     ArrowUpRight,
@@ -45,7 +47,8 @@ import { taskPriorityLabel, taskStateLabel, type Translate } from "../utils/task
 import { TaskTagMentionInput } from "./TaskTagMentionInput";
 import { TaskConclusionToggle } from "./TaskConclusionToggle";
 import { useTaskSettings } from "../hooks/useTaskSettings";
-import { CONCLUSION_MAX, cleanConclusion, needsConclusionToFinish, canUntickConclusion } from "../utils/taskConclusion";
+import { CONCLUSION_MAX, cleanConclusion, needsConclusionToFinish, canUntickConclusion, conclusionSourceAfterEdit, showsConclusionField } from "../utils/taskConclusion";
+import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { extractTagsFromText, type MentionEntity } from "./TaskPillText";
 import { BlockEditor } from "./BlockEditor";
@@ -196,6 +199,8 @@ interface TaskEditDrawerProps {
     canDelete?: boolean;
     /** False when no outgoing mail server is set up; the e-mail reminder then warns. */
     mailConfigured?: boolean;
+    /** Every task, for the reminder card's "last custom reminder" suggestion. */
+    knownTasks?: ReadonlyArray<Pick<Task, "emailReminders">>;
     /** True when the opt-in Agency & Workforce Leasing module is enabled. */
     agencyEnabled?: boolean;
     existingTags?: string[];
@@ -239,6 +244,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     canArchive: canArchiveProp = false,
     canDelete: canDeleteProp = false,
     mailConfigured,
+    knownTasks,
     agencyEnabled = false,
     existingTags = [],
     leadStageGroups,
@@ -460,11 +466,13 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     const storedTask = isTemplate ? null : (task as Task);
     const minDeadline = storedTask ? minDeadlineFor(storedTask) : "";
     // The postponement counters follow the stored deadline, so several edits before one Save count once.
-    const withDeadlineHistory = (next: Task): Task => (storedTask ? { ...next, ...deadlineChange(storedTask, next.deadline) } : next);
+    // Every save of a real task goes through here: the deadline history, and the "via AI assistant"
+    // mark, which a rewritten conclusion loses (the server decides both the same way).
+    const withDeadlineHistory = (next: Task): Task => (storedTask ? { ...next, ...deadlineChange(storedTask, next.deadline), conclusionSource: conclusionSourceAfterEdit(storedTask, next.conclusion) } : next);
     const draftPostpones = Boolean(storedTask && draft.deadline && storedTask.deadline && draft.deadline > storedTask.deadline);
-    // The conclusion box shows once it matters: the task asks for one and is
-    // being (or has been) finished, or it already holds text.
-    const showConclusion = Boolean(draft.requiresConclusion) && (draftIsDone || Boolean(draft.conclusion?.trim()));
+    // The conclusion box shows once it matters: the task holds a conclusion (asked for
+    // or not), or it asks for one and is being finished. One rule: showsConclusionField().
+    const showConclusion = showsConclusionField(storedTask, draft, draftIsDone);
 
     const linkedLead = task.relatedLeadId
         ? leads.find((l) => String(l.id) === String(task.relatedLeadId))
@@ -1059,8 +1067,11 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                         {!isTemplate && showConclusion && (
                             <div className="space-y-1">
                                 <label className="type-overline text-slate-500 flex items-center justify-between">
-                                    <span>{t("Conclusion", "Záver", "Összegzés")}</span>
-                                    {draftIsDone && canEdit && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        {t("Conclusion", "Záver", "Összegzés")}
+                                        {storedTask && <ConclusionAiMark task={storedTask} shownText={draft.conclusion ?? ""} t={t} />}
+                                    </span>
+                                    {draft.requiresConclusion && draftIsDone && canEdit && (
                                         <span className="text-micro font-normal text-rose-500">
                                             {t("Required to complete", "Povinné pre dokončenie", "A befejezéshez kötelező")}
                                         </span>
@@ -1132,16 +1143,12 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
 
                         <div className="space-y-1">
                             <label className="type-overline text-slate-500">
-                                {t(
-                                    "Assign Project Manager",
-                                    "Priradiť projektového manažéra",
-                                    "Projektmenedzser kijelölése",
-                                )}
+                                {t("Assignee", "Riešiteľ", "Felelős")}
                             </label>
                             <CustomSelect
                                 value={draft.assignedUsers?.[0] || ""}
                                 disabled={!canEdit}
-                                onChange={(v) => update({ assignedUsers: v ? [v] : [], owner: v })}
+                                onChange={(v) => update(replacePrimaryAssignee(draft.assignedUsers, v))}
                                 options={[
                                     {
                                         value: "",
@@ -1153,6 +1160,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                                     })),
                                 ]}
                             />
+                            <TaskCoAssignees assignedUsers={draft.assignedUsers} users={users} canEdit={canEdit} update={update} t={t} />
                         </div>
 
                         <div className="space-y-1">
@@ -1333,6 +1341,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                                 t={t}
                                 disabled={!canEdit}
                                 mailConfigured={mailConfigured}
+                                knownTasks={knownTasks}
                             />
                         )}
 

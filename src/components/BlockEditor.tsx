@@ -56,6 +56,11 @@ interface BlockEditorProps {
   onOpenFullscreen?: () => void;
   /** Optional tooltip / label for fullscreen button. */
   fullscreenLabel?: string;
+  /**
+   * Render the Attach / Copy .md / Export .md / Fullscreen buttons into this element (a card
+   * header) as quiet buttons, instead of the boxed bar above the blocks.
+   */
+  toolbarTarget?: HTMLElement | null;
 }
 
 const DEFAULT_BLOCKS: EditorBlock[] = [
@@ -210,6 +215,10 @@ export const BlockBannerIcon: React.FC<{ color: string; variant: string; classNa
   return <Info className={finalClass} />;
 };
 
+/** `node` portaled into `target` when one is given, else in place. */
+const inTarget = (target: HTMLElement | null | undefined, node: React.ReactElement) =>
+  target ? createPortal(node, target) : node;
+
 export const BlockEditor: React.FC<BlockEditorProps> = ({
   initialBlocks,
   onChange,
@@ -226,8 +235,14 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
   onInsertFileHandled,
   onOpenFullscreen,
   fullscreenLabel,
+  toolbarTarget,
 }) => {
   const t = (en: string, sk: string, hu: string) => systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  /** The Attach / Copy .md / Export .md / Fullscreen buttons: boxed above the blocks, or quiet in the host's header. */
+  const barBtn = toolbarTarget
+    ? "inline-flex h-8 items-center gap-1.5 px-2.5 rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-caption font-semibold cursor-pointer"
+    : "inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white/95 hover:bg-slate-50 text-slate-600 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-micro font-semibold cursor-pointer shadow-2xs";
+  const barIcon = toolbarTarget ? "size-3.5 shrink-0" : "h-3 w-3 shrink-0";
   const [blocks, setBlocks] = useState<EditorBlock[]>(() => {
     if (initialBlocks && initialBlocks.length > 0) return initialBlocks;
     return DEFAULT_BLOCKS;
@@ -974,12 +989,12 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         )}
 
       {/* MARKDOWN EXPORT & FILE / FULLSCREEN TOOLBAR */}
-      {(showMarkdownExport || (!readOnly && onUploadFile) || onOpenFullscreen) && (
+      {(showMarkdownExport || (!readOnly && onUploadFile) || onOpenFullscreen) && inTarget(toolbarTarget,
         <div
           data-testid="block-editor-export-bar"
           className={cn(
-            "flex flex-wrap items-center justify-end gap-1.5 select-none",
-            compact ? "mb-1" : "mb-3",
+            "flex flex-wrap items-center justify-end select-none",
+            toolbarTarget ? "gap-0.5" : cn("gap-1.5", compact ? "mb-1" : "mb-3"),
           )}
         >
           {!readOnly && onUploadFile && (
@@ -996,12 +1011,12 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
                 }
               }}
               title={t("Attach file (/file)", "Priložiť súbor (/file)", "Fájl csatolása (/file)")}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white/95 hover:bg-slate-50 text-slate-600 hover:text-slate-900 disabled:opacity-50 transition-colors text-micro font-semibold cursor-pointer shadow-2xs"
+              className={barBtn}
             >
               {uploadingCount > 0 ? (
-                <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                <Loader2 className={cn(barIcon, "animate-spin")} />
               ) : (
-                <Paperclip className="h-3 w-3 shrink-0" />
+                <Paperclip className={barIcon} />
               )}
               <span>{t("Attach file", "Priložiť", "Csatolás")}</span>
             </button>
@@ -1014,12 +1029,12 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => void handleCopyMarkdown()}
                 title={t("Copy content as Markdown", "Kopírovať obsah ako Markdown", "Tartalom másolása Markdownként")}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white/95 hover:bg-slate-50 text-slate-600 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-micro font-semibold cursor-pointer shadow-2xs"
+                className={barBtn}
               >
                 {copiedMarkdown ? (
-                  <Check className="h-3 w-3 text-emerald-600 shrink-0" />
+                  <Check className={cn(barIcon, "text-emerald-600")} />
                 ) : (
-                  <Copy className="h-3 w-3 shrink-0" />
+                  <Copy className={barIcon} />
                 )}
                 <span>
                   {copiedMarkdown
@@ -1033,9 +1048,9 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={handleDownloadMarkdown}
                 title={t("Download Markdown (.md)", "Stiahnuť ako Markdown (.md)", "Letöltés Markdownként (.md)")}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white/95 hover:bg-slate-50 text-slate-600 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-micro font-semibold cursor-pointer shadow-2xs"
+                className={barBtn}
               >
-                <Download className="h-3 w-3 shrink-0" />
+                <Download className={barIcon} />
                 <span>{t("Export .md", "Export .md", "Export .md")}</span>
               </button>
             </>
@@ -1047,13 +1062,13 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
               onMouseDown={(e) => e.stopPropagation()}
               onClick={onOpenFullscreen}
               title={fullscreenLabel || t("Fullscreen description", "Celá obrazovka", "Teljes képernyő")}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 bg-white/95 hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors text-micro font-semibold cursor-pointer shadow-2xs"
+              className={barBtn}
             >
-              <Maximize2 className="h-3 w-3 shrink-0" />
-              <span>{t("Fullscreen", "Celá obrazovka", "Teljes képernyő")}</span>
+              <Maximize2 className={barIcon} />
+              <span className={toolbarTarget ? "sr-only" : undefined}>{t("Fullscreen", "Celá obrazovka", "Teljes képernyő")}</span>
             </button>
           )}
-        </div>
+        </div>,
       )}
 
       {/* RENDER BLOCKS VERTICAL LIST */}

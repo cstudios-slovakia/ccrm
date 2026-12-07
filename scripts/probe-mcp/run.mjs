@@ -7,9 +7,11 @@
  *
  *   1. authorization  - which tools a key may see/call for roles with nothing / view / edit,
  *                       field stripping, tasks.view_all, key revocation, no wildcard CORS,
- *                       and a source-level guarantee that no tool deletes rows;
+ *                       and a source-level guarantee that no MCP file deletes on its own
+ *                       (deletes go through record_delete_lib.php; group "deletes" tests them);
  *   2. parity         - the PHP finance maths against the TypeScript originals on one fixture;
- *   3. write paths    - invoices, stock, payroll, leads, projects, tasks follow the app's rules.
+ *   3. write paths    - invoices, stock, payroll, leads, projects, tasks follow the app's rules;
+ *   4. protocol       - the MCP framing itself, for clients of both spec eras (protocol.mjs).
  *
  * It never touches the dev data: it clones the dev database into a scratch schema, serves a copy
  * of public/api from a scratch directory of the dev web container, and drops both when done.
@@ -26,15 +28,24 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CATEGORIES, RECORDS, PROJECTS, LEAD, fixtureSql } from './fixture.mjs';
+import { protocolChecks } from './protocol.mjs';
+import { oauthChecks } from './oauth.mjs';
+import { deleteChecks } from './deletes.mjs';
+import { deleteChecksTasks } from './deletes_tasks.mjs';
+import { deleteChecksModules } from './deletes_modules.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
 const ROOT_PW = process.env.CCRM_PROBE_DB_ROOT_PASSWORD || 'ccrm_root_password';
 const DEV_DB = process.env.CCRM_PROBE_DEV_DB || 'ccrm';
 const BASE = (process.env.CCRM_PROBE_URL || 'http://127.0.0.1:8085').replace(/\/$/, '');
-const SCRATCH_DB = 'ccrm_mcp_probe';
-const SCRATCH_DIR = '/var/www/html/mcpprobe';
-const ENDPOINT = `${BASE}/mcpprobe/api/mcp.php`;
+// CCRM_PROBE_SCRATCH=<tag> gives a run its own scratch database and folder, so parallel sessions
+// (worktrees) do not drop each other's database mid-run.
+const SCRATCH_TAG = (process.env.CCRM_PROBE_SCRATCH || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+const SCRATCH_NAME = SCRATCH_TAG ? `mcpprobe${SCRATCH_TAG}` : 'mcpprobe';
+const SCRATCH_DB = SCRATCH_TAG ? `ccrm_mcp_probe_${SCRATCH_TAG}` : 'ccrm_mcp_probe';
+const SCRATCH_DIR = `/var/www/html/${SCRATCH_NAME}`;
+const ENDPOINT = `${BASE}/${SCRATCH_NAME}/api/mcp.php`;
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const apiDir = fileURLToPath(new URL('../../public/api/', import.meta.url));
@@ -210,14 +221,20 @@ async function authorizationChecks() {
   // tasks.view_all
   await call(TOKENS.admin, 'create_task', { title: 'Admin only task', deadline: '2030-01-01', owner: 'Probe Admin' });
   await call(TOKENS.editor, 'create_task', { title: 'Editor own task', deadline: '2030-01-01' });
-  const mine = await call(TOKENS.editor, 'list_tasks', { limit: 100 });
+  // list_tasks sorts by deadline ascending and stops at 100 rows, so an unfiltered list hides these two
+  // 2030 tasks once the database holds 100 tasks due earlier. Filter to their deadline so the result
+  // depends on visibility only, never on how many tasks the database holds.
+  const on2030 = { deadline_from: '2030-01-01', deadline_to: '2030-01-01', limit: 100 };
+  const mine = await call(TOKENS.editor, 'list_tasks', on2030);
   check('without tasks.view_all a caller sees only their own tasks', Array.isArray(mine) && mine.some((t) => t.title === 'Editor own task') && !mine.some((t) => t.title === 'Admin only task'), JSON.stringify(mine).slice(0, 200));
-  const all = await call(TOKENS.admin, 'list_tasks', { limit: 100 });
-  check('Admin sees every task', all.some((t) => t.title === 'Admin only task') && all.some((t) => t.title === 'Editor own task'), '');
+  const all = await call(TOKENS.admin, 'list_tasks', on2030);
+  check('Admin sees every task', Array.isArray(all) && all.some((t) => t.title === 'Admin only task') && all.some((t) => t.title === 'Editor own task'), JSON.stringify(all).slice(0, 200));
 
   // Keys.
   sql(`UPDATE mcp_keys SET revoked_at = NOW() WHERE id = 'pk-viewer';`);
   check('revoked key is rejected (401)', (await rpc('tools/list', {}, TOKENS.viewer)).status === 401, '');
+  // Later groups test the viewer again; a still-revoked key made their refusal checks fail or pass vacuously.
+  sql(`UPDATE mcp_keys SET revoked_at = NULL WHERE id = 'pk-viewer';`);
   sql(`UPDATE users SET sessions_valid_from = NOW() WHERE id = 'probe-editor';`);
   check('a key older than the owner\'s last password reset is rejected', (await rpc('tools/list', {}, TOKENS.editor)).status === 401, '');
   sql(`UPDATE users SET sessions_valid_from = NULL WHERE id = 'probe-editor';`);
@@ -245,7 +262,8 @@ async function authorizationChecks() {
       if (/\bDELETE\s+FROM\b|\bTRUNCATE\b|\bDROP\s+TABLE\b/i.test(code)) offenders.push(`${f}:${i + 1}`);
     });
   }
-  check('no MCP file deletes, truncates or drops anything', offenders.length === 0, offenders.join(', '));
+  // Deletes exist (docs/MCP-DELETES.md) but only through the app's own functions in record_delete_lib.php.
+  check('no MCP file holds its own DELETE, TRUNCATE or DROP (deletes go through record_delete_lib)', offenders.length === 0, offenders.join(', '));
 }
 
 // An Employee fills in the name (description) and work description (note) of their own time entries
@@ -626,7 +644,7 @@ async function writeChecks() {
   check('update_task refuses an unknown client', isErr(await call(A, 'update_task', { id: t1, client_id: 'no-such-client' }), /not found/i), '');
   await call(A, 'update_task', { id: t1, client_id: '' });
   check('update_task with an empty client_id unlinks it', cell(`SELECT related_lead_id IS NULL FROM tasks WHERE id=${sq(t1)}`) === '1', '');
-  // Archive is the MCP way to remove a task (no tool deletes rows).
+  // Archive keeps a task out of the lists without deleting it (delete_task removes it).
   await call(A, 'update_task', { id: t1, archived: true });
   check('update_task archived=true hides the task from list_tasks', !(await call(A, 'list_tasks', { search: 'Bucket' })).some?.((t) => t.id === t1), '');
   check('include_archived still lists it, marked archived', (await call(A, 'list_tasks', { search: 'Bucket', include_archived: true })).some?.((t) => t.id === t1 && t.archived === true), '');
@@ -635,12 +653,98 @@ async function writeChecks() {
   check('update_task archived=false restores it', cell(`SELECT archived FROM tasks WHERE id=${sq(t1)}`) === '0', '');
   check('set_task_assignees refuses non-users', isErr(await call(A, 'set_task_assignees', { task_id: t1, assignees: ['Ghost'] }), /not a registered user/), '');
   r = await call(A, 'set_task_assignees', { task_id: t1, assignees: ['probe admin'] });
-  check('set_task_assignees adds (case-insensitive) and removes nobody', r.success && ['Probe Admin', 'Probe Editor', 'Probe Viewer'].every((n) => r.assignees.includes(n)), JSON.stringify(r));
+  check('set_task_assignees adds (case-insensitive) and removes nobody (remove_task_assignees does that)', r.success && ['Probe Admin', 'Probe Editor', 'Probe Viewer'].every((n) => r.assignees.includes(n)), JSON.stringify(r));
   check('set_task_tags adds tags', (await call(A, 'set_task_tags', { task_id: t1, tags: ['urgent', 'client'] })).success === true, '');
+  // MCP-vs-app parity: a later deadline is a postponement, complete_task stamps first_started_at.
+  await call(A, 'update_task', { id: t1, deadline: '2033-01-01' });
+  await call(A, 'update_task', { id: t1, deadline: '2033-02-01' });
+  check('update_task: a later deadline pins original_deadline and counts moves', cell(`SELECT CONCAT(original_deadline IS NOT NULL, ':', deadline_moves) FROM tasks WHERE id=${sq(t1)}`) === '1:2', '');
   r = await call(A, 'complete_task', { id: t1 });
   check('complete_task uses the configured done state', r.success && r.status === 'Done', JSON.stringify(r));
+  check('complete_task stamps first_started_at', cell(`SELECT first_started_at IS NOT NULL FROM tasks WHERE id=${sq(t1)}`) === '1', '');
   check('bucket=done finds it', (await call(A, 'list_tasks', { bucket: 'done', search: 'Bucket' })).some?.((t) => t.id === t1), '');
   check('complete_task on an unknown id fails', isErr(await call(A, 'complete_task', { id: 'missing' }), /not found/), '');
+
+  // "Requires conclusion": refused without one (the task stays open), finished with one, by either tool.
+  const needsConclusion = async (title) => (await call(A, 'create_task', { title, deadline: '2030-01-01', requires_conclusion: true })).id;
+  const taskEnd = (id) => rows(`SELECT status, COALESCE(conclusion, ''), completed_at IS NOT NULL FROM tasks WHERE id=${sq(id)}`)[0]?.join('|');
+  const c1 = await needsConclusion('Conclusion by complete_task');
+  check('get_task says the task requires a conclusion', (await call(A, 'get_task', { id: c1 })).requires_conclusion === true, '');
+  r = await call(A, 'complete_task', { id: c1 });
+  check('complete_task without a conclusion is refused and names the argument', isErr(r, /requires a conclusion.*'conclusion'/), JSON.stringify(r));
+  // The wording is the only lever on what an AI client does next: it must read as "ask or write it", not as a failure.
+  check('the refusal tells the client to write the conclusion or ask the user, not to report a failure', isErr(r, /still open.*Write the note yourself.*ask the user/), JSON.stringify(r));
+  // A conclusion an assistant writes on its own must reach the user: the texts say so and the answers carry the stored text.
+  const tellsUser = /tell the user the exact text/;
+  check('the refusal says to tell the user what was written', isErr(r, tellsUser), JSON.stringify(r));
+  const ctDef = ((await rpc('tools/list', {}, A)).body?.result?.tools || []).find((t) => t.name === 'complete_task');
+  check('complete_task and update_task say up front when a conclusion is needed and where it comes from',
+    /requires_conclusion.*ask the user/.test(ctDef?.description || '') && /requires_conclusion.*ask the user/.test(utDef?.inputSchema?.properties?.conclusion?.description || ''),
+    JSON.stringify([ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description]));
+  check('the refused task stays open', taskEnd(c1) === 'New||0', taskEnd(c1));
+  r = await call(A, 'complete_task', { id: c1, conclusion: 'Shipped to the client.' });
+  check('complete_task with a conclusion finishes the task and stores the text', r.success === true && taskEnd(c1) === 'Done|Shipped to the client.|1', JSON.stringify(r) + ' ' + taskEnd(c1));
+  check('complete_task answers with the stored conclusion', r.conclusion === 'Shipped to the client.', JSON.stringify(r));
+  check('both tools tell the assistant to report a conclusion it wrote itself, never to add one silently',
+    [ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description].every((d) => tellsUser.test(d || '') && /Never add a conclusion silently/.test(d || '')),
+    JSON.stringify([ctDef?.description, utDef?.inputSchema?.properties?.conclusion?.description]));
+  check('get_task returns the stored conclusion', (await call(A, 'get_task', { id: c1 })).conclusion === 'Shipped to the client.', '');
+  const c2 = await needsConclusion('Conclusion by note');
+  r = await call(A, 'complete_task', { id: c2, note: 'Older argument name.' });
+  check('complete_task takes the older "note" argument as the conclusion', r.success === true && taskEnd(c2) === 'Done|Older argument name.|1', JSON.stringify(r) + ' ' + taskEnd(c2));
+  const c3 = await needsConclusion('Conclusion with an empty twin');
+  r = await call(A, 'complete_task', { id: c3, conclusion: '', note: 'Only the note is filled.' });
+  check('an empty "conclusion" does not hide a filled "note"', r.success === true && taskEnd(c3) === 'Done|Only the note is filled.|1', JSON.stringify(r) + ' ' + taskEnd(c3));
+  const c4 = await needsConclusion('Conclusion by update_task');
+  r = await call(A, 'update_task', { id: c4, status: 'Done' });
+  check('update_task to a done status without a conclusion is refused', isErr(r, /requires a conclusion/) && taskEnd(c4) === 'New||0', JSON.stringify(r) + ' ' + taskEnd(c4));
+  r = await call(A, 'update_task', { id: c4, status: 'Done', conclusion: 'Closed in one call.' });
+  check('update_task to a done status with a conclusion finishes the task', r.success === true && taskEnd(c4) === 'Done|Closed in one call.|1', JSON.stringify(r) + ' ' + taskEnd(c4));
+  check('update_task answers with the stored conclusion', r.conclusion === 'Closed in one call.', JSON.stringify(r));
+  check('update_task that touches neither the conclusion nor the done status returns no conclusion', !('conclusion' in (await call(A, 'update_task', { id: c4, priority: 'high' }))), '');
+  const c5 = await needsConclusion('Conclusion written first');
+  await call(A, 'update_task', { id: c5, conclusion: 'Written before closing.' });
+  r = await call(A, 'complete_task', { id: c5 });
+  check('a conclusion stored earlier lets complete_task finish without passing it again', r.success === true && taskEnd(c5) === 'Done|Written before closing.|1', JSON.stringify(r) + ' ' + taskEnd(c5));
+  check('…and the answer still carries that earlier conclusion', r.conclusion === 'Written before closing.', JSON.stringify(r));
+
+  // tasks.conclusion_source: a conclusion stored through the MCP is marked 'ai', and the mark follows the text.
+  const concSource = (id) => cell(`SELECT COALESCE(conclusion_source, 'NULL') FROM tasks WHERE id=${sq(id)}`);
+  check('complete_task marks its conclusion as stored through an AI assistant', concSource(c1) === 'ai' && concSource(c2) === 'ai', `${concSource(c1)} ${concSource(c2)}`);
+  check('update_task marks its conclusion too, with or without finishing the task', concSource(c4) === 'ai' && concSource(c5) === 'ai', `${concSource(c4)} ${concSource(c5)}`);
+  check('get_task and list_tasks return conclusion_source', (await call(A, 'get_task', { id: c1 })).conclusion_source === 'ai'
+    && (await call(A, 'list_tasks', { search: 'Conclusion by complete_task', bucket: 'done' })).find?.((t) => t.id === c1)?.conclusion_source === 'ai'
+    && (await call(A, 'get_task', { id: t1 })).conclusion_source === null, '');
+  check('the task timeline says the conclusion came through an AI assistant', (cell(`SELECT meta_json FROM task_activities WHERE task_id=${sq(c1)} AND event_type='conclusion' ORDER BY id DESC LIMIT 1`) || '').includes('"via":"ai"'), '');
+  // The app's save (the task upsert in sync.php) keeps the mark only while the text is the stored one.
+  // The fragment is read from sync.php itself, so this runs the shipped expression, not a copy of it.
+  const upsertFragment = readFileSync(root + 'public/sync.php', 'utf8').match(/`conclusion_source` = IF\([^;]*?\), `conclusion` = VALUES\(`conclusion`\)/)?.[0];
+  check('the sync.php task upsert sets conclusion_source before it overwrites the conclusion', !!upsertFragment, '');
+  const appSave = (id, text) => sql(`INSERT INTO tasks (id, title, deadline, owner, conclusion) VALUES (${sq(id)}, 'x', '2030-01-01', 'Probe Admin', ${text === null ? 'NULL' : sq(text)}) ON DUPLICATE KEY UPDATE ${upsertFragment}`);
+  appSave(c1, 'Shipped to the client.');
+  check('an app save that leaves the conclusion alone keeps the mark', concSource(c1) === 'ai', concSource(c1));
+  appSave(c1, 'shipped to the client.');
+  check('an app save that rewrites the conclusion drops the mark (even a change of case)', concSource(c1) === 'NULL' && taskEnd(c1) === 'Done|shipped to the client.|1', `${concSource(c1)} ${taskEnd(c1)}`);
+  appSave(c2, null);
+  check('an app save that removes the conclusion drops the mark', concSource(c2) === 'NULL', concSource(c2));
+  // A person's conclusion that an assistant merely repeats stays a person's; a new text becomes the assistant's.
+  await call(A, 'update_task', { id: c1, conclusion: 'shipped to the client.' });
+  check('repeating a person\'s conclusion through the MCP does not mark it', concSource(c1) === 'NULL', concSource(c1));
+  await call(A, 'update_task', { id: c1, conclusion: 'Rewritten by the assistant.' });
+  check('a new text through the MCP marks it', concSource(c1) === 'ai', concSource(c1));
+  await call(A, 'update_task', { id: c1, conclusion: '' });
+  check('clearing the conclusion through the MCP clears the mark', concSource(c1) === 'NULL' && taskEnd(c1) === 'Done||1', `${concSource(c1)} ${taskEnd(c1)}`);
+  // The mark does not depend on "Requires conclusion": an unflagged task gets it too, and the "task completed"
+  // notification (in-app, push and e-mail share one body) says where the conclusion came from.
+  const completedNote = (id) => cell(`SELECT body FROM notifications WHERE kind='task_completed' AND entity_id=${sq(id)} ORDER BY id DESC LIMIT 1`);
+  const c6 = (await call(A, 'create_task', { title: 'Unflagged with a conclusion', deadline: '2030-01-01', owner: 'Probe Editor' })).id;
+  await call(A, 'complete_task', { id: c6, conclusion: 'Done without being asked.' });
+  check('a task that does not require a conclusion gets the mark too', concSource(c6) === 'ai', concSource(c6));
+  check('get_task_chat returns conclusion_source', (await call(A, 'get_task_chat', { task_id: c6 })).conclusion_source === 'ai', '');
+  check('the "task completed" notification says the conclusion came through an AI assistant', /^(Via AI assistant|Cez AI asistenta|MI asszisztensen keresztül): Done without being asked\.$/.test(completedNote(c6) || ''), String(completedNote(c6)));
+  const c7 = (await call(A, 'create_task', { title: 'Unflagged without a conclusion', deadline: '2030-01-01', owner: 'Probe Editor' })).id;
+  await call(A, 'complete_task', { id: c7 });
+  check('a completion without a conclusion keeps the plain notification', completedNote(c7) === 'Unflagged without a conclusion', String(completedNote(c7)));
 
   // "what changed since": updated_at in list_tasks, updated_from/updated_to, sort_by
   // 1590998400 = 2020-06-01 10:00 in Europe/Bratislava (CEST), independent of the MySQL session zone.
@@ -682,7 +786,9 @@ async function writeChecks() {
   check('activity_from leaves out a task with no activity since', !(await actIn('2021-01-01')), '');
   r = await call(A, 'add_task_comment', { task_id: ta, comment: 'Probe comment' });
   check('add_task_comment on a linked task succeeds', r.success === true, JSON.stringify(r));
-  check('the comment note carries the task id', rows(`SELECT COUNT(*) FROM timeline_events WHERE task_id=${sq(ta)}`)[0][0] === '1', '');
+  check('the comment lands in the task chat', rows(`SELECT COUNT(*) FROM task_activities WHERE task_id=${sq(ta)} AND kind='comment' AND body='Probe comment'`)[0][0] === '1', '');
+  check('the comment bumps comment_count', rows(`SELECT comment_count FROM tasks WHERE id=${sq(ta)}`)[0][0] === '1', '');
+  check('the comment is not copied to the client timeline', rows(`SELECT COUNT(*) FROM timeline_events WHERE task_id=${sq(ta)}`)[0][0] === '0', '');
   const afterComment = await actRow();
   check('a comment does not move updated_at', afterComment.updated_at === base.updated_at, JSON.stringify(afterComment));
   check('a comment moves last_activity_at to now', Date.parse(afterComment.last_activity_at) > Date.parse('2026-01-01'), JSON.stringify(afterComment));
@@ -700,7 +806,8 @@ async function writeChecks() {
 
   // small guards
   r = await call(A, 'create_task', { title: 'Unlinked', deadline: '2030-01-01' });
-  check('add_task_comment refuses a task with no linked lead (nothing would be stored)', isErr(await call(A, 'add_task_comment', { task_id: r.id, comment: 'hi' }), /not linked to a lead/), '');
+  check('add_task_comment works on a task with no linked client or project', (await call(A, 'add_task_comment', { task_id: r.id, comment: 'hi' })).success === true, '');
+  check('get_task_chat shows that comment', ((await call(A, 'get_task_chat', { task_id: r.id })).messages ?? []).some((m) => m.kind === 'comment' && m.body === 'hi'), '');
   check('create_contact refuses an unknown client', isErr(await call(A, 'create_contact', { client_id: 'nope', name: 'X' }), /not found/), '');
   check('create_inventory_item refuses a duplicate SKU', isErr(await call(A, 'create_inventory_item', { sku: 'PI-1', name: 'Dup' }), /already exists/), '');
 
@@ -777,6 +884,8 @@ async function writeChecks() {
   check('create_ticket returns ticket number', Boolean(tckCreated.id && tckCreated.ticket_number), JSON.stringify(tckCreated));
   const tckMsg = await call(TOKENS.editor, 'add_ticket_message', { ticket_id: tckCreated.id, body: 'Public reply from agent', is_internal: false, status: 'open' });
   check('add_ticket_message logs reply', tckMsg.success === true, JSON.stringify(tckMsg));
+  const tckClosed = await call(TOKENS.editor, 'add_ticket_message', { ticket_id: tckCreated.id, body: 'Closing note', is_internal: false, status: 'closed' });
+  check('add_ticket_message with status closed also stamps closed_at', tckClosed.success === true && Boolean((await call(TOKENS.editor, 'get_ticket', { id: tckCreated.id })).closed_at), JSON.stringify(tckClosed));
   await call(TOKENS.editor, 'update_ticket', { id: tckCreated.id, priority: 'critical' });
   const tckGot = await call(TOKENS.editor, 'get_ticket', { id: tckCreated.id });
   check('get_ticket reflects updated priority and messages', tckGot.priority === 'critical' && Array.isArray(tckGot.messages) && tckGot.messages.length >= 2, JSON.stringify(tckGot));
@@ -792,10 +901,11 @@ async function writeChecks() {
     items: [{ name: 'Probe Widget', quantity: 2, unit_price: 50, tax_rate: 20 }],
   });
   check('create_order computes totals', ordCreated.success === true && ordCreated.total_gross_amount === 120, JSON.stringify(ordCreated));
-  const ordUpd = await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'confirmed', payment_status: 'paid' });
+  const ordUpd = await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'processing', payment_status: 'paid' });
   check('update_order succeeds', ordUpd.success === true, JSON.stringify(ordUpd));
   const ordGot = await call(TOKENS.editor, 'get_order', { id: ordCreated.id });
-  check('get_order returns line items and updated status', ordGot.status === 'confirmed' && ordGot.items?.length === 1, JSON.stringify(ordGot));
+  check('get_order returns line items and updated status', ordGot.status === 'processing' && ordGot.items?.length === 1, JSON.stringify(ordGot));
+  check('update_order refuses a status the order settings do not have', isErr(await call(TOKENS.editor, 'update_order', { id: ordCreated.id, status: 'confirmed_bogus' }), /configured order statuses/), '');
   const ordList = await call(TOKENS.editor, 'list_orders', { search: ordCreated.order_number });
   check('list_orders finds created order', Array.isArray(ordList) && ordList.some((o) => o.id === ordCreated.id));
 
@@ -823,6 +933,8 @@ async function writeChecks() {
   check('create_recurring_task creates template', recTask.success === true && Boolean(recTask.id), JSON.stringify(recTask));
   const recList = await call(TOKENS.editor, 'list_recurring_tasks', { search: 'Weekly Probe Check' });
   check('list_recurring_tasks finds template', Array.isArray(recList) && recList.some((t) => t.id === recTask.id), JSON.stringify(recList));
+  const recUpd = await call(TOKENS.editor, 'update_recurring_task', { id: recTask.id, active: false, days_of_week: [3] });
+  check('update_recurring_task: active=false stores paused and the weekday in config', recUpd.success === true && recUpd.active === false && cell(`SELECT CONCAT(JSON_EXTRACT(recurrence_json,'$.paused'), ':', JSON_EXTRACT(recurrence_json,'$.config.dayOfWeek')) FROM tasks WHERE id=${sq(recTask.id)}`) === 'true:3', JSON.stringify(recUpd));
 }
 
 // ----------------------------------------------------------------------------- 4. client & project intelligence
@@ -906,6 +1018,7 @@ async function intelChecks() {
 
   // 4. milestones
   const ms = await call(A, 'create_milestone', { project_id: 'pv1', title: 'Go-live', deadline: '2031-05-01' });
+  check('create_milestone: the owner is on the assignee list and the activity log has a created entry', cell(`SELECT COUNT(*) FROM task_assignees WHERE task_id=${sq(ms.id)}`) === '1' && Number(cell(`SELECT COUNT(*) FROM task_activities WHERE task_id=${sq(ms.id)}`)) >= 1, JSON.stringify(ms));
   let lm = await call(A, 'list_milestones', { project_id: 'pv1' });
   check('list_milestones: Gantt rows and milestone tasks', ['pvg1', 'pvg2', ms.id].every((id) => lm.milestones?.some((m) => m.id === id)) && lm.milestones.find((m) => m.id === 'pvg1').done === true && lm.milestones.find((m) => m.id === ms.id).source === 'task', JSON.stringify(lm));
   lm = await call(A, 'list_milestones', { project_id: 'pv1', open_only: true });
@@ -1366,8 +1479,17 @@ async function changeMoneyChecks() {
   const rec = list(await call(A, 'list_recurring_movements', {})).find((x) => x.id === 'cm-rec1');
   check('list_recurring_movements returns the amount history', rec?.amount_history?.length === 1 && rec.amount_history[0].until === '2026-03-31' && rec.amount_history[0].amountPlanned === 10, JSON.stringify(rec));
 
+  // ---- MCP-vs-app parity: money tools
+  const paidInc = await call(A, 'record_income_movement', { title: 'CMProbe paid income', amount: 40, issue_date: today, status: 'paid' });
+  check('record_income_movement accepts status paid (stores amount_real and paid_date)', paidInc.success === true && paidInc.status === 'paid', JSON.stringify(paidInc));
+  const parRec = await call(A, 'create_recurring_movement', { type: 'expense', title: 'CMProbe parity rule', amount_planned: 5, frequency: 'monthly', start_date: shift(today, -40), end_date: shift(today, 400) });
+  const parRes = await call(A, 'update_recurring_movement', { id: parRec.id, paused: false });
+  const parGot = list(await call(A, 'list_recurring_movements', { include_paused: true })).find((x) => x.id === parRec.id);
+  check('update_recurring_movement paused=false on a running rule keeps its end date', parRes.success === true && String(JSON.stringify(parGot)).includes(shift(today, 400)), JSON.stringify(parGot));
+  check('update_financial_category refuses a parent of the other type', isErr(await call(A, 'update_financial_category', { id: (await call(A, 'create_financial_category', { type: 'income', name: 'CMProbe inc cat' })).id, parent_id: (await call(A, 'create_financial_category', { type: 'expense', name: 'CMProbe exp cat' })).id }), /does not match/), '');
+
   // ---- forecast: overdue block
-  const fc = await call(A, 'get_cash_flow_forecast', { months: 3, include_items: true });
+  const fc =await call(A, 'get_cash_flow_forecast', { months: 3, include_items: true });
   const od = fc.overdue || {};
   const odItem = (id) => (od.items || []).find((i) => i.record_id === id);
   check('get_cash_flow_forecast keeps as_of and has an overdue block with totals and items', fc.as_of === today && Array.isArray(od.items) && od.truncated === false && od.totals && od.count === od.items.length, JSON.stringify(od).slice(0, 300));
@@ -1879,20 +2001,37 @@ async function wpExpansionChecks() {
 }
 
 // ----------------------------------------------------------------------------- main
+// `--only=protocol` runs one group (the names below); without it everything runs.
+const GROUPS = {
+  protocol: () => protocolChecks({ endpoint: ENDPOINT, tokens: TOKENS, check, section }),
+  authorization: authorizationChecks,
+  employeeTimeEntry: employeeTimeEntryChecks,
+  employeeIdentity: employeeIdentityChecks,
+  parity: parityChecks,
+  write: writeChecks,
+  intel: intelChecks,
+  changeCrm: changeCrmChecks,
+  changeMoney: changeMoneyChecks,
+  changePeople: changePeopleChecks,
+  changeSync: changeSyncChecks,
+  changeReviewFix: changeReviewFixChecks,
+  wpExpansion: wpExpansionChecks,
+  deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
+  deletes_tasks: () => deleteChecksTasks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
+  deletes_modules: () => deleteChecksModules({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
+  oauth: () => oauthChecks({ base: `${BASE}/${SCRATCH_NAME}`, tokens: TOKENS, check, section, sql, cell, listTools,
+    hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
+};
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+if (only && !GROUPS[only]) {
+  console.error(`Unknown group "${only}". Groups: ${Object.keys(GROUPS).join(', ')}`);
+  process.exit(2);
+}
 try {
   setup();
-  await authorizationChecks();
-  await employeeTimeEntryChecks();
-  await employeeIdentityChecks();
-  await parityChecks();
-  await writeChecks();
-  await intelChecks();
-  await changeCrmChecks();
-  await changeMoneyChecks();
-  await changePeopleChecks();
-  await changeSyncChecks();
-  await changeReviewFixChecks();
-  await wpExpansionChecks();
+  for (const [name, checks] of Object.entries(GROUPS)) {
+    if (!only || only === name) await checks();
+  }
 } catch (e) {
   failures++;
   console.log('\nPROBE ERROR: ' + (e && e.stack ? e.stack : e));

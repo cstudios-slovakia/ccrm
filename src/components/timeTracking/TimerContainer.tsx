@@ -6,6 +6,7 @@ import { elapsedSeconds, formatDuration, projectColor, type TimeEntry } from "..
 import { ClockDigits } from "./ClockDigits";
 import { CycleRing } from "./CycleRing";
 import { RoundTimerButton, roundButtonRadius } from "./RoundTimerButton";
+import { RunningClock } from "./StartTimeButton";
 
 interface Props {
   /** Name of a project by id (entries carry their own `projectName`, which wins). */
@@ -70,7 +71,11 @@ export function TimerContainer({ projectName, renderAdd, onAdd, footer, touch = 
             <span className="truncate">{project}</span>
           </span>
         )}
-        <ClockDigits value={formatDuration(seconds, true)} className={`text-title font-bold ${isPaused ? "text-gray-500" : "text-rose-600"}`} data-testid="timer-container-elapsed" />
+        {isPaused ? (
+          <ClockDigits value={formatDuration(seconds, true)} className="text-title font-bold text-gray-500" data-testid="timer-container-elapsed" />
+        ) : (
+          <RunningClock entry={e} seconds={seconds} touch={touch} digitsClassName="text-title font-bold text-rose-600" digitsTestId="timer-container-elapsed" data-testid="timer-container-start-time" />
+        )}
         {isPaused ? (
           <RoundTimerButton kind="resume" size={round} label={t("Resume", "Pokračovať", "Folytatás")} disabled={busy} onClick={() => void act(() => resume(e.id))} data-testid="timer-container-resume" />
         ) : (

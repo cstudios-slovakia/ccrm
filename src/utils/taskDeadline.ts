@@ -16,6 +16,20 @@ export const toDateStr = (d: Date): string => `${d.getFullYear()}-${pad(d.getMon
 
 export const todayStr = (now: Date = new Date()): string => toDateStr(now);
 
+/**
+ * Whole calendar days from `deadline` (YYYY-MM-DD) to `today`: positive once the deadline has
+ * passed ("32 days overdue"), 0 on the day itself, negative before it, 0 for anything not a date.
+ * Counted on calendar dates, so a daylight-saving switch in between never makes it 31.96.
+ */
+export const daysPastDeadline = (deadline: string | null | undefined, today: string = todayStr()): number => {
+  if (!deadline || !/^\d{4}-\d{2}-\d{2}/.test(deadline) || !/^\d{4}-\d{2}-\d{2}/.test(today)) return 0;
+  const utc = (s: string) => {
+    const [y, m, d] = s.slice(0, 10).split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((utc(today) - utc(deadline)) / 86_400_000);
+};
+
 const addDays = (from: string, days: number): string => {
   const [y, m, d] = from.split("-").map(Number);
   return toDateStr(new Date(y, m - 1, d + days));

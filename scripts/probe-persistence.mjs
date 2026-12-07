@@ -2,13 +2,18 @@
 /**
  * Prove sync.php mutations actually land in MySQL (GET after POST).
  * Uses a throwaway Admin on the local Docker backend. Cleans up after itself.
+ *
+ * Env overrides (same names as the other probes):
+ *   CCRM_PROBE_URL            default http://127.0.0.1:8085
+ *   CCRM_PROBE_WEB_CONTAINER  default crm  (the web container, runs the PHP helpers)
  */
 import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const BASE = process.env.CCRM_PROBE_URL || "http://127.0.0.1:8086";
+const BASE = (process.env.CCRM_PROBE_URL || "http://127.0.0.1:8085").replace(/\/$/, "");
+const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || "crm";
 const EMAIL = "ccrm-del-probe@local.test";
 const PASS = "probe-pass-9f3K";
 const PREFIX = "ccrm-del-probe-";
@@ -58,8 +63,8 @@ const check = (name, cond, detail) => {
 const phpFile = (name, code) => {
   const tmp = join(tmpdir(), name);
   writeFileSync(tmp, code);
-  execSync(`docker cp ${JSON.stringify(tmp)} crm-19-jackfruit:/tmp/${name}`);
-  return execSync(`docker exec crm-19-jackfruit php /tmp/${name}`, { encoding: "utf8" }).trim();
+  execSync(`docker cp ${JSON.stringify(tmp)} ${WEB}:/tmp/${name}`);
+  return execSync(`docker exec ${WEB} php /tmp/${name}`, { encoding: "utf8" }).trim();
 };
 
 const hash = phpFile("ccrm-hash.php", `<?php echo password_hash(${JSON.stringify(PASS)}, PASSWORD_DEFAULT);`);

@@ -3,16 +3,18 @@
  * CCRM Model Context Protocol (MCP) Server Gateway.
  *
  * Implements JSON-RPC 2.0 protocol for MCP clients (Antigravity, Claude Desktop, Cursor).
- * Supports both HTTP POST JSON-RPC execution and HTTP GET SSE streaming.
+ * JSON-RPC over HTTP POST, answered as plain JSON. Two spec eras share this URL: clients that open
+ * with `initialize` (2024-11-05 ... 2025-11-25) and the stateless 2026-07-28 revision; which one a
+ * request speaks, and the answer to it, is decided in mcp_protocol.php.
  * Security: every tool call is checked against the key owner's role permissions
- * (see mcp_tool_permissions). No tool deletes rows (tasks are archived via update_task). System settings are limited to the two
+ * (see mcp_tool_permissions). Deletes go only through the app's own delete functions (record_delete_lib.php, tools in mcp_ext_deletes.php; docs/MCP-DELETES.md). System settings are limited to the two
  * finance-mode keys (FINANCIAL_MODE, FINANCIAL_SIMPLIFIED_TABLE); nothing else is reachable.
  */
 
 // 1. Headers & CORS
 require_once __DIR__ . '/brand.php';
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CCRM-MCP-KEY, X-API-Key');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CCRM-MCP-KEY, X-API-Key, MCP-Protocol-Version, Mcp-Method, Mcp-Name');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
@@ -30,6 +32,8 @@ if (file_exists($configFile)) {
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/mcp_protocol.php';
+require_once __DIR__ . '/mcp_tool_labels.php';
 require_once __DIR__ . '/mcp_ext.php';
 require_once __DIR__ . '/mcp_ext_ops.php';
 require_once __DIR__ . '/mcp_ext_writes.php';
@@ -48,6 +52,8 @@ require_once __DIR__ . '/mcp_ext_commercial.php';
 require_once __DIR__ . '/mcp_ext_self.php';
 require_once __DIR__ . '/mcp_ext_newsletter.php';
 require_once __DIR__ . '/mcp_ext_comms.php';
+require_once __DIR__ . '/mcp_ext_deletes.php';
+require_once __DIR__ . '/mcp_lists_notes_calendars.php';
 
 try {
     $pdo = function_exists('get_db_connection') ? get_db_connection() : ccrm_auth_pdo();
@@ -74,9 +80,24 @@ try {
 // `?token=` is refused unless an operator who still has a URL-only client (a
 // connector that cannot send headers) opts in with
 // `define('CCRM_MCP_ALLOW_QUERY_TOKEN', true);` in config.php.
+// Two kinds of credential: a personal key (`ccrm_mcp_...`, table mcp_keys) and an OAuth access
+// token (`kpat_...`, oauth_lib.php) that an AI app got by signing the user in. A 401 names the
+// OAuth metadata (WWW-Authenticate, RFC 9728), which is how an app given only the URL finds the
+// sign-in.
+require_once __DIR__ . '/oauth_lib.php';
+$mcpUnauthorized = static function (string $message, bool $invalidToken): void {
+    http_response_code(401);
+    header('Content-Type: application/json');
+    if (ccrm_oauth_enabled()) {
+        header('WWW-Authenticate: ' . ccrm_oauth_www_authenticate($invalidToken));
+        header('Access-Control-Expose-Headers: WWW-Authenticate');
+    }
+    echo json_encode(['jsonrpc' => '2.0', 'error' => ['code' => -32001, 'message' => $message], 'id' => null]);
+    exit;
+};
 $token = '';
 $tokenFromQuery = false;
-$authHeader = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')));
+$authHeader = ccrm_oauth_authorization_header();
 if ($authHeader !== '' && preg_match('/^Bearer\s+(.+)$/i', $authHeader, $matches)) {
     $token = trim($matches[1]);
 } elseif (!empty($_SERVER['HTTP_X_CCRM_MCP_KEY'])) {
@@ -89,55 +110,52 @@ if ($authHeader !== '' && preg_match('/^Bearer\s+(.+)$/i', $authHeader, $matches
 }
 
 if ($token === '') {
-    http_response_code(401);
-    header('Content-Type: application/json');
-    echo json_encode([
-        'jsonrpc' => '2.0',
-        'error' => [
-            'code' => -32001,
-            'message' => 'Unauthorized: Missing MCP access key. Send it as "X-API-Key: <key>", "Authorization: Bearer <key>" or the "X-CCRM-MCP-KEY" header.'
-        ],
-        'id' => null
-    ]);
-    exit;
+    $mcpUnauthorized('Unauthorized: Missing MCP access key. Send it as "X-API-Key: <key>", "Authorization: Bearer <key>" or the "X-CCRM-MCP-KEY" header, or sign in with OAuth.', false);
 }
 
-$tokenHash = hash('sha256', $token);
-$authStmt = $pdo->prepare(
-    "SELECT k.id as key_id, k.user_id, u.id as user_id_str, u.name, u.email, u.role
-     FROM mcp_keys k
-     JOIN users u ON k.user_id = u.id
-     WHERE k.key_hash = ? AND k.revoked_at IS NULL
-       AND (u.sessions_valid_from IS NULL OR u.sessions_valid_from <= k.created_at)
-     LIMIT 1"
-);
-$authStmt->execute([$tokenHash]);
-$authRow = $authStmt->fetch(\PDO::FETCH_ASSOC);
+if (strncmp($token, CCRM_OAUTH_ACCESS_PREFIX, strlen(CCRM_OAUTH_ACCESS_PREFIX)) === 0) {
+    $oauthRow = ccrm_oauth_user_for_access_token($pdo, $token);
+    if (!$oauthRow) {
+        $mcpUnauthorized('Unauthorized: The access token is invalid, expired or revoked.', true);
+    }
+    $authRow = [
+        'key_id' => $oauthRow['grant_id'],
+        'user_id_str' => $oauthRow['user_id'],
+        'name' => $oauthRow['name'],
+        'email' => $oauthRow['email'],
+        'role' => $oauthRow['role'],
+        'via' => 'via MCP app "' . $oauthRow['client_name'] . '" ' . $oauthRow['grant_id'],
+    ];
+} else {
+    // A personal key: unchanged from before OAuth existed.
+    $tokenHash = hash('sha256', $token);
+    $authStmt = $pdo->prepare(
+        "SELECT k.id as key_id, k.user_id, u.id as user_id_str, u.name, u.email, u.role
+         FROM mcp_keys k
+         JOIN users u ON k.user_id = u.id
+         WHERE k.key_hash = ? AND k.revoked_at IS NULL
+           AND (u.sessions_valid_from IS NULL OR u.sessions_valid_from <= k.created_at)
+         LIMIT 1"
+    );
+    $authStmt->execute([$tokenHash]);
+    $authRow = $authStmt->fetch(\PDO::FETCH_ASSOC);
 
-if (!$authRow) {
-    http_response_code(401);
-    header('Content-Type: application/json');
-    echo json_encode([
-        'jsonrpc' => '2.0',
-        'error' => [
-            'code' => -32001,
-            'message' => 'Unauthorized: Invalid or revoked MCP access key.'
-        ],
-        'id' => null
-    ]);
-    exit;
+    if (!$authRow) {
+        $mcpUnauthorized('Unauthorized: Invalid or revoked MCP access key.', true);
+    }
+
+    // Update last used timestamp
+    $touchStmt = $pdo->prepare("UPDATE mcp_keys SET last_used_at = NOW() WHERE id = ?");
+    $touchStmt->execute([$authRow['key_id']]);
 }
-
-// Update last used timestamp
-$touchStmt = $pdo->prepare("UPDATE mcp_keys SET last_used_at = NOW() WHERE id = ?");
-$touchStmt->execute([$authRow['key_id']]);
 
 $sessionUser = [
     'id' => $authRow['user_id_str'],
     'name' => $authRow['name'],
     'email' => $authRow['email'],
     'role' => $authRow['role'],
-    'key_id' => $authRow['key_id']
+    'key_id' => $authRow['key_id'],
+    'via' => $authRow['via'] ?? null,
 ];
 
 // 3b. Authorization: resolve the key owner's permissions once, per request.
@@ -148,6 +166,7 @@ $GLOBALS['mcp_is_admin'] = ccrm_is_admin($sessionUser);
  * tool => permission needed to call it.
  *   view  : module keys the owner must be able to view  (ccrm_perm_can)
  *   edit  : module keys the owner must be able to edit  (ccrm_perm_can_edit), side-effect modules included
+ *   delete: module keys whose records the owner must be able to delete (edit + <module>.delete)
  *   admin : true when only an Admin may call it
  * A tool missing from this table is denied (fail closed).
  */
@@ -210,11 +229,15 @@ function mcp_tool_permissions(): array {
     $map += mcp_ext_self_permissions();
     $map += mcp_ext_newsletter_permissions();
     $map += mcp_ext_comms_permissions();
+    $map += mcp_ext_deletes_permissions();
+    $map += mcp_lists_notes_calendars_permissions();
     return $map;
 }
 
 function mcp_can(string $key): bool { return ccrm_perm_can($GLOBALS['mcp_perms'], $key); }
 function mcp_can_edit(string $key): bool { return ccrm_perm_can_edit($GLOBALS['mcp_perms'], $key); }
+/** The app's delete rule (sync.php $ccrm_skip_deletes): an Admin, or edit plus the <module>.delete toggle. */
+function mcp_can_delete(string $key): bool { return !empty($GLOBALS['mcp_is_admin']) || !empty(ccrm_perm_module($GLOBALS['mcp_perms'], $key)['delete']); }
 
 function mcp_tool_allowed(string $tool): bool {
     $map = mcp_tool_permissions();
@@ -233,6 +256,7 @@ function mcp_tool_allowed(string $tool): bool {
     }
     foreach ($need['view'] ?? [] as $k) { if (!mcp_can($k)) return false; }
     foreach ($need['edit'] ?? [] as $k) { if (!mcp_can_edit($k)) return false; }
+    foreach ($need['delete'] ?? [] as $k) { if (!mcp_can_delete($k)) return false; }
     return true;
 }
 
@@ -255,12 +279,13 @@ function mcp_tool_refusal_reason(string $tool, ?string $roleName): string {
     }
     foreach ($need['view'] ?? [] as $k) { if (!mcp_can($k)) return $role . ' needs view access to ' . $k; }
     foreach ($need['edit'] ?? [] as $k) { if (!mcp_can_edit($k)) return $role . ' needs edit access to ' . $k; }
+    foreach ($need['delete'] ?? [] as $k) { if (!mcp_can_delete($k)) return $role . ' needs the ' . $k . '.delete permission'; }
     return 'not permitted';
 }
 
 // Helper: audit log wrapper
 function mcp_audit(\PDO $pdo, array $user, string $action, ?string $detail = null): void {
-    $detail = '[via MCP key ' . ($user['key_id'] ?? '?') . '] ' . ($detail ?? '');
+    $detail = '[' . ($user['via'] ?? ('via MCP key ' . ($user['key_id'] ?? '?'))) . '] ' . ($detail ?? '');
     if (function_exists('ccrm_audit_log')) {
         ccrm_audit_log($pdo, ['id' => $user['id'], 'email' => $user['email']], $action, $detail);
     } else {
@@ -368,6 +393,7 @@ if ($method === 'GET') {
         'status' => 'online',
         'server' => 'ccrm-mcp-server',
         'version' => '1.0.0',
+        'protocol_versions' => mcp_proto_supported_versions(),
         'authenticated_user' => [
             'name' => $sessionUser['name'],
             'email' => $sessionUser['email'],
@@ -400,95 +426,36 @@ if (!is_array($rpc)) {
     exit;
 }
 
-$rpcId = $rpc['id'] ?? null;
-$rpcMethod = $rpc['method'] ?? '';
-$rpcParams = $rpc['params'] ?? [];
-
 header('Content-Type: application/json');
 
-// 6. JSON-RPC Protocol Handlers
-switch ($rpcMethod) {
-    case 'initialize':
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'result' => [
-                'protocolVersion' => '2024-11-05',
-                'capabilities' => [
-                    'tools' => ['listChanged' => false]
-                ],
-                // serverInfo.name stays "ccrm-mcp-server" on purpose: it is the one identifier
-                // clients may have stored, so renaming it could force a reconnect. Everything else
-                // (instructions, tool descriptions) is plain text that is re-read on its own.
-                'serverInfo' => [
-                    'name' => 'ccrm-mcp-server',
-                    'version' => '1.0.0'
-                ],
-                // Optional MCP field, ignored by clients that do not use it: tells the assistant whose
-                // installation this is ("Lapidea (Koperniq)"; just "Koperniq" with no title of its own).
-                'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
-                    . '. Use these tools to read and update its data within the signed-in user\'s permissions.'
-            ]
-        ]);
-        exit;
-
-    case 'notifications/initialized':
-        // MCP notification from client indicating setup complete
-        if ($rpcId !== null) {
-            echo json_encode(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => new \stdClass()]);
-        } else {
-            http_response_code(204);
-        }
-        exit;
-
-    case 'ping':
-        echo json_encode(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => new \stdClass()]);
-        exit;
-
-    case 'tools/list':
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'result' => [
-                'tools' => array_values(array_filter(
-                    mcp_get_tool_definitions(),
-                    fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
-                ))
-            ]
-        ]);
-        exit;
-
-    case 'tools/call':
-        $toolName = (string)($rpcParams['name'] ?? '');
-        $toolArgs = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
-
-        if (!mcp_tool_allowed($toolName)) {
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'error' => ['code' => -32003, 'message' => 'Forbidden: this key may not call ' . $toolName
-                    . ' (' . mcp_tool_refusal_reason($toolName, $sessionUser['role'] ?? null) . ').']
-            ]);
-            exit;
-        }
-
+// 6. JSON-RPC protocol: both spec eras are answered by mcp_protocol.php; the tools come from here.
+$reply = mcp_proto_handle($rpc, [
+    'mcp-protocol-version' => $_SERVER['HTTP_MCP_PROTOCOL_VERSION'] ?? null,
+    'mcp-method' => $_SERVER['HTTP_MCP_METHOD'] ?? null,
+    'mcp-name' => $_SERVER['HTTP_MCP_NAME'] ?? null,
+], [
+    // Tells the assistant whose installation this is ("Lapidea (Koperniq)"; just "Koperniq" with
+    // no title of its own).
+    'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
+        . '. Use these tools to read and update its data within the signed-in user\'s permissions.',
+    'tools' => fn(): array => array_map(
+        fn($t) => mcp_tool_with_labels($t, mcp_tool_permissions()[$t['name']] ?? []),
+        array_values(array_filter(
+            mcp_get_tool_definitions(),
+            fn($t) => mcp_tool_allowed((string)($t['name'] ?? ''))
+        ))
+    ),
+    'known' => fn(string $tool): bool => array_key_exists($tool, mcp_tool_permissions()),
+    'allowed' => fn(string $tool): bool => mcp_tool_allowed($tool),
+    'refusal' => fn(string $tool): string => 'Forbidden: this key may not call ' . $tool
+        . ' (' . mcp_tool_refusal_reason($tool, $sessionUser['role'] ?? null) . ').',
+    'call' => function (string $toolName, array $toolArgs) use ($pdo, $sessionUser): array {
         try {
             $toolResult = mcp_execute_tool($pdo, $sessionUser, $toolName, $toolArgs);
-            $responseText = is_string($toolResult) ? $toolResult : json_encode($toolResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'result' => [
-                    'content' => [
-                        [
-                            'type' => 'text',
-                            'text' => $responseText
-                        ]
-                    ],
-                    'isError' => false
-                ]
-            ]);
+            return [
+                'text' => is_string($toolResult) ? $toolResult : json_encode($toolResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE),
+                'isError' => false,
+            ];
         } catch (\Throwable $e) {
             $errRef = bin2hex(random_bytes(4));
             error_log("[mcp] {$toolName} failed (ref {$errRef}): " . $e->getMessage());
@@ -496,33 +463,17 @@ switch ($rpcMethod) {
             $safe = $e instanceof \PDOException
                 ? 'Database error (ref ' . $errRef . ')'
                 : $e->getMessage();
-            echo json_encode([
-                'jsonrpc' => '2.0',
-                'id' => $rpcId,
-                'result' => [
-                    'content' => [
-                        [
-                            'type' => 'text',
-                            'text' => 'Error executing ' . $toolName . ': ' . $safe
-                        ]
-                    ],
-                    'isError' => true
-                ]
-            ]);
+            return ['text' => 'Error executing ' . $toolName . ': ' . $safe, 'isError' => true];
         }
-        exit;
-
-    default:
-        echo json_encode([
-            'jsonrpc' => '2.0',
-            'id' => $rpcId,
-            'error' => [
-                'code' => -32601,
-                'message' => 'Method not found: ' . htmlspecialchars($rpcMethod)
-            ]
-        ]);
-        exit;
+    },
+]);
+if ($reply['status'] !== 200) {
+    http_response_code($reply['status']);
 }
+if ($reply['body'] !== null) {
+    echo json_encode($reply['body']);
+}
+exit;
 
 // ============================================================================
 // TOOL DEFINITIONS (core tools; the finance, operations and automation tools live in mcp_ext*.php)
@@ -541,7 +492,9 @@ function mcp_get_tool_definitions(): array {
         mcp_ext_commercial_tool_definitions(),
         mcp_ext_self_tool_definitions(),
         mcp_get_newsletter_tool_definitions(),
-        mcp_get_comms_tool_definitions()
+        mcp_get_comms_tool_definitions(),
+        mcp_ext_deletes_tool_definitions(),
+        mcp_lists_notes_calendars_tool_definitions()
     );
 }
 
@@ -795,10 +748,10 @@ function mcp_core_tool_definitions(): array {
                     'deadline' => ['type' => 'string', 'description' => 'Deadline in YYYY-MM-DD format'],
                     'deadline_time' => ['type' => 'string', 'description' => 'Deadline time in HH:MM format; empty string clears it'],
                     'status' => ['type' => 'string', 'description' => 'A configured task status'],
-                    'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set to a done status.'],
+                    'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set (requires_conclusion = true in get_task and list_tasks) to a done status: write it yourself when you know how the task ended, otherwise ask the user for it first. The answer returns the stored conclusion: when you wrote it yourself, tell the user the exact text. Never add a conclusion silently.'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name. The new owner is added to the assignee list; nobody is removed from it. An empty string unassigns the task, like picking "Unassigned" in the app: the owner comes off the task and the next remaining assignee becomes the owner, or the task is left with nobody assigned.'],
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID; empty string unlinks'],
                     'client_id' => ['type' => 'string', 'description' => 'Linked client / lead ID (from list_clients, list_leads or search_entities); empty string unlinks'],
                     'related_agency_worker_id' => ['type' => 'string', 'description' => 'Linked agency worker ID; empty string unlinks'],
@@ -812,7 +765,10 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'complete_task',
-            'description' => 'Mark a task as completed with user attribution timestamp.',
+            'description' => 'Mark a task as completed with user attribution timestamp. '
+                . 'A task with requires_conclusion = true (get_task and list_tasks return it) is completed only with a conclusion: pass it in "conclusion". '
+                . 'Write it yourself when you know how the task ended; when you do not, ask the user for it before calling. '
+                . 'The answer returns the stored conclusion: when you wrote it yourself, tell the user the exact text. Never add a conclusion silently.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -825,7 +781,7 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'add_task_comment',
-            'description' => 'Add a comment or progress note to a task.',
+            'description' => 'Post a comment to the task chat (the comments under the task in the app); works on every task, linked to a client/project or not. Followers and @mentioned users are notified.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -1193,7 +1149,7 @@ function mcp_core_tool_definitions(): array {
                 'type' => 'object',
                 'properties' => [
                     'lead_id' => ['type' => 'string', 'description' => 'Lead or client ID'],
-                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, appointment (default note)'],
+                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, offer, appointment (default note); other values are refused'],
                     'title' => ['type' => 'string', 'description' => 'Short summary or subject'],
                     'content' => ['type' => 'string', 'description' => 'Detailed conversation content or note'],
                     'is_outgoing' => ['type' => 'boolean', 'description' => 'True if initiated by team, false if received (default true)'],
@@ -2163,6 +2119,10 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_newsletter_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_comms_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_ext_deletes_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_lists_notes_calendars_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             throw new \Exception("Unrecognized tool name: " . htmlspecialchars($tool));
     }

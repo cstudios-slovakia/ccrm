@@ -513,6 +513,10 @@ export const timeErrorMessage = (
       return t("An entry can be at most 24 hours.", "Záznam môže mať najviac 24 hodín.", "Egy bejegyzés legfeljebb 24 órás lehet.");
     case "bad_time":
       return t("That time is not valid.", "Tento čas nie je platný.", "Ez az időpont érvénytelen.");
+    case "start_in_future":
+      return t("The start of a running timer cannot be in the future.", "Začiatok bežiaceho časovača nemôže byť v budúcnosti.", "Futó időzítő kezdete nem lehet a jövőben.");
+    case "start_too_old":
+      return t("A running timer can start at most 24 hours ago.", "Bežiaci časovač môže začať najviac pred 24 hodinami.", "A futó időzítő legfeljebb 24 órával ezelőtt kezdődhetett.");
     case "not_found":
       return t("This entry no longer exists.", "Tento záznam už neexistuje.", "Ez a bejegyzés már nem létezik.");
     case "signed_out":

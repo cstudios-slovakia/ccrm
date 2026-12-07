@@ -11,6 +11,7 @@ require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 ccrm_send_cors('GET, POST, OPTIONS');
@@ -213,7 +214,7 @@ try {
         $stmt->execute([$id, $date, $content, $position, $completed, $color, $refsJson, $actorId]);
         if (strpos($content, '@') !== false) {
             require_once __DIR__ . '/notifications_lib.php';
-            ccrm_notify_mentions($pdo, 'task', $id, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldCardContent, $content, 'mention');
+            ccrm_notify_mentions($pdo, 'task', $id, 'Weekly Plan (' . ccrm_notif_date_token($date) . ')', '/#tasks', $actorId, $oldCardContent, $content, 'mention');
         }
 
         $sel = $pdo->prepare(
@@ -293,17 +294,13 @@ try {
     }
 
     if ($action === 'delete_card') {
-        $id = trim((string)($body['id'] ?? ''));
-        if ($id === '') {
-            http_response_code(400);
-            echo json_encode(['error' => 'Card id is required']);
+        // The delete itself is shared with the MCP tool delete_weekly_plan_card (record_delete_tasks_lib.php).
+        // The app has always answered ok for a card that is already gone, so a 404 stays ok here.
+        $r = ccrm_delete_weekly_plan_card_for_user($pdo, $user, (string)($body['id'] ?? ''));
+        if (!$r['ok'] && $r['status'] !== 404) {
+            http_response_code($r['status']);
+            echo json_encode(['error' => $r['message']]);
             exit;
-        }
-        $snap = ccrm_deleted_snapshot($pdo, 'weekly_plan_cards', $id);
-        $del = $pdo->prepare("DELETE FROM `weekly_plan_cards` WHERE `id` = ?");
-        $del->execute([$id]);
-        if ($del->rowCount() > 0 && $snap) {
-            ccrm_record_deleted($pdo, 'weekly_plan_cards', $id, $snap, $actorId);
         }
         echo json_encode(['ok' => true]);
         exit;
@@ -335,7 +332,7 @@ try {
             $stmt->execute([$date, $note, $actorId]);
             if (strpos($note, '@') !== false) {
                 require_once __DIR__ . '/notifications_lib.php';
-                ccrm_notify_mentions($pdo, 'task', $date, 'Weekly Plan (' . $date . ')', '/#tasks', $actorId, $oldDayNote, $note, 'mention');
+                ccrm_notify_mentions($pdo, 'task', $date, 'Weekly Plan (' . ccrm_notif_date_token($date) . ')', '/#tasks', $actorId, $oldDayNote, $note, 'mention');
             }
         }
         echo json_encode(['ok' => true, 'date' => $date, 'note' => $note], JSON_UNESCAPED_UNICODE);

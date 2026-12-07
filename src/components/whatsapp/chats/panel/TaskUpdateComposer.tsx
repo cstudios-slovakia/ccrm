@@ -1,3 +1,4 @@
+import { formatDueDate } from "../../lib/dueDate.ts";
 import { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -290,7 +291,7 @@ export const TaskUpdateComposer = ({
                             {task.assignee && (
                               <p className="type-meta text-slate-500">
                                 {task.assignee}
-                                {task.due_at && ` · ${task.due_at.slice(0, 10)}`}
+                                {task.due_at && ` · ${formatDueDate(task.due_at, language)}`}
                               </p>
                             )}
                           </div>

@@ -133,7 +133,7 @@ export const ProjectOrdersTab: React.FC<ProjectOrdersTabProps> = ({ project, lin
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <EntityBadge entity="orders" label={o.orderNumber} onClick={() => openOrder(o)} size="sm" />
-                    <span className="text-micro text-gray-400 font-mono">{o.orderDate}</span>
+                    <span className="text-micro text-gray-400 font-mono">{formatDateLocalized(o.orderDate, language)}</span>
                     <span
                       className="inline-flex items-center px-2 py-0.5 rounded-md text-micro font-semibold"
                       style={{ backgroundColor: `${color}18`, color }}

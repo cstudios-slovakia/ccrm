@@ -68,7 +68,7 @@ export function TimeTrackingSettingsPanel({ language, canEdit, isAdmin, currency
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [country, year, enabled]);
 
-  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-US";
+  const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "en-GB";
   const money = (n: number) => formatMoney(n, currency, language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const set = <K extends keyof TimeTrackingSettings>(key: K, value: TimeTrackingSettings[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -259,7 +259,7 @@ export function TimeTrackingSettingsPanel({ language, canEdit, isAdmin, currency
           <ul className="mt-3 grid gap-1.5" data-testid="tt-overrides">
             {overrides.map((o) => (
               <li key={o.date} className="flex items-center gap-2 rounded-md bg-white px-3 py-2 text-ui">
-                <span className="tabular-nums font-semibold">{o.date}</span>
+                <span className="tabular-nums font-semibold">{new Date(`${o.date}T12:00:00`).toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "numeric", year: "numeric" })}</span>
                 <span className={`rounded-full px-2 py-0.5 text-micro font-semibold ${o.kind === "extraDayOff" ? "bg-gray-200 text-gray-700" : "bg-emerald-100 text-emerald-800"}`}>
                   {o.kind === "extraDayOff" ? t("Extra day off", "Extra voľný deň", "Extra szabadnap") : t("Extra working day", "Extra pracovný deň", "Extra munkanap")}
                 </span>

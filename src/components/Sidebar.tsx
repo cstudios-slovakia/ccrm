@@ -173,6 +173,7 @@ interface SidebarDockButtonProps {
     collapsed: string;
     expanded: string;
     itemPad: string;
+    itemHeight: string;
     iconSize: string;
     textSize: string;
     spacing: string;
@@ -251,6 +252,10 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
     "w-full flex items-center gap-2 rounded-md transition-colors duration-150 group text-left relative select-none",
     "cursor-pointer",
     widthClasses.itemPad,
+    // Fixed height: a badge or label taller than the icon must not resize the row when the
+    // sidebar expands on hover (the buttons below would jump away from the cursor).
+    widthClasses.itemHeight,
+    "shrink-0",
     dragOverIndex === entry.indexInGroup && "ring-2 ring-indigo-400 bg-indigo-50/50",
     isActive
       ? "bg-gray-100 text-gray-900 font-semibold ring-1 ring-gray-200"
@@ -585,6 +590,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       collapsed: "w-16",
       expanded: "w-56",
       itemPad: "px-2.5 py-1.5",
+      itemHeight: "h-7",
       iconSize: "h-4 w-4",
       textSize: "text-xs",
       spacing: "space-y-1",
@@ -594,6 +600,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       collapsed: "w-20",
       expanded: "w-64",
       itemPad: "px-3 py-2.5",
+      itemHeight: "h-10",
       iconSize: "h-5 w-5",
       textSize: "text-sm",
       spacing: "space-y-2",
@@ -603,6 +610,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       collapsed: "w-24",
       expanded: "w-72",
       itemPad: "px-4 py-3.5",
+      itemHeight: "h-[3.25rem]",
       iconSize: "h-6 w-6",
       textSize: "text-base",
       spacing: "space-y-3",
@@ -932,7 +940,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const list: Array<
       | { type: "item"; item: any; group: SidebarGroup; indexInGroup: number; totalInGroup: number }
       | { type: "header"; title: string; groupId: string; groupIndex: number }
-      | { type: "divider"; groupId: string }
+      | { type: "divider"; groupId: string; hidden?: boolean }
     > = [];
 
     sidebarGroups.forEach((group, gIdx) => {
@@ -942,12 +950,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       if (groupItemObjs.length === 0) return;
 
-      if (!isExpanded && gIdx > 0) {
-        list.push({ type: "divider", groupId: group.id });
+      // One separator row per group in BOTH states, with the same fixed height, so the
+      // buttons below never move when the sidebar expands on hover.
+      if (!isExpanded && (gIdx > 0 || group.title)) {
+        list.push({ type: "divider", groupId: group.id, hidden: gIdx === 0 });
       }
 
-      if (isExpanded && group.title) {
-        list.push({ type: "header", title: group.title, groupId: group.id, groupIndex: gIdx });
+      if (isExpanded && (gIdx > 0 || group.title)) {
+        list.push({ type: "header", title: group.title || "", groupId: group.id, groupIndex: gIdx });
       }
 
       groupItemObjs.forEach((item, iIdx) => {
@@ -1139,14 +1149,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return (
                 <div
                   key={`div_${entry.groupId}_${idx}`}
-                  className="w-8 h-px bg-slate-200/80 my-2 mx-auto shrink-0"
-                />
+                  className="h-5 shrink-0 flex items-center justify-center"
+                >
+                  {!entry.hidden && <div className="w-8 h-px bg-slate-200/80" />}
+                </div>
               );
             }
 
             if (entry.type === "header") {
               return (
-                <div key={`hdr_${entry.groupId}_${idx}`} className="px-3 pt-3 pb-1 select-none">
+                <div key={`hdr_${entry.groupId}_${idx}`} className="h-5 shrink-0 px-3 pb-0.5 flex items-end select-none">
                   <span className="text-[10px] font-semibold text-slate-500 truncate block">{entry.title}</span>
                 </div>
               );

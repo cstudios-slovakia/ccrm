@@ -173,6 +173,8 @@ export interface UserPrefs {
   startMenuLayout: StartMenuLayout | null;
   /** Id of the newest release note the user has already opened. */
   seenUpdateId: string | null;
+  /** Id of the newest release note the user got an in-app notification about (utils/releaseNotifier.ts). */
+  notifiedUpdateId: string | null;
   /**
    * Licence notice the user chose never to see again, stored as the SITUATION's
    * signature rather than a plain boolean (see licenseNoticeSignature in
@@ -312,6 +314,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   financialTrendResolution: "week",
   startMenuLayout: null,
   seenUpdateId: null,
+  notifiedUpdateId: null,
   licenseNoticeSuppressed: null,
   aiKeyBannerDismissed: false,
   sonioxNoticeDismissed: false,

@@ -1,3 +1,5 @@
+import { formatDateLocalized, localeCodeFor } from "../../utils/localTime";
+import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo } from "react";
 import { displayEmployeeName } from "../../utils/nameOrder";
 import {
@@ -1945,7 +1947,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                 {sal.periodKey} ({monthNames[(sal.periodNumber || 1) - 1]} {sal.year})
                               </td>
                               <td className="py-2.5 px-3 text-gray-500">
-                                {sal.dueDate ? new Date(sal.dueDate).toLocaleDateString() : "—"}
+                                {sal.dueDate ? formatDateLocalized(sal.dueDate, systemLanguage as Language) : "—"}
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono font-semibold text-gray-900">
                                 {formatNumber(sal.totalSalary, systemLanguage, { minimumFractionDigits: 2 })} {systemCurrency}
@@ -1983,7 +1985,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-gray-500">
-                                {sal.paymentDate ? new Date(sal.paymentDate).toLocaleDateString() : "—"}
+                                {sal.paymentDate ? formatDateLocalized(sal.paymentDate, systemLanguage as Language) : "—"}
                               </td>
                               <td className="py-2.5 px-3 text-right">
                                 {rights.editSalaries && (
@@ -2191,7 +2193,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                             />
                             <div>
                               <span className="font-semibold text-gray-900">
-                                {vType?.name || "Leave"}: {vac.startDate} → {vac.endDate}
+                                {vType?.name || "Leave"}: {formatDateLocalized(vac.startDate, systemLanguage as Language)} → {formatDateLocalized(vac.endDate, systemLanguage as Language)}
                               </span>
                               <div className="flex items-center gap-2 text-micro text-gray-400 mt-0.5">
                                 <span>{vac.daysCount} {t("days", "dní", "nap")}</span>
@@ -2357,7 +2359,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                               </p>
                               <p className="text-caption text-gray-400 mt-0.5">
                                 {file.size ? `${(file.size / 1024).toFixed(1)} KB` : ""}
-                                {file.uploadedAt ? ` • ${new Date(file.uploadedAt).toLocaleDateString()}` : ""}
+                                {file.uploadedAt ? ` • ${new Date(file.uploadedAt).toLocaleDateString(localeCodeFor(systemLanguage as Language))}` : ""}
                               </p>
                             </div>
                           </div>

@@ -106,6 +106,7 @@ function mcp_ext_commercial_tool_definitions(): array {
                 'properties' => [
                     'id' => $idProp('Invoice or proforma ID'),
                     'title' => ['type' => 'string'],
+                    'subject' => ['type' => 'string', 'description' => 'Document subject (also the ledger row description)'],
                     'issued_at' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
                     'due_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
                     'notes' => ['type' => 'string'],
@@ -150,7 +151,7 @@ function mcp_ext_commercial_tool_definitions(): array {
         ],
         [
             'name' => 'record_income_movement',
-            'description' => 'Record a planned or pending expected income movement in Financial Management. Settling money as paid is left to the app.',
+            'description' => 'Record an income movement in Financial Management: planned, pending, or paid (paid stores amount_real and paid_date; amount_real defaults to amount, paid_date to today).',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -161,7 +162,9 @@ function mcp_ext_commercial_tool_definitions(): array {
                     'category_id' => ['type' => 'string'],
                     'issue_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
                     'due_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
-                    'status' => ['type' => 'string', 'enum' => ['planned', 'pending'], 'description' => 'Default planned'],
+                    'status' => ['type' => 'string', 'enum' => ['planned', 'pending', 'paid'], 'description' => 'Default planned'],
+                    'amount_real' => ['type' => 'number', 'description' => 'Amount actually received (status=paid; default = amount)'],
+                    'paid_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD (status=paid; default today)'],
                     'payment_method' => ['type' => 'string'],
                     'invoice_number' => ['type' => 'string'],
                     'tax_rate' => ['type' => 'number'],
@@ -716,8 +719,13 @@ function mcp_comm_update_invoice(\PDO $pdo, array $user, array $args): array {
     if (array_key_exists('title', $args)) {
         $t = mcp_require_string($args, 'title');
         $sets[] = '`title` = ?'; $params[] = $t;
-        $sets[] = '`subject` = ?'; $params[] = $t;
-        $frSets[] = '`description` = ?'; $frParams[] = $t;
+        // The app derives the ledger row's title from number + client and its description
+        // from `subject` (invoiceOwnedIdentityFields), never from `title`, so neither is touched.
+    }
+    if (array_key_exists('subject', $args)) {
+        $sub = trim((string)$args['subject']);
+        $sets[] = '`subject` = ?'; $params[] = $sub === '' ? null : $sub;
+        $frSets[] = '`description` = ?'; $frParams[] = $sub === '' ? null : $sub;
     }
     if (array_key_exists('issued_at', $args)) {
         $d = mcp_require_date($args, 'issued_at');
@@ -790,30 +798,122 @@ function mcp_comm_create_fin_cat(\PDO $pdo, array $user, array $args): array {
     return ['success' => true, 'id' => $id, 'type' => $type, 'name' => $name, 'level' => $level];
 }
 
+/** Icon the app gives a category row at a tree level (iconForCategoryLevel / iconForClientCategoryLevel). */
+function mcp_comm_cat_icon(int $level): string {
+    return $level === 1 ? 'Layers' : ($level === 2 ? 'Folder' : 'Tag');
+}
+
+/** child-id map of a category table. */
+function mcp_comm_cat_kids(\PDO $pdo, string $table): array {
+    $all = $pdo->query("SELECT id, parent_id FROM `{$table}`")->fetchAll(\PDO::FETCH_ASSOC);
+    $kids = [];
+    foreach ($all as $r) { if ($r['parent_id'] !== null && $r['parent_id'] !== '') $kids[$r['parent_id']][] = $r['id']; }
+    return $kids;
+}
+
+/** Ids of every descendant of $id in a category table (cycle-safe). */
+function mcp_comm_cat_descendants(\PDO $pdo, string $table, string $id): array {
+    $kids = mcp_comm_cat_kids($pdo, $table);
+    $out = []; $queue = [$id];
+    while ($queue) {
+        $cur = array_shift($queue);
+        foreach ($kids[$cur] ?? [] as $k) { if ($k !== $id && !isset($out[$k])) { $out[$k] = true; $queue[] = $k; } }
+    }
+    return array_keys($out);
+}
+
+/** How many levels a subtree spans (1 for a leaf), as categorySubtreeDepth in the app. */
+function mcp_comm_cat_subtree_depth(\PDO $pdo, string $table, string $id): int {
+    $kids = mcp_comm_cat_kids($pdo, $table);
+    $depth = function (string $n, array $seen) use (&$depth, $kids): int {
+        $max = 0;
+        foreach ($kids[$n] ?? [] as $k) { if (!isset($seen[$k])) $max = max($max, $depth($k, $seen + [$k => true])); }
+        return 1 + $max;
+    };
+    return $depth($id, [$id => true]);
+}
+
+/** Breadcrumb "Level1 > Level2 > Level3" for a financial category (categoryBreadcrumbs: same-type parents only). */
+function mcp_comm_fin_cat_path(\PDO $pdo, ?string $catId): ?string {
+    if ($catId === null || $catId === '') return null;
+    $st = $pdo->prepare("SELECT id, type, name, parent_id FROM financial_categories WHERE id = ? LIMIT 1");
+    $names = []; $seen = [];
+    $cur = $catId; $type = null;
+    while ($cur !== null && $cur !== '' && !isset($seen[$cur])) {
+        $seen[$cur] = true;
+        $st->execute([$cur]);
+        $r = $st->fetch(\PDO::FETCH_ASSOC);
+        if (!$r) break;
+        if ($type !== null && $r['type'] !== $type) break;
+        $type = $r['type'];
+        array_unshift($names, $r['name']);
+        $cur = $r['parent_id'];
+    }
+    return $names ? implode(' > ', $names) : null;
+}
+
+/** Validates a movement's category against its type; returns [categoryId|null, categoryPath|null]. */
+function mcp_comm_movement_category(\PDO $pdo, string $movementType, ?string $catId): array {
+    if ($catId === null || $catId === '') return [null, null];
+    $ct = $pdo->prepare("SELECT type FROM financial_categories WHERE id = ?");
+    $ct->execute([$catId]);
+    $t = $ct->fetchColumn();
+    if ($t === false) throw new \InvalidArgumentException("Category not found: {$catId}");
+    if ($t !== $movementType) throw new \InvalidArgumentException("Category {$catId} is an {$t} category but the movement is {$movementType}.");
+    return [$catId, mcp_comm_fin_cat_path($pdo, $catId)];
+}
+
 function mcp_comm_update_tree_cat(\PDO $pdo, array $user, string $table, string $label, array $args): array {
     $id = mcp_require_string($args, 'id');
     mcp_row_exists($pdo, $table, $id, ucfirst($label) . ' category');
     $sets = []; $params = [];
+    $after = []; // [sql, params] run after the row update (subtree re-level)
     if (array_key_exists('name', $args)) { $sets[] = 'name = ?'; $params[] = mcp_require_string($args, 'name'); }
     if (array_key_exists('parent_id', $args)) {
         $p = trim((string)$args['parent_id']);
         if ($p === $id) throw new \InvalidArgumentException('A category cannot be its own parent.');
+        $selfCols = $table === 'financial_categories' ? 'type, level, parent_id' : 'level, parent_id';
+        $me = $pdo->prepare("SELECT {$selfCols} FROM `{$table}` WHERE id = ? LIMIT 1");
+        $me->execute([$id]);
+        $self = $me->fetch(\PDO::FETCH_ASSOC);
         $lvl = 1;
         if ($p !== '') {
-            $ps = $pdo->prepare("SELECT level FROM `{$table}` WHERE id = ? LIMIT 1");
+            $ps = $pdo->prepare("SELECT {$selfCols} FROM `{$table}` WHERE id = ? LIMIT 1");
             $ps->execute([$p]);
-            $pLvl = $ps->fetchColumn();
-            if ($pLvl === false) throw new \InvalidArgumentException("Parent {$label} category not found: {$p}");
-            $lvl = min(3, (int)$pLvl + 1);
+            $pr = $ps->fetch(\PDO::FETCH_ASSOC);
+            if (!$pr) throw new \InvalidArgumentException("Parent {$label} category not found: {$p}");
+            if ($table === 'financial_categories' && $pr['type'] !== $self['type']) {
+                throw new \InvalidArgumentException("Parent category type ({$pr['type']}) does not match this category's type ({$self['type']}).");
+            }
+            if (in_array($p, mcp_comm_cat_descendants($pdo, $table, $id), true)) {
+                throw new \InvalidArgumentException('A category cannot be moved under its own descendant.');
+            }
+            $lvl = (int)$pr['level'] + 1;
+        }
+        if ($lvl + mcp_comm_cat_subtree_depth($pdo, $table, $id) - 1 > 3) {
+            throw new \InvalidArgumentException('Categories can be at most 3 levels deep; this move would push part of the subtree below level 3.');
         }
         $sets[] = 'parent_id = ?'; $params[] = $p === '' ? null : $p;
         $sets[] = 'level = ?'; $params[] = $lvl;
+        $delta = $lvl - (int)$self['level'];
+        if ($delta !== 0) {
+            $sets[] = 'icon = ?'; $params[] = mcp_comm_cat_icon($lvl);
+            $ds = $pdo->prepare("SELECT level FROM `{$table}` WHERE id = ?");
+            foreach (mcp_comm_cat_descendants($pdo, $table, $id) as $did) {
+                $ds->execute([$did]);
+                $nl = (int)$ds->fetchColumn() + $delta;
+                $after[] = ["UPDATE `{$table}` SET level = ?, icon = ? WHERE id = ?", [$nl, mcp_comm_cat_icon($nl), $did]];
+            }
+        }
     }
     if (array_key_exists('color', $args)) { $sets[] = 'color = ?'; $params[] = trim((string)$args['color']) ?: '#4f46e5'; }
     if (array_key_exists('sort_order', $args)) { $sets[] = 'sort_order = ?'; $params[] = (int)$args['sort_order']; }
     if (!$sets) return ['success' => true, 'id' => $id, 'message' => 'No fields updated'];
     $params[] = $id;
-    $pdo->prepare("UPDATE `{$table}` SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+    mcp_tx($pdo, function () use ($pdo, $table, $sets, $params, $after) {
+        $pdo->prepare("UPDATE `{$table}` SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+        foreach ($after as [$sql, $p]) $pdo->prepare($sql)->execute($p);
+    });
     mcp_audit($pdo, $user, "{$label}_category_update", "Updated {$label} category {$id}");
     return ['success' => true, 'id' => $id];
 }
@@ -824,18 +924,14 @@ function mcp_comm_record_income(\PDO $pdo, array $user, array $args): array {
     $currency = strtoupper(trim((string)($args['currency'] ?? mcp_currency($pdo))));
     $issue = mcp_require_date($args, 'issue_date');
     $due = mcp_optional_date($args, 'due_date') ?? $issue;
-    if (($args['status'] ?? '') === 'paid') {
-        throw new \InvalidArgumentException("MCP records income movements as 'planned' or 'pending'; cash settlement is done in the app.");
+    $status = mcp_enum($args, 'status', ['planned', 'pending', 'paid'], 'planned');
+    // A paid movement stores what the app's form stores: amount_real and paid_date.
+    $amountReal = 0.0; $paidDate = null;
+    if ($status === 'paid') {
+        $amountReal = mcp_number($args, 'amount_real', false, 0.01, 1000000000) ?? $amount;
+        $paidDate = mcp_optional_date($args, 'paid_date') ?? mcp_today();
     }
-    $status = mcp_enum($args, 'status', ['planned', 'pending'], 'planned');
-    $catId = !empty($args['category_id']) ? (string)$args['category_id'] : null;
-    if ($catId !== null) {
-        $ct = $pdo->prepare("SELECT type FROM financial_categories WHERE id = ?");
-        $ct->execute([$catId]);
-        $t = $ct->fetchColumn();
-        if ($t === false) throw new \InvalidArgumentException("Category not found: {$catId}");
-        if ($t !== 'income') throw new \InvalidArgumentException("Category {$catId} is an expense category.");
-    }
+    [$catId, $catPath] = mcp_comm_movement_category($pdo, 'income', !empty($args['category_id']) ? (string)$args['category_id'] : null);
     $projId = !empty($args['project_id']) ? (string)$args['project_id'] : null;
     $clientId = !empty($args['client_id']) ? (string)$args['client_id'] : null;
     if ($projId !== null) mcp_row_exists($pdo, 'projects', $projId, 'Project');
@@ -843,10 +939,10 @@ function mcp_comm_record_income(\PDO $pdo, array $user, array $args): array {
 
     $id = mcp_new_id('fin_');
     $pdo->prepare(
-        "INSERT INTO financial_records (id, type, subtype, title, description, category_id, amount_planned, amount_real, currency, status, issue_date, due_date, payment_method, project_id, client_id, invoice_number, tax_rate, created_by)
-         VALUES (?, 'income', 'regular', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO financial_records (id, type, subtype, title, description, category_id, category_path, amount_planned, amount_real, currency, status, issue_date, due_date, paid_date, payment_method, project_id, client_id, invoice_number, tax_rate, created_by)
+         VALUES (?, 'income', 'regular', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )->execute([
-        $id, $title, $args['description'] ?? null, $catId, $amount, $currency, $status, $issue, $due,
+        $id, $title, $args['description'] ?? null, $catId, $catPath, $amount, $amountReal, $currency, $status, $issue, $due, $paidDate,
         $args['payment_method'] ?? 'bank_transfer', $projId, $clientId, $args['invoice_number'] ?? null,
         mcp_number($args, 'tax_rate', false, 0, 100) ?? ccrm_default_vat_rate($pdo), $user['name'],
     ]);
@@ -876,7 +972,12 @@ function mcp_comm_update_fin_movement(\PDO $pdo, array $user, array $args): arra
         $d = trim((string)$args['due_date']);
         $sets[] = 'due_date = ?'; $params[] = $d === '' ? null : mcp_require_date($args, 'due_date');
     }
-    foreach (['category_id' => 'financial_categories', 'project_id' => 'projects', 'client_id' => 'leads'] as $fk => $tbl) {
+    if (array_key_exists('category_id', $args)) {
+        [$cid, $cpath] = mcp_comm_movement_category($pdo, (string)$row['type'], trim((string)$args['category_id']));
+        $sets[] = 'category_id = ?'; $params[] = $cid;
+        $sets[] = 'category_path = ?'; $params[] = $cpath;
+    }
+    foreach (['project_id' => 'projects', 'client_id' => 'leads'] as $fk => $tbl) {
         if (array_key_exists($fk, $args)) {
             $v = trim((string)$args[$fk]);
             if ($v !== '') mcp_row_exists($pdo, $tbl, $v, $fk);
@@ -893,6 +994,14 @@ function mcp_comm_update_fin_movement(\PDO $pdo, array $user, array $args): arra
     return ['success' => true, 'id' => $id];
 }
 
+/** recurring_config_json for a frequency, as the app's rule form builds it (interval kept from $base). */
+function mcp_comm_recurring_config(string $freq, string $start, array $args, array $base): array {
+    $cfg = ['interval' => max(1, (int)($base['interval'] ?? 1))];
+    if ($freq === 'monthly') $cfg['dayOfMonth'] = (int)($args['day_of_month'] ?? (int)substr($start, 8, 2));
+    if ($freq === 'weekly') $cfg['dayOfWeek'] = (int)($args['day_of_week'] ?? (int)gmdate('w', strtotime($start)));
+    return $cfg;
+}
+
 function mcp_comm_create_recurring(\PDO $pdo, array $user, array $args): array {
     $type = mcp_enum($args, 'type', ['income', 'expense']);
     $title = mcp_require_string($args, 'title');
@@ -900,22 +1009,19 @@ function mcp_comm_create_recurring(\PDO $pdo, array $user, array $args): array {
     $freq = mcp_enum($args, 'frequency', ['weekly', 'monthly', 'yearly']);
     $start = mcp_require_date($args, 'start_date');
     $end = mcp_optional_date($args, 'end_date');
-    $catId = !empty($args['category_id']) ? (string)$args['category_id'] : null;
-    if ($catId !== null) mcp_row_exists($pdo, 'financial_categories', $catId, 'Category');
+    [$catId, $catPath] = mcp_comm_movement_category($pdo, $type, !empty($args['category_id']) ? (string)$args['category_id'] : null);
     $projId = !empty($args['project_id']) ? (string)$args['project_id'] : null;
     $clientId = !empty($args['client_id']) ? (string)$args['client_id'] : null;
     if ($projId !== null) mcp_row_exists($pdo, 'projects', $projId, 'Project');
     if ($clientId !== null) mcp_row_exists($pdo, 'leads', $clientId, 'Client');
-    $cfg = ['interval' => 1];
-    if ($freq === 'monthly') $cfg['dayOfMonth'] = (int)($args['day_of_month'] ?? (int)substr($start, 8, 2));
-    if ($freq === 'weekly') $cfg['dayOfWeek'] = (int)($args['day_of_week'] ?? (int)gmdate('w', strtotime($start)));
+    $cfg = mcp_comm_recurring_config($freq, $start, $args, ['interval' => 1]);
 
     $id = mcp_new_id('frec_');
     $pdo->prepare(
-        "INSERT INTO financial_records (id, type, subtype, title, description, category_id, amount_planned, amount_real, currency, status, issue_date, due_date, payment_method, is_recurring, recurring_frequency, recurring_config_json, recurring_start_date, recurring_end_date, recurring_planned_end_date, project_id, client_id, tax_rate, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'planned', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO financial_records (id, type, subtype, title, description, category_id, category_path, amount_planned, amount_real, currency, status, issue_date, due_date, payment_method, is_recurring, recurring_frequency, recurring_config_json, recurring_start_date, recurring_end_date, recurring_planned_end_date, project_id, client_id, tax_rate, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'planned', ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )->execute([
-        $id, $type, $type === 'income' ? 'regular' : 'expense', $title, $args['description'] ?? null, $catId, $amount,
+        $id, $type, $type === 'income' ? 'regular' : 'expense', $title, $args['description'] ?? null, $catId, $catPath, $amount,
         strtoupper(trim((string)($args['currency'] ?? mcp_currency($pdo)))), $start, $start, $args['payment_method'] ?? 'bank_transfer',
         $freq, json_encode($cfg, JSON_UNESCAPED_UNICODE), $start, $end, $end, $projId, $clientId,
         mcp_number($args, 'tax_rate', false, 0, 100) ?? ccrm_default_vat_rate($pdo), $user['name'],
@@ -936,24 +1042,52 @@ function mcp_comm_update_recurring(\PDO $pdo, array $user, array $args): array {
     if (array_key_exists('description', $args)) { $sets[] = 'description = ?'; $params[] = $args['description']; }
     if (array_key_exists('amount_planned', $args)) { $sets[] = 'amount_planned = ?'; $params[] = mcp_number($args, 'amount_planned', true, 0.01, 1000000000); }
     if (array_key_exists('currency', $args)) { $sets[] = 'currency = ?'; $params[] = strtoupper(mcp_require_string($args, 'currency')); }
-    if (array_key_exists('frequency', $args)) { $sets[] = 'recurring_frequency = ?'; $params[] = mcp_enum($args, 'frequency', ['weekly', 'monthly', 'yearly']); }
-    if (array_key_exists('start_date', $args)) { $sets[] = 'recurring_start_date = ?'; $params[] = mcp_require_date($args, 'start_date'); }
+    $newFreq = array_key_exists('frequency', $args) ? mcp_enum($args, 'frequency', ['weekly', 'monthly', 'yearly']) : null;
+    $newStart = array_key_exists('start_date', $args) ? mcp_require_date($args, 'start_date') : null;
+    if ($newFreq !== null) { $sets[] = 'recurring_frequency = ?'; $params[] = $newFreq; }
+    if ($newStart !== null) {
+        $sets[] = 'recurring_start_date = ?'; $params[] = $newStart;
+        // The app dates a rule's own row on its first-payment day (unless the row records a real payment).
+        if (!in_array($row['status'], ['paid', 'partially_paid'], true)) {
+            $sets[] = 'issue_date = ?'; $params[] = $newStart;
+            $sets[] = 'due_date = NULL';
+        }
+    }
+    if ($newFreq !== null || $newStart !== null || array_key_exists('day_of_month', $args) || array_key_exists('day_of_week', $args)) {
+        $oldCfg = json_decode((string)($row['recurring_config_json'] ?? ''), true);
+        $cfg = mcp_comm_recurring_config(
+            $newFreq ?? (string)$row['recurring_frequency'],
+            $newStart ?? (string)($row['recurring_start_date'] ?: $row['issue_date']),
+            $args,
+            is_array($oldCfg) ? $oldCfg : []
+        );
+        $sets[] = 'recurring_config_json = ?'; $params[] = json_encode($cfg, JSON_UNESCAPED_UNICODE);
+    }
     if (array_key_exists('end_date', $args)) {
         $ed = trim((string)$args['end_date']) === '' ? null : mcp_require_date($args, 'end_date');
         $sets[] = 'recurring_end_date = ?'; $params[] = $ed;
         $sets[] = 'recurring_planned_end_date = ?'; $params[] = $ed;
     }
-    if (array_key_exists('paused', $args)) {
-        if (!empty($args['paused'])) {
-            $sets[] = 'recurring_planned_end_date = COALESCE(recurring_planned_end_date, recurring_end_date)';
-            $sets[] = 'recurring_end_date = ?'; $params[] = mcp_today();
-        } else {
+    if (array_key_exists('paused', $args) && !array_key_exists('end_date', $args)) {
+        // Same as the app's toggleRecurringPause: active = no end date or end date after today.
+        $today = mcp_today();
+        $isActive = empty($row['recurring_end_date']) || $row['recurring_end_date'] > $today;
+        if (!empty($args['paused']) && $isActive) {
+            $sets[] = 'recurring_planned_end_date = recurring_end_date';
+            $sets[] = 'recurring_end_date = ?'; $params[] = $today;
+        } elseif (empty($args['paused']) && !$isActive) {
             $sets[] = 'recurring_end_date = recurring_planned_end_date';
             $sets[] = 'recurring_planned_end_date = NULL';
         }
+        // pausing a paused rule / resuming an active one: nothing to do (an end date must not be wiped).
     }
     if (array_key_exists('status', $args)) { $sets[] = 'status = ?'; $params[] = mcp_enum($args, 'status', ['planned', 'pending', 'cancelled']); }
-    foreach (['category_id' => 'financial_categories', 'project_id' => 'projects', 'client_id' => 'leads'] as $fk => $tbl) {
+    if (array_key_exists('category_id', $args)) {
+        [$cid, $cpath] = mcp_comm_movement_category($pdo, (string)$row['type'], trim((string)$args['category_id']));
+        $sets[] = 'category_id = ?'; $params[] = $cid;
+        $sets[] = 'category_path = ?'; $params[] = $cpath;
+    }
+    foreach (['project_id' => 'projects', 'client_id' => 'leads'] as $fk => $tbl) {
         if (array_key_exists($fk, $args)) {
             $v = trim((string)$args[$fk]);
             if ($v !== '') mcp_row_exists($pdo, $tbl, $v, $fk);
@@ -1034,7 +1168,9 @@ function mcp_comm_update_item(\PDO $pdo, array $user, array $args): array {
             foreach ($args['price_levels'] as $lvlId => $p) {
                 $lvlId = trim((string)$lvlId);
                 if ($lvlId === '' || !is_numeric($p)) continue;
-                $ins->execute([$id, $lvlId, round(max(0, (float)$p), 4)]);
+                // A zero/negative price is stored as 0, which the app reads as "not set" (priceLevels.ts usable()).
+                // No DELETE: the MCP never removes rows (probe source invariant).
+                $ins->execute([$id, $lvlId, max(0, round((float)$p, 4))]);
             }
         }
     });
@@ -1145,8 +1281,8 @@ function mcp_comm_record_transfer(\PDO $pdo, array $user, array $args): array {
             }
             $pdo->prepare(
                 "INSERT INTO warehouse_movements (id, document_number, type, status, warehouse_id, target_warehouse_id, total_cost_value, total_sell_value, total_profit_value, created_by, note, issued_at)
-                 VALUES (?, ?, 'transfer', 'confirmed', ?, ?, ?, 0, 0, ?, ?, ?)"
-            )->execute([$movId, $docNum, $fromWh, $toWh, round($totalCost, 2), $user['email'], $args['note'] ?? null, mcp_now_local()]);
+                 VALUES (?, ?, 'transfer', 'confirmed', ?, ?, ?, ?, 0, ?, ?, ?)"
+            )->execute([$movId, $docNum, $fromWh, $toWh, round($totalCost, 2), round($totalCost, 2), $user['email'], $args['note'] ?? null, mcp_now_local()]);
             $insLine = $pdo->prepare("INSERT INTO warehouse_movement_items (id, movement_id, item_id, quantity, unit_purchase_price, unit_sell_price, total_price, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
             foreach ($lines as $l) {
                 $insLine->execute([mcp_new_id('mvi-'), $movId, $l['item_id'], $l['qty'], $l['avg'], $l['sell'], $l['cost'], $l['note']]);
@@ -1253,6 +1389,8 @@ function mcp_comm_set_ticket_task_links(\PDO $pdo, array $user, array $args): ar
         $chkTask->execute([$tid]);
         if (!$chkTask->fetchColumn()) throw new \InvalidArgumentException("Task not found: {$tid}");
         $ins->execute([$tck['id'], $tid, $mode]);
+        // sync.php keeps tasks.related_ticket_id in step with the link.
+        $pdo->prepare("UPDATE tasks SET related_ticket_id = ? WHERE id = ?")->execute([$tck['id'], $tid]); /* recurring-template: by-id update of a task already checked with ccrm_sql_real_tasks() */
         $linked[] = $tid;
     }
     mcp_audit($pdo, $user, 'ticket_task_link', "Linked " . count($linked) . " task(s) to ticket {$tck['ticket_number']}");
@@ -1282,6 +1420,15 @@ function mcp_comm_ue_row(\PDO $pdo, array $user, array $args, bool $isUpdate): a
         'money_amount' => ['col' => 'money_amount', 'float' => true],
         'money_currency' => ['col' => 'money_currency', 'empty_null' => true],
     ];
+    // An argument whose column the registry does not have used to be dropped silently; say so instead.
+    $absent = [];
+    foreach ($map as $arg => $meta) {
+        if (array_key_exists($arg, $args) && !in_array($meta['col'], $cols, true)) $absent[] = $arg;
+    }
+    if (!$isUpdate && !empty($args['is_folder']) && !in_array('is_folder', $cols, true)) $absent[] = 'is_folder';
+    if ($absent) {
+        throw new \InvalidArgumentException("Registry {$regId} has no column for: " . implode(', ', $absent) . ". Its modules do not include these fields; remove them from the call.");
+    }
 
     if ($isUpdate) {
         $rowId = mcp_require_string($args, 'row_id');

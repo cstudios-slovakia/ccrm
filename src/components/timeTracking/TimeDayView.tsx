@@ -76,7 +76,7 @@ export function TimeDayView({ deps, scope, recentProjectIds, secondsByProject, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stripStart, tt.workCountry, tt.enabled]);
 
-  const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-US";
+  const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const people = new Set(entries.map((e) => e.userId)).size || 1;
   const perDayTarget = (iso: string) => (calendar.isWorkingDay(iso) ? settings.hoursPerDay * 3600 * (wholeTeam ? people : 1) : 0);
 

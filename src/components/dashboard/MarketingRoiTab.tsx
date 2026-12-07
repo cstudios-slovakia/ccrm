@@ -2,6 +2,8 @@ import React, { useMemo } from "react";
 import { BarChart3, Compass, Globe, Mail, Megaphone, Settings2, Share2 } from "lucide-react";
 import type { InvoiceOffer, Lead } from "../../types";
 import type { OfferStatusDef } from "../../utils/offerStatuses";
+import { formatDateLocalized } from "../../utils/localTime";
+import type { Language } from "../../utils/translations";
 import {
   attributeNewsletter,
   categoryCost,
@@ -32,6 +34,7 @@ type Money = (value: number, opts?: Intl.NumberFormatOptions) => string;
 interface Props {
   t: T;
   money: Money;
+  language: Language;
   period: Period;
   /** Every lead and client (for the lead → client link of newsletter recipients). */
   allLeads: Lead[];
@@ -84,7 +87,7 @@ const ChannelCard: React.FC<{ icon: React.ReactNode; title: string; caption: str
   </div>
 );
 
-type FigureInput = Omit<Props, "t" | "money">;
+type FigureInput = Omit<Props, "t" | "money" | "language">;
 
 /** Every number the ROI tab and the overview summary show, computed once from the same rules. */
 export const useMarketingRoiFigures = (
@@ -178,7 +181,7 @@ export const MarketingRoiSummary: React.FC<Props & { onOpen: () => void }> = ({ 
   );
 };
 
-export const MarketingRoiTab: React.FC<Props> = ({ t, money, ...input }) => {
+export const MarketingRoiTab: React.FC<Props> = ({ t, money, language, ...input }) => {
   const {
     data, config, newsletter, newsletterAvailable, channels, posts, impressions, clicks, notConfigured,
     newsletterCost, socialCost, metaSpent, googleSpent, adsSpent, adsRevenue, adsInTotals, totalCost, totalRevenue,
@@ -186,7 +189,7 @@ export const MarketingRoiTab: React.FC<Props> = ({ t, money, ...input }) => {
   const { adCampaigns } = input;
 
   const perLead = (cost: number, count: number) => (count > 0 && cost > 0 ? money(cost / count, { maximumFractionDigits: 1 }) : "—");
-  const dateLabel = (iso: string) => iso.slice(0, 10).split("-").reverse().join(".");
+  const dateLabel = (iso: string) => formatDateLocalized(iso, language);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">

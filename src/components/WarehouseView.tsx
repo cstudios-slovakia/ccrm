@@ -105,6 +105,7 @@ import { useListFilter } from "../hooks/useListFilter";
 import { PRODUCT_NAME } from "../utils/brand";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { useQuickAddRequest } from "../utils/quickAdd";
 interface WarehouseViewProps {
   systemLanguage: Language;
   systemCurrency: string | null;
@@ -307,6 +308,8 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
   }, [selectedProductDetailId]);
 
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  // Header "Add new" → Goods receipt (new item and goods issue arrive by hash).
+  useQuickAddRequest(["goods_receipt"], () => { if (canEdit) setIsReceiptModalOpen(true); });
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   
   const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);

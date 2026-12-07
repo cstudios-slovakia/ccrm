@@ -9,6 +9,7 @@ require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/agency_lib.php';
+require_once __DIR__ . '/record_delete_modules_lib.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('GET, POST, OPTIONS');
@@ -343,12 +344,6 @@ try {
                 ? floatval($w['defaultBillRate'] ?? ($existing['default_bill_rate'] ?? 0))
                 : floatval($existing['default_bill_rate'] ?? 0);
 
-            $stageGroupMap = [];
-            foreach ($settings['stages'] ?? [] as $stDef) {
-                if (is_array($stDef) && !empty($stDef['id'])) {
-                    $stageGroupMap[(string)$stDef['id']] = (string)($stDef['group'] ?? '');
-                }
-            }
             $stageId = trim((string)($w['stageId'] ?? ($existing['stage_id'] ?? 'sourced'))) ?: 'sourced';
             $hasExplicitStatus = array_key_exists('workerStatus', $w);
             $workerStatus = trim((string)($w['workerStatus'] ?? ($existing['worker_status'] ?? 'candidate')));
@@ -358,19 +353,7 @@ try {
             if (!in_array($workerStatus, ['candidate', 'rented', 'bench', 'archived'], true)) {
                 $workerStatus = 'candidate';
             }
-            if ($existing && (string)$existing['stage_id'] !== $stageId && !$hasExplicitStatus) {
-                $stGroup = $stageGroupMap[$stageId] ?? ($stageId === 'placed' ? 'placed' : '');
-                if ($stGroup === 'placed' || $stageId === 'placed') {
-                    $workerStatus = 'rented';
-                } elseif ($workerStatus === 'rented') {
-                    $workerStatus = 'candidate';
-                }
-            } elseif (!$existing && !$hasExplicitStatus) {
-                $stGroup = $stageGroupMap[$stageId] ?? ($stageId === 'placed' ? 'placed' : '');
-                if ($stGroup === 'placed' || $stageId === 'placed') {
-                    $workerStatus = 'rented';
-                }
-            }
+            $workerStatus = ccrm_agency_derive_worker_status($settings, $existing ? (string)$existing['stage_id'] : null, $stageId, $workerStatus, $hasExplicitStatus);
             $workerCode = trim((string)($w['workerCode'] ?? ($existing['worker_code'] ?? '')));
             if ($workerCode === '') {
                 $workerCode = 'AGW-' . strtoupper(substr(md5($id), 0, 5));
@@ -448,30 +431,10 @@ try {
         }
 
         case 'delete_worker': {
-            if (!$canDeleteAgency) {
-                ccrm_agency_json(['success' => false, 'error' => 'Forbidden'], 403);
-            }
-            $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
-            if ($id === '') {
-                ccrm_agency_json(['success' => false, 'error' => 'Missing worker id'], 400);
-            }
-            // Remove private files on disk first.
-            $fStmt = $pdo->prepare("SELECT `storage_name` FROM `agency_worker_files` WHERE `worker_id` = ?");
-            $fStmt->execute([$id]);
-            foreach ($fStmt->fetchAll(PDO::FETCH_COLUMN) as $sName) {
-                $p = ccrm_agency_private_path((string)$sName);
-                if ($p) {
-                    @unlink($p);
-                }
-            }
-            $snap = ccrm_deleted_snapshot($pdo, 'agency_workers', $id);
-            foreach (['agency_worker_files', 'agency_worker_checklists', 'agency_timeline_events', 'agency_shifts', 'agency_placements', 'agency_payments'] as $tbl) {
-                $pdo->prepare("DELETE FROM `{$tbl}` WHERE `worker_id` = ?")->execute([$id]);
-            }
-            $delWorker = $pdo->prepare("DELETE FROM `agency_workers` WHERE `id` = ?");
-            $delWorker->execute([$id]);
-            if ($delWorker->rowCount() > 0 && $snap) {
-                ccrm_record_deleted($pdo, 'agency_workers', $id, $snap, $userName);
+            $res = ccrm_delete_agency_worker_for_user($pdo, $sessionUser, trim((string)($body['id'] ?? $_GET['id'] ?? '')));
+            // A worker that is already gone is a success: the caller's intent is met.
+            if (!$res['ok'] && $res['status'] !== 404) {
+                ccrm_agency_json(['success' => false, 'error' => $res['message']], $res['status']);
             }
             ccrm_agency_json(['success' => true]);
             break;
@@ -543,21 +506,9 @@ try {
         }
 
         case 'delete_file': {
-            if (!$canEditAgency) {
-                ccrm_agency_json(['success' => false, 'error' => 'Forbidden'], 403);
-            }
-            $fileId = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
-            if ($fileId === '') {
-                ccrm_agency_json(['success' => false, 'error' => 'Missing file id'], 400);
-            }
-            $st = $pdo->prepare("SELECT * FROM `agency_worker_files` WHERE `id` = ? LIMIT 1");
-            $st->execute([$fileId]);
-            $row = $st->fetch(PDO::FETCH_ASSOC);
-            if ($row) {
-                $p = ccrm_agency_private_path((string)$row['storage_name']);
-                if ($p) @unlink($p);
-                $pdo->prepare("UPDATE `agency_worker_checklists` SET `file_id` = NULL WHERE `file_id` = ?")->execute([$fileId]);
-                $pdo->prepare("DELETE FROM `agency_worker_files` WHERE `id` = ?")->execute([$fileId]);
+            $res = ccrm_delete_agency_worker_file_for_user($pdo, $sessionUser, trim((string)($body['id'] ?? $_GET['id'] ?? '')));
+            if (!$res['ok'] && $res['status'] !== 404) {
+                ccrm_agency_json(['success' => false, 'error' => $res['message']], $res['status']);
             }
             ccrm_agency_json(['success' => true]);
             break;
@@ -635,12 +586,10 @@ try {
         }
 
         case 'delete_workplace': {
-            if (!$canEditAgency) {
-                ccrm_agency_json(['success' => false, 'error' => 'Forbidden'], 403);
-            }
-            $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
-            if ($id !== '') {
-                $pdo->prepare("DELETE FROM `agency_workplaces` WHERE `id` = ?")->execute([$id]);
+            $res = ccrm_delete_agency_workplace_for_user($pdo, $sessionUser, trim((string)($body['id'] ?? $_GET['id'] ?? '')));
+            // An empty id or an unknown workplace changes nothing and still answers success.
+            if (!$res['ok'] && !in_array($res['status'], [400, 404], true)) {
+                ccrm_agency_json(['success' => false, 'error' => $res['message']], $res['status']);
             }
             ccrm_agency_json(['success' => true]);
             break;
@@ -874,18 +823,10 @@ try {
         }
 
         case 'delete_shift': {
-            if (!$canEditAgency) {
-                ccrm_agency_json(['success' => false, 'error' => 'Forbidden'], 403);
-            }
-            $id = trim((string)($body['id'] ?? $_GET['id'] ?? ''));
-            if ($id !== '') {
-                $st = $pdo->prepare("SELECT `worker_id`, `work_date` FROM `agency_shifts` WHERE `id` = ? LIMIT 1");
-                $st->execute([$id]);
-                $row = $st->fetch(PDO::FETCH_ASSOC);
-                if ($row && !$isAdmin && ccrm_agency_is_period_paid($pdo, (string)$row['worker_id'], (string)$row['work_date'])) {
-                    ccrm_agency_json(['success' => false, 'error' => 'Period locked'], 409);
-                }
-                $pdo->prepare("DELETE FROM `agency_shifts` WHERE `id` = ?")->execute([$id]);
+            $res = ccrm_delete_agency_shift_for_user($pdo, $sessionUser, trim((string)($body['id'] ?? $_GET['id'] ?? '')));
+            // An empty id or an unknown shift changes nothing and still answers success.
+            if (!$res['ok'] && !in_array($res['status'], [400, 404], true)) {
+                ccrm_agency_json(['success' => false, 'error' => $res['message']], $res['status']);
             }
             ccrm_agency_json(['success' => true]);
             break;

@@ -1,7 +1,7 @@
 import { CheckSquare, Euro } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { clockTime, elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
-import { ClockDigits } from "./ClockDigits";
+import { clockTime, elapsedSeconds, projectColor } from "../../utils/timeTracking.ts";
+import { RunningClock } from "./StartTimeButton";
 import { CycleRing } from "./CycleRing";
 import { RoundTimerButton, roundButtonClass, roundButtonRadius } from "./RoundTimerButton";
 import { projectClientName } from "./projectClient";
@@ -30,7 +30,7 @@ export function MobileRunningCard({ deps, editing, onToggleEdit, onAdd }: Props)
   const chip = "inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full px-3 text-ui font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity";
   return (
     <div data-testid="mobile-running-card" className="rounded-lg border border-rose-200 bg-white p-4 text-center shadow-sm ws-sm:hidden">
-      <span className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3 py-1 type-overline text-rose-600">
+      <span className="inline-flex min-h-10 items-center gap-2 rounded-full bg-rose-50 px-3 py-1 type-overline text-rose-600" data-testid="mobile-running-since">
         <span className="size-2 animate-pulse rounded-full bg-rose-600 motion-reduce:animate-none" aria-hidden />
         {t(`Running since ${clockTime(running.startAt)}`, `Beží od ${clockTime(running.startAt)}`, `Fut ${clockTime(running.startAt)} óta`)}
       </span>
@@ -53,7 +53,9 @@ export function MobileRunningCard({ deps, editing, onToggleEdit, onAdd }: Props)
           </button>
         )}
       </div>
-      <ClockDigits value={formatDuration(elapsedSeconds(running.startAt, nowMs), true)} className="mt-3 text-metric text-gray-900" />
+      <div className="mt-3">
+        <RunningClock entry={running} seconds={elapsedSeconds(running.startAt, nowMs)} align="center" touch digitsClassName="text-metric text-gray-900" data-testid="mobile-running-start-time" />
+      </div>
       <div className="mt-3 flex justify-center">
         <CycleRing swap radius={roundButtonRadius("xl")} buttonClass={roundButtonClass("xl")}>
           <RoundTimerButton kind="stop" size="xl" label={t("Stop", "Zastaviť", "Leállítás")} onClick={() => void stop(running.id)} data-testid="mobile-running-stop" />

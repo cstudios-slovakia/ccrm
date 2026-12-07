@@ -237,11 +237,46 @@ export const clockTime = (iso: string | null | undefined): string => {
   return Number.isNaN(d.getTime()) ? "" : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 };
 
-/** The ISO instant for a local date and "HH:MM". */
+/** HH:MM:SS of an ISO instant, in the browser's timezone: the value of an entry's time inputs (`step={1}`). */
+export const clockTimeSec = (iso: string | null | undefined): string => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
+
+/** The ISO instant for a local date and "HH:MM" or "HH:MM:SS". */
 export const isoFromLocal = (date: string, time: string): string => {
   const [y, mo, d] = date.split("-").map(Number);
-  const [h, mi] = time.split(":").map(Number);
-  return new Date(y, mo - 1, d, h || 0, mi || 0, 0, 0).toISOString();
+  const [h, mi, s] = time.split(":").map(Number);
+  return new Date(y, mo - 1, d, h || 0, mi || 0, s || 0, 0).toISOString();
+};
+
+/**
+ * Start and end instants from the entry form's date and two time fields ("HH:MM:SS",
+ * or "HH:MM" where a browser drops zero seconds). A field left as it was keeps the
+ * exact instant it was loaded from, so a short entry is never rebuilt with end = start,
+ * which reads as "past midnight" and saves as 24 hours. An end before the start
+ * crosses midnight.
+ */
+export const spanFromClockFields = (
+  date: string,
+  start: string,
+  end: string,
+  original: { startAt: string | null; endAt: string | null },
+): { startAt: string; endAt: string } => {
+  // Below the field's precision: what the instant had beyond the shown minute or second.
+  const rest = (iso: string | null, field: string): number => {
+    if (!iso) return 0;
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return 0;
+    if (field === clockTimeSec(iso)) return ((ms % 1000) + 1000) % 1000;
+    if (field === clockTime(iso)) return ((ms % 60_000) + 60_000) % 60_000;
+    return 0;
+  };
+  const s = Date.parse(isoFromLocal(date, start)) + rest(original.startAt, start);
+  let e = Date.parse(isoFromLocal(date, end)) + rest(original.endAt, end);
+  if (e <= s) e += 86_400_000; // past midnight
+  return { startAt: new Date(s).toISOString(), endAt: new Date(e).toISOString() };
 };
 
 /** The local date an ISO instant falls on (the entry's day as the viewer sees it). */

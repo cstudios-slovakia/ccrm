@@ -42,7 +42,7 @@ import {
   getBrowserNotificationPermission,
   registerWebPushSubscription,
 } from "./utils/browserNotifications";
-import { isDoneTaskState } from "./utils/projectTasks";
+import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
@@ -50,7 +50,7 @@ import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
 import { materializeDueCharges } from "./utils/recurringRuleDeletion";
-import { todayLocal } from "./utils/localTime";
+import { todayLocal, formatTimestampLocalized } from "./utils/localTime";
 import { parseAppHash, workspaceResetKey } from "./utils/hash";
 import { isClientRecord, recordHref } from "./utils/clientRecord";
 import { hasLaunchIntent } from "./utils/launchIntent";
@@ -86,6 +86,7 @@ import { QuickAddClientProvider } from "./components/ui/QuickAddClient";
 import FilePreviewPane from "./components/FilePreviewPane";
 import { FloatingCopilotOrb, type CopilotCorner } from "./components/executive/FloatingCopilotOrb";
 import { CopilotSidebar } from "./components/executive/CopilotSidebar";
+import { allowedQuickAdd } from "./utils/quickAdd";
 import { NotificationSidebar, useNotifications } from "./components/notifications/NotificationSidebar";
 import { AuroraBackground } from "./components/ui/AuroraBackground";
 import { EntityScope } from "./components/tremor/EntityScope";
@@ -95,7 +96,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -329,6 +330,7 @@ function App() {
   // run" flag is not enough: the first run is often consumed by the pre-session
   // 401 bootstrap, before the real settings even arrive.)
   const lastSyncedSettingsSigRef = useRef<string | null>(null);
+  const [settingsPullTick, setSettingsPullTick] = useState(0); // re-runs the settings effect after each pull
   // Pending debounced settings push (see the settings-sync effect). Non-null means a
   // settings edit is on screen but not yet on its way to the server, which the
   // beforeunload guard has to treat exactly like an in-flight save.
@@ -693,8 +695,8 @@ function App() {
   const [quickTaskOpen, setQuickTaskOpen] = useState(false);
   // The header button the composer grew out of; it shrinks back into it on close.
   const [quickTaskOrigin, setQuickTaskOrigin] = useState<ComposerOrigin | undefined>(undefined);
-  const openQuickTask = (e?: ReactMouseEvent<HTMLElement>) => {
-    setQuickTaskOrigin(composerOriginFrom(e, "plain"));
+  const openQuickTask = (e?: ReactMouseEvent<HTMLElement>, anchor?: HTMLElement | null) => {
+    setQuickTaskOrigin(composerOriginFrom(e, "plain", anchor));
     setQuickTaskOpen(true);
   };
   // Server-backed state. The real rows arrive with the first sync GET (see
@@ -1730,9 +1732,11 @@ ${log.payload || ''}
             setLeads((prev) =>
               prev.map((lead) => {
                 const owner = assigned[lead.id];
-                return typeof owner === "string" && owner && !lead.owner
-                  ? { ...lead, owner }
-                  : lead;
+                if (typeof owner !== "string" || !owner || lead.owner) return lead;
+                const adopted = { ...lead, owner };
+                // Already stored: keep it out of the next push (see adoptServerChange).
+                adoptServerChange(syncedRecordsRef.current.leads, lead, adopted);
+                return adopted;
               })
             );
           }
@@ -1749,6 +1753,7 @@ ${log.payload || ''}
                 (p) => p && typeof p.id === "string" && !known.has(p.id)
               );
               if (additions.length === 0) return prev;
+              for (const p of additions) adoptServerChange(syncedRecordsRef.current.projects, undefined, p);
               const next = [...additions, ...prev];
               projectsRef.current = next;
               return next;
@@ -2780,7 +2785,7 @@ ${log.payload || ''}
       // newest values.
       pushStateToServer();
     }, 700);
-  }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings]);
+  }, [leadStates, leadSources, leadCategories, divisions, divisionColors, leadSourceIds, leadCategoryIds, systemNameOverride, systemLanguage, systemCurrency, leadStateColors, leadSourceColors, leadCategoryColors, leadStageGroups, leadStateParents, leadStateFollowUp, leadStateSla, leadAssignment, leadAttributes, projectAutoCreate, taskStates, taskStateColors, taskStateTimerActions, projectStatuses, offerStatuses, invoiceStatuses, priceLevels, orderStatuses, ticketStatuses, ticketSettings, financialMode, financialSimplifiedTable, isInitialSyncResolved, taskSettings, settingsPullTick]);
 
   // Layout Hash change listener (+ Service Worker notification-click navigation)
   useEffect(() => {
@@ -2919,7 +2924,8 @@ ${log.payload || ''}
         setLeads((prev) => JSON.stringify(prev) === JSON.stringify(data.leads) ? prev : data.leads);
       }
       if (data.tasks && Array.isArray(data.tasks)) {
-        setTasks((prev) => JSON.stringify(prev) === JSON.stringify(data.tasks) ? prev : data.tasks);
+        const incomingTasks = tasksFromServer<Task>(data.tasks);
+        setTasks((prev) => JSON.stringify(prev) === JSON.stringify(incomingTasks) ? prev : incomingTasks);
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
         lastKnownRecurringTasksRef.current = data.recurringTasks;
@@ -3145,9 +3151,11 @@ ${log.payload || ''}
         });
         if (s.integrationsConfig) syncIntegrationsConfig(s.integrationsConfig);
         serverSettingsAppliedRef.current = true;
-        // Remember what the server just gave us. The settings-sync effect compares
-        // against this so applying server data never triggers an echo push.
-        lastSyncedSettingsSigRef.current = computeSettingsSig(s);
+        // The settings-sync effect adopts the state this pull leaves as the server's, so
+        // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
+        // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
+        lastSyncedSettingsSigRef.current = null;
+        setSettingsPullTick((n) => n + 1);
       }
       // Whether this server understands delta pushes. Read from its own response
       // rather than assumed, so a client that is newer than the backend it happens
@@ -3162,7 +3170,7 @@ ${log.payload || ''}
       // pull restores an accurate picture of what the server actually holds.
       syncedRecordsRef.current = {
         leads: baselineOf(rawData.leads ?? leadsRef.current),
-        tasks: baselineOf(rawData.tasks ?? tasksRef.current),
+        tasks: baselineOf(rawData.tasks ? tasksFromServer(rawData.tasks) : tasksRef.current),
         recurringTasks: baselineOf(rawData.recurringTasks ?? recurringTasksRef.current),
         users: baselineOf(rawData.users ?? usersRef.current),
         meetingNotes: baselineOf(rawData.meetingNotes ?? meetingNotesRef.current),
@@ -4662,7 +4670,7 @@ ${log.payload || ''}
             ? decodeURIComponent(activeRoute.slice("task-".length))
             : (routeParams.get("task") || "");
         return routeTaskId ? (
-          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
+          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} timeDeps={timeEnabled ? timeDeps : null} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
         ) : (
           <TaskDashboardView {...sharedTaskProps} recurringTasks={recurringTasks} setRecurringTasks={updateRecurringTasksAndSync} employees={employees} hubData={taskHubData} />
         );
@@ -4989,7 +4997,6 @@ ${log.payload || ''}
         {/* Workspace Area - Add pb-20 on mobile viewports so that the bottom navigation bar never overlaps content */}
         <EntityScope color={activeEntityHex} className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
           <Header
-            activeTab={activeTab}
             systemName={systemName}
             currentUser={displayUser}
             onLogout={() => {
@@ -5017,11 +5024,9 @@ ${log.payload || ''}
               setActiveTab(targetHash);
               window.location.hash = targetHash;
             }}
-            onAddTask={(e) => openQuickTask(e)}
-            onNavigateUpdates={() => {
-              setActiveTab("updates");
-              window.location.hash = "updates";
-            }}
+            onAddTask={(e, anchor) => openQuickTask(e, anchor)}
+            releaseNotifications={!isDemoMode && access.canOpenRoute("updates") && !(integrationsConfig?.disabledModules || []).includes("updates")}
+            quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
             canOpenRoute={access.canOpenRoute}
             canCreateTask={access.canEdit("tasks")}
             canCreateMeeting={access.canEdit("meetings")}
@@ -5393,7 +5398,7 @@ ${log.payload || ''}
                   className="p-3 bg-white hover:bg-red-50/10 rounded-2xl border border-slate-200 hover:border-red-200/60 transition-all cursor-pointer shadow-sm flex flex-col gap-1.5 text-micro"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-micro text-slate-400">{log.created_at}</span>
+                    <span className="font-mono text-micro text-slate-400">{formatTimestampLocalized(log.created_at, userLanguage)}</span>
                     <span className={`px-1.5 py-0.5 rounded-md type-overline ${
                       log.request_method === 'POST' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'
                     }`}>
@@ -5446,7 +5451,7 @@ ${log.payload || ''}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <span className="type-overline text-slate-400 block">{t("Date & Time", "Dátum a čas", "Dátum és idő")}</span>
-                  <span className="font-mono text-micro text-slate-700 font-bold">{selectedLog.created_at}</span>
+                  <span className="font-mono text-micro text-slate-700 font-bold">{formatTimestampLocalized(selectedLog.created_at, userLanguage)}</span>
                 </div>
                 <div>
                   <span className="type-overline text-slate-400 block">{t("Method & URI", "Metóda a URI", "Metódus és URI")}</span>

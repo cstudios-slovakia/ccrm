@@ -4687,7 +4687,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     clientName: displayContactPerson(l) || l.name,
                     manager: l.owner,
                     division: l.division,
-                    date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : undefined,
+                    date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage) : undefined,
                     totalBudget: lVal,
                     invoiced: 0,
                     invoicable: lVal,
@@ -9453,7 +9453,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             {offerPresetName ===
                                                 "Custom Range" &&
                                             filterOfferStartDate
-                                                ? `${filterOfferStartDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { day: "numeric", month: "numeric" })} - ${filterOfferEndDate ? filterOfferEndDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { day: "numeric", month: "numeric" }) : ""}`
+                                                ? `${filterOfferStartDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" })} - ${filterOfferEndDate ? filterOfferEndDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" }) : ""}`
                                                 : offerPresetName === "All Time"
                                                   ? systemLanguage === "sk"
                                                       ? "Všetok čas"
@@ -9776,7 +9776,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 : systemLanguage ===
                                                                     "hu"
                                                                   ? "hu-HU"
-                                                                  : "en-US",
+                                                                  : "en-GB",
                                                             {
                                                                 month: "long",
                                                                 year: "numeric",
@@ -9845,7 +9845,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 : systemLanguage ===
                                                                     "hu"
                                                                   ? "hu-HU"
-                                                                  : "en-US",
+                                                                  : "en-GB",
                                                             {
                                                                 month: "long",
                                                                 year: "numeric",

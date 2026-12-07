@@ -318,7 +318,7 @@ dismissal is keyed, the seat arithmetic — is in `src/utils/license.test.ts` an
 ## 5c. The persistence probe: did it actually land in MySQL?
 
 ```bash
-npm run test:persistence        # needs the local Docker backend on :8086
+npm run test:persistence        # needs the local Docker backend (container crm on :8085)
 ```
 
 `scripts/probe-persistence.mjs` logs in to the **real** local backend as a
@@ -352,7 +352,7 @@ database into a scratch schema (`ccrm_mcp_probe`), serves a copy of
 four users (Admin and three roles with nothing / view / edit on every module)
 and their keys, and drops the schema and the directory when it finishes.
 
-Three groups of checks, about 130 in all:
+Four groups of checks:
 
 1. **Authorization** — which tools each role sees in `tools/list` and may call
    (`-32003` otherwise), that every tool in the source is in the permission
@@ -371,6 +371,22 @@ Three groups of checks, about 130 in all:
    orphan on failure), stock (weighted average cost, no overselling), payroll
    (ledger mirror, paid periods are final), leads (stage guard, history),
    projects (configured statuses, finish date), tasks, vacations.
+4. **Protocol** (`scripts/probe-mcp/protocol.mjs`) — the MCP framing itself, in
+   both spec eras the gateway serves on one URL (`public/api/mcp_protocol.php`).
+   Legacy clients (`initialize`, 2024-11-05 … 2025-11-25): version negotiation,
+   and that every answer they get is unchanged (`-32003`, `-32601` with HTTP
+   200, 204 for `notifications/initialized`, no new fields). The stateless
+   2026-07-28 revision: `server/discover`, `resultType`, cache hints, the
+   mirrored `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers, and the
+   `-32020` / `-32022` errors with HTTP 400 and `-32601` with 404. It also
+   checks the tool labels (`mcp_tool_labels.php`): every tool has a `title`
+   and a `readOnlyHint`, no writing tool is marked read-only (checked by name
+   and through a view-only key), and writing tools carry a `destructiveHint`.
+   A new tool whose name starts with a verb the label file does not know is
+   labelled as writing; if it only reads, add the verb to `MCP_READ_VERBS`.
+
+`npm run test:mcp -- --only=protocol` runs one group (`protocol`,
+`authorization`, `parity`, `write`, …; an unknown name prints the list).
 
 Run it after any change to `public/api/mcp*.php`, and when a formula it ports
 changes (`financialOverviewTable.ts`, `recurringExpenses.ts`,
@@ -502,6 +518,10 @@ database. All three run in `npm test`.
 
 The fake cannot run `ON DELETE CASCADE`, `GET_LOCK` or `DROP TABLE` the way MySQL does. A change to the
 wipe, the re-seed or a module's SQL should also be run once with `test:demo-seed:db` where a MySQL exists.
+
+### 5f-4. Lead save guards (`npm run test:lead-save-guards`)
+
+`scripts/test-lead-save-guards.php`, no database: a lead save from an older browser copy only deletes timeline rows written up to its snapshot (`api/lead_save_guards.php`), a renamed lead or client keeps the name-matched leads on the client by `client_id`, and an admin's save of a colleague's account keeps the colleague's mailbox settings (`ccrm_merge_user_metadata()`). No local PHP: run it in the `crm` container (copy `public/api` and the script under one directory).
 
 ### 5g. Module screenshots (`npm run shots:modules`)
 

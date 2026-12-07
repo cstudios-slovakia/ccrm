@@ -39,6 +39,14 @@ function mcp_deleted_entity_rules(): array {
         'orders' => ['orders'],
         'weekly_plan_cards' => ['tasks.weekly_plan'],
         'agency_workers' => ['agency'],
+        'tickets' => ['tickets', 'tickets.view_all'],
+        'support_contracts' => ['tickets'],
+        'client_contacts' => ['clients'],
+        'financial_categories' => ['financial'],
+        'client_categories' => ['clients'],
+        'offer_categories' => ['invoices'],
+        'custom_dashboards' => ['dashboard.custom'],
+        'ai_custom_templates' => ['general_config'],
     ];
 }
 

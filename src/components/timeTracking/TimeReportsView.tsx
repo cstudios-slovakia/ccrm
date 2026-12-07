@@ -91,6 +91,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   const { entries, loading } = useTimeEntries({ from, to, userId: viewer.canTeam ? "all" : undefined });
   const clock = entries.some((e) => e.running) ? tt.nowMs : 0;
   const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
+  const fmtDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "numeric", year: "numeric" });
 
   const clients = useMemo(() => {
     const names = new Map<string, string>();
@@ -184,11 +185,11 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   const groupLabel = (key: string) => labelFor(groupBy, key);
 
   const openPdf = () => {
-    const rows = clientPdfRows(report, { person: personName, project: projectName });
+    const rows = clientPdfRows(report, { person: personName, project: projectName }, fmtDate);
     const total = hoursOf(report.lines.filter((l) => l.billable).reduce((s, l) => s + l.seconds, 0)).toFixed(2);
     const html = clientReportHtml({
       title: t("Time report", "Report času", "Időjelentés"),
-      period: `${from} – ${to}`,
+      period: `${fmtDate(from)} – ${fmtDate(to)}`,
       rows,
       totalHours: total,
       labels: {
@@ -425,7 +426,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
               )}
               {report.lines.map((line) => (
                 <tr key={line.id} className="border-b border-gray-100">
-                  <td className="px-4 py-2.5 tabular-nums text-gray-600">{line.entryDate}</td>
+                  <td className="px-4 py-2.5 tabular-nums text-gray-600">{fmtDate(line.entryDate)}</td>
                   {viewer.canTeam && <td className="px-4 py-2.5">{personName(line.userId)}</td>}
                   <td className="px-4 py-2.5">{projectName(line.projectId)}</td>
                   <td className="px-4 py-2.5 font-semibold text-gray-900">{line.title || t("(no title)", "(bez názvu)", "(nincs cím)")}</td>

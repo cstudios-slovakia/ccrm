@@ -734,12 +734,9 @@ function ccrm_process_recurring_tasks(PDO $pdo, ?string $onlyTemplateId = null):
                     if (function_exists('ccrm_trigger_workflow')) {
                         ccrm_trigger_workflow('task_created', $taskPayload, $pdo);
                     }
-                    if (function_exists('ccrm_send_task_assigned_email_notification')) {
-                        ccrm_send_task_assigned_email_notification($pdo, $taskPayload, 'System');
-                    }
-                    if (function_exists('ccrm_send_task_assigned_push_notification')) {
-                        ccrm_send_task_assigned_push_notification($pdo, $taskPayload, 'System');
-                    }
+                    // Owner + assignees get task_assigned through the dispatcher (their preferences).
+                    require_once __DIR__ . '/task_notify.php';
+                    ccrm_task_notify_task_created($pdo, $taskPayload, 'System');
                 } catch (\Throwable $e) {
                     error_log('[ccrm recurring tasks side-effects] ' . $e->getMessage());
                 }

@@ -268,6 +268,7 @@ test("CSV carries worked hours next to hours and leverage in summary; the client
   assert.equal(detailed[0], "\uFEFFDate,Person,Project,Title,Hours,Worked hours,Billable,Cost EUR");
   assert.equal(detailed[1], "2026-05-04,u1,p,A,1.00,0.50,1,1.00");
   assert.deepEqual(clientPdfRows(report, { person: () => "x", project: () => "y" }).map((r) => r.hours), ["1.00", "1.00"]);
+  assert.deepEqual(clientPdfRows(report, { person: () => "x", project: () => "y" }, (d) => `<${d}>`).map((r) => r.date), ["<2026-05-04>", "<2026-05-04>"]);
 });
 
 test("client-only task entries count under client work, client filter/grouping, and salary allocation; project+client counts in both", () => {

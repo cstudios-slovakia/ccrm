@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type { Lead } from "../../types";
+import { formatDateLocalized } from "../../utils/localTime";
 import type { Language } from "../../utils/translations";
 import { resolveLocalizedLabel } from "../../types/agency";
 import type {
@@ -616,7 +617,7 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
                     const dayNum = Number(iso.slice(8, 10));
                     const d = new Date(`${iso}T00:00:00`);
                     const wkLabel = d.toLocaleDateString(
-                      lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-US",
+                      lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-GB",
                       { weekday: "narrow" }
                     );
                     return (
@@ -770,7 +771,7 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
               <div>
                 <h3 className="text-body font-bold text-gray-900">{editingCell.worker.fullName}</h3>
                 <p className="text-caption text-gray-500">
-                  {editingCell.workDate}
+                  {formatDateLocalized(editingCell.workDate, lang)}
                   {holidayByDate.has(editingCell.workDate) && (
                     <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
                       ★ {holidayName(holidayByDate.get(editingCell.workDate)!, country, lang)}

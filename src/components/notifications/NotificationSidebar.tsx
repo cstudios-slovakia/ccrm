@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, PanelRightClose, Volume2 } from "lucide-react";
+import {
+  AtSign, Bell, BellRing, CalendarClock, CheckCheck, CheckCircle2, Flag, MessageSquare, PanelRightClose,
+  Tag, UserMinus, UserPlus, Volume2, AlarmClock, Activity, Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import type { UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { entityAccentStyle } from "../../utils/entityAccent";
@@ -11,6 +15,7 @@ import {
   sendTaskPushNotification,
   type NotificationPermissionState,
 } from "../../utils/browserNotifications";
+import { inAppAlertsEnabled } from "../../utils/notificationDevice";
 import {
   fetchNotifications,
   formatRelativeNotificationTime,
@@ -23,6 +28,23 @@ import {
 } from "../../utils/notifications";
 
 const POLL_MS = 8000;
+
+const KIND_ICONS: Record<string, LucideIcon> = {
+  task_assigned: UserPlus,
+  task_unassigned: UserMinus,
+  task_comment: MessageSquare,
+  task_completed: CheckCircle2,
+  task_status: Activity,
+  task_priority: Flag,
+  task_dates: CalendarClock,
+  task_tags: Tag,
+  task_due_today: AlarmClock,
+  task_overdue: BellRing,
+  task_reminder: Bell,
+  mention: AtSign,
+  chat_mention: AtSign,
+  app_update: Sparkles,
+};
 
 export function useNotifications(
   currentUser: UserProfile | null | undefined,
@@ -74,7 +96,7 @@ export function useNotifications(
       if (res.items.length > 0) {
         setItems((prev) => mergeNotificationDelta(prev, unreadOnly ? res.items.filter((i) => !i.isRead) : res.items));
         const newestUnread = res.items.find((i) => !i.isRead);
-        if (newestUnread) {
+        if (newestUnread && inAppAlertsEnabled()) {
           playNotificationChime();
           const showToast = typeof window !== "undefined" ? (window as any).showToast : null;
           if (typeof showToast === "function") {
@@ -385,7 +407,11 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
                     showIcon={false}
                     size="sm"
                   />
-                  <span className="text-micro font-medium text-slate-500 truncate">
+                  <span className="text-micro font-medium text-slate-500 truncate inline-flex items-center gap-1">
+                    {(() => {
+                      const KindIcon = KIND_ICONS[item.kind] ?? AtSign;
+                      return <KindIcon className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />;
+                    })()}
                     {notificationKindLabel(item.kind, item.actorName, language)}
                   </span>
                 </div>

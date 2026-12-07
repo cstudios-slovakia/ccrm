@@ -195,6 +195,8 @@ export interface AssembleOptions {
   lead: Lead | null;
   /** The saved offer being edited, if any — its status, number and external ids win. */
   existing: InvoiceOffer | null;
+  /** A new offer started as a copy (duplicateOffer): its validity term is kept instead of the default 30 days. */
+  copyOf?: InvoiceOffer | null;
   currency: string;
   defaultTitle: string;
   defaultCountry?: string | null;
@@ -303,7 +305,8 @@ function finalizeOffer(draft: InvoiceOffer, o: AssembleOptions, sampleClientName
     // with it by the same number of days, keeping the offer's own terms. An
     // offer has no payment due date.
     issuedAt: draft.issuedAt,
-    validUntil: shiftWithIssue(draft.issuedAt, existing?.validUntil, existing?.issuedAt) || addDays(draft.issuedAt, 30),
+    validUntil:
+      shiftWithIssue(draft.issuedAt, (existing ?? o.copyOf)?.validUntil, (existing ?? o.copyOf)?.issuedAt) || addDays(draft.issuedAt, 30),
     dueDate: null,
     createdBy: existing?.createdBy || o.createdBy || null
   };
@@ -312,7 +315,9 @@ function finalizeOffer(draft: InvoiceOffer, o: AssembleOptions, sampleClientName
 /**
  * A saved offer copied into a new, ready-to-issue one: same content, own id
  * and number, issued today with its terms moved by as many days, and nothing
- * that ties it to what the original issued upstream.
+ * that ties it to what the original issued or sent (upstream ids, the sent
+ * PDF file, status and record timestamps). It is not saved here: the editor
+ * opens it as a new offer, so it reaches SuperFaktúra/iDoklad only when issued.
  */
 export function duplicateOffer(
   offer: InvoiceOffer,
@@ -327,6 +332,10 @@ export function duplicateOffer(
     uspCards: (offer.uspCards || []).map(c => ({ ...c })),
     status: o.status,
     statusChangedAt: undefined,
+    fileName: null,
+    filePath: null,
+    createdAt: undefined,
+    updatedAt: undefined,
     issuedAt: o.todayIso,
     validUntil: shiftWithIssue(o.todayIso, offer.validUntil, offer.issuedAt) || addDays(o.todayIso, 30),
     externalId: null,

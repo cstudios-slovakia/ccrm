@@ -32,12 +32,12 @@ export function nowLocalDateTime(): string {
 }
 
 export function localeCodeFor(lang: Language): string {
-  return lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-US";
+  return lang === "sk" ? "sk-SK" : lang === "hu" ? "hu-HU" : "en-GB";
 }
 
 // Renders a "YYYY-MM-DD" (or "YYYY-MM-DD HH:MM") date string in the active UI
-// language's regional format (e.g. 30.7.2026 for sk, 2026. 07. 30. for hu,
-// 7/30/2026 for en). Parses the calendar values directly rather than through
+// language's regional format (e.g. 30. 7. 2026 for sk, 2026. 07. 30. for hu,
+// 30/07/2026 for en, the British standard). Parses the calendar values directly rather than through
 // `new Date(str)`, which reads a bare YYYY-MM-DD as UTC midnight and can shift
 // the displayed day back a day in timezones west of UTC.
 export function formatDateLocalized(
@@ -56,7 +56,8 @@ export function formatDateLocalized(
 // as-is (it isn't locale-dependent in this app — always 24h wall-clock time).
 export function formatTimestampLocalized(timestampStr: string | undefined | null, lang: Language): string {
   if (!timestampStr) return "";
-  const [datePart, timePart] = timestampStr.split(" ");
+  // "YYYY-MM-DD HH:MM[:SS]" or the ISO "YYYY-MM-DDTHH:MM[:SS]": seconds are dropped.
+  const [datePart, timePart] = timestampStr.trim().split(/[ T]/);
   const formattedDate = formatDateLocalized(datePart, lang);
-  return timePart ? `${formattedDate} ${timePart}` : formattedDate;
+  return timePart ? `${formattedDate} ${timePart.slice(0, 5)}` : formattedDate;
 }

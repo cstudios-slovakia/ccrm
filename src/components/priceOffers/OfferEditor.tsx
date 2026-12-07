@@ -45,6 +45,8 @@ interface OfferEditorProps {
   initialTemplateId?: string;
   /** The saved offer being edited, or null for a new one. */
   existing: InvoiceOffer | null;
+  /** A new offer pre-filled from this unsaved copy (Duplicate); ignored when `existing` is set. */
+  copyOf?: InvoiceOffer | null;
   leads: Lead[];
   setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
   warehouseItems: WarehouseItem[];
@@ -96,6 +98,7 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
   mode,
   initialTemplateId,
   existing,
+  copyOf = null,
   leads,
   setLeads,
   warehouseItems,
@@ -137,8 +140,9 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
   // while the user types, and the document shows the exact values that get saved.
   const seed = useMemo(() => {
     const cbs = companyBillingSettings;
-    if (existing) {
-      return draftFromOffer(existing, {
+    const source = existing ?? copyOf;
+    if (source) {
+      return draftFromOffer(source, {
         defaultTitle,
         todayIso: todayLocal(),
         fallbackTemplateId: aiCustomTemplates[0]?.id || ""
@@ -163,7 +167,7 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
 
   const [draft, setDraft] = useState<InvoiceOffer>(seed);
   const [provider, setProvider] = useState<ExternalInvoiceProvider>(
-    existing?.externalProvider || enabledProviders[0] || "superfaktura"
+    (existing ?? copyOf)?.externalProvider || enabledProviders[0] || "superfaktura"
   );
   const [view, setView] = useState<EditorView>("edit");
   const [warehouseQuery, setWarehouseQuery] = useState("");
@@ -227,6 +231,7 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
   const assembleOptions: AssembleOptions = {
     lead,
     existing,
+    copyOf: existing ? null : copyOf,
     currency,
     defaultTitle,
     defaultCountry: companyBillingSettings?.country,

@@ -15,7 +15,7 @@ import { effectiveDocumentAmount } from "../utils/invoiceFinanceBridge";
 import type { Language } from "../utils/translations";
 import { resolveCurrencySymbol, resolveCurrencyPosition, formatMoney, currencyForRegion } from "../utils/currency";
 import { projectBilling, resolveLeadEffectiveValue, resolveProjectValue } from "../utils/projectBilling";
-import { formatTimestampLocalized } from "../utils/localTime";
+import { formatDateLocalized, formatTimestampLocalized } from "../utils/localTime";
 import { isClosedLeadState } from "../utils/leadSla";
 import { openProjectStatuses, projectStatusColor, projectStatusLabel } from "../utils/projects";
 import { useProjectStatuses } from "../hooks/useProjectStatuses";
@@ -332,7 +332,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           clientName: displayContactPerson(l) || l.name,
           manager: l.owner,
           division: l.division,
-          date: l.createdAt ? new Date(l.createdAt).toLocaleDateString() : undefined,
+          date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage) : undefined,
           totalBudget: lVal,
           invoiced: 0,
           invoicable: lVal,
@@ -421,7 +421,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           clientName: leadName || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : undefined,
+          date: p.createdAt ? formatDateLocalized(p.createdAt, systemLanguage) : undefined,
           totalBudget: pVal,
           invoiced: pInvoiced,
           invoicedOpen: pInvoicedOpen,
@@ -572,7 +572,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     [financialMode, financialRecords, financialCategories, financialSimplifiedTable],
   );
   const roiProps = {
-    t, money, period, allLeads: leads, pipelineLeads, isWon, finance: financeInput,
+    t, money, language: systemLanguage, period, allLeads: leads, pipelineLeads, isWon, finance: financeInput,
     invoices: invoicesOffers, invoiceStatuses, adCampaigns: campaigns,
   };
 
@@ -713,7 +713,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const data = monthsMap[key];
       const revPerClient = data.clientCount > 0 ? data.revenue / data.clientCount : 0;
       const date = new Date(key + "-01");
-      const label = date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      const label = date.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
       return {
         label,
         revenue: data.revenue,
@@ -983,7 +983,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                      <CalendarPane 
                       title={(() => {
                         const d = new Date();
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={new Date().getFullYear()}
                       month={new Date().getMonth()}
@@ -997,7 +997,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       title={(() => {
                         const d = new Date();
                         d.setMonth(d.getMonth() + 1);
-                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US", { month: "long", year: "numeric" });
+                        return d.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: "long", year: "numeric" });
                       })()}
                       year={(() => {
                         const d = new Date();

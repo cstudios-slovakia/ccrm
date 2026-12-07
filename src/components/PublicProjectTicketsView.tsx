@@ -13,6 +13,7 @@ import {
 import { TicketHtmlContent } from "./ui/TicketRichHtmlEditor";
 import { ticketTypeColor, ticketTypeLabel } from "../utils/tickets";
 import type { Language } from "../utils/translations";
+import { formatTimestampLocalized } from "../utils/localTime";
 import { EntityScope } from "./tremor/EntityScope";
 
 interface PublicTicketMessage {
@@ -345,7 +346,7 @@ export const PublicProjectTicketsView: React.FC<{ hash: string; language?: strin
                             {t("Reported by", "Nahlásil(a)", "Bejelentő:")}{" "}
                             <strong>{tk.reporterName || t("Client", "Klient", "Ügyfél")}</strong>
                             {" · "}
-                            {String(tk.createdAt || "").slice(0, 16)}
+                            {formatTimestampLocalized(String(tk.createdAt || ""), lang)}
                           </span>
                         </div>
                         <h3 className="font-heading font-bold text-ui text-slate-900">
@@ -428,7 +429,7 @@ export const PublicProjectTicketsView: React.FC<{ hash: string; language?: strin
                                         </span>
                                       )}
                                     </div>
-                                    <span>{String(m.createdAt || "").slice(0, 16)}</span>
+                                    <span>{formatTimestampLocalized(String(m.createdAt || ""), lang)}</span>
                                   </div>
                                   {isStatusUpdate ? (
                                     <div className="font-semibold text-entity-text">{m.body}</div>

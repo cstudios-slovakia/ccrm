@@ -4,9 +4,13 @@ import type { Task } from "../types";
 import {
   canUntickConclusion,
   cleanConclusion,
+  conclusionSourceAfterEdit,
+  conclusionTextViaAi,
+  conclusionViaAi,
   hasConclusion,
   needsConclusionToFinish,
   normalizeTaskSettings,
+  showsConclusionField,
 } from "./taskConclusion.ts";
 import { toggleTaskDone } from "./projectTasks.ts";
 
@@ -107,4 +111,47 @@ test("canUntickConclusion: flagged task unticking restricted to creator or Admin
   const legacy = task({ requiresConclusion: true, createdBy: undefined });
   assert.equal(canUntickConclusion(legacy, { name: "Bob", role: "Admin" }), true);
   assert.equal(canUntickConclusion(legacy, { name: "Bob", role: "Employee" }), false);
+});
+
+test("conclusionViaAi: only the stored AI conclusion carries the mark", () => {
+  const byAi = task({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(conclusionViaAi(byAi), true);
+  // Surrounding blank space is not a rewrite.
+  assert.equal(conclusionTextViaAi(byAi, "  Shipped to the client. "), true);
+  // The user rewrote or removed the text in an editor: the mark no longer describes it.
+  assert.equal(conclusionTextViaAi(byAi, "Shipped, invoice sent."), false);
+  assert.equal(conclusionTextViaAi(byAi, ""), false);
+  assert.equal(conclusionTextViaAi(byAi, undefined), false);
+  // Written by a person, or no conclusion at all.
+  assert.equal(conclusionViaAi(task({ conclusion: "Done by hand." })), false);
+  assert.equal(conclusionViaAi(task({ conclusion: "Done by hand.", conclusionSource: null })), false);
+  assert.equal(conclusionViaAi(task({ conclusion: "  ", conclusionSource: "ai" })), false);
+});
+
+test("showsConclusionField: a conclusion that exists is shown whether or not the task asked for one", () => {
+  const stored = (over: Partial<Task>) => task(over);
+  // An AI assistant (or an unticked requirement) left a conclusion on a task that does not require one.
+  const unflagged = stored({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(showsConclusionField(unflagged, unflagged, false), true);
+  assert.equal(showsConclusionField(unflagged, unflagged, true), true);
+  // The box stays while its text is being deleted in the editor.
+  assert.equal(showsConclusionField(unflagged, { ...unflagged, conclusion: "" }, false), true);
+  // Nothing to show: no conclusion and none asked for, open or done.
+  const plain = stored({});
+  assert.equal(showsConclusionField(plain, plain, false), false);
+  assert.equal(showsConclusionField(plain, plain, true), false);
+  // A task that requires one: the box appears once it is being finished, as before.
+  const flagged = stored({ requiresConclusion: true });
+  assert.equal(showsConclusionField(flagged, flagged, false), false);
+  assert.equal(showsConclusionField(flagged, flagged, true), true);
+  // A series template has no stored task.
+  assert.equal(showsConclusionField(null, { requiresConclusion: true }, false), false);
+});
+
+test("conclusionSourceAfterEdit: a rewritten conclusion loses the AI mark", () => {
+  const byAi = task({ conclusion: "Shipped to the client.", conclusionSource: "ai" });
+  assert.equal(conclusionSourceAfterEdit(byAi, "Shipped to the client."), "ai");
+  assert.equal(conclusionSourceAfterEdit(byAi, "Rewritten by a person."), undefined);
+  assert.equal(conclusionSourceAfterEdit(byAi, undefined), undefined);
+  assert.equal(conclusionSourceAfterEdit(task({ conclusion: "By hand." }), "By hand."), undefined);
 });

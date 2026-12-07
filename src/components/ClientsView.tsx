@@ -5726,7 +5726,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   onClick={() => handleOpenEditOrder(order)}
                                   size="sm"
                                 />
-                                <span className="text-micro text-gray-400 font-mono">{order.orderDate}</span>
+                                <span className="text-micro text-gray-400 font-mono">{formatDateLocalized(order.orderDate, systemLanguage)}</span>
                                 <span
                                   className="inline-flex items-center px-2 py-0.5 rounded-md text-micro font-semibold"
                                   style={{ backgroundColor: `${statusColor}18`, color: statusColor }}
@@ -5958,7 +5958,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                 <div className="flex items-center gap-2 text-micro text-gray-400 mt-1">
                                   <span>{tk.reporterEmail || tk.reporterName || "—"}</span>
                                   <span>•</span>
-                                  <span>{String(tk.createdAt || "").slice(0, 16)}</span>
+                                  <span>{formatTimestampLocalized(String(tk.createdAt || ""), systemLanguage)}</span>
                                 </div>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">

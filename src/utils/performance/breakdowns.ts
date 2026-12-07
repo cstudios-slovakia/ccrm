@@ -27,6 +27,7 @@ import { invoiceMovementId } from "../invoiceFinanceBridge.ts";
 import { resolveLinkedClient } from "../leadClient.ts";
 import { isLiveInvoiceStatus, offerStatusGroup, type OfferStatusDef } from "../offerStatuses.ts";
 import { dayDiff, endOfDay, isInRange, parseAppDate, startOfDay } from "./period.ts";
+import { formatDateLocalized, localeCodeFor } from "../localTime.ts";
 import {
   countNoun,
   days,
@@ -39,6 +40,12 @@ import {
   percent,
   signedMoney,
 } from "../../components/dashboard/performance/format.ts";
+
+/** A stored ISO date in the UI language's regional format; empty when there is none. */
+const fd = (iso: string | null | undefined, language: Language): string => (iso ? formatDateLocalized(iso, language) : "");
+/** A Date (local midnight, as parseAppDate makes it) in the same format; toISOString() would show the previous day east of UTC. */
+const fdate = (date: Date, language: Language): string =>
+  date.toLocaleDateString(localeCodeFor(language), { day: "numeric", month: "numeric", year: "numeric" });
 
 export interface DashboardBreakdownContext {
   data: PerformanceOverviewData;
@@ -201,7 +208,7 @@ export function buildDashboardBreakdown(
         items: won.map((l) => ({
           id: l.id,
           title: l.name || `Lead #${l.id}`,
-          subtitle: [l.status, l.owner, l.createdAt?.slice(0, 10)].filter(Boolean).join(" · "),
+          subtitle: [l.status, l.owner, fd(l.createdAt, language)].filter(Boolean).join(" · "),
           value: m(Number(l.value) || 0, 2),
           href: `#leads?lead=${encodeURIComponent(l.id)}`,
         })),
@@ -232,7 +239,7 @@ export function buildDashboardBreakdown(
           return {
             id: l.id,
             title: l.name || `Lead #${l.id}`,
-            subtitle: [l.status, l.owner, l.createdAt?.slice(0, 10)].filter(Boolean).join(" · "),
+            subtitle: [l.status, l.owner, fd(l.createdAt, language)].filter(Boolean).join(" · "),
             badge: won ? t("Won", "Vyhrané", "Megnyert") : undefined,
             badgeTone: won ? "good" : "neutral",
             value: m(Number(l.value) || 0, 2),
@@ -275,7 +282,7 @@ export function buildDashboardBreakdown(
         items: decided.map(({ offer, outcome }) => ({
           id: offer.id,
           title: offer.documentNumber ? `${offer.documentNumber} · ${offer.clientName || offer.title}` : offer.title,
-          subtitle: [offer.subject, offer.issuedAt?.slice(0, 10)].filter(Boolean).join(" · "),
+          subtitle: [offer.subject, fd(offer.issuedAt, language)].filter(Boolean).join(" · "),
           badge:
             outcome === "won"
               ? t("Accepted", "Prijatá", "Elfogadott")
@@ -448,7 +455,7 @@ export function buildDashboardBreakdown(
         counted.push({
           id: inv.id,
           title: inv.documentNumber ? `${inv.documentNumber} · ${client?.name || inv.clientName || inv.title}` : client?.name || inv.title,
-          subtitle: `${inv.issuedAt?.slice(0, 10)} → ${ledger.get(movId)?.paidDate?.slice(0, 10)}`,
+          subtitle: `${fd(inv.issuedAt, language)} → ${fd(ledger.get(movId)?.paidDate, language)}`,
           days: Math.max(0, dayDiff(issued, paid)),
           term: due ? Math.max(0, dayDiff(issued, due)) : null,
           href: "#financial",
@@ -466,7 +473,7 @@ export function buildDashboardBreakdown(
         counted.push({
           id: rec.id,
           title: rec.title || rec.invoiceNumber || rec.id,
-          subtitle: [proj?.name, `${rec.issueDate?.slice(0, 10)} → ${rec.paidDate?.slice(0, 10)}`].filter(Boolean).join(" · "),
+          subtitle: [proj?.name, `${fd(rec.issueDate, language)} → ${fd(rec.paidDate, language)}`].filter(Boolean).join(" · "),
           days: Math.max(0, dayDiff(issued, paid)),
           term: due ? Math.max(0, dayDiff(issued, due)) : null,
           href: rec.projectId ? `#projects/${encodeURIComponent(rec.projectId)}` : "#financial",
@@ -537,10 +544,10 @@ export function buildDashboardBreakdown(
         items: data.deadlines.rows.map((r) => ({
           id: r.projectId,
           title: r.name,
-          subtitle: [r.clientName, r.deadline.toISOString().slice(0, 10)].filter(Boolean).join(" · "),
+          subtitle: [r.clientName, fdate(r.deadline, language)].filter(Boolean).join(" · "),
           badge: deadlineDistance(r.daysFromToday, language),
           badgeTone: r.tone === "overdue" ? "bad" : r.tone === "soon" ? "warn" : "neutral",
-          value: r.deadline.toISOString().slice(0, 10),
+          value: fdate(r.deadline, language),
           href: `#projects/${encodeURIComponent(r.projectId)}`,
         })),
       };
@@ -579,7 +586,7 @@ export function buildDashboardBreakdown(
         items: (data.deployments?.rows ?? []).map((r) => ({
           id: r.projectId,
           title: r.name,
-          subtitle: `${t("Latest", "Posledný", "Utolsó")}: ${r.lastPushAt.toISOString().slice(0, 10)}`,
+          subtitle: `${t("Latest", "Posledný", "Utolsó")}: ${fdate(r.lastPushAt, language)}`,
           badge: r.stale ? t("Stale", "Neaktívne", "Régi") : undefined,
           badgeTone: r.stale ? "warn" : "neutral",
           value: countNoun("push", r.pushes, language),
@@ -700,7 +707,7 @@ export function buildDashboardBreakdown(
         items: inPeriod.slice(0, 100).map((tk) => ({
           id: tk.id,
           title: tk.title || tk.ticketNumber || tk.id,
-          subtitle: [tk.ticketNumber, tk.createdAt?.slice(0, 10)].filter(Boolean).join(" · "),
+          subtitle: [tk.ticketNumber, fd(tk.createdAt, language)].filter(Boolean).join(" · "),
           value: tk.status || "—",
           href: "#tickets",
         })),
@@ -733,7 +740,7 @@ export function buildDashboardBreakdown(
         items: answered.slice(0, 100).map(({ tk, ms }) => ({
           id: tk.id,
           title: tk.title || tk.ticketNumber || tk.id,
-          subtitle: [tk.ticketNumber, tk.createdAt?.slice(0, 10)].filter(Boolean).join(" · "),
+          subtitle: [tk.ticketNumber, fd(tk.createdAt, language)].filter(Boolean).join(" · "),
           value: duration(ms, language),
           href: "#tickets",
         })),

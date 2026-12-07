@@ -21,6 +21,9 @@ interface NewOfferMenuProps {
   canConfigure: boolean;
   onOpenSettings: () => void;
   onChoose: (choice: NewOfferChoice) => void;
+  /** Header "Add new" → Price offer: open the menu once, then report it via onOpenRequestHandled. */
+  openRequested?: boolean;
+  onOpenRequestHandled?: () => void;
 }
 
 /** Above drawers and select panels, below the confirm dialog. */
@@ -43,10 +46,18 @@ export const NewOfferMenu: React.FC<NewOfferMenuProps> = ({
   hasExternalProvider,
   canConfigure,
   onOpenSettings,
-  onChoose
+  onChoose,
+  openRequested = false,
+  onOpenRequestHandled
 }) => {
   const t = (en: string, sk: string, hu: string) => (lang === "sk" ? sk : lang === "hu" ? hu : en);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!openRequested) return;
+    setOpen(true);
+    onOpenRequestHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequested]);
   const [aiExpanded, setAiExpanded] = useState(false);
   const [anchor, setAnchor] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);

@@ -134,6 +134,7 @@ const RULES = [
   [/^src\/(App|main)\.tsx$/, SHELL],
   [/^src\/(App|index)\.css$/, [...SHELL, 'Dark mode']],
   [/^src\/components\/(Sidebar|Header|StartMenu|LoginView|InstallerWizard|ErrorBoundary)\./, SHELL],
+  [/^src\/components\/(Header\.|header\/)|^src\/utils\/quickAdd\./, ['Header: Add new']],
   [/^src\/components\/ui\//, SHELL],
   [/^src\/(utils|types)\//, SHELL],
 

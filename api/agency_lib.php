@@ -677,3 +677,33 @@ HTACCESS
         return $frId;
     }
 }
+
+if (!function_exists('ccrm_agency_derive_worker_status')) {
+    /**
+     * worker_status after a save, from the stage: moving into the placed group makes a worker `rented`,
+     * moving a rented worker out of it makes them a `candidate` again. An explicit status is kept as given.
+     * A new worker (no $existingStageId) only gains `rented`; the placed group is also matched by the id `placed`.
+     */
+    function ccrm_agency_derive_worker_status(array $settings, ?string $existingStageId, string $stageId, string $workerStatus, bool $hasExplicitStatus): string {
+        if ($hasExplicitStatus) {
+            return $workerStatus;
+        }
+        $stageGroup = '';
+        foreach ($settings['stages'] ?? [] as $stDef) {
+            if (is_array($stDef) && (string)($stDef['id'] ?? '') === $stageId) {
+                $stageGroup = (string)($stDef['group'] ?? '');
+            }
+        }
+        $placed = $stageGroup === 'placed' || $stageId === 'placed';
+        if ($existingStageId !== null && $existingStageId !== $stageId) {
+            if ($placed) {
+                return 'rented';
+            }
+            return $workerStatus === 'rented' ? 'candidate' : $workerStatus;
+        }
+        if ($existingStageId === null && $placed) {
+            return 'rented';
+        }
+        return $workerStatus;
+    }
+}

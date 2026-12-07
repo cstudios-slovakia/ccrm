@@ -18,6 +18,7 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/notes_migration.php';
+require_once __DIR__ . '/record_delete_modules_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
 ccrm_send_cors('GET, POST, DELETE, OPTIONS');
@@ -40,22 +41,6 @@ if (!function_exists('ccrm_notes_fail')) {
         http_response_code($status);
         echo json_encode(['error' => $message]);
         exit;
-    }
-}
-
-if (!function_exists('ccrm_notes_module')) {
-    /**
-     * The permission module guarding the notes of one kind of record, or null for an unknown kind.
-     * Clients are `leads` rows with a `client-*` id, so their notes follow the `clients` module.
-     */
-    function ccrm_notes_module(string $entityType, string $entityId): ?string {
-        if ($entityType === 'lead') {
-            return strpos($entityId, 'client-') === 0 ? 'clients' : 'leads';
-        }
-        if ($entityType === 'project') {
-            return 'projects';
-        }
-        return null;
     }
 }
 
@@ -124,6 +109,9 @@ try {
         if (!ccrm_can($scope, $module)) {
             $deny("Permission '{$module}' required.");
         }
+        if (!ccrm_note_record_visible($pdo, $scope, $entityType, $entityId)) {
+            ccrm_notes_fail(404, 'The record does not exist (yet).');
+        }
         $stmt = $pdo->prepare("SELECT * FROM `notes` WHERE `entity_type` = ? AND `entity_id` = ? ORDER BY `created_at` DESC, `id` DESC");
         $stmt->execute([$entityType, $entityId]);
         echo json_encode(['notes' => array_map('ccrm_notes_row_json', $stmt->fetchAll(\PDO::FETCH_ASSOC))]);
@@ -149,7 +137,10 @@ try {
                 ccrm_notes_fail(404, 'Note not found.');
             }
             $module = ccrm_notes_module($note['entity_type'], $note['entity_id']);
-            if ($module === null || !ccrm_can($scope, $module, 'edit')) {
+            if ($module === null || !ccrm_note_record_visible($pdo, $scope, (string)$note['entity_type'], (string)$note['entity_id'])) {
+                ccrm_notes_fail(404, 'Note not found.');
+            }
+            if (!ccrm_can($scope, $module, 'edit')) {
                 $deny("Permission '{$module}' at level 'edit' required.");
             }
             $at = ccrm_notes_stamp($body['at'] ?? null);
@@ -181,7 +172,7 @@ try {
         if (!ccrm_can($scope, $module, 'edit')) {
             $deny("Permission '{$module}' at level 'edit' required.");
         }
-        if (!ccrm_notes_entity_exists($pdo, $entityType, $entityId)) {
+        if (!ccrm_notes_entity_exists($pdo, $entityType, $entityId) || !ccrm_note_record_visible($pdo, $scope, $entityType, $entityId)) {
             ccrm_notes_fail(404, 'The record does not exist (yet).');
         }
         $id = 'note-' . bin2hex(random_bytes(8));
@@ -208,23 +199,11 @@ try {
     }
 
     if ($method === 'DELETE') {
-        $id = (string) ($_GET['id'] ?? '');
-        $stmt = $pdo->prepare("SELECT * FROM `notes` WHERE `id` = ? LIMIT 1");
-        $stmt->execute([$id]);
-        $note = $stmt->fetch(\PDO::FETCH_ASSOC);
-        if (!$note) {
-            // Already gone: the caller's intent is met.
-            echo json_encode(['success' => true]);
-            exit;
+        $res = ccrm_delete_note_for_user($pdo, $user, (string) ($_GET['id'] ?? ''));
+        // Already gone: the caller's intent is met.
+        if (!$res['ok'] && $res['status'] !== 404) {
+            ccrm_notes_fail($res['status'], $res['message']);
         }
-        $module = ccrm_notes_module($note['entity_type'], $note['entity_id']);
-        if ($module === null || !ccrm_can($scope, $module, 'edit')) {
-            $deny("Permission '{$module}' at level 'edit' required.");
-        }
-        if (empty($scope['isAdmin']) && empty(ccrm_perm_module($scope['permissions'] ?? [], $module)['delete'])) {
-            $deny("Permission '{$module}.delete' required.");
-        }
-        $pdo->prepare("DELETE FROM `notes` WHERE `id` = ?")->execute([$id]);
         echo json_encode(['success' => true]);
         exit;
     }

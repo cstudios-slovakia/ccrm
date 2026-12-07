@@ -79,6 +79,7 @@ import { useListFilter } from "../hooks/useListFilter";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge } from "./referrals/ReferralsCard";
+import { useQuickAddRequest } from "../utils/quickAdd";
 /*
   The summary strip's chips. Each tone is written out in full because Tailwind
   only ships the class names it can literally see — a class assembled at runtime
@@ -496,6 +497,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     setPendingTypeCreate(true);
   };
 
+  // Header "Add new" → Project: opens the type picker, the same first step as "+ New Project".
+  // The picker lives on the list sub-tab, so leave Settings first.
+  useQuickAddRequest(["project"], () => {
+    if (!canEdit) return;
+    setActiveSubTab("list");
+    setIsCreateDropdownOpen(true);
+  });
+
   const handleStartCreateProject = (type: ProjectType) => {
     if (!canEdit) return;
     setIsCreateDropdownOpen(false);
@@ -700,7 +709,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           clientName: pairedLead?.name || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? new Date(p.createdAt).toLocaleDateString() : undefined,
+          date: p.createdAt ? formatDateLocalized(p.createdAt, userLanguage) : undefined,
           totalBudget: fin.totalBudget,
           invoiced: fin.invoiced,
           invoicable: fin.invoicable,

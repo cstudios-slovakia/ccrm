@@ -15,6 +15,7 @@ import { ClockDigits } from "./ClockDigits";
 import { ProjectLabel } from "./ProjectLabel";
 import { RoundTimerButton } from "./RoundTimerButton";
 import { RunningBadge } from "./RunningBadge";
+import { RunningClock } from "./StartTimeButton";
 import { projectClientName } from "./projectClient";
 import { OfYourTime } from "./WorkedLine";
 import { initials, useMoney, useTimeLookups, type TimeDeps } from "./shared";
@@ -161,7 +162,12 @@ export function EntryRow({ entry, members, expanded, onToggleGroup, nested, deps
       <Euro className={`size-4 shrink-0 ${entry.billable ? "text-emerald-600" : "text-gray-300"}`} aria-label={entry.billable ? t("Billable", "Fakturovateľné", "Számlázható") : t("Not billable", "Nefakturovateľné", "Nem számlázható")} />
       <span className="w-28 shrink-0 text-right tabular-nums text-gray-500">{range}</span>
       <span className="flex w-18 shrink-0 flex-col items-end">
-        <ClockDigits value={formatDuration(sec, true)} className="justify-end font-semibold text-gray-900" data-testid="time-entry-duration" />
+        {/* My own single running timer: its clock opens the start-time popover. */}
+        {entry.running && count === 1 && !nested && entry.userId === myUserId ? (
+          <RunningClock entry={entry} seconds={sec} digitsClassName="justify-end font-semibold text-gray-900" digitsTestId="time-entry-duration" data-testid="time-entry-start-time" />
+        ) : (
+          <ClockDigits value={formatDuration(sec, true)} className="justify-end font-semibold text-gray-900" data-testid="time-entry-duration" />
+        )}
         <OfYourTime entries={group} />
       </span>
       {rate && (

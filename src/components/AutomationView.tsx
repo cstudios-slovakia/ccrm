@@ -12,6 +12,7 @@ import {
   Minus, Maximize2, ArrowRightLeft
 } from "lucide-react";
 import type { Language } from "../utils/translations";
+import { formatTimestampLocalized } from "../utils/localTime";
 import type { ProjectType } from "../types";
 import { projectStatusOptions } from "../utils/projects";
 import { taskCategoryOptions } from "../utils/taskCategory";
@@ -3770,7 +3771,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                             }`} />
                             <span className="text-ui font-bold text-gray-700 font-mono">{log.id.substring(4, 12)}</span>
                           </div>
-                          <span className="text-micro text-gray-400 font-semibold block">{log.created_at}</span>
+                          <span className="text-micro text-gray-400 font-semibold block">{formatTimestampLocalized(log.created_at, systemLanguage)}</span>
                         </div>
                         <div className="text-right space-y-1">
                           <span className={`type-overline px-2 py-0.5 rounded-full ${

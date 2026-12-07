@@ -95,7 +95,7 @@ export const UpdateNotesModal: React.FC<UpdateNotesModalProps> = ({
                 <Calendar className="h-3.5 w-3.5" />
                 <span>
                   {new Date(activeUpdate.postDate).toLocaleDateString(
-                    systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-US",
+                    systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB",
                     { year: "numeric", month: "long", day: "numeric" }
                   )}
                 </span>

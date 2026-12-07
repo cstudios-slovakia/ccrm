@@ -22,6 +22,8 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
+require_once __DIR__ . '/api/record_delete_lib.php';
+require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/project_scope.php';
 require_once __DIR__ . '/api/github_pushes.php';
 require_once __DIR__ . '/api/clickup_lib.php';
@@ -739,6 +741,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             fastcgi_finish_request();
         }
         ccrm_maybe_process_task_reminders($pdo);
+        ccrm_task_notify_maybe_run($pdo); // task notification e-mail queue + due/overdue/digest (api/task_notify.php)
         ccrm_maybe_process_recurring_tasks($pdo);
     });
 
@@ -990,10 +993,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
         } catch (\Throwable $e) {}
 
-        $tasksStmt = $pdo->query("SELECT * FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
+        $tasksStmt = $pdo->query("SELECT *, UNIX_TIMESTAMP(`created_at`) AS `created_ts` FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
         while ($row = $tasksStmt->fetch()) {
             $taskId = $row['id'];
-            $assignedUsers = $assigneesByTask[$taskId] ?? [];
+            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$taskId] ?? [], $row['owner'] ?? ''); // the app reads [0] as the main person
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id'])
                 ? $row['related_ticket_id']
                 : ($ticketByTask[$taskId] ?? null));
@@ -1014,7 +1017,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'status' => $row['status'],
                 'owner' => $row['owner'],
                 'createdBy' => $row['created_by'] ?? null,
-                'createdAt' => $row['created_at'] ?? null,
+                // UTC with a "Z": `created_at` is stamped by the database clock, and a bare DATETIME
+                // is read as browser-local time (the activity timeline showed a fresh task 1h old).
+                'createdAt' => isset($row['created_ts']) && $row['created_ts'] !== null
+                    ? gmdate('Y-m-d\TH:i:s\Z', (int)$row['created_ts'])
+                    : ($row['created_at'] ?? null),
                 'relatedLeadId' => $row['related_lead_id'] ?? null,
                 'relatedProjectId' => $row['related_project_id'] ?? null,
                 'relatedTicketId' => $relTicketId,
@@ -1026,6 +1033,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'emailReminders' => ccrm_decode_task_reminders($row['email_reminders_json'] ?? null),
                 'requiresConclusion' => intval($row['requires_conclusion'] ?? 0) === 1,
                 'conclusion' => $row['conclusion'] ?? null,
+                'conclusionSource' => (($row['conclusion_source'] ?? '') === 'ai') ? 'ai' : null, // read-only for clients (api/task_conclusion.php)
                 'estimateMinutes' => isset($row['estimate_minutes']) ? (int)$row['estimate_minutes'] : null,
                 'category' => $row['category'] ?? null,
                 'reopens' => ccrm_task_reopens_decode($row['reopens_json'] ?? null), // read-only for clients (api/task_done.php)
@@ -1057,7 +1065,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $recStmt = $pdo->query("SELECT * FROM `tasks` WHERE `task_kind` = 'recurring' ORDER BY `created_at` DESC"); /* recurring-template: fetch recurring task templates */
         while ($row = $recStmt->fetch()) {
             $rId = $row['id'];
-            $assignedUsers = $assigneesByTask[$rId] ?? [];
+            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$rId] ?? [], $row['owner'] ?? '');
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id']) ? $row['related_ticket_id'] : ($ticketByTask[$rId] ?? null));
             $relAgencyWorkerId = ($canAgency && !empty($row['related_agency_worker_id'])) ? (string)$row['related_agency_worker_id'] : null;
             if ($relAgencyWorkerId !== null) {
@@ -3175,6 +3183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ccrm_heal_project_breakdown_columns($pdo);
         }
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
+            ccrm_ensure_timeline_written_at($pdo); // rows another writer added survive a stale lead save
             if (!ccrm_column_exists($pdo, 'timeline_events', 'external_url')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)'");
             }
@@ -3369,6 +3378,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!ccrm_column_exists($pdo, 'tasks', 'reopens_json')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `reopens_json` TEXT NULL");
             }
+            if (!ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) { $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL"); } // the task upsert below names it
         }
 
         if (isset($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
@@ -3426,9 +3436,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Encrypt secrets at rest before persisting. Values preserved from
                 // storage are already encrypted (encrypt is a no-op on them).
                 $mergedIntegrations = ccrm_encrypt_config_secrets($mergedIntegrations, ccrm_integration_secret_keys());
-                $integrationsValue = json_encode($mergedIntegrations ?: (object)[]);
+                $integrationsValue = ccrm_settings_json($mergedIntegrations ?: (object)[]);
             } else {
-                $integrationsValue = ($existingIntegrationsRaw !== false && $existingIntegrationsRaw !== null) ? $existingIntegrationsRaw : json_encode((object)[]);
+                $integrationsValue = ($existingIntegrationsRaw !== false && $existingIntegrationsRaw !== null) ? $existingIntegrationsRaw : ccrm_settings_json((object)[]);
             }
 
             // Accounting connectors: same masked-secret merge, plus the same
@@ -3442,7 +3452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // must never be written back over the stored company identity and keys.
             $canSeeBilling = ccrm_can($scope, 'invoices') || ccrm_can($scope, 'financial') || ccrm_can($scope, 'general_config');
             if ($canSeeBilling && array_key_exists('companyBillingSettings', $s) && is_array($s['companyBillingSettings'])) {
-                $billingValue = json_encode($s['companyBillingSettings'], JSON_UNESCAPED_UNICODE);
+                $billingValue = ccrm_settings_json($s['companyBillingSettings']);
             }
 
             $existingInvIntRaw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'INVOICING_INTEGRATIONS'")->fetchColumn();
@@ -3452,7 +3462,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($canSeeBilling && array_key_exists('invoicingIntegrations', $s) && is_array($s['invoicingIntegrations'])) {
                 $mergedInvInt = ccrm_merge_invoicing_secrets($s['invoicingIntegrations'], $existingInvInt);
                 $mergedInvInt = ccrm_encrypt_invoicing_secrets($mergedInvInt);
-                $invIntValue = json_encode($mergedInvInt, JSON_UNESCAPED_UNICODE);
+                $invIntValue = ccrm_settings_json($mergedInvInt);
             }
 
             $existingTicketSettingsRaw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'TICKET_SETTINGS'")->fetchColumn();
@@ -3466,7 +3476,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($canWriteTicketSettings && array_key_exists('ticketSettings', $s) && is_array($s['ticketSettings'])) {
                 $mergedTicketSettings = ccrm_merge_secrets($s['ticketSettings'], $existingTicketSettings, ['imapPassword', 'openAiKey']);
                 $mergedTicketSettings = ccrm_encrypt_config_secrets($mergedTicketSettings, ['imapPassword', 'openAiKey']);
-                $ticketSettingsValue = json_encode($mergedTicketSettings, JSON_UNESCAPED_UNICODE);
+                $ticketSettingsValue = ccrm_settings_json($mergedTicketSettings);
             }
 
             $settingsList = [
@@ -3491,10 +3501,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // permanent ids must not be able to wipe the map and send every
                 // web form already deployed back to positional numbering.
                 'LEAD_SOURCE_IDS' => !empty($s['leadSourceIds']) && is_array($s['leadSourceIds'])
-                    ? json_encode(ccrm_normalize_list_ids($s['leadSources'] ?? [], $s['leadSourceIds']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_list_ids($s['leadSources'] ?? [], $s['leadSourceIds']))
                     : null,
                 'LEAD_CATEGORY_IDS' => !empty($s['leadCategoryIds']) && is_array($s['leadCategoryIds'])
-                    ? json_encode(ccrm_normalize_list_ids($s['leadCategories'] ?? [], $s['leadCategoryIds']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_list_ids($s['leadCategories'] ?? [], $s['leadCategoryIds']))
                     : null,
                 'LEAD_STATE_COLORS' => ccrm_settings_list_value($s, 'leadStateColors', true),
                 'LEAD_SOURCE_COLORS' => ccrm_settings_list_value($s, 'leadSourceColors', true),
@@ -3507,16 +3517,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // that knows nothing about SLA limits must not clear everyone
                 // else's by saving an unrelated setting.
                 'LEAD_STATE_SLA' => isset($s['leadStateSla']) && is_array($s['leadStateSla'])
-                    ? json_encode((object)ccrm_normalize_lead_state_sla($s['leadStateSla']))
+                    ? ccrm_settings_json((object)ccrm_normalize_lead_state_sla($s['leadStateSla']))
                     : null,
                 // Omitted means unchanged (null is skipped below): an older client
                 // that knows nothing about auto-assignment must not switch it off
                 // for everyone else simply by saving an unrelated setting.
                 'LEAD_ASSIGNMENT' => isset($s['leadAssignment']) && is_array($s['leadAssignment'])
-                    ? json_encode(ccrm_normalize_lead_assignment($s['leadAssignment']))
+                    ? ccrm_settings_json(ccrm_normalize_lead_assignment($s['leadAssignment']))
                     : null,
                 'LEAD_ATTRIBUTES' => isset($s['leadAttributes']) && is_array($s['leadAttributes'])
-                    ? json_encode(ccrm_normalize_lead_attributes($s['leadAttributes']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_lead_attributes($s['leadAttributes']))
                     : null,
                 // Same contract: omitted means unchanged, so an older client
                 // cannot switch automatic project creation off for everyone.
@@ -3528,7 +3538,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // sends the key, empty map included, so clearing the last rule
                 // still works.
                 'PROJECT_AUTO_CREATE' => isset($s['projectAutoCreate']) && is_array($s['projectAutoCreate'])
-                    ? json_encode(ccrm_normalize_project_auto_create(
+                    ? ccrm_settings_json(ccrm_normalize_project_auto_create(
                         array_key_exists('categoryTypes', $s['projectAutoCreate'])
                             ? $s['projectAutoCreate']
                             : array_merge(
@@ -3544,31 +3554,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // must not switch the option off for everyone by saving an
                 // unrelated setting.
                 'TASK_SETTINGS' => isset($s['taskSettings']) && is_array($s['taskSettings'])
-                    ? json_encode(ccrm_normalize_task_settings($s['taskSettings']))
+                    ? ccrm_settings_json(ccrm_normalize_task_settings($s['taskSettings']))
                     : null,
                 // Omitted means unchanged: a client that predates the editor must
                 // not reset everyone's statuses by saving an unrelated setting.
                 'PROJECT_STATUSES' => isset($s['projectStatuses']) && is_array($s['projectStatuses'])
-                    ? json_encode(ccrm_normalize_project_statuses($s['projectStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_project_statuses($s['projectStatuses']))
                     : null,
                 // Omitted means unchanged, like the lists above.
                 'PRICE_LEVELS' => isset($s['priceLevels']) && is_array($s['priceLevels'])
-                    ? json_encode(ccrm_normalize_price_levels($s['priceLevels']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_price_levels($s['priceLevels']))
                     : null,
                 // Same contract as PROJECT_STATUSES: omitted means unchanged.
                 'OFFER_STATUSES' => isset($s['offerStatuses']) && is_array($s['offerStatuses'])
-                    ? json_encode(ccrm_normalize_offer_statuses($s['offerStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_offer_statuses($s['offerStatuses']))
                     : null,
                 'INVOICE_STATUSES' => isset($s['invoiceStatuses']) && is_array($s['invoiceStatuses'])
-                    ? json_encode(ccrm_normalize_offer_statuses($s['invoiceStatuses'], ccrm_default_invoice_status_defs()), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(ccrm_normalize_offer_statuses($s['invoiceStatuses'], ccrm_default_invoice_status_defs()))
                     : null,
                 // Same contract as OFFER_STATUSES: omitted means unchanged. The
                 // client normalizes the list; the server only has to keep it.
                 'ORDER_STATUSES' => isset($s['orderStatuses']) && is_array($s['orderStatuses'])
-                    ? json_encode(array_values($s['orderStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(array_values($s['orderStatuses']))
                     : null,
                 'TICKET_STATUSES' => $canWriteTicketSettings && isset($s['ticketStatuses']) && is_array($s['ticketStatuses'])
-                    ? json_encode(array_values($s['ticketStatuses']), JSON_UNESCAPED_UNICODE)
+                    ? ccrm_settings_json(array_values($s['ticketStatuses']))
                     : null,
                 'TICKET_SETTINGS' => $ticketSettingsValue,
                 'INTEGRATIONS_CONFIG' => $integrationsValue,
@@ -3579,7 +3589,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // just the system name) would wipe it for every client by writing
                 // `{}` over whatever was stored. array_key_exists (not isset) so an
                 // intentionally-empty-but-present value still counts as "sent".
-                'CUSTOM_LABELS' => array_key_exists('customLabels', $s) ? json_encode($s['customLabels']) : null,
+                'CUSTOM_LABELS' => array_key_exists('customLabels', $s) ? ccrm_settings_json($s['customLabels']) : null,
             ];
 
             $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
@@ -3639,12 +3649,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // the whole settings blob on every push, and an unchanged key it
                     // may not write is not lost work.
                     // A key that was never stored is echoed defaults, not an edit.
-                    if (!array_key_exists($k, $storedSettingsForSkip) || (string)$storedSettingsForSkip[$k] === (string)$v) {
+                    // Values, not strings: see ccrm_setting_value_same (older encoders, fresh secret IVs).
+                    if (!array_key_exists($k, $storedSettingsForSkip) || ccrm_setting_value_same($k, (string)$storedSettingsForSkip[$k], (string)$v)) {
                         continue;
                     }
                     $skipTag = 'settings:' . $k;
                     if (!in_array($skipTag, $permissionSkipped, true)) {
                         $permissionSkipped[] = $skipTag;
+                        error_log('[ccrm] permissionSkipped: ' . $skipTag . ' (setting this role may not write differs from the stored value)');
                     }
                     continue;
                 }
@@ -3911,7 +3923,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!ccrm_can($scope, 'self.account')) {
                         $nameToStore = $storedName;
                         $emailToStore = $storedEmail;
-                        if (trim((string)$u['name']) !== $storedName || trim((string)$u['email']) !== $storedEmail) {
+                        if (trim((string)$u['name']) !== trim($storedName) || trim((string)$u['email']) !== trim($storedEmail)) {
                             $ccrm_note_out_of_scope('users:account');
                         }
                     } else {
@@ -3961,7 +3973,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $metaJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE);
                 }
                 // Keep the stored IMAP/SMTP password when the client sent it masked.
-                $metaJson = ccrm_merge_user_metadata($metaJson, $existingMeta[$userId] ?? null);
+                $metaJson = ccrm_merge_user_metadata($metaJson, $existingMeta[$userId] ?? null, !$isSelf);
 
                 // Password handling:
                 //  - a new, non-empty, non-hashed password is bcrypt-hashed;
@@ -4521,16 +4533,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $projToDelete = ccrm_filter_mass_delete($pdo, 'projects', $projToDelete, false, $isDeltaSync);
             if ($visibleProjIds !== null) $projToDelete = array_values(array_filter($projToDelete, fn($id) => isset($visibleProjIds[(string)$id])));
             if (!empty($projToDelete) && !$ccrm_skip_deletes('projects', 'projects')) {
-                $delProj = $pdo->prepare("DELETE FROM `projects` WHERE `id` = ?");
-                // The project's tasks stay on the Tasks board; only the link to
-                // the project that no longer exists goes.
-                $unlinkProjTasks = $pdo->prepare("UPDATE `tasks` SET `related_project_id` = NULL WHERE `related_project_id` = ?"); /* recurring-template: unlinking deleted project from all tasks and templates */
-                foreach ($projToDelete as $pid) {
-                    $tomb = ccrm_deleted_snapshot($pdo, 'projects', (string)$pid);
-                    $delProj->execute([$pid]);
-                    if ($tomb !== null && $delProj->rowCount() > 0) ccrm_record_deleted($pdo, 'projects', (string)$pid, $tomb);
-                    $unlinkProjTasks->execute([$pid]);
-                }
+                // Tasks stay on the board, unlinked (record_delete_lib.php, shared with MCP).
+                ccrm_delete_project_rows($pdo, $projToDelete);
             }
         }
 
@@ -4673,21 +4677,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // leads.edit (or the reverse) must still persist the rows it is
                 // allowed to touch, instead of skip_writes('leads') no-op'ing the
                 // whole collection with HTTP 200.
+                // Contact first / last name and the full name composed from them (C18, contact_name.php).
+                $contactName = ccrm_contact_name_for_sync($l, $dbLeads[$leadId] ?? null);
+                if ($contactName !== null) $l['contactPerson'] = $contactName[2];
+
+                // Optimization: Skip if the lead is identical to what we have in the DB.
+                // Checked before the permission refusal below: an unchanged row is not a
+                // refused write, and reporting it warned view-only roles about nothing.
+                if (isset($dbLeads[$leadId]) && ccrm_leads_are_identical($l, $dbLeads[$leadId], $defaultOwner)) {
+                    continue;
+                }
+
                 $isClientRow = (($l['clientType'] ?? 'person') !== 'person');
                 if ($isClientRow ? !$canWriteClient : !$canWriteLead) {
                     $skipTag = $isClientRow ? 'leads:clients' : 'leads';
                     if (!in_array($skipTag, $permissionSkipped, true)) {
                         $permissionSkipped[] = $skipTag;
                     }
-                    continue;
-                }
-
-                // Contact first / last name and the full name composed from them (C18, contact_name.php).
-                $contactName = ccrm_contact_name_for_sync($l, $dbLeads[$leadId] ?? null);
-                if ($contactName !== null) $l['contactPerson'] = $contactName[2];
-
-                // Optimization: Skip if the lead is identical to what we have in the DB
-                if (isset($dbLeads[$leadId]) && ccrm_leads_are_identical($l, $dbLeads[$leadId], $defaultOwner)) {
                     continue;
                 }
 
@@ -4700,6 +4706,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
+                ccrm_apply_rename_links($pdo, $l, $dbLeads[$leadId] ?? null, $dbLeads); // a rename keeps the lead on its client
                 $address = $l['address'] ?? [];
 
                 $isNew = !isset($dbLeads[$leadId]);
@@ -4928,8 +4935,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $existingTaskLinks[$r['id']] = $r['task_id'];
                 }
                 $oldTimelineTexts = ccrm_notif_old_timeline($pdo, (string)$leadId);
-                $delTimeline = $pdo->prepare("DELETE FROM `timeline_events` WHERE `lead_id` = ? AND `id` NOT LIKE 'email-%'");
-                $delTimeline->execute([$leadId]);
+                ccrm_timeline_prune_for_save($pdo, (string)$leadId, $baseSyncedAt); // keeps rows written after this browser's snapshot
 
                 if (isset($l['timeline']) && is_array($l['timeline'])) {
                     $insTimeline = $pdo->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`, `amount`, `file_name`, `file_size`, `file_type`, `attachments_json`, `extra_time`, `is_outgoing`, `author`, `audio_file`, `transcription`, `external_url`, `task_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -5113,7 +5119,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ccrm_note_out_of_scope('leads:outside-scope');
                     continue;
                 }
-                $isClientRow = $row && (($row['client_type'] ?? 'person') !== 'person');
+                // The same classifier as the visibility check above: client_type is person/company.
+                $isClientRow = $row && ccrm_is_client_record($row);
                 if ($isClientRow ? $canDeleteClient : $canDeleteLead) {
                     $filteredLeadDeletes[] = $delId;
                 } else {
@@ -5161,7 +5168,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Deadline history is kept here, not trusted from the client: the two assignments before
             // `deadline = VALUES(deadline)` run first (MySQL evaluates SET left to right), so they still
             // see the stored date. A later date counts as one postponement and pins the original.
-                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`)"); /* recurring-template: sync creates or updates normal tasks */
+                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion_source` = IF(BINARY VALUES(`conclusion`) <=> BINARY `conclusion`, `conclusion_source`, NULL), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`)"); /* recurring-template: sync creates or updates normal tasks */
 
             // Which states finish a task: the "requires conclusion" guard, the
             // recurring trigger, completion notifications and ticket auto-resolve
@@ -5214,7 +5221,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $isNewTask = !isset($dbTasks[$taskId]);
                 $oldTaskStatus = null;
-                $oldTaskOwner = null;
                 $oldTaskPriority = null;
                 $oldTaskDeadline = null;
                 $oldTaskArchived = false;
@@ -5223,12 +5229,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $oldRelatedTicketId = null;
                 $oldRelatedAgencyWorkerId = null;
                 if (!$isNewTask) {
-                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
+                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, `priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description`, `start_date`, `deadline_time` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
                     $oldStatusStmt->execute([$taskId]);
                     $oldRow = $oldStatusStmt->fetch(PDO::FETCH_ASSOC);
                     if ($oldRow) {
                         $oldTaskStatus = $oldRow['status'] ?? null;
-                        $oldTaskOwner = $oldRow['owner'] ?? null;
                         $oldTaskPriority = $oldRow['priority'] ?? null;
                         $oldTaskDeadline = $oldRow['deadline'] ?? null;
                         $oldTaskArchived = intval($oldRow['archived'] ?? 0) === 1;
@@ -5318,19 +5323,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // Workflow Triggers & Task Email/Push Notifications
+                // Workflow triggers (notifications are sent once, after the tags below)
                 require_once __DIR__ . '/api/workflows_engine.php';
-                require_once __DIR__ . '/api/webpush.php';
-                ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow ?? null, $incomingConclusion, $isNewTask, $sessionUserName);
                 if ($isNewTask) {
                     ccrm_trigger_workflow('task_created', array_merge($t, $workflowActor), $pdo);
-                    ccrm_send_task_assigned_email_notification($pdo, $t, $sessionUserName);
-                    ccrm_send_task_assigned_push_notification($pdo, $t, $sessionUserName);
                 } else {
-                    if ($isClosedNow && !$wasClosedBefore) {
-                        ccrm_send_task_completed_email_notification($pdo, $t, $sessionUserName);
-                        ccrm_send_task_completed_push_notification($pdo, $t, $sessionUserName);
-                    }
                     $newTaskStatus = $t['status'] ?? null;
                     if ($oldTaskStatus !== null && $newTaskStatus !== null && $oldTaskStatus !== $newTaskStatus) {
                         $triggerPayload = array_merge($t, $workflowActor, [
@@ -5451,21 +5448,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // If existing task was re-assigned to new users, notify the newly added users
-                if (!$isNewTask) {
-                    $newAssignees = isset($t['assignedUsers']) && is_array($t['assignedUsers']) ? $t['assignedUsers'] : [];
-                    $addedAssignees = array_values(array_diff($newAssignees, $oldAssignees));
-                    $newOwner = $t['owner'] ?? null;
-                    if ($newOwner && $newOwner !== $oldTaskOwner && !in_array($newOwner, $addedAssignees, true)) {
-                        $addedAssignees[] = $newOwner;
-                    }
-                    if (!empty($addedAssignees)) {
-                        $reassignedTask = array_merge($t, ['assignedUsers' => $addedAssignees, 'owner' => null]);
-                        ccrm_send_task_assigned_email_notification($pdo, $reassignedTask, $sessionUserName);
-                        ccrm_send_task_assigned_push_notification($pdo, $reassignedTask, $sessionUserName);
-                    }
-                }
-
                 // Record task creation or field diffs into the lightweight ClickUp-style activity timeline
                 require_once __DIR__ . '/api/task_activity_lib.php';
                 if ($isNewTask) {
@@ -5518,6 +5500,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (\Throwable $e) {
                     ccrm_log_exception($e);
                 }
+                // Every task notification (mentions, assigned/unassigned, status, completed, priority, dates, tags), per user prefs.
+                ccrm_task_notify_after_save($pdo, $t, $isNewTask, $isNewTask ? null : ($oldRow ?? null), $oldAssignees, $oldTags, $newTags, $incomingConclusion, $sessionUserName);
 
                 // Assignees and tags live in their own tables, so changing only them
                 // leaves tasks.updated_at untouched and the task never shows up as
@@ -5649,7 +5633,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? $deletionsFor('recurringTasks', $existingTemplateIds)
                 : array_values(array_diff($existingTemplateIds, $processedTemplateIds));
 
-            if (!empty($templatesToDelete)) {
+            if (!empty($templatesToDelete) && !$ccrm_skip_deletes('tasks', 'recurringTasks')) { // the Delete button needs tasks.delete too
                 ccrm_delete_omitted($pdo, 'tasks', $templatesToDelete, $baseSyncedAt, [], false, $isDeltaSync, 'recurring');
             }
         }
@@ -7612,12 +7596,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $ticketsToDelete = $isDeltaSync ? $deletionsFor('tickets', $existingTicketIds) : array_diff($existingTicketIds, $processedTicketIds);
                     if ($visibleTckIds !== null) $ticketsToDelete = array_values(array_filter($ticketsToDelete, fn($id) => isset($visibleTckIds[(string)$id])));
                     if (!empty($ticketsToDelete) && !$ccrm_skip_deletes('tickets', 'tickets')) {
-                        $delPh = implode(',', array_fill(0, count($ticketsToDelete), '?'));
-                        $delVals = array_values($ticketsToDelete);
-                        $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        $pdo->prepare("DELETE FROM `ticket_task_links` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        $pdo->prepare("DELETE FROM `ticket_time_entries` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-                        ccrm_delete_omitted($pdo, 'tickets', $ticketsToDelete, null, [], false, $isDeltaSync);
+                        ccrm_delete_ticket_rows($pdo, array_values($ticketsToDelete), $isDeltaSync);
                     }
                 }
             } catch (\Throwable $e) {
@@ -7628,7 +7607,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Defensive: a statement that sneaks DDL back into the block would have ended
         // the transaction already; committing nothing must not turn into a 500.
         if ($pdo->inTransaction()) {
-            $pdo->commit();
+            $pdo->commit(); ccrm_task_notify_mark_committed(); // deferred task pushes may go out at shutdown
         }
 
         // Immediately process pending workflow queue items

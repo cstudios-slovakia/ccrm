@@ -18,11 +18,13 @@ require_once __DIR__ . '/payroll_lib.php';
 require_once __DIR__ . '/task_activity_lib.php';
 require_once __DIR__ . '/task_files_lib.php';
 require_once __DIR__ . '/clickup_lib.php';
+require_once __DIR__ . '/oauth_schema.php'; // listed in ccrm_schema_fingerprint()
 
 if (!function_exists('ccrm_schema_statements')) {
 
     function ccrm_schema_statements(): array {
-        return [
+        // The OAuth tables reference users, so they come after the main list.
+        return array_merge([
             // Users
             "CREATE TABLE IF NOT EXISTS `users` (
               `id` VARCHAR(50) NOT NULL,
@@ -144,6 +146,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `hidden` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'mail entries only: removed from the lead timeline by the user; kept so the mailbox importer does not file it again',
               `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)',
               `task_id` VARCHAR(50) NULL COMMENT 'The task a note comments on (written by the MCP add_task_comment tool); NULL for every other entry. No foreign key: the note stays on the client timeline when the task goes',
+              `written_at` TIMESTAMP(3) NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT 'When the row was last inserted or updated; a lead save from an older browser copy does not delete newer rows (api/lead_save_guards.php). NULL = before the column existed',
               PRIMARY KEY (`id`),
               FOREIGN KEY (`lead_id`) REFERENCES `leads` (`id`) ON DELETE CASCADE,
               INDEX idx_event_timestamp (`timestamp`),
@@ -190,6 +193,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `email_reminders_json` TEXT NULL COMMENT 'Per-user e-mail reminder choice, JSON: user name to morning, 1h or 1d',
               `requires_conclusion` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the task cannot be completed until conclusion is written',
               `conclusion` TEXT NULL COMMENT 'How the task was finished; written when it is completed',
+              `conclusion_source` VARCHAR(20) NULL COMMENT 'Who stored the conclusion: ai = through an AI assistant (MCP); NULL = a person in the app (api/task_conclusion.php)',
               `external_source` VARCHAR(20) NULL COMMENT 'Integration client code that pushed this task (waai)',
               `external_url` VARCHAR(255) NULL COMMENT 'Path of the source chat in the external system',
               `external_meta_json` TEXT NULL COMMENT 'Chat title, assignee label, due_inferred flag',
@@ -242,6 +246,34 @@ if (!function_exists('ccrm_schema_statements')) {
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
               PRIMARY KEY (`task_id`, `user_name`, `scheduled_for`),
               FOREIGN KEY (`task_id`) REFERENCES `tasks` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+
+            // Task notifications (api/task_notify.php, docs/TASK-NOTIFICATIONS.md C4): per-user
+            // preferences (no row = recommended defaults), the event e-mail queue and once-only keys.
+            "CREATE TABLE IF NOT EXISTS `notification_prefs` (
+              `user_id` VARCHAR(64) NOT NULL PRIMARY KEY,
+              `prefs_json` MEDIUMTEXT NOT NULL,
+              `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+            "CREATE TABLE IF NOT EXISTS `notification_email_queue` (
+              `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              `user_id` VARCHAR(64) NOT NULL,
+              `email` VARCHAR(255) NOT NULL,
+              `kind` VARCHAR(24) NOT NULL,
+              `entity_id` VARCHAR(80) NOT NULL DEFAULT '',
+              `notification_id` BIGINT UNSIGNED NULL COMMENT 'in-app row; read = skipped (smartEmail)',
+              `subject` VARCHAR(255) NOT NULL,
+              `body_html` MEDIUMTEXT NOT NULL,
+              `send_after` DATETIME NOT NULL,
+              `status` VARCHAR(12) NOT NULL DEFAULT 'pending' COMMENT 'pending | sent | skipped | failed',
+              `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+              `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              `sent_at` DATETIME NULL,
+              INDEX `idx_neq_status_after` (`status`, `send_after`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+            "CREATE TABLE IF NOT EXISTS `notification_event_log` (
+              `dedupe_key` VARCHAR(191) NOT NULL PRIMARY KEY,
+              `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Tags
@@ -1846,7 +1878,7 @@ if (!function_exists('ccrm_schema_statements')) {
               PRIMARY KEY (`project_id`, `user_id`, `month`),
               INDEX `idx_ple_project` (`project_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
-        ];
+        ], ccrm_oauth_schema_statements());
     }
 
     /**
@@ -2491,6 +2523,8 @@ if (!function_exists('ccrm_schema_statements')) {
         ccrm_migrate_invoice_status_varchar($pdo);
         ccrm_migrate_warehouse_item_fields($pdo);
         ccrm_migrate_mail_filing($pdo);
+        require_once __DIR__ . '/lead_save_guards.php';
+        ccrm_ensure_timeline_written_at($pdo);
         ccrm_migrate_quantity_precision($pdo);
         ccrm_backfill_task_completion_attribution($pdo);
         // The ENUM must be widened before anything inserts a 'pending' vacation.
@@ -2510,6 +2544,9 @@ if (!function_exists('ccrm_schema_statements')) {
         ccrm_migrate_time_tracking($pdo);
         if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'category')) {
             $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `category` VARCHAR(32) NULL COMMENT 'Task category; NULL = none, bug = Bug (a string so more categories need no migration)'");
+        }
+        if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) {
+            $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL COMMENT 'Who stored the conclusion: ai = through an AI assistant (MCP); NULL = a person in the app (api/task_conclusion.php)'");
         }
         if (ccrm_table_exists($pdo, 'tasks') && !ccrm_column_exists($pdo, 'tasks', 'reopens_json')) {
             $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `reopens_json` TEXT NULL COMMENT 'Every reopening of a finished task, JSON [{at: UTC ISO, by: name|null}] oldest first; NULL = never reopened; written only by the server'");
@@ -2602,11 +2639,9 @@ if (!function_exists('ccrm_schema_statements')) {
                         $disabled[] = 'agency';
                     }
                     $cfg['disabledModules'] = array_values(array_unique(array_map('strval', $disabled)));
-                    $encoded = json_encode($cfg, JSON_UNESCAPED_UNICODE);
-                    if ($encoded !== false) {
-                        $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('INTEGRATIONS_CONFIG', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
-                            ->execute([$encoded]);
-                    }
+                    require_once __DIR__ . '/settings_json.php';
+                    $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('INTEGRATIONS_CONFIG', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
+                        ->execute([ccrm_settings_json($cfg)]);
                     $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('AGENCY_DEFAULT_DISABLED_V1', '1') ON DUPLICATE KEY UPDATE `value` = '1'")
                         ->execute();
                 }
@@ -3864,7 +3899,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

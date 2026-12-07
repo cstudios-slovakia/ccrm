@@ -580,7 +580,8 @@ function mcp_list_meeting_tasks(\PDO $pdo, array $args): array {
 // Same decision as for leads (mcp_last_activity_ts): a comment or a time entry does NOT move tasks.updated_at,
 // because sync.php's conflict check reads it and an old browser tab would then look stale. They show in
 // last_activity_at and in the activity_from/activity_to filter instead.
-//  - comments: timeline_events.task_id (written by add_task_comment); DATETIME holding app-local wall time.
+//  - comments: task_activities kind='comment' (the task chat; add_task_comment writes there) and the older
+//    timeline_events.task_id notes; both DATETIMEs holding app-local wall time.
 //  - time entries: time_entries.task_id; read through the TIMESTAMP updated_at (start_at/end_at are UTC DATETIMEs).
 //    They count only for a key that may see them: everyone's with time_tracking_team, else the key owner's own.
 
@@ -611,10 +612,11 @@ function mcp_task_activity_latest(\PDO $pdo, array $user, array $taskIds): array
     $ids = array_values(array_unique(array_map('strval', $taskIds)));
     foreach (array_chunk($ids, 500) as $chunk) {
         $in = implode(',', array_fill(0, count($chunk), '?'));
-        $c = $pdo->prepare("SELECT task_id, MAX(timestamp) AS m FROM timeline_events WHERE task_id IN ($in) AND hidden = 0 GROUP BY task_id");
-        $c->execute($chunk);
+        $c = $pdo->prepare("SELECT task_id, MAX(timestamp) AS m FROM timeline_events WHERE task_id IN ($in) AND hidden = 0 GROUP BY task_id
+                            UNION ALL SELECT task_id, MAX(created_at) AS m FROM task_activities WHERE task_id IN ($in) AND kind = 'comment' AND deleted_at IS NULL GROUP BY task_id");
+        $c->execute(array_merge($chunk, $chunk));
         foreach ($c->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $t = strtotime((string)$r['m']);
+            $t = strtotime(substr((string)$r['m'], 0, 19));
             if ($t !== false) $out[(string)$r['task_id']] = max($out[(string)$r['task_id']] ?? 0, $t);
         }
         $e = $pdo->prepare("SELECT x.task_id, MAX(UNIX_TIMESTAMP(x.updated_at)) AS m FROM time_entries x WHERE x.task_id IN ($in) AND x.deleted_at IS NULL AND $timeSql GROUP BY x.task_id");
@@ -639,11 +641,13 @@ function mcp_task_activity_where(array $args, array $user, string $alias = 'task
     if ($from !== null) { $own[] = "UNIX_TIMESTAMP($alias.updated_at) >= ?"; $ownP[] = $from; $time[] = 'UNIX_TIMESTAMP(x.updated_at) >= ?'; $timeP[] = $from; }
     if ($to !== null) { $own[] = "UNIX_TIMESTAMP($alias.updated_at) < ?"; $ownP[] = $to; $time[] = 'UNIX_TIMESTAMP(x.updated_at) < ?'; $timeP[] = $to; }
     [$tl, $tlP] = mcp_local_range($args, 'activity_from', 'activity_to', 'te.timestamp');
+    [$ta, $taP] = mcp_local_range($args, 'activity_from', 'activity_to', 'ta.created_at');
     [$timeSql, $timeScopeP] = mcp_task_time_scope($user, 'x');
     $sql = '((' . implode(' AND ', $own) . ")"
         . " OR EXISTS (SELECT 1 FROM timeline_events te WHERE te.task_id = $alias.id AND te.hidden = 0 AND " . implode(' AND ', $tl) . ')'
+        . " OR EXISTS (SELECT 1 FROM task_activities ta WHERE ta.task_id = $alias.id AND ta.kind = 'comment' AND ta.deleted_at IS NULL AND " . implode(' AND ', $ta) . ')'
         . " OR EXISTS (SELECT 1 FROM time_entries x WHERE x.task_id = $alias.id AND x.deleted_at IS NULL AND $timeSql AND " . implode(' AND ', $time) . '))';
-    return [[$sql], array_merge($ownP, $tlP, $timeScopeP, $timeP)];
+    return [[$sql], array_merge($ownP, $tlP, $taP, $timeScopeP, $timeP)];
 }
 
 /**
@@ -714,8 +718,13 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
     ccrm_migrate_task_files($pdo);
     $where = []; $params = [];
     if (empty($args['include_archived'])) $where[] = 'archived = 0';
-    foreach (['status' => 'status', 'priority' => 'priority', 'owner' => 'owner', 'project_id' => 'related_project_id', 'client_id' => 'related_lead_id'] as $key => $col) {
+    foreach (['status' => 'status', 'priority' => 'priority', 'project_id' => 'related_project_id', 'client_id' => 'related_lead_id'] as $key => $col) {
         if (!empty($args[$key])) { $where[] = "$col = ?"; $params[] = $args[$key]; }
+    }
+    // A task belongs to its owner and to every co-assignee (task_assignees), as the task panel shows both.
+    if (!empty($args['owner'])) {
+        $where[] = '(owner = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_name = ?))';
+        array_push($params, $args['owner'], $args['owner']);
     }
     if (array_key_exists('has_conclusion', $args)) {
         $want = filter_var($args['has_conclusion'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -741,7 +750,7 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
     $params = array_merge($params, $win['params'], $bParams, $dParams, $aParams);
     $stmt = $pdo->prepare(
         'SELECT id, title, description, priority, deadline, deadline_time, original_deadline, deadline_moves, status, owner, created_by, related_lead_id, related_project_id,
-                completed_by, completed_at, requires_conclusion, conclusion, comment_count, file_count, archived, ' . (ccrm_tasks_have_category($pdo) ? 'category, ' : '') . mcp_moment_select('created_at', 'created_at') . ', ' . mcp_moment_select('updated_at', 'updated_at')
+                completed_by, completed_at, requires_conclusion, conclusion, comment_count, file_count, archived, ' . (ccrm_tasks_have_category($pdo) ? 'category, ' : '') . (ccrm_tasks_have_conclusion_source($pdo) ? 'conclusion_source, ' : '') . mcp_moment_select('created_at', 'created_at') . ', ' . mcp_moment_select('updated_at', 'updated_at')
         . ' FROM tasks /* recurring-template: where holds ccrm_sql_real_tasks */ WHERE ' . implode(' AND ', $where) . ' ' . $win['tail']
     );
     $stmt->execute($params);
@@ -751,6 +760,7 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
         $t['archived'] = (int)$t['archived'] === 1;
         $t['requires_conclusion'] = (int)($t['requires_conclusion'] ?? 0) === 1;
         $t['conclusion'] = $t['conclusion'] ?? null;
+        $t['conclusion_source'] = (($t['conclusion_source'] ?? '') === 'ai') ? 'ai' : null; // null too on a database not migrated yet
         $t['comment_count'] = (int)($t['comment_count'] ?? 0);
         $t['file_count'] = (int)($t['file_count'] ?? 0);
         $t['category'] = $t['category'] ?? null; // null too on a database not migrated yet
@@ -774,6 +784,7 @@ function mcp_get_task(\PDO $pdo, array $user, array $args): array {
     $task = mcp_task_moments($task);
     $task['requires_conclusion'] = (int)($task['requires_conclusion'] ?? 0) === 1;
     $task['conclusion'] = $task['conclusion'] ?? null;
+    $task['conclusion_source'] = (($task['conclusion_source'] ?? '') === 'ai') ? 'ai' : null;
     $task['comment_count'] = (int)($task['comment_count'] ?? 0);
     $task['file_count'] = (int)($task['file_count'] ?? 0);
     $task['category'] = $task['category'] ?? null; // "bug" or null; null too on a database not migrated yet
@@ -801,7 +812,7 @@ function mcp_get_task_chat(\PDO $pdo, array $user, array $args): array {
     mcp_ensure_task_link($pdo);
     $taskId = mcp_require_string($args, 'task_id');
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
-    $stmt = $pdo->prepare('SELECT id, title, status, requires_conclusion, conclusion, comment_count FROM tasks WHERE id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $stmt = $pdo->prepare('SELECT id, title, status, requires_conclusion, conclusion, ' . (ccrm_tasks_have_conclusion_source($pdo) ? 'conclusion_source, ' : '') . 'comment_count FROM tasks WHERE id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $stmt->execute(array_merge([$taskId], $scopeParams));
     $task = $stmt->fetch(\PDO::FETCH_ASSOC);
     if (!$task) throw new \Exception('Task not found with ID: ' . $taskId);
@@ -834,6 +845,7 @@ function mcp_get_task_chat(\PDO $pdo, array $user, array $args): array {
         'status' => (string)$task['status'],
         'requires_conclusion' => (int)($task['requires_conclusion'] ?? 0) === 1,
         'conclusion' => $task['conclusion'] ?? null,
+        'conclusion_source' => (($task['conclusion_source'] ?? '') === 'ai') ? 'ai' : null,
         'comment_count' => (int)($task['comment_count'] ?? 0),
         'messages' => $messages,
         'has_more' => $hasMore,
@@ -922,9 +934,9 @@ function mcp_crm_defs(): array {
         'list_tasks' => [
             'name' => 'list_tasks',
             'description' => 'List and filter tasks across projects, clients, and team members (including closed tasks with bucket="done"). '
-                . 'Each row includes requires_conclusion (bool), conclusion (completion note or null), comment_count (task chat messages), and file_count (attached task files). '
+                . 'Each row includes requires_conclusion (bool), conclusion (completion note or null), conclusion_source ("ai" when that note was stored through an AI assistant, otherwise null), comment_count (task chat messages), and file_count (attached task files). '
                 . 'updated_at moves on any edit to the task, including its assignees and tags, and when it is archived or restored; comments and tracked time do not move it. '
-                . 'last_activity_at is the later of updated_at, the newest comment added with add_task_comment and the newest time entry on the task (time entries count only if your key may see them); '
+                . 'last_activity_at is the later of updated_at, the newest comment in the task chat (add_task_comment writes there) and the newest time entry on the task (time entries count only if your key may see them); '
                 . 'activity_from/activity_to select tasks with an edit, a comment or a time entry inside that window, so use them for "what happened on tasks since X" and updated_from/updated_to for "which tasks were edited". '
                 . 'Comments written before this field existed count only where one task of the client has that title. '
                 . 'Archived tasks are left out unless include_archived=true (each row says archived), so an archive can be found with include_archived + updated_from. '
@@ -936,7 +948,7 @@ function mcp_crm_defs(): array {
                 'properties' => [
                     'status' => $s('Filter by a configured task status'),
                     'priority' => $s('Filter by priority: low, medium, high'),
-                    'owner' => $s('Filter by assignee name'),
+                    'owner' => $s('Filter by assignee name: the task owner or any co-assignee, as the full name is written in the team list'),
                     'project_id' => $s('Filter by related project ID'),
                     'client_id' => $s('Filter by related client ID'),
                     'search' => $s('Search task titles, descriptions, and conclusions'),
@@ -949,12 +961,12 @@ function mcp_crm_defs(): array {
         ],
         'get_task' => [
             'name' => 'get_task',
-            'description' => 'Retrieve full task details, assignees, tags, conclusion (requires_conclusion + conclusion), attached files (files, file_count), and recent task chat/activity messages (chat, chat_has_more, comment_count). created_at and updated_at are ISO moments with the offset; last_activity_at is the later of updated_at, the newest comment and the newest time entry you may see; completed_at is a local "YYYY-MM-DD HH:MM" string and completed_at_iso the same moment with the offset; original_deadline and deadline_moves show how often the deadline was pushed; category is "bug" for a task marked as a Bug, otherwise null.',
+            'description' => 'Retrieve full task details, assignees, tags, conclusion (requires_conclusion + conclusion + conclusion_source, which is "ai" when the conclusion was stored through an AI assistant), attached files (files, file_count), and recent task chat/activity messages (chat, chat_has_more, comment_count). created_at and updated_at are ISO moments with the offset; last_activity_at is the later of updated_at, the newest comment and the newest time entry you may see; completed_at is a local "YYYY-MM-DD HH:MM" string and completed_at_iso the same moment with the offset; original_deadline and deadline_moves show how often the deadline was pushed; category is "bug" for a task marked as a Bug, otherwise null.',
             'inputSchema' => ['type' => 'object', 'properties' => ['id' => $s('Task ID')], 'required' => ['id']],
         ],
         'get_task_chat' => [
             'name' => 'get_task_chat',
-            'description' => 'Read the chat messages and activity history on a task (from task_activities), along with the task\'s conclusion and any legacy timeline comments. Supports pagination via before_id / after_id and filtering by kind ("all", "comment", or "state_change").',
+            'description' => 'Read the chat messages and activity history on a task (from task_activities), along with the task\'s conclusion (conclusion_source is "ai" when it was stored through an AI assistant) and any legacy timeline comments. Supports pagination via before_id / after_id and filtering by kind ("all", "comment", or "state_change").',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [

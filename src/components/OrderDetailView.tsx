@@ -563,7 +563,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             {/* Order Date */}
             <span className="text-gray-500 text-ui font-medium flex items-center gap-1">
               <Calendar className="size-3.5 text-gray-400" />
-              {formData.orderDate}
+              {formatDateLocalized(formData.orderDate, userLanguage)}
             </span>
           </>
         }

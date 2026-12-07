@@ -15,6 +15,7 @@ require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/task_activity_lib.php';
 require_once __DIR__ . '/task_files_lib.php';
+require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 ccrm_send_cors('GET, POST, OPTIONS');
 
@@ -341,53 +342,14 @@ if ($fileId === '' || strlen($fileId) > 64) {
     $fail(400, 'Valid fileId is required.');
 }
 
-$stmt = $pdo->prepare("SELECT * FROM `task_files` WHERE `id` = ? AND `task_id` = ? AND `deleted_at` IS NULL LIMIT 1");
-$stmt->execute([$fileId, $taskId]);
-$fileRow = $stmt->fetch(PDO::FETCH_ASSOC);
-if (!$fileRow) {
-    $fail(404, 'File not found.');
-}
-if (!$isAdmin && strcasecmp((string)$fileRow['uploaded_by'], $userName) !== 0) {
-    $fail(403, 'Only the uploader or an Admin can delete this file.');
-}
-
-$path = ccrm_task_files_private_path((string)$fileRow['storage_name']);
-
-try {
-    $pdo->beginTransaction();
-    $pdo->prepare("UPDATE `task_files` SET `deleted_at` = NOW() WHERE `id` = ? AND `task_id` = ?")
-        ->execute([$fileId, $taskId]);
-
-    $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM `task_files` WHERE `task_id` = ? AND `deleted_at` IS NULL");
-    $cntStmt->execute([$taskId]);
-    $fileCount = (int)$cntStmt->fetchColumn();
-
-    $pdo->prepare("UPDATE `tasks` SET `file_count` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
-        ->execute([$fileCount, $taskId]);
-    $pdo->commit();
-} catch (\Throwable $e) {
-    if ($pdo->inTransaction()) $pdo->rollBack();
-    ccrm_log_exception($e);
-    $fail(500, 'Failed to delete file.');
-}
-
-if ($path !== null) {
-    @unlink($path);
-}
-
-try {
-    ccrm_migrate_task_activities($pdo);
-    $metaJson = json_encode(['field' => 'file', 'action' => 'deleted', 'fileName' => (string)$fileRow['file_name']], JSON_UNESCAPED_UNICODE);
-    $pdo->prepare(
-        "INSERT INTO `task_activities` (`task_id`, `kind`, `event_type`, `author_name`, `meta_json`)
-         VALUES (?, 'state_change', 'file_deleted', ?, ?)"
-    )->execute([$taskId, $userName, $metaJson]);
-} catch (\Throwable $e) {
-    // Non-fatal
+// The delete itself is shared with the MCP tool delete_task_file (record_delete_tasks_lib.php).
+$r = ccrm_delete_task_file_for_user($pdo, $user, $taskId, $fileId);
+if (!$r['ok']) {
+    $fail($r['status'], $r['message']);
 }
 
 echo json_encode([
     'success' => true,
     'fileId' => $fileId,
-    'fileCount' => $fileCount,
+    'fileCount' => $r['fileCount'],
 ], JSON_UNESCAPED_UNICODE);
