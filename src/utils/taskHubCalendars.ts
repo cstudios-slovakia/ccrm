@@ -51,7 +51,8 @@ export type BuiltInCalendarLensId =
   | "sales"
   | "deadlines"
   | "logistics"
-  | "marketing";
+  | "marketing"
+  | "rooms";
 
 export type CalendarLensId = BuiltInCalendarLensId | `custom:${string}`;
 
@@ -67,6 +68,8 @@ export interface HubCalendarRbac {
   newsletter?: boolean;
   social?: boolean;
   tickets?: boolean;
+  /** Meeting rooms module is on and the user may view it. */
+  rooms?: boolean;
 }
 
 export interface BuiltInCalendarMeta {
@@ -88,6 +91,7 @@ export const BUILTIN_CALENDAR_LENSES: readonly BuiltInCalendarMeta[] = [
   { id: "deadlines", label: { en: "Expirations & SLA", sk: "Termíny a SLA", hu: "Lejáratok és SLA" }, canView: () => true },
   { id: "logistics", label: { en: "Orders & Stock", sk: "Objednávky a sklad", hu: "Rendelések és készlet" }, canView: (r) => Boolean(r.orders || r.warehouse) },
   { id: "marketing", label: { en: "Marketing", sk: "Marketing", hu: "Marketing" }, canView: (r) => Boolean(r.newsletter || r.social) },
+  { id: "rooms", label: { en: "Meeting rooms", sk: "Zasadačky", hu: "Tárgyalók" }, canView: (r) => r.rooms === true },
 ];
 
 export interface HubCalendarItem {

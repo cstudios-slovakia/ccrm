@@ -26,6 +26,8 @@ import type { OfferStatusDef } from "../../utils/offerStatuses";
 import { formatMoney } from "../../utils/currency";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
 import { formatDuration } from "../../utils/timeTracking";
+import { liftAccent } from "../../utils/accentColor";
+import { useRoomsCalendarLayer } from "../rooms/useRoomsCalendarLayer";
 import {
   buildCustomCalendarData,
   buildDeadlinesCalendarData,
@@ -201,6 +203,8 @@ export const MultiCalendarPanel: React.FC<MultiCalendarPanelProps> = ({
     };
   }, [lensId, hubData.rbac.newsletter, hubData.rbac.social]);
 
+  const roomsByDate = useRoomsCalendarLayer(lensId === "rooms", rangeStart, rangeEnd, t("Booking", "Rezervácia", "Foglalás"));
+
   const { entries: trackedEntries } = useTimeEntries(
     lensId === "work" && showTrackedHours ? { from: rangeStart, to: rangeEnd } : null
   );
@@ -296,6 +300,7 @@ export const MultiCalendarPanel: React.FC<MultiCalendarPanelProps> = ({
     if (lensId === "marketing") {
       return { ...buildMarketingCalendarData({ campaigns: marketingData.campaigns, socialPosts: marketingData.socialPosts, rangeStart, rangeEnd }), weeklyRollups: new Map() };
     }
+    if (lensId === "rooms") return { byDate: roomsByDate, weeklyRollups: new Map<string, WeeklyPaymentRollup>() };
     if (activeCustomCalendar) {
       return { ...buildCustomCalendarData({ calendar: activeCustomCalendar, events: customEvents, rangeStart, rangeEnd }), weeklyRollups: new Map() };
     }
@@ -319,6 +324,7 @@ export const MultiCalendarPanel: React.FC<MultiCalendarPanelProps> = ({
     employees,
     tickets,
     marketingData,
+    roomsByDate,
     activeCustomCalendar,
     customEvents,
   ]);
@@ -587,7 +593,7 @@ export const MultiCalendarPanel: React.FC<MultiCalendarPanelProps> = ({
                   <div
                     key={item.id}
                     onClick={(e) => handleItemClick(item, e)}
-                    style={item.customEvent ? { borderLeftWidth: 3, borderLeftColor: item.color } : undefined}
+                    style={item.customEvent || item.category === "rooms" ? { borderLeftWidth: 3, borderLeftColor: liftAccent(item.color) } : undefined}
                     className={`text-micro font-semibold px-1.5 py-1 rounded-md border ${item.dashed ? "border-dashed" : ""} ${pillToneClasses(item)}`}
                   >
                     {item.startTime && <span className="block font-bold tabular-nums opacity-75">{item.startTime}{item.endTime ? `–${item.endTime}` : ""}</span>}
@@ -671,7 +677,7 @@ export const MultiCalendarPanel: React.FC<MultiCalendarPanelProps> = ({
                           <div
                             key={item.id}
                             onClick={(e) => handleItemClick(item, e)}
-                            style={item.customEvent ? { borderLeftWidth: 3, borderLeftColor: item.color } : undefined}
+                            style={item.customEvent || item.category === "rooms" ? { borderLeftWidth: 3, borderLeftColor: liftAccent(item.color) } : undefined}
                             title={item.title}
                             className={`truncate text-micro font-semibold px-1 py-0.5 rounded border ${item.dashed ? "border-dashed" : ""} ${pillToneClasses(item)}`}
                           >

@@ -43,6 +43,7 @@ import { CalendarLensSwitcher } from "./tasks/CalendarLensSwitcher";
 import { CustomCalendarEventModal, CustomCalendarFormModal } from "./tasks/CustomCalendarModals";
 import { MultiCalendarPanel, type TaskHubData } from "./tasks/MultiCalendarPanel";
 import { useTaskCalendarHub } from "../hooks/useTaskCalendarHub";
+import { useRoomsCalendarAvailable } from "./rooms/useRoomsCalendarLayer";
 import { deleteRecurringOccurrenceWithUndo, deleteRecurringSeriesWithUndo } from "../utils/recurringTaskActions";
 import { RecurringOccurrenceDeleteDialog } from "./RecurringOccurrenceDeleteDialog";
 import type { Language } from "../utils/translations";
@@ -776,6 +777,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         "calendar",
     );
     const calendarHub = useTaskCalendarHub(viewMode === "calendar" || viewMode === "global");
+    const roomsLayerOn = useRoomsCalendarAvailable(viewMode === "calendar" || viewMode === "global");
     const [showPlannedRecurring, setShowPlannedRecurringState] = useState<boolean>(() => getShowPlannedRecurringCookie());
     const setShowPlannedRecurring = (show: boolean) => {
         setShowPlannedRecurringState(show);
@@ -2374,7 +2376,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         favorites={calendarHub.favorites}
                         onToggleFavorite={calendarHub.toggleFavorite}
                         customCalendars={calendarHub.customCalendars}
-                        rbac={effectiveHubData.rbac}
+                        rbac={{ ...effectiveHubData.rbac, rooms: roomsLayerOn }}
                         canEditCustom={taskAccess.edit}
                         onNewCustomCalendar={() => calendarHub.setCalendarModal({ open: true, calendar: null })}
                         onEditCustomCalendar={(cal) => calendarHub.setCalendarModal({ open: true, calendar: cal })}
