@@ -800,7 +800,7 @@ if (!function_exists('ccrm_task_notify_people_ids')) {
     }
 }
 
-if (!function_exists('ccrm_task_notify_after_save')) {
+if (!function_exists('ccrm_task_notify_conclusion_via_ai')) {
     /** Whether the task's saved conclusion is marked as stored through an AI assistant (tasks.conclusion_source = 'ai'). */
     function ccrm_task_notify_conclusion_via_ai(PDO $pdo, string $taskId): bool {
         try {
@@ -813,7 +813,9 @@ if (!function_exists('ccrm_task_notify_after_save')) {
             return false;
         }
     }
+}
 
+if (!function_exists('ccrm_task_notify_after_save')) {
     /**
      * The task save path's notifications, called ONCE per saved task from sync.php after its
      * assignees and tags were written (inside the sync transaction: in-app rows and queue rows
