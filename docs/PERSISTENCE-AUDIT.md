@@ -6,7 +6,7 @@ UI until the next reload, and then reads back empty. The value is usually in
 MySQL the whole time; the read side and the write side just disagree.
 
 Paste the prompt below as-is. It needs the local Docker backend running
-(`docker compose up -d`, web on :8086) because the QA suite mocks `sync.php`
+(`docker compose up -d`, web on :8085) because the QA suite mocks `sync.php`
 and therefore cannot see this class at all.
 
 ---
@@ -59,7 +59,7 @@ and therefore cannot see this class at all.
 >    with diacritics and quotes, arrays, `0`, `""`, `null`, a date, a money
 >    object), GET, and assert deep equality under the same keys. Make sure the
 >    container runs the current PHP first
->    (`docker cp sync.php crm-19-jackfruit:/var/www/html/sync.php`). Then do
+>    (`docker cp sync.php crm:/var/www/html/sync.php`). Then do
 >    the same through the browser for at least the entities with dynamic
 >    schemas (project types → projects, unified entries, timeline attributes,
 >    custom file slots): fill every field in the real UI, save, hard-refresh,
@@ -142,7 +142,7 @@ strongest against the Docker backend.
 >
 > 4. **Prove each candidate in a real browser**, not by reading. Drive the
 >    UI with Playwright against the dev server proxied to the Docker backend
->    (`CCRM_DEV_BACKEND_PORT=8086 npx vite --port <free port>`): make the
+>    (`CCRM_DEV_BACKEND_PORT=8085 npx vite --port <free port>`): make the
 >    change, press only the button the user would call "save", leave through
 >    each exit *immediately* (inside the debounce window), then read
 >    `/sync.php` and hard-reload. Record whether a POST carried the change at

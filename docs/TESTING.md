@@ -318,7 +318,7 @@ dismissal is keyed, the seat arithmetic — is in `src/utils/license.test.ts` an
 ## 5c. The persistence probe: did it actually land in MySQL?
 
 ```bash
-npm run test:persistence        # needs the local Docker backend on :8086
+npm run test:persistence        # needs the local Docker backend (container crm on :8085)
 ```
 
 `scripts/probe-persistence.mjs` logs in to the **real** local backend as a
