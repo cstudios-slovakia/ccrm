@@ -27,6 +27,10 @@ import { liftAccent } from "../../utils/accentColor";
 /** The module's own accent (sidebar, primary buttons inside the module). */
 export const ROOMS_ACCENT = "#d9480f";
 
+/** Text input of the room editors (accent comes from the entity variables of the drawer). */
+export const ROOM_INPUT_CLS =
+  "h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui text-gray-900 shadow-xs placeholder:text-gray-400 focus:border-entity-solid focus:outline-none focus:ring-2 focus:ring-entity-ring";
+
 export type RoomsT = (en: string, sk: string, hu: string) => string;
 
 /** `t(en, sk, hu)` for one language; the rooms screens translate inline like the rest of the app. */
@@ -146,6 +150,26 @@ export const roomsErrorText = (code: string, t: RoomsT, data: Record<string, unk
       return t("It no longer exists.", "Už neexistuje.", "Már nem létezik.");
     case "module_disabled":
       return t("The Meeting rooms module is switched off.", "Modul Zasadačky je vypnutý.", "A Tárgyalók modul ki van kapcsolva.");
+    case "remote_unavailable":
+      return t(
+        "The room's owner cannot be reached right now, so nothing can be booked or changed. Try again in a moment.",
+        "Majiteľ zasadačky je momentálne nedostupný, preto sa nedá rezervovať ani meniť. Skúste to o chvíľu.",
+        "A tárgyaló tulajdonosa most nem érhető el, ezért nem lehet foglalni vagy módosítani. Próbálja újra egy pillanat múlva.",
+      );
+    case "remote_unauthorized":
+      return t(
+        "The owner did not accept the key. Check the key, or ask for a new one.",
+        "Majiteľ kľúč neprijal. Skontrolujte kľúč alebo si vypýtajte nový.",
+        "A tulajdonos nem fogadta el a kulcsot. Ellenőrizze a kulcsot, vagy kérjen újat.",
+      );
+    case "invalid_url":
+      return t(
+        "That is not a valid share URL (it must be https and end in rooms_share.php?room=…).",
+        "Toto nie je platná zdieľacia adresa (musí byť https a končiť na rooms_share.php?room=…).",
+        "Ez nem érvényes megosztási cím (https-nek kell lennie, és rooms_share.php?room=… végződéssel).",
+      );
+    case "already_added":
+      return t("This room is already added.", "Táto zasadačka je už pridaná.", "Ez a tárgyaló már hozzá van adva.");
     case "network":
       return t("No connection to the server.", "Bez spojenia so serverom.", "Nincs kapcsolat a szerverrel.");
     case "invalid_input":

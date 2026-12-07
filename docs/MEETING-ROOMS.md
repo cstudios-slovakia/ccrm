@@ -91,7 +91,7 @@ after `sync.php` responses (shutdown hook). `reminded_at` makes each booking fir
 
 ## MCP tools (`mcp_ext_rooms.php`)
 
-`list_rooms`, `list_room_reservations` (`from`, `to`, `roomId`, `mine`), `create_room_reservation`,
+`list_rooms`, `get_room_occupancy`, `list_room_reservations` (`from`, `to`, `roomId`, `mine`), `create_room_reservation`,
 `update_room_reservation` (`scope`), `cancel_room_reservation` (`scope`). Permission `rooms` view for
 the lists, edit for the others. Input is ISO 8601; a time without a zone is read as company local
 time; output is UTC ISO. Failures carry the error code first (`conflict {"conflicts":[...]}`).
@@ -103,3 +103,75 @@ They call the same lib functions as the REST endpoint; cancelling goes through
 Header "Meetings" menu group; page `#rooms` with `#rooms/mine`, `#rooms/all` and `#rooms/r/<id>`;
 Settings > Meeting rooms (rooms, hours, rules); Settings > Modules switch; a dashboard widget; a calendar
 layer; a room field on the meeting form.
+
+## Shared rooms (between Koperniq instances)
+
+Two companies in one office each run their own instance. One owns a room and shares it; the other adds
+it as an **external room**; both book the same calendar. **The host (owner) is the source of truth.**
+
+Code: host `api/rooms_share.php` (server-to-server) + `rooms_share_lib.php`; consumer `rooms_remote_lib.php`;
+columns and tables in `rooms_schema.php` (one list for the migration and the rollout healing; rooms never go
+through `sync.php`); `rooms_occupancy_lib.php` (MCP). UI: `RoomShareCard.tsx` (host, in the room editor) and
+`ExternalRoomDrawer.tsx` (consumer). Tests: `npm run test:meeting-rooms:shared` (needs a scratch database; see the
+file header for the round trip in which one instance shares a room with itself).
+
+### Host
+
+Per room (Settings > Meeting rooms > the room > "Sharing with other instances"; needs `rooms.manage`): a
+switch, the **share URL** (`https://<host>/api/rooms_share.php?room=rm-...`), a **key** and "show meeting names
+to partners" (default off). The key is `rk_` + 48 hex, stored only as a `password_hash`, shown **once** when sharing
+is first switched on or when "Generate new key" is used; a new key revokes the old one at once and empties the
+partner list. Connected partners (`meeting_room_partners`: id, name, last contact) are listed.
+
+`api/rooms_share.php` has no session. `Authorization: Bearer <key>` is checked with `password_verify` against an
+enabled share of that room; a wrong key, an unknown room and a room that is not shared all answer **401
+`unauthorized`** (same cost, same body). Callers send `X-Koperniq-Instance-Id` (the licence instance id, else the
+setting `ROOMS_INSTANCE_ID`) and `X-Koperniq-Instance-Name` (the company system title). Rate limit: 240 calls a
+minute per address (before the key check, never creates the ledger) and per partner and room (after it); then 429.
+
+| Action | Method | Answer |
+|---|---|---|
+| `info` | GET | room data, the host's booking rules, `ownerTitle`, `serverNow` |
+| `busy` `from` `to` | GET | the same plus `busy[]`: `id start end organiser partnerName title mine`. `title` only when `mine` or the host shows titles, else `""` and `organiser` is the company |
+| `book` | POST | `title start end note recurrence skipConflicts userName externalRef`: the same validation, row lock, recurrence and 409 `conflict` as `api/rooms.php`; conflicts shown to a partner follow the same title hiding |
+| `update`, `cancel` | POST | `id`, `scope`: only bookings this caller made |
+
+Partner bookings are normal `room_reservations` rows (`partner_id`, `partner_name`, `external_user_name`,
+`external_ref`; `user_id` = `ext:<partner id>`), so they block time. In the host's UI they come with
+`source:"partner"`, `partnerName`, `readOnly:true`; people with `rooms.others` may cancel them (and get
+`readOnly:false`), nobody edits them. They never notify local users and are never reminded.
+
+### Consumer
+
+Settings > Meeting rooms > "Add external room": share URL + key, "Test connection" (calls `info`, shows the room).
+The key is stored with `ccrm_encrypt_secret()`. Name, icon, colour, seats, longest booking, description and the booking
+**rules** (`Room.rules`; the local rules card is for local rooms only) are copied from the host and refreshed on every
+read; `active` and the order stay local. Rows show "External · owner" and "Unreachable". "Change key", "active" and
+"Test connection" are the only edits.
+
+URL check (`ccrm_rooms_remote_parse_url()`): https, or http on `localhost`, `*.test`, `*.localhost`; no credentials;
+the path ends in `rooms_share.php`; a plain room id. No redirect is followed, the name is resolved once and pinned,
+loopback / link-local / reserved addresses are refused (private office addresses are allowed), 4 s timeout.
+
+Reading: bootstrap and the MCP lists ask each active external room for `busy` in parallel and cache the answer 20 s
+per room and window (`room_remote_cache`, created by the schema, never on the poll path). Others' bookings come back
+as `source:"remote"`, `readOnly:true`, with the **local** room id. This instance's own bookings are **mirror rows**
+(`room_reservations.remote_id` = the host's id) and are not shown twice. A mirror the host no longer lists (cancelled
+there) is removed on the next read and its author told. If the host cannot be reached the room gets
+`external.status:"unreachable"`, the last answer and the mirrors are shown, and bookings are refused with
+**503 `remote_unavailable`**.
+
+Writing: create / update / cancel go to the host first. Its answer decides: 409 `conflict`, `too_long`, `outside_hours`
+and every other code pass through unchanged; only then the mirrors are written (if that fails the booking is cancelled
+at the host again). A booking cannot move between rooms. Removing an external room confirms with the count of your
+future bookings, cancels them at the host (best effort) and deletes the mirrors; the room stays with the host.
+
+Error codes added: `remote_unavailable` 503, `remote_unauthorized` 422, `invalid_url` 422, `already_added` 409.
+
+### MCP
+
+`get_room_occupancy`: for every active room the caller can see, `free`, `current` (title, organiser, until),
+`freeAgainAt`, `next`, `freeUntil`, `longestBookableMinutes` (respects `maxMinutes`, closing time, the next booking
+and the owner's rules for an external room; 0 comes with `notBookableReason` `busy|closed|weekend`). `list_rooms` shows
+`external` and `rules`; `list_room_reservations` includes the owner's bookings; `create_room_reservation` works on an
+external room through the same lib path (`ccrm_rooms_create()` hands it to `ccrm_rooms_remote_create()`).

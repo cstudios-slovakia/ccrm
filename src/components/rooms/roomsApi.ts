@@ -11,12 +11,20 @@ import type {
   RoomConflict,
   RoomInput,
   RoomReservation,
+  RoomShare,
   RoomsBootstrap,
   ReservationInput,
   ReservationPatch,
 } from "./types";
 
 const ENDPOINT = "/api/rooms.php";
+
+/** What "Test connection" shows: the host's room as it would be copied, plus its owner and rules. */
+export interface ExternalPreview {
+  room: Room;
+  ownerTitle: string;
+  rules: RoomBookingRules;
+}
 
 export class RoomsApiError extends Error {
   code: string;
@@ -93,4 +101,13 @@ export const roomsApi = {
   deleteRoom: (id: string, force = false) => post<{ id: string; cancelled: number }>("delete_room", { id, force }),
   reorderRooms: (ids: string[]) => post<Record<string, never>>("reorder_rooms", { ids }),
   saveSettings: (settings: RoomBookingRules) => post<{ settings: RoomBookingRules }>("save_settings", { settings }),
+  /** Shared rooms: preview a share URL + key, or (with `id`) re-test a saved external room. */
+  externalTest: (p: { url?: string; secret?: string; id?: string }) => post<ExternalPreview>("external_test", p),
+  /** Add an external room (url + secret), or change one (`id` with `active` and/or a new `secret`). */
+  saveExternal: (p: { id?: string; url?: string; secret?: string; active?: boolean }) => post<{ room: Room }>("save_external", p),
+  /** Share a room this instance owns. `key` comes back once, the first time sharing is switched on. */
+  shareSave: (p: { roomId: string; enabled?: boolean; showTitles?: boolean }) =>
+    post<{ share: RoomShare; key: string | null }>("share_save", p),
+  /** A new key; the old one stops working at once. The plain key is only in this answer. */
+  shareGenerateKey: (roomId: string) => post<{ share: RoomShare; key: string }>("share_generate_key", { roomId }),
 };

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, LoaderCircle, Trash2, X } from "lucide-react";
 import { Switch } from "../ui/Switch";
+import { RoomShareCard } from "./RoomShareCard";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import type { Room, RoomInput } from "./types";
 import {
@@ -11,6 +12,7 @@ import {
   ROOM_COLORS,
   ROOM_ICONS,
   ROOM_MAX_CHOICES,
+  ROOM_INPUT_CLS,
   RoomBadge,
   formatMinutes,
   isHex,
@@ -19,8 +21,7 @@ import {
   type RoomsT,
 } from "./roomVisuals";
 
-export const ROOM_INPUT_CLS =
-  "h-9 w-full rounded-md border border-gray-200 bg-white px-3 text-ui text-gray-900 shadow-xs placeholder:text-gray-400 focus:border-entity-solid focus:outline-none focus:ring-2 focus:ring-entity-ring";
+export { ROOM_INPUT_CLS };
 
 const blank = (): RoomInput => ({
   name: "",
@@ -38,7 +39,9 @@ export const RoomEditorDrawer: React.FC<{
   onClose: () => void;
   onSave: (input: RoomInput) => Promise<void>;
   onDelete?: (room: Room) => void;
-}> = ({ room, t, onClose, onSave, onDelete }) => {
+  /** The room changed outside the form (sharing switched on, a new key): keep the list current. */
+  onRoomChange?: (room: Room) => void;
+}> = ({ room, t, onClose, onSave, onDelete, onRoomChange }) => {
   const [draft, setDraft] = useState<RoomInput>(() =>
     room
       ? {
@@ -287,6 +290,8 @@ export const RoomEditorDrawer: React.FC<{
               </div>
             </div>
           </div>
+
+          {room && room.share && <RoomShareCard room={room} t={t} onChange={(r) => onRoomChange?.(r)} />}
 
           <label className="flex items-center gap-2.5">
             <Switch checked={draft.active} onChange={(v) => set("active", v)} label={t("Active", "Aktívna", "Aktív")} />
