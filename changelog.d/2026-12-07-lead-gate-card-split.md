@@ -1,0 +1,1 @@
+- **Lead stage gate card moved to its own file** (`LeadStageGateCard.tsx`, pure move): no visible change; `LeadsDatagrid.tsx` is about 890 lines smaller.
