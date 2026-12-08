@@ -110,3 +110,6 @@ export const conclusionSourceAfterEdit = (
   task: Pick<Task, "conclusion" | "conclusionSource">,
   nextText: string | null | undefined,
 ): Task["conclusionSource"] => (conclusionTextViaAi(task, nextText) ? "ai" : undefined);
+
+/** A conclusion on one line, for a list-row chip: a line break would stack its paragraphs inside the row. */
+export const flattenConclusion = (text: string): string => text.replace(/\s*\n+\s*/g, " ").trim();

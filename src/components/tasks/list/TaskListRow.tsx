@@ -1,5 +1,5 @@
 import React from "react";
-import { Archive as ArchiveIcon, Calendar as CalendarIcon, CheckSquare, Eye, Hash, Lock, Pencil, UserCheck } from "lucide-react";
+import { Archive as ArchiveIcon, Calendar as CalendarIcon, Eye, Hash, Lock, Pencil, UserCheck } from "lucide-react";
 import type { RecurringTaskTemplate, Task, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { needsConclusionToFinish } from "../../../utils/taskConclusion";
@@ -12,7 +12,7 @@ import { TaskDescriptionMark } from "../../TaskDescriptionMark";
 import { DeadlinePostponedBadge } from "../../TaskDeadlineExtras";
 import { HoldToConfirmButton } from "../../ui/HoldToConfirm";
 import { TaskActivityMarks } from "../TaskActivityMarks";
-import { ConclusionAiMark } from "../ConclusionAiMark";
+import { ConclusionChip } from "../ConclusionChip";
 import { TaskPriorityFlag } from "../controls/TaskPrioritySegment";
 import { TaskSelectCheckbox } from "../controls/TaskSelectCheckbox";
 import { TaskStatusSelect } from "../controls/TaskStatusSelect";
@@ -282,17 +282,14 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
                     )}
 
                     {task.conclusion && (
-                        <span
+                        <ConclusionChip
+                            task={task}
+                            t={t}
+                            onTagClick={handleTagClick}
+                            knownEntities={mentionEntities}
+                            iconClassName="h-2.5 w-2.5"
                             className="inline-flex items-center gap-1 text-micro font-medium text-emerald-700 bg-emerald-50/80 border border-emerald-200/60 rounded-md px-1.5 py-0.5 truncate max-w-60 ws-sm:max-w-45"
-                            title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                        >
-                            <CheckSquare className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                            <span className="font-bold text-emerald-800 shrink-0">{t("Conclusion", "Záver", "Összegzés")}:</span>
-                            <ConclusionAiMark task={task} t={t} compact />
-                            <span className="truncate">
-                                <TaskPillText text={task.conclusion} onTagClick={handleTagClick} knownEntities={mentionEntities} />
-                            </span>
-                        </span>
+                        />
                     )}
 
                     {extraTags.map((tag) => (

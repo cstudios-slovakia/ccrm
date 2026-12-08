@@ -325,11 +325,14 @@ test.describe('Task: requires conclusion', () => {
     const pushes = recordPushes(page);
     await gotoView(page, '#tasks');
 
-    // On the board the conclusion chip carries the compact mark.
+    // On the board the conclusion chip is one plain line; the mark shows in the hover panel with the whole text.
     // (The Tomorrow list starts collapsed; openEditDrawer would click its heading a second time and fold it again.)
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await expect(card.getByTestId('conclusion-ai-mark')).toHaveCount(0);
+    await card.getByTestId('task-conclusion-chip').locator('visible=true').first().hover();
+    await expect(page.getByTestId('task-conclusion-popover').getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.mouse.move(0, 0);
 
     // In the drawer the mark sits next to the "Conclusion" label and says where the text came from.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
@@ -353,10 +356,12 @@ test.describe('Task: requires conclusion', () => {
     await serveSettings(page, { offer: true, aiConclusion: CONCLUSION });
     await gotoView(page, '#tasks');
 
-    // The board chip and its mark do not depend on the flag.
+    // The board chip and the mark in its hover panel do not depend on the flag.
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await card.getByTestId('task-conclusion-chip').locator('visible=true').first().hover();
+    await expect(page.getByTestId('task-conclusion-popover').getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.mouse.move(0, 0);
 
     // The drawer shows the conclusion with the mark, although "Requires conclusion" is not ticked.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
@@ -370,6 +375,30 @@ test.describe('Task: requires conclusion', () => {
     await expect(page.getByTestId('task-detail-conclusion')).toHaveValue(CONCLUSION);
     await expect(page.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
     await page.screenshot({ path: 'test-results/task-detail-conclusion-ai-mark.png' });
+  });
+
+  test('a several-paragraph conclusion stays one line on the board; hover shows all of it', async ({ page }) => {
+    const LONG = 'Príčina: handler zapisoval stĺpec, ktorý tabuľka nemá.\n\nOprava: stĺpec sa už nezapisuje.\n\nOverenie: poznámka sa uložila celá.';
+    await startSession(page);
+    await serveSettings(page, { offer: true, aiConclusion: LONG });
+    await gotoView(page, '#tasks');
+
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
+    const chip = taskCard(page).getByTestId('task-conclusion-chip').locator('visible=true').first();
+    await expect(chip).toBeVisible();
+    expect((await chip.boundingBox())?.height ?? 99).toBeLessThan(34);
+    await expect(chip.locator('br')).toHaveCount(0);
+
+    await chip.hover();
+    const popover = page.getByTestId('task-conclusion-popover');
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText('Príčina: handler zapisoval');
+    await expect(popover).toContainText('Overenie: poznámka sa uložila celá.');
+    await expect(popover.getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-conclusion-hover.png' });
+
+    await page.mouse.move(0, 0);
+    await expect(popover).toHaveCount(0);
   });
 });
 

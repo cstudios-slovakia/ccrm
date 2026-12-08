@@ -101,6 +101,7 @@ import { TaskPriorityFlag } from "./tasks/controls/TaskPrioritySegment";
 import { UserAvatar } from "./tasks/controls/TaskAssigneeField";
 import { TaskBulkBar, type BulkMenu } from "./tasks/list/TaskBulkBar";
 import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
+import { ConclusionChip } from "./tasks/ConclusionChip";
 import { useListFilter } from "../hooks/useListFilter";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
 import { PRODUCT_NAME } from "../utils/brand";
@@ -2842,24 +2843,14 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <TaskActivityMarks task={task} onClick={() => { setOpenChatWithTask(true); setEditingTask(task); }} />
                         </div>
                         {task.conclusion && (
-                            <div
+                            <ConclusionChip
+                                task={task}
+                                t={t}
                                 onClick={() => setEditingTask(task)}
+                                onTagClick={handleTagClick}
+                                knownEntities={mentionEntities}
                                 className="text-micro font-medium text-emerald-800 bg-emerald-50/80 border border-emerald-200/70 hover:bg-emerald-100/80 hover:border-emerald-300 rounded-md px-2 py-0.5 mt-1 inline-flex items-center gap-1.5 max-w-full cursor-pointer transition-colors shadow-2xs"
-                                title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                            >
-                                <CheckSquare className="h-3 w-3 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-emerald-900 shrink-0">
-                                    {t("Conclusion", "Záver", "Összegzés")}:
-                                </span>
-                                <ConclusionAiMark task={task} t={t} compact />
-                                <span className="truncate">
-                                    <TaskPillText
-                                        text={task.conclusion}
-                                        onTagClick={handleTagClick}
-                                        knownEntities={mentionEntities}
-                                    />
-                                </span>
-                            </div>
+                            />
                         )}
                     </div>
                 </div>
@@ -3035,24 +3026,14 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <TaskActivityMarks task={task} onClick={() => { setOpenChatWithTask(true); setEditingTask(task); }} />
                         </div>
                         {task.conclusion && (
-                            <div
+                            <ConclusionChip
+                                task={task}
+                                t={t}
                                 onClick={() => setEditingTask(task)}
+                                onTagClick={handleTagClick}
+                                knownEntities={mentionEntities}
                                 className="text-micro font-medium text-emerald-800 bg-emerald-50/80 border border-emerald-200/70 hover:bg-emerald-100/80 hover:border-emerald-300 rounded-md px-2 py-0.5 mt-1 inline-flex items-center gap-1.5 max-w-full cursor-pointer transition-colors shadow-2xs"
-                                title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                            >
-                                <CheckSquare className="h-3 w-3 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-emerald-900 shrink-0">
-                                    {t("Conclusion", "Záver", "Összegzés")}:
-                                </span>
-                                <ConclusionAiMark task={task} t={t} compact />
-                                <span className="truncate">
-                                    <TaskPillText
-                                        text={task.conclusion}
-                                        onTagClick={handleTagClick}
-                                        knownEntities={mentionEntities}
-                                    />
-                                </span>
-                            </div>
+                            />
                         )}
                         <div className="mt-0.5">
                             {renderDayChip(
