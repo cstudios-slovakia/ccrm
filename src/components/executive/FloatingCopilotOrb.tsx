@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Bot } from "lucide-react";
 import { BlobatarAvatar } from "../common/BlobatarAvatar";
+import { useSteppedAnimations } from "../../hooks/useSteppedAnimations";
 import { VERSION_CODENAME } from "../../utils/version";
 import type { Language } from "../../utils/translations";
 
@@ -40,6 +41,11 @@ export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
   const [hasPositioned, setHasPositioned] = useState(false);
 
   const orbRef = useRef<HTMLDivElement>(null);
+  /* The face breathes, bobs and blinks nonstop, on every screen. Those SVG animations cannot
+     run on the compositor, so each frame recalculates the page's style and layout: at 60 fps
+     that was the largest idle CPU cost in the app. 24 fps keeps the full animation for ~40% of
+     the cost; on hover or while dragging it runs at full rate. */
+  useSteppedAnimations(orbRef, 24, !isHovered && !isDragging);
   const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number; hasMoved: boolean }>({
     startX: 0,
     startY: 0,
@@ -179,10 +185,7 @@ export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
             name={`Executive Leader (${VERSION_CODENAME})`}
             roleColor="purple"
             size={64}
-            /* Alive on hover only. The orb is on every screen, and an SVG face that blinks and
-               breathes nonstop cannot run on the compositor: it cost a full style recalculation
-               and layout on every frame, ~20% of a CPU core while the app sat idle. */
-            animate="hover"
+            animate="always"
             expression={isHovered ? "wink" : isDragging ? "surprised" : "idle"}
             frameless={true}
           />
