@@ -650,19 +650,31 @@ function mcp_crm_plus_log_project_timeline(\PDO $pdo, array $user, array $args):
     $loggedTitle = $title;
     $when = mcp_now_local();
     if ($entryType === 'note') {
-        // A note is its own entity (table `notes`); the timeline only keeps a trace of it.
         require_once __DIR__ . '/notes_migration.php';
-        ccrm_notes_ensure_table($pdo);
-        $noteText = ccrm_notes_project_content($title, isset($args['content']) ? (string)$args['content'] : null);
-        $pdo->prepare("INSERT INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `author`, `created_at`, `updated_at`) VALUES (?, 'project', ?, ?, ?, ?, ?)")
-            ->execute(['note-' . $id, $projectId, $noteText, $user['name'], $when, $when]);
-        $entryType = 'note_activity';
-        $title = ccrm_notes_activity_title('added', 'en');
-        $args['content'] = ccrm_notes_snippet($noteText);
+        ccrm_notes_ensure_table($pdo); // may run DDL: before the transaction, which DDL would commit
     }
-    $pdo->prepare("INSERT INTO `{$table}` (`id`, `project_id`, `type`, `timestamp`, `title`, `content`, `author`) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        ->execute([$id, $projectId, $entryType, $when, $title, $args['content'] ?? null, $user['name']]);
-    $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+    // The note and its timeline trace are written together or not at all.
+    $ownTx = !$pdo->inTransaction();
+    if ($ownTx) $pdo->beginTransaction();
+    try {
+        if ($entryType === 'note') {
+            // A note is its own entity (table `notes`); the timeline only keeps a trace of it.
+            $noteText = ccrm_notes_project_content($title, isset($args['content']) ? (string)$args['content'] : null);
+            $pdo->prepare("INSERT INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `author`, `created_at`, `updated_at`) VALUES (?, 'project', ?, ?, ?, ?, ?)")
+                ->execute(['note-' . $id, $projectId, $noteText, $user['name'], $when, $when]);
+            $entryType = 'note_activity';
+            $title = ccrm_notes_activity_title('added', 'en');
+            $args['content'] = ccrm_notes_snippet($noteText);
+        }
+        // proj_timeline_<type> has no author column (see ccrm_ensure_project_type_tables in sync.php).
+        $pdo->prepare("INSERT INTO `{$table}` (`id`, `project_id`, `type`, `timestamp`, `title`, `content`) VALUES (?, ?, ?, ?, ?, ?)")
+            ->execute([$id, $projectId, $entryType, $when, mb_substr($title, 0, 255, 'UTF-8'), $args['content'] ?? null]);
+        $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+        if ($ownTx) $pdo->commit();
+    } catch (\Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
     if (isset($noteText) && strpos($noteText, '@') !== false) {
         // @mentions in a project note notify the people named, as api/notes.php does.
         try {
