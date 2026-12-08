@@ -458,6 +458,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         <span className={`flex items-center gap-1.5 ${fitLabel ? "whitespace-nowrap" : "min-w-0 truncate"}`}>
           {icon ?? selected?.icon ?? (selected?.color ? <ColorDot color={selected.color} /> : null)}
           <span
+            title={typeof selected?.label === "string" ? selected.label : undefined}
             className={`${fitLabel ? "whitespace-nowrap" : "truncate"} ${!selected ? "text-gray-400 font-normal" : ""} ${
               capitals && selected ? "uppercase tracking-wide" : ""
             }`}

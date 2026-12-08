@@ -113,7 +113,7 @@ export const SenderCard = ({
         </div>
       </div>
       <label className="grid gap-1 ws-md:col-span-2">
-        <span className={LABEL}>{t("Preheader", "Preheader", "Előnézeti szöveg")}</span>
+        <span className={LABEL}>{t("Preheader", "Úvodný text (preheader)", "Előfejléc")}</span>
         <input disabled={disabled} value={campaign.preheader} onChange={(e) => onPatch({ preheader: e.target.value })} className={FIELD} />
         <span className={HINT}>{t("Shown after the subject in the inbox.", "Zobrazuje sa v schránke za predmetom.", "A postafiókban a tárgy után jelenik meg.")}</span>
       </label>

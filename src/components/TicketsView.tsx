@@ -1489,7 +1489,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                 />
               ) : (
                 <>
-                  <span className="truncate">{selectedTicket.subject}</span>
+                  <span className="line-clamp-2 min-w-0 break-words" title={selectedTicket.subject}>{selectedTicket.subject}</span>
                   {canEdit && (
                     <button
                       type="button"
@@ -2955,7 +2955,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                   );
                                 }
                               }}
-                              className={`flex-1 min-w-28 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-micro font-bold transition-all cursor-pointer select-none ${
+                              className={`flex-1 min-w-28 whitespace-nowrap flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-micro font-bold transition-all cursor-pointer select-none ${
                                 isActive
                                   ? "bg-white text-slate-900 shadow-xs ring-1 ring-slate-900/5"
                                   : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
@@ -2968,7 +2968,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                     : "text-slate-400"
                                 }`}
                               />
-                              <span className="truncate">{item.label}</span>
+                              <span className="whitespace-nowrap">{item.label}</span>
                             </button>
                           );
                         })}

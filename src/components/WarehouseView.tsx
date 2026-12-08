@@ -3021,13 +3021,13 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
           {/* FLOW TRAJECTORY & HEALTH BAR */}
           <div className="p-3.5 rounded-lg bg-gray-50 border border-gray-200/80 flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className={`w-3 h-3 rounded-full ${totalStock > (itemForm.minStock || 0) ? "bg-emerald-500 animate-pulse" : "bg-amber-500 animate-bounce"}`} />
+              {(editingItem || (itemForm.minStock || 0) > 0) && <div className={`w-3 h-3 rounded-full ${totalStock > (itemForm.minStock || 0) ? "bg-emerald-500 animate-pulse" : "bg-amber-500 animate-bounce"}`} />}
               <div>
-                <span className="text-ui font-bold text-gray-800 block">
+                {(editingItem || (itemForm.minStock || 0) > 0) && <span className="text-ui font-bold text-gray-800 block">
                   {totalStock > (itemForm.minStock || 0) 
                     ? t("Stock Status: Optimal & Healthy", "Stav zásob: Optimálny a v norme", "Készletállapot: Megfelelő")
                     : t("Stock Status: Low Inventory Alert!", "Stav zásob: Nízka zásoba — potrebné doobjednať!", "Készletállapot: Alacsony készlet!")}
-                </span>
+                </span>}
                 <span className="text-caption text-gray-400">
                   {t("Min Alert threshold", "Minimálny limit", "Minimális limit")}: {itemForm.minStock} {itemForm.unit} · {t("Target", "Cieľ", "Cél")}: {itemForm.optimalStock} {itemForm.unit}
                 </span>
@@ -3731,7 +3731,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               value={productDetailTab}
               onChange={setProductDetailTab}
               items={[
-                { key: "statistics", icon: <TrendingUp className="w-4 h-4" />, label: t("Profitability & Statistics", "Ziskovosť a Štatistiky", "Jövedelmezőség és Statisztika") },
+                { key: "statistics", icon: <TrendingUp className="w-4 h-4" />, label: t("Profitability & Statistics", "Ziskovosť a štatistiky", "Jövedelmezőség és Statisztika") },
                 { key: "warehouse", icon: <Building2 className="w-4 h-4" />, label: itemForm.hasExpiration ? t("Warehouses & FEFO Map", "Sklady a FEFO mapa", "Raktárak és FEFO térkép") : t("Warehouse Stock", "Stavy na skladoch", "Raktári készletek") },
                 { key: "movements", icon: <ArrowLeftRight className="w-4 h-4" />, label: <><span>{t("Movements", "Pohyby tovaru", "Mozgások")}</span>
                 {itemMovements.length > 0 && (

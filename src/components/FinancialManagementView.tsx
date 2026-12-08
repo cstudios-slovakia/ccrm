@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from "react";
+import { SegmentedSwitch } from "./dashboard/performance/shared";
 import { SectionIcon } from "./icons/SectionIcon";
 import { ListIcon } from "./ui/ListIcon";
 import { createPortal } from "react-dom";
@@ -5495,32 +5496,15 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
             )}
 
             {setFinancialMode && (
-              <div className="hidden ws-sm:flex shrink-0 items-center gap-0.5 bg-gray-100 p-0.5 rounded-md border border-gray-200">
-                <button
-                  type="button"
-                  onClick={() => setFinancialMode("connected")}
-                  className={`px-2 py-1 rounded-sm text-micro font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    financialMode === "connected"
-                      ? "bg-white text-entity-text shadow-2xs border border-entity-border"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                  title={t("Connected: synced with financial movements", "Prepojený: synchronizovaný s pohybmi", "Összekapcsolt: mozgásokkal szinkronizálva")}
-                >
-                  {t("Connected", "Prepojený", "Összekapcsolt")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFinancialMode("simplified")}
-                  className={`px-2 py-1 rounded-sm text-micro font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    financialMode === "simplified"
-                      ? "bg-entity-solid text-white shadow-2xs"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                  title={t("Simplified: Excel-like editable table with equations", "Zjednodušený: excelovská tabuľka s rovnicami", "Egyszerűsített: excel táblázat egyenletekkel")}
-                >
-                  ⚡ {t("Simplified", "Zjednodušený", "Egyszerűsített")}
-                </button>
-              </div>
+              <div className="hidden ws-sm:block shrink-0"><SegmentedSwitch
+ ariaLabel={t("Operating mode", "Režim", "Működési mód")}
+ activeId={financialMode === "simplified" ? "simplified" : "connected"}
+ onSelect={(id) => setFinancialMode(id === "simplified" ? "simplified" : "connected")}
+ items={[
+ { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt") },
+ { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített") },
+ ]}
+/></div>
             )}
 
             <button
@@ -6816,32 +6800,15 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
 
                 {/* Operating Mode Quick Toggle */}
                 {setFinancialMode && (
-                  <div className="bg-gray-100 p-0.5 rounded-md flex items-center gap-0.5 border border-gray-200 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setFinancialMode("connected")}
-                      className={`px-2 py-1 rounded-sm text-micro font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        financialMode === "connected"
-                          ? "bg-white text-entity-text shadow-2xs border border-entity-border"
-                          : "text-gray-600 hover:text-gray-900"
-                      }`}
-                      title={t("Connected: synced with financial movements", "Prepojený: synchronizovaný s pohybmi", "Összekapcsolt: mozgásokkal szinkronizálva")}
-                    >
-                      {t("Connected", "Prepojený", "Összekapcsolt")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFinancialMode("simplified")}
-                      className={`px-2 py-1 rounded-sm text-micro font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        financialMode === "simplified"
-                          ? "bg-entity-solid text-white shadow-2xs"
-                          : "text-gray-600 hover:text-gray-900"
-                      }`}
-                      title={t("Simplified: Excel-like editable table with equations", "Zjednodušený: excelovská tabuľka s rovnicami", "Egyszerűsített: excel táblázat egyenletekkel")}
-                    >
-                      ⚡ {t("Simplified", "Zjednodušený", "Egyszerűsített")}
-                    </button>
-                  </div>
+                  <div className="shrink-0"><SegmentedSwitch
+ ariaLabel={t("Operating mode", "Režim", "Működési mód")}
+ activeId={financialMode === "simplified" ? "simplified" : "connected"}
+ onSelect={(id) => setFinancialMode(id === "simplified" ? "simplified" : "connected")}
+ items={[
+ { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt") },
+ { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített") },
+ ]}
+/></div>
                 )}
               </div>
             </div>

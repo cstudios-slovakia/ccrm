@@ -38,12 +38,12 @@ export const EditableItemRow: React.FC<{
   return (
     <tr className={cn("group/row", rowClassName)} data-offer-item={item.id}>
       <td className="p-2.5 font-bold text-slate-900 align-top">
-        <OfferInput
-          type="text"
+        <OfferField
+          as="div"
+          multiline
           value={item.name}
           placeholder={copy.itemName}
-          aria-label={copy.itemName}
-          onChange={e => update({ name: e.target.value })}
+          onChange={name => update({ name: name.replace(/\s*[\r\n]+\s*/g, " ") })}
         />
         {item.sku && <span className="block text-[10px] text-slate-400 font-normal">SKU: {item.sku}</span>}
       </td>

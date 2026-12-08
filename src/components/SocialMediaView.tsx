@@ -1865,7 +1865,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                                   style={{ height: `${(b.posts / max) * 100}%` }}
                                 ></div>
                               </div>
-                              <span className="type-overline text-gray-400 truncate w-full text-center">
+                              <span className="type-overline text-gray-400 w-0 flex justify-center whitespace-nowrap">
                                 {idx % labelEvery === 0 ? b.label : ""}
                               </span>
                             </div>
@@ -1949,7 +1949,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                                   style={{ height: `${(vals[idx] / max) * 100}%` }}
                                 ></div>
                               </div>
-                              <span className="type-overline text-gray-400 truncate w-full text-center">
+                              <span className="type-overline text-gray-400 w-0 flex justify-center whitespace-nowrap">
                                 {idx % labelEvery === 0 ? b.label : ""}
                               </span>
                             </div>
