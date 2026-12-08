@@ -288,11 +288,13 @@ export const Header: React.FC<HeaderProps> = ({
                 setIsMeetingsOpen(false);
                 setIsToolboxOpen(false);
                 searchInputRef.current?.blur();
+                if (isProfileOpen) handleClose();
             }
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- handleClose only calls setters
+    }, [isProfileOpen]);
 
     const fetchSearchResults = async (val: string) => {
         if (val.trim().length < 2) {
@@ -1058,7 +1060,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                             <IconComponent className="h-4 w-4 shrink-0" />
                                                         )}
                                                         {btnStyle !== "icon_only" && (
-                                                            <span className="truncate">
+                                                            <span className="min-w-0 line-clamp-2 break-words text-left">
                                                                 {wf.name}
                                                             </span>
                                                         )}
