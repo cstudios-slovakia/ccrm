@@ -2011,7 +2011,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             {/* Editor Canvas Area */}
             <div
               ref={canvasRef}
-              className="flex-1 bg-gray-50 border-r border-gray-200 overflow-hidden relative select-none"
+              className="flex-1 min-w-0 bg-gray-50 border-r border-gray-200 overflow-hidden relative select-none"
               onMouseDown={handleCanvasMouseDown}
               onMouseMove={handleCanvasMouseMove}
               onMouseUp={handleCanvasMouseUp}
@@ -2026,7 +2026,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             >
               
               {/* Floating Node Controls Bar */}
-              <div ref={pillDropdownRef} className="absolute top-4 left-4 bg-white  border border-gray-200/90 rounded-lg p-2.5 shadow-lg flex items-center gap-2 z-30">
+              <div ref={pillDropdownRef} className="absolute top-4 left-4 max-w-[calc(100%-2rem)] flex-wrap bg-white border border-gray-200/90 rounded-lg p-2.5 shadow-lg flex items-center gap-2 z-30">
                 {canEdit && (
                 <>
                 <span className="text-ui font-extrabold text-gray-400 border-r border-gray-200 pr-3 mr-1 select-none">{t("Add Nodes", "Pridať uzly", "Új csomópontok")}</span>
@@ -2036,7 +2036,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   <button 
                     type="button"
                     onClick={() => setActivePillDropdown(activePillDropdown === "agent" ? null : "agent")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold transition-all cursor-pointer border ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold whitespace-nowrap transition-all cursor-pointer border ${
                       activePillDropdown === "agent"
                         ? "bg-purple-100 text-purple-800 border-purple-300 ring-2 ring-purple-200"
                         : "bg-purple-50/80 hover:bg-purple-100 text-purple-700 border-purple-200/80"
@@ -2100,7 +2100,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   <button 
                     type="button"
                     onClick={() => setActivePillDropdown(activePillDropdown === "action" ? null : "action")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold transition-all cursor-pointer border ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold whitespace-nowrap transition-all cursor-pointer border ${
                       activePillDropdown === "action"
                         ? "bg-emerald-100 text-emerald-800 border-emerald-300 ring-2 ring-emerald-200"
                         : "bg-emerald-50/80 hover:bg-emerald-100 text-emerald-700 border-emerald-200/80"
@@ -2200,7 +2200,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   <button 
                     type="button"
                     onClick={() => setActivePillDropdown(activePillDropdown === "condition" ? null : "condition")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold transition-all cursor-pointer border ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold whitespace-nowrap transition-all cursor-pointer border ${
                       activePillDropdown === "condition"
                         ? "bg-indigo-100 text-indigo-800 border-indigo-300 ring-2 ring-indigo-200"
                         : "bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 border-indigo-200/80"
@@ -2254,7 +2254,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setActivePillDropdown(activePillDropdown === "splitter" ? null : "splitter")}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold transition-all cursor-pointer border ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-ui font-bold whitespace-nowrap transition-all cursor-pointer border ${
                       activePillDropdown === "splitter"
                         ? "bg-amber-100 text-amber-800 border-amber-300 ring-2 ring-amber-200"
                         : "bg-amber-50/80 hover:bg-amber-100 text-amber-700 border-amber-200/80"
@@ -3632,8 +3632,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             {/* Sidebar properties editor panel */}
             <div className="w-96 bg-white border-l border-gray-200 flex flex-col h-full overflow-hidden shrink-0">
               <div className="p-6 border-b border-gray-200">
-                <h3 className="font-heading font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
-                  <Sliders className="h-4.5 w-4.5 text-purple-600" />
+                <h3 className="font-heading font-extrabold text-gray-900 tracking-tight flex items-center gap-2.5">
+                  <Sliders className="h-4.5 w-4.5 shrink-0 text-purple-600" />
                   {t("Workflow Properties", "Vlastnosti workflow", "Munkafolyamat tulajdonságok")}
                 </h3>
               </div>

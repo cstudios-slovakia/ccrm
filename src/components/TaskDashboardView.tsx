@@ -457,8 +457,8 @@ const ClosedTasksToggleBar: React.FC<{
                 ) : null}
                 {grouping}
                 </div>
-                <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 text-caption font-medium text-slate-400">
+                <div className="flex items-center gap-3 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 text-caption font-medium text-slate-400 whitespace-nowrap">
                         <span
                             onClick={() => onToggleShowClosed(!showClosedTasks)}
                             className="hover:text-slate-600 transition-colors cursor-pointer"
@@ -2091,9 +2091,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                         >
                                             <Repeat className="h-2 w-2 shrink-0 text-entity-text" />
                                             <span className="truncate">{tpl.title}</span>
-                                            <span className="text-micro uppercase tracking-wider font-semibold text-entity-text/80 shrink-0">
-                                                {t("Planned", "Plánované", "Tervezett")}
-                                            </span>
                                         </div>
                                     ))}
 
@@ -3139,8 +3136,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // My Tasks, the team board and the archive (the choice is global).
     const groupingControls = (
         <div className="flex flex-wrap items-center gap-2" data-testid="task-grouping">
-            <div className="flex items-center gap-1.5 text-ui font-bold">
-                <span className="text-slate-500">
+            <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
+                <span className="text-slate-500 whitespace-nowrap">
                     {t("Group by:", "Zoskupiť podľa:", "Csoportosítás:")}
                 </span>
                 <CustomSelect
@@ -3158,7 +3155,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 />
             </div>
             {isFlatList && (
-                <div className="flex items-center gap-1.5 text-ui font-bold">
+                <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
                     <span className="text-slate-500">{t("Sort:", "Zoradiť:", "Rendezés:")}</span>
                     <CustomSelect
                         value={taskSort}
@@ -3449,8 +3446,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         {canSeeAllTasks && renderFacet("assignee", t("Project Manager:", "Projektový manažér:", "Projektmenedzser:"))}
 
                         {/* Date Filter (item 9) */}
-                        <div className="flex items-center gap-1.5 text-ui font-bold">
-                            <span className="text-slate-500">
+                        <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
+                            <span className="text-slate-500 whitespace-nowrap">
                                 {t("Date:", "Dátum:", "Dátum:")}
                             </span>
                             <DateRangeCalendarFilter
@@ -4929,7 +4926,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                       "Kézzel archivált feladatok — elrejtve a naptárból és a feladatlistákból.",
                                   )}
               actions={<>
-                  <div className="flex flex-col ws-sm:flex-row ws-sm:items-center gap-3 ws-sm:gap-4 flex-wrap min-w-0 w-full ws-sm:w-auto max-w-full">
+                  <div className="flex flex-row items-center gap-x-3 gap-y-2 flex-wrap min-w-0 max-w-full">
                       <div className="flex items-center bg-gray-100 p-1 rounded-md border border-gray-200 gap-1 self-start ws-sm:self-auto overflow-x-auto max-w-full">
                           <button
                               onClick={() => setViewMode("calendar")}

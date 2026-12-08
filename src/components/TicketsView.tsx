@@ -327,6 +327,17 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     [userLanguage],
   );
 
+  const priorityLabel = (p: string) => priorityOptions.find((o) => o.value === p)?.label ?? p;
+  const sourceLabel = (src?: string) => {
+    const k = String(src || "manual").toLowerCase();
+    if (k === "manual") return t("Manual", "Ručne", "Kézi");
+    if (k === "email") return t("E-mail", "E-mail", "E-mail");
+    if (k === "whatsapp") return "WhatsApp";
+    if (k === "phone") return t("Phone", "Telefón", "Telefon");
+    if (k === "web" || k === "portal") return t("Web", "Web", "Web");
+    return src || "";
+  };
+
   const ticketTypeOptions = useMemo(
     () => [
       {
@@ -1514,7 +1525,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               </span>
               <span>•</span>
               <span className="uppercase font-bold text-slate-600">
-                {selectedTicket.source || selectedTicket.channel || "manual"}
+                {sourceLabel(selectedTicket.source || selectedTicket.channel)}
               </span>
               <span>•</span>
               <span>
@@ -4473,9 +4484,9 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t(
-              "Search ticket #, subject, email, project, client...",
-              "Hľadať číslo tiketu, predmet, e-mail, projekt, klienta...",
-              "Jegy #, tárgy, e-mail, projekt, ügyfél keresése...",
+              "Search tickets...",
+              "Hľadať tikety...",
+              "Jegyek keresése...",
             )}
             className="w-full h-9 pl-9 pr-3 rounded-md border border-gray-200 text-ui font-medium bg-white focus:outline-none focus:border-entity-solid"
           />
@@ -4615,7 +4626,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                 PRIORITY_COLORS[tk.priority] || "#3b82f6",
                             }}
                           >
-                            {tk.priority}
+                            {priorityLabel(tk.priority)}
                           </span>
                           <span
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-micro font-bold uppercase"
@@ -4628,7 +4639,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             <span>{typeOpt?.label}</span>
                           </span>
                           <span className="text-micro font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                            {tk.source || tk.channel || "manual"}
+                            {sourceLabel(tk.source || tk.channel)}
                           </span>
                           {sla.state === "breached" && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-micro font-bold">
@@ -4693,10 +4704,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           )}
                           <span>•</span>
                           <span>
-                            {String(tk.updatedAt || tk.createdAt || "").slice(
-                              0,
-                              16,
-                            )}
+                            {formatTimestampLocalized(String(tk.updatedAt || tk.createdAt || ""), userLanguage)}
                           </span>
                         </div>
                       </div>
@@ -4850,7 +4858,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                                     PRIORITY_COLORS[tk.priority] || "#3b82f6",
                                 }}
                               >
-                                {tk.priority}
+                                {priorityLabel(tk.priority)}
                               </span>
                             </div>
                           </div>
