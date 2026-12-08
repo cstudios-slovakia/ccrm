@@ -46,7 +46,7 @@ export const HERB_THEMES: ThemeOption[] = [
     id: "basic",
     name: {
       en: "Basic (Classic Soft)",
-      sk: "Základná (Klasická Jemná)",
+      sk: "Základná (klasická, jemná)",
       hu: "Alapértelmezett (Klasszikus Lágy)"
     },
     description: {
@@ -69,7 +69,7 @@ export const HERB_THEMES: ThemeOption[] = [
     id: "sezame",
     name: {
       en: "Sezame (Warm Light)",
-      sk: "Sezam (Teplá Svetlá)",
+      sk: "Sezam (teplá, svetlá)",
       hu: "Szezámmag (Meleg Világos)"
     },
     description: {
@@ -115,7 +115,7 @@ export const HERB_THEMES: ThemeOption[] = [
     id: "minimalist",
     name: {
       en: "Minimalist (Swiss Grid)",
-      sk: "Minimalistická (Čistá Mriežka)",
+      sk: "Minimalistická (čistá mriežka)",
       hu: "Minimalista (Tiszta Rács)"
     },
     description: {
@@ -138,7 +138,7 @@ export const HERB_THEMES: ThemeOption[] = [
     id: "retro",
     name: {
       en: "Extra Retro (MS-DOS TUI)",
-      sk: "Extra Retro (MS-DOS Terminál)",
+      sk: "Extra retro (MS-DOS terminál)",
       hu: "Extra Retro (MS-DOS Terminál)"
     },
     description: {

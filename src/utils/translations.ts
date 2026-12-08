@@ -984,7 +984,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "settings.modules.hidden_stats": "Skryté",
     "settings.modules.total_stats": "Celkovo",
     "settings.modules.cat.operations": "Operatíva & CRM",
-    "settings.modules.cat.analytics": "Analytika & Evidencie",
+    "settings.modules.cat.analytics": "Analytika a evidencia",
     "settings.modules.cat.collaboration": "Spolupráca & AI",
     "settings.modules.cat.system": "Systém & Nástroje",
     "settings.modules.show_category": "Zobraziť celú kategóriu",
