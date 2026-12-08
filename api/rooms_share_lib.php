@@ -203,7 +203,8 @@ if (!function_exists('ccrm_rooms_share_url')) {
         if (!ccrm_rooms_is_module_enabled($pdo)) return $fail('module_disabled', 403);
         $pseudo = ['id' => 'ext:' . $partner['id'], 'name' => $partner['name']];
         $roomId = (string)$room['id'];
-        $settings = ccrm_rooms_load_settings($pdo);
+        // The partner books under this room's rules (its own, or the company rules).
+        $settings = ccrm_rooms_effective_rules(ccrm_rooms_load_settings($pdo), $room);
         $emit = function (array $res) use ($pdo, $room, $partner, $fail) {
             if (!empty($res['ok'])) {
                 $rows = [];

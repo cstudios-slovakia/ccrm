@@ -17,8 +17,11 @@ Tables `rooms`, `room_reservations`, `room_reservation_attendees` and the settin
 Times are stored in UTC and travel as ISO 8601; the company time zone decides what "a weekday" and
 "08:00" mean. A recurring booking is one row per occurrence, tied by `series_id`.
 
-Settings (`openMinute` 480, `closeMinute` 1080, `stepMinutes` 15|30|60 = 30, `maxDaysAhead` 0..365
-= 30, `allowWeekends` false) apply to all rooms. A room adds `capacity` and `max_minutes`.
+Booking rules (`openMinute` 480, `closeMinute` 1080, `stepMinutes` 15|30|60 = 30, `maxDaysAhead` 0..365
+= 30, `allowWeekends` false) belong to each room (`rooms.rules_json`, set in the room editor). A room
+without its own rules follows the company rules in `MEETING_ROOMS_SETTINGS`, which are also where a new
+room starts (`ccrm_rooms_effective_rules()`); an external room follows its host's. A room also has
+`capacity` and `max_minutes` (no limit, or up to 24 h).
 
 ## REST: `api/rooms.php`
 
@@ -101,7 +104,7 @@ They call the same lib functions as the REST endpoint; cancelling goes through
 ## Where the user finds it
 
 Header "Meetings" menu group; page `#rooms` with `#rooms/mine`, `#rooms/all` and `#rooms/r/<id>`;
-Settings > Meeting rooms (rooms, hours, rules); Settings > Modules switch; a dashboard widget; a calendar
+Settings > Meeting rooms (rooms; each room's hours and rules in its editor); Settings > Modules switch; a dashboard widget; a calendar
 layer; a room field on the meeting form.
 
 ## Shared rooms (between Koperniq instances)

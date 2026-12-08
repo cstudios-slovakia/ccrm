@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { Check, LoaderCircle, Trash2, X } from "lucide-react";
 import { Switch } from "../ui/Switch";
 import { RoomShareCard } from "./RoomShareCard";
+import { RoomRulesFields } from "./RoomRulesFields";
+import type { RoomBookingRules } from "../../utils/roomBooking";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import type { Room, RoomInput } from "./types";
 import {
@@ -24,7 +26,8 @@ import {
 
 export { ROOM_INPUT_CLS };
 
-const blank = (): RoomInput => ({
+const blank = (rules: RoomBookingRules): RoomInput => ({
+  rules,
   name: "",
   description: "",
   capacity: null,
@@ -39,10 +42,12 @@ export const RoomEditorDrawer: React.FC<{
   t: RoomsT;
   onClose: () => void;
   onSave: (input: RoomInput) => Promise<void>;
+  /** Company rules: where a new room, or one without its own rules, starts. */
+  defaultRules: RoomBookingRules;
   onDelete?: (room: Room) => void;
   /** The room changed outside the form (sharing switched on, a new key): keep the list current. */
   onRoomChange?: (room: Room) => void;
-}> = ({ room, t, onClose, onSave, onDelete, onRoomChange }) => {
+}> = ({ room, t, onClose, onSave, defaultRules, onDelete, onRoomChange }) => {
   const [draft, setDraft] = useState<RoomInput>(() =>
     room
       ? {
@@ -54,8 +59,9 @@ export const RoomEditorDrawer: React.FC<{
           icon: room.icon,
           color: room.color,
           active: room.active,
+          rules: room.rules ?? defaultRules,
         }
-      : blank(),
+      : blank(defaultRules),
   );
   const [hexText, setHexText] = useState(draft.color);
   const [saving, setSaving] = useState(false);
@@ -252,6 +258,8 @@ export const RoomEditorDrawer: React.FC<{
               {t("A longer booking cannot be made.", "Dlhšiu rezerváciu systém nedovolí vytvoriť.", "Hosszabb foglalást a rendszer nem enged.")}
             </span>
           </div>
+
+          <RoomRulesFields rules={draft.rules ?? defaultRules} t={t} onChange={(rules) => set("rules", rules)} />
 
           <div className="flex flex-col gap-1.5">
             <span className="type-label text-gray-700">{t("Icon", "Ikona", "Ikon")}</span>

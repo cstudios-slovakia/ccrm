@@ -11,6 +11,7 @@ import {
   intervalsOverlap,
   nextFreeStart,
   occupancyRatio,
+  roomsOccupancyRatio,
   seriesMembers,
   validateBooking,
 } from "./roomBooking.ts";
@@ -151,4 +152,15 @@ test("occupancy ratio counts only bookable hours on working days", () => {
   const bookings = [{ start: at(2026, 12, 7, 7), end: at(2026, 12, 7, 13) }]; // 5 h inside the window
   assert.equal(occupancyRatio(days, 1, bookings, RULES), 0.5);
   assert.equal(occupancyRatio(days, 0, bookings, RULES), 0);
+});
+
+test("roomsOccupancyRatio weighs each room by its own hours", () => {
+  const day = at(2026, 12, 7);
+  const long = { ...RULES, openMinute: 6 * 60, closeMinute: 22 * 60 }; // 16 h
+  const rooms = [
+    { rules: RULES, bookings: [{ start: at(2026, 12, 7, 8), end: at(2026, 12, 7, 18) }] }, // 10 of 10 h
+    { rules: long, bookings: [] }, // 0 of 16 h
+  ];
+  assert.equal(roomsOccupancyRatio([day], rooms), 10 / 26);
+  assert.equal(roomsOccupancyRatio([day], []), 0);
 });

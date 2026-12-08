@@ -1,10 +1,9 @@
 // Settings → Meeting rooms (canvas SettingsRooms.dc.html): the room list (drag to reorder, active
-// switch, edit, delete) and the booking rules card. Rooms and rules live in api/rooms.php.
+// switch, edit, delete). Booking rules are per room, in the room editor. Rooms live in api/rooms.php.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { GripVertical, Info, Link2, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { SectionCard } from "../settings/SectionCard";
 import { Switch } from "../ui/Switch";
-import { CustomSelect } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
 import type { Language } from "../../utils/translations";
 import { DEFAULT_ROOM_BOOKING_RULES, type RoomBookingRules } from "../../utils/roomBooking";
@@ -20,8 +19,6 @@ const toast = (msg: string, kind?: "error") => {
   if (show) show(msg, kind);
 };
 
-const clock = (minute: number) => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
-const LOOK_AHEAD = [7, 14, 30, 60, 90, 180, 365];
 const GRID = "grid grid-cols-[1.75rem_minmax(12rem,1.2fr)_minmax(14rem,2fr)_7rem_5.5rem_5rem] items-center gap-x-4";
 
 export const RoomsSettingsSection: React.FC<{ lang: Language; canEdit: boolean }> = ({ lang, canEdit }) => {
@@ -31,7 +28,6 @@ export const RoomsSettingsSection: React.FC<{ lang: Language; canEdit: boolean }
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Room | "new" | "new-external" | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [savingRules, setSavingRules] = useState(false);
   const [confirm, confirmNode] = useConfirmDialog();
 
   const load = useCallback(async () => {
@@ -166,29 +162,8 @@ export const RoomsSettingsSection: React.FC<{ lang: Language; canEdit: boolean }
     void commitOrder(next);
   };
 
-  const saveRules = async (patch: Partial<RoomBookingRules>) => {
-    const next = { ...rules, ...patch };
-    if (next.closeMinute <= next.openMinute) return;
-    const before = rules;
-    setRules(next);
-    setSavingRules(true);
-    try {
-      const { settings } = await roomsApi.saveSettings(next);
-      setRules(settings);
-    } catch (err) {
-      setRules(before);
-      fail(err);
-    } finally {
-      setSavingRules(false);
-    }
-  };
-
   const activeCount = (rooms ?? []).filter((r) => r.active).length;
   const offCount = (rooms ?? []).length - activeCount;
-  const hourOptions = useMemo(
-    () => Array.from({ length: 49 }, (_, i) => i * 30).map((m) => ({ value: String(m), label: clock(m) })),
-    [],
-  );
 
   const editingRoom = editing && typeof editing === "object" ? editing : null;
   const externalDrawer = editing === "new-external" || !!editingRoom?.external;
@@ -385,84 +360,20 @@ export const RoomsSettingsSection: React.FC<{ lang: Language; canEdit: boolean }
         )}
       </SectionCard>
 
-      <SectionCard
-        title={t("Booking rules", "Pravidlá rezervácií", "Foglalási szabályok")}
-        description={t(
-          "Apply to the rooms of this company. External rooms follow the rules of their owner.",
-          "Platia pre zasadačky tejto firmy. Externé zasadačky sa riadia pravidlami svojho majiteľa.",
-          "Ennek a cégnek a tárgyalóira érvényesek. A külső tárgyalók a tulajdonosuk szabályait követik.",
-        )}
-        action={savingRules ? <LoaderCircle className="size-4 animate-spin text-gray-400" /> : undefined}
-      >
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(13.75rem,1fr))] gap-x-6 gap-y-4">
-          <div className="flex flex-col gap-1.5">
-            <span className="type-label text-gray-700">{t("Bookable between", "Rezervovať možno v čase", "Foglalható időszak")}</span>
-            <span className="flex items-center gap-2">
-              <CustomSelect
-                value={String(rules.openMinute)}
-                disabled={!canEdit}
-                options={hourOptions.filter((o) => Number(o.value) < rules.closeMinute)}
-                onChange={(v) => void saveRules({ openMinute: Number(v) })}
-                className="flex-1"
-              />
-              –
-              <CustomSelect
-                value={String(rules.closeMinute)}
-                disabled={!canEdit}
-                options={hourOptions.filter((o) => Number(o.value) > rules.openMinute)}
-                onChange={(v) => void saveRules({ closeMinute: Number(v) })}
-                className="flex-1"
-              />
-            </span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="type-label text-gray-700">{t("Time step", "Krok času", "Időlépték")}</span>
-            <CustomSelect
-              value={String(rules.stepMinutes)}
-              disabled={!canEdit}
-              options={[15, 30, 60].map((m) => ({ value: String(m), label: `${m} ${t("minutes", "minút", "perc")}` }))}
-              onChange={(v) => void saveRules({ stepMinutes: Number(v) })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="type-label text-gray-700">{t("Furthest ahead", "Najviac dopredu", "Legfeljebb előre")}</span>
-            <CustomSelect
-              value={String(rules.maxDaysAhead)}
-              disabled={!canEdit}
-              options={(LOOK_AHEAD.includes(rules.maxDaysAhead) ? LOOK_AHEAD : [...LOOK_AHEAD, rules.maxDaysAhead].sort((a, b) => a - b)).map(
-                (d) => ({ value: String(d), label: `${d} ${t("days", "dní", "nap")}` }),
-              )}
-              onChange={(v) => void saveRules({ maxDaysAhead: Number(v) })}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="type-label text-gray-700">{t("Weekends", "Víkendy", "Hétvégék")}</span>
-            <label className="flex h-9 items-center gap-2.5 text-ui text-gray-800">
-              <Switch
-                checked={rules.allowWeekends}
-                disabled={!canEdit}
-                onChange={(v) => void saveRules({ allowWeekends: v })}
-                label={t("Allow weekend bookings", "Povoliť rezervácie cez víkend", "Hétvégi foglalás engedélyezése")}
-              />
-              {t("Allow weekend bookings", "Povoliť rezervácie cez víkend", "Hétvégi foglalás engedélyezése")}
-            </label>
-          </div>
-        </div>
-        <div className="flex items-start gap-2.5 rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-caption text-blue-700">
-          <Info className="mt-0.5 size-4 shrink-0" />
-          <span>
-            {t("Who may book and who manages rooms is set under ", "Kto smie rezervovať a kto spravovať zasadačky, nastavíte v časti ", "Hogy ki foglalhat és ki kezelheti a tárgyalókat, itt állítható be: ")}
-            <a href="#settings/access/roles" className="font-semibold underline">
-              {t("Access & roles", "Prístup a roly", "Hozzáférés és szerepkörök")}
-            </a>
-            {t(
-              " (permissions “Room schedule and bookings” and “Manage meeting rooms”).",
-              " (oprávnenia „Rozvrh a rezervácie zasadačiek“ a „Spravovať zasadačky“).",
-              " („Tárgyalók beosztása és foglalásai” és „Tárgyalók kezelése” jogosultság).",
-            )}
-          </span>
-        </div>
-      </SectionCard>
+      <div className="flex items-start gap-2.5 rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-caption text-blue-700">
+        <Info className="mt-0.5 size-4 shrink-0" />
+        <span>
+          {t("Who may book and who manages rooms is set under ", "Kto smie rezervovať a kto spravovať zasadačky, nastavíte v časti ", "Hogy ki foglalhat és ki kezelheti a tárgyalókat, itt állítható be: ")}
+          <a href="#settings/access/roles" className="font-semibold underline">
+            {t("Access & roles", "Prístup a roly", "Hozzáférés és szerepkörök")}
+          </a>
+          {t(
+            " (permissions “Room schedule and bookings” and “Manage meeting rooms”).",
+            " (oprávnenia „Rozvrh a rezervácie zasadačiek“ a „Spravovať zasadačky“).",
+            " („Tárgyalók beosztása és foglalásai” és „Tárgyalók kezelése” jogosultság).",
+          )}
+        </span>
+      </div>
 
       {externalDrawer && (
         <ExternalRoomDrawer
@@ -485,6 +396,7 @@ export const RoomsSettingsSection: React.FC<{ lang: Language; canEdit: boolean }
           t={t}
           onClose={() => setEditing(null)}
           onSave={saveRoom}
+          defaultRules={rules}
           onDelete={(r) => void deleteRoom(r)}
           onRoomChange={(next) => setRooms((list) => (list ?? []).map((r) => (r.id === next.id ? next : r)))}
         />

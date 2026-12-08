@@ -179,23 +179,26 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
     return () => document.removeEventListener("mousedown", onDown);
   }, [monthOpen]);
 
-  const rules = data?.settings;
   const rooms: Room[] = useMemo(
     () => (data?.rooms ?? []).filter((r) => r.active || r.id === editing?.roomId),
     [data?.rooms, editing?.roomId],
   );
   const room = rooms.find((r) => r.id === roomId) ?? rooms[0] ?? null;
+  // Each room is booked under its own rules (an external room under its host's); the rest follow the company's.
+  const rulesOf = (r: Room | null | undefined) => (data ? r?.rules ?? data.settings : undefined);
+  const rules = rulesOf(room);
 
   // First load: pick the room, a bookable day and a free start.
   const seeded = useRef(false);
   useEffect(() => {
-    if (!data || seeded.current || !rules) return;
+    if (!data || seeded.current) return;
     seeded.current = true;
     const r = rooms.find((x) => x.id === roomId) ?? rooms[0];
     if (!r) return;
     setRoomId(r.id);
-    const opts = durationOptions(r.maxMinutes, rules);
-    const dur = opts.includes(duration) ? duration : opts.filter((m) => m <= duration).pop() ?? opts[0] ?? rules.stepMinutes;
+    const seedRules = rulesOf(r)!;
+    const opts = durationOptions(r.maxMinutes, seedRules);
+    const dur = opts.includes(duration) ? duration : opts.filter((m) => m <= duration).pop() ?? opts[0] ?? seedRules.stepMinutes;
     setDuration(dur);
     // Opened from a meeting: bring its team along.
     if (initial?.meetingId && !initial.attendeeIds) {
@@ -207,9 +210,9 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
     let d = firstDay;
     for (let i = 0; i < 14; i++) {
       const candidate = addLocalDays(firstDay, i);
-      if (!rules.allowWeekends && isWeekend(candidate)) continue;
+      if (!seedRules.allowWeekends && isWeekend(candidate)) continue;
       const busy = data.reservations.filter((b) => b.roomId === r.id).map((b) => ({ start: ms(b.start), end: ms(b.end) }));
-      const free = nextFreeStart(atLocalMinute(candidate, rules.openMinute), dur, busy, rules, now);
+      const free = nextFreeStart(atLocalMinute(candidate, seedRules.openMinute), dur, busy, seedRules, now);
       if (free !== null) {
         d = candidate;
         setDay(d);
@@ -218,7 +221,7 @@ export const ReservationDialog: React.FC<ReservationDialogProps> = ({
       }
     }
     setDay(d);
-    setStart(atLocalMinute(d, rules.openMinute));
+    setStart(atLocalMinute(d, seedRules.openMinute));
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const durations = room && rules ? durationOptions(room.maxMinutes, rules) : [];

@@ -1372,6 +1372,7 @@ A bookable room.
 * `external_status` VARCHAR(20) [NULLable] (Consumer: `ok` | `unreachable`)
 * `external_synced_at` DATETIME [NULLable] (Consumer: last successful call, UTC)
 * `external_rules_json` TEXT [NULLable] (Consumer: the host's booking rules, `{openMinute, closeMinute, stepMinutes, maxDaysAhead, allowWeekends}`)
+* `rules_json` TEXT [NULLable] (Own booking rules, same shape; NULL = the company rules in `MEETING_ROOMS_SETTINGS`. Set in the room editor)
 * `created_at` TIMESTAMP
 * `updated_at` TIMESTAMP
 

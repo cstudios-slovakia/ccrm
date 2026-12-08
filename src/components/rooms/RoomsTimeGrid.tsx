@@ -35,7 +35,15 @@ export const RoomsTimeGrid: React.FC<{
   canBook: boolean;
   onPick: (roomId: string, start: number, minutes: number) => void;
   onOpen: (r: RoomReservation) => void;
-}> = ({ columns, rules, now, meId, t, canBook, onPick, onOpen }) => {
+}> = ({ columns, rules: fallback, now, meId, t, canBook, onPick, onOpen }) => {
+  // Rooms have their own hours and step: the grid spans the earliest opening to the latest closing.
+  const rules = columns.length
+    ? {
+        openMinute: Math.min(...columns.map((c) => c.rules.openMinute)),
+        closeMinute: Math.max(...columns.map((c) => c.rules.closeMinute)),
+        stepMinutes: Math.min(...columns.map((c) => c.rules.stepMinutes)),
+      }
+    : fallback;
   const step = Math.max(5, rules.stepMinutes);
   const stepMs = step * 60000;
   const rowCount = Math.max(1, Math.ceil((rules.closeMinute - rules.openMinute) / step));
@@ -65,6 +73,8 @@ export const RoomsTimeGrid: React.FC<{
     const slot = { start: s, end: s + stepMs };
     if (col.locked || !canBook || slot.end <= now) return false;
     if (!col.rules.allowWeekends && isWeekend(col.day)) return false;
+    const minute = rules.openMinute + i * step;
+    if (minute < col.rules.openMinute || minute + step > col.rules.closeMinute) return false;
     return !col.bookings.some((b) => intervalsOverlap({ start: ms(b.start), end: ms(b.end) }, slot));
   };
 

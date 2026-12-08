@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CalendarPlus, ChevronLeft, ChevronRight, DoorOpen, LoaderCircle, Repeat, Settings2, WifiOff } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import { entityAccentStyle } from "../../utils/entityAccent";
-import { addLocalDays, isoWeekday, isWeekend, occupancyRatio, startOfLocalDay, type RoomBookingRules } from "../../utils/roomBooking";
+import { addLocalDays, isoWeekday, isWeekend, roomsOccupancyRatio, startOfLocalDay, type RoomBookingRules } from "../../utils/roomBooking";
 import { countFree, roomNow } from "../../utils/roomOccupancy";
 import { roomsApi } from "./roomsApi";
 import type { Room, RoomReservation } from "./types";
@@ -118,7 +118,15 @@ export const RoomsPage: React.FC<{
   const today = startOfLocalDay(now);
   const todays = data.reservations.filter((r) => ms(r.end) > today && ms(r.start) < addLocalDays(today, 1));
   const statuses = rooms.map((room) => roomNow(todays.filter((r) => r.roomId === room.id).map((r) => ({ start: ms(r.start), end: ms(r.end) })), rulesOf(room), room.maxMinutes, now));
-  const occupancy = Math.round(occupancyRatio([today], rooms.length, todays.filter((r) => roomById.get(r.roomId)?.active).map((r) => ({ start: ms(r.start), end: ms(r.end) })), rules) * 100);
+  const occupancy = Math.round(
+    roomsOccupancyRatio(
+      [today],
+      rooms.filter((room) => room.active).map((room) => ({
+        rules: rulesOf(room),
+        bookings: todays.filter((r) => r.roomId === room.id).map((r) => ({ start: ms(r.start), end: ms(r.end) })),
+      })),
+    ) * 100,
+  );
   const showStats = !listMode || todays.length > 0;
 
   return (

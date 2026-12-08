@@ -46,6 +46,31 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         ];
     }
 
+    /**
+     * The rules a room is booked under: the host's for an external room, the room's own when it has
+     * them, otherwise the company rules ($settings, MEETING_ROOMS_SETTINGS). Rooms saved before rules
+     * moved to the room have none of their own and keep following the company rules.
+     */
+    function ccrm_rooms_effective_rules(array $settings, array $room): array {
+        $raw = !empty($room['external_url']) ? ($room['external_rules_json'] ?? null) : ($room['rules_json'] ?? null);
+        $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        return is_array($decoded) ? ccrm_rooms_normalize_settings($decoded) : $settings;
+    }
+
+    /** Self-heal for rules_json: the schema fingerprint can skip the migration during a deploy. */
+    function ccrm_rooms_ensure_rules_column(PDO $pdo): void {
+        static $done = false;
+        if ($done) return;
+        $done = true;
+        try {
+            if (!ccrm_column_exists($pdo, 'rooms', 'rules_json')) {
+                $pdo->exec("ALTER TABLE `rooms` ADD COLUMN `rules_json` TEXT NULL COMMENT 'Own booking rules; NULL = company rules (MEETING_ROOMS_SETTINGS)' AFTER `external_rules_json`");
+            }
+        } catch (\Throwable $e) {
+            // Saving the room reports the real error.
+        }
+    }
+
     function ccrm_rooms_load_settings(PDO $pdo): array {
         try {
             $raw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'MEETING_ROOMS_SETTINGS' LIMIT 1")->fetchColumn();
@@ -187,6 +212,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
      * src/utils/roomBooking.ts. $room needs `active` and `max_minutes`.
      */
     function ccrm_rooms_validate(array $settings, array $room, int $start, int $end, int $now, ?int $existingStart = null, bool $skipLookAhead = false): ?string {
+        $settings = ccrm_rooms_effective_rules($settings, $room);
         if ($end <= $start) return 'invalid_range';
         if ((int)($room['active'] ?? 1) !== 1) return 'room_inactive';
         $keepsRunningStart = $existingStart !== null && $existingStart === $start;
@@ -309,6 +335,10 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
                 'lastSyncAt' => ccrm_rooms_iso((string)($r['external_synced_at'] ?? '')),
             ];
             $decoded = !empty($r['external_rules_json']) ? json_decode((string)$r['external_rules_json'], true) : null;
+            $rules = is_array($decoded) ? ccrm_rooms_normalize_settings($decoded) : null;
+        } elseif (!empty($r['rules_json'])) {
+            // The room's own rules; null means it follows the company rules.
+            $decoded = json_decode((string)$r['rules_json'], true);
             $rules = is_array($decoded) ? ccrm_rooms_normalize_settings($decoded) : null;
         }
         return [
@@ -660,7 +690,7 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
                 $pdo->rollBack();
                 return ccrm_rooms_result(false, 422, $err, ['maxMinutes' => (int)($room['max_minutes'] ?? 0) ?: null]);
             }
-            $intervals = ccrm_rooms_expand_recurrence($start, $end, $rule, !empty($settings['allowWeekends']));
+            $intervals = ccrm_rooms_expand_recurrence($start, $end, $rule, !empty(ccrm_rooms_effective_rules($settings, $room)['allowWeekends']));
             foreach ($intervals as $i => [$s, $e]) {
                 if ($i === 0) continue;
                 $occErr = ccrm_rooms_validate($settings, $room, $s, $e, $now, null, true);
@@ -877,6 +907,11 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
         $max = $max > 0 ? min($max, 1440) : null;
         $active = array_key_exists('active', $input) ? (!empty($input['active']) ? 1 : 0) : 1;
         $description = trim((string)($input['description'] ?? ''));
+        // Booking rules of the room: an object stores its own, null goes back to the company rules,
+        // absent keeps what the room has (older clients send no rules).
+        $rulesGiven = array_key_exists('rules', $input);
+        $rulesJson = $rulesGiven && is_array($input['rules']) ? json_encode(ccrm_rooms_normalize_settings($input['rules'])) : null;
+        if ($rulesGiven) ccrm_rooms_ensure_rules_column($pdo);
 
         $existing = null;
         if ($id !== '') {
@@ -896,12 +931,14 @@ if (!function_exists('ccrm_rooms_icon_keys')) {
             if ((int)$existing['active'] === 1 && $active === 0) {
                 ccrm_rooms_notify_room_disabled($pdo, $existing, $user);
             }
+            if ($rulesGiven) $pdo->prepare("UPDATE `rooms` SET `rules_json` = ? WHERE `id` = ?")->execute([$rulesJson, $id]);
             ccrm_audit_log($pdo, $user, 'rooms.room_update', "Room {$id} \"{$name}\"");
         } else {
             $id = ccrm_rooms_uid('rm');
             $sort = (int)$pdo->query("SELECT COALESCE(MAX(`sort_order`), -1) + 1 FROM `rooms`")->fetchColumn();
             $pdo->prepare("INSERT INTO `rooms` (`id`, `name`, `description`, `capacity`, `max_minutes`, `icon`, `color`, `active`, `sort_order`, `created_by`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 ->execute([$id, $name, $description !== '' ? $description : null, $capacity, $max, $icon, strtolower($color), $active, $sort, (string)($user['id'] ?? '')]);
+            if ($rulesJson !== null) $pdo->prepare("UPDATE `rooms` SET `rules_json` = ? WHERE `id` = ?")->execute([$rulesJson, $id]);
             ccrm_audit_log($pdo, $user, 'rooms.room_create', "Room {$id} \"{$name}\"");
         }
         $stmt = $pdo->prepare("SELECT * FROM `rooms` WHERE `id` = ?");

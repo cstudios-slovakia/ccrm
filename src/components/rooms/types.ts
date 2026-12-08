@@ -35,8 +35,9 @@ export interface Room {
   /** This instance owns the room and may share it; only sent to users with rooms.manage. */
   share?: RoomShare | null;
   /**
-   * External rooms only: the host's booking rules (hours, step, look-ahead, weekends). Use
-   * `room.rules ?? bootstrap.settings`. Null or absent for rooms this instance owns.
+   * Booking rules (hours, step, look-ahead, weekends) this room follows: the host's for an external
+   * room, the room's own otherwise. Null or absent: the company rules, so use
+   * `room.rules ?? bootstrap.settings`.
    */
   rules?: RoomBookingRules | null;
 }
@@ -152,6 +153,8 @@ export interface RoomInput {
   icon: string;
   color: string;
   active: boolean;
+  /** The room's own booking rules; null = company rules; absent = leave them as they are. */
+  rules?: RoomBookingRules | null;
 }
 
 export type { SeriesScope };

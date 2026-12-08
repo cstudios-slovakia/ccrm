@@ -272,6 +272,29 @@ export function occupancyRatio(
   return capacity > 0 ? Math.min(1, taken / capacity) : 0;
 }
 
+/** occupancyRatio over rooms that each keep their own hours and weekend rule. */
+export function roomsOccupancyRatio(
+  days: readonly number[],
+  rooms: ReadonlyArray<{ rules: RoomBookingRules; bookings: readonly BookingInterval[] }>
+): number {
+  let capacity = 0;
+  let taken = 0;
+  for (const room of rooms) {
+    for (const day of days) {
+      if (!room.rules.allowWeekends && isWeekend(day)) continue;
+      const open = atLocalMinute(day, room.rules.openMinute);
+      const close = atLocalMinute(day, room.rules.closeMinute);
+      capacity += close - open;
+      for (const b of room.bookings) {
+        const s = Math.max(b.start, open);
+        const e = Math.min(b.end, close);
+        if (e > s) taken += e - s;
+      }
+    }
+  }
+  return capacity > 0 ? Math.min(1, taken / capacity) : 0;
+}
+
 // ── Recurrence ───────────────────────────────────────────────────────────────
 
 export type RecurrenceFreq = "daily" | "weekly" | "biweekly" | "monthly";
