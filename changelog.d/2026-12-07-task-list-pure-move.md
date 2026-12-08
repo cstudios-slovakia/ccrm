@@ -1,1 +1,0 @@
-- **Task list row and bulk bar moved out of the dashboard, no visible change** (`TaskDashboardView.tsx`, `src/components/tasks/list/TaskListRow.tsx`, `TaskBulkBar.tsx`): the row renderer and the floating bulk-action bar are their own modules, taking what they need as props; the redesign of both lands on top of them.

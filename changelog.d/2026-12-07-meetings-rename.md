@@ -1,1 +1,0 @@
-- The Meetings module is now called "Meetings" (Stretnutia / Megbeszélések) in the menu, the header and its widget, so it no longer clashes with the new Meeting rooms (Zasadačky / Tárgyalók) module.

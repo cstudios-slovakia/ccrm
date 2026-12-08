@@ -1,1 +1,0 @@
-- **Meeting rooms layer in the task calendar** (`MultiCalendarPanel.tsx`, `roomsCalendarLayer.ts`): a "Meeting rooms" calendar tab shows your own bookings in the room colour, titled "title · room"; a click opens the booking. Hidden when the module is off or you may not view it.

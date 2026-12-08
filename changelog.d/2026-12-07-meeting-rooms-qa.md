@@ -1,1 +1,0 @@
-- **QA covers meeting rooms** (`tests/e2e/helpers/roomsMock.ts`, `meetingRooms.spec.ts`): every QA session now mocks `/api/rooms.php` (three rooms and a few bookings), so the header chip, the rooms page and the booking dialog render without a backend; `run-qa.mjs` maps the rooms files to the new smoke spec and the crawler visits `#rooms`.

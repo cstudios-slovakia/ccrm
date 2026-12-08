@@ -1,1 +1,0 @@
-- **Header "Add new" button is white** (`HeaderQuickAdd.tsx`): the trigger is a white button with a gray outline like the other header buttons instead of a dark one; dark mode follows the palette swap as before.

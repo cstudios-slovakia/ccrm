@@ -1,1 +1,0 @@
-- **Dependencies**: `package-lock.json` refreshed with `npm audit fix` (cross-spawn, dompurify, minimatch and the eslint toolchain); `npm audit --audit-level=high` is clean again, so the CI "Checks" job passes.

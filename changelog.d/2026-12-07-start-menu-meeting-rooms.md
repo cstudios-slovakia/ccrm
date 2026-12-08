@@ -1,1 +1,0 @@
-- **Meeting rooms in the Start menu** (`StartMenu.tsx`): the Start menu and its "Edit menu" dialog now list Meeting rooms under Collaboration & AI; it was only in the sidebar. A unit test (`navMenusParity.test.ts`) now fails when a sidebar module is missing from the Start menu.

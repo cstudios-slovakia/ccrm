@@ -1,1 +1,0 @@
-- **Tests**: the dark-mode overlay check opens the create-task window through the header's "Add new" menu (`darkmode.spec.ts`); it still looked for the New task button that menu replaced, and timed out.

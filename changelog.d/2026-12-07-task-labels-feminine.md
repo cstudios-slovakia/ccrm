@@ -1,1 +1,0 @@
-- **Task status labels in Slovak**: task statuses now read Nová / Prebieha / Blokovaná / Hotová (a status of an "úloha", feminine), and the recurring chip reads Opakovaná. English and Hungarian are unchanged.

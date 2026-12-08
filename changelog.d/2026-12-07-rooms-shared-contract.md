@@ -1,1 +1,0 @@
-- **Meeting rooms contract**: an external room carries the host booking rules (`Room.rules`).

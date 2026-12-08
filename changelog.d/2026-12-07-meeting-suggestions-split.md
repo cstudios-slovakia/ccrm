@@ -1,1 +1,0 @@
-- **Meeting room code split** (`MeetingRoomView.tsx`): the task suggestions list and the suggestion edit slide-out moved into `meeting/MeetingTaskSuggestions.tsx` and `meeting/MeetingTaskEditPanel.tsx`; no visible change.

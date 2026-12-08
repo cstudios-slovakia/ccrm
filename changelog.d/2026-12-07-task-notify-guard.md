@@ -1,1 +1,0 @@
-- **Task notifications: helper guard** (`api/task_notify.php`): `ccrm_task_notify_conclusion_via_ai()` has its own `function_exists` guard, so the file's guard test passes again.

@@ -1,1 +1,0 @@
-- Meetings: a "Meeting room" field next to the date and in the meeting's side column shows the room booked for it, or books one with the meeting's name, day and team filled in. Picking a meeting in the booking dialog now also brings its team when the meeting stores people by name.
