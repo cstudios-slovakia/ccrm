@@ -1,0 +1,2 @@
+- **Task chat box could not be typed into on narrow screens** (`TaskActivityPanel.tsx`): below the desktop width the Activity pane is mounted while the Details tab shows, and the auto-growing comment box measured itself while hidden and stayed 0 px tall. It now keeps its 4-row size when hidden and re-measures when the tab opens or the panel is resized.
+- **Tests**: `taskSidebar.spec.ts` (the chat box has its full height after opening the tab, and takes typing).

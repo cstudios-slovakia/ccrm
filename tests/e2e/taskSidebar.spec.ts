@@ -87,6 +87,22 @@ test.describe('Edit task sidebar', () => {
     await expect(panel.getByTestId('task-detail-properties')).toBeVisible();
   });
 
+  test('the chat box has its full height after opening the tab, and takes typing', async ({ page }) => {
+    // The composer mounts hidden below lg; it used to be measured then (0) and stay 0px tall.
+    await page.setViewportSize({ width: 900, height: 900 });
+    await startSession(page);
+    await gotoView(page, '#tasks');
+    await openSidebar(page);
+
+    await page.getByTestId('task-side-panel-tab-activity').click();
+    const composer = page.getByTestId('task-activity-composer-input');
+    await expect(composer).toBeVisible(SETTLE);
+    await expect.poll(async () => (await composer.boundingBox())?.height ?? 0).toBeGreaterThan(40); // 4 rows; the bug left it 0
+    await composer.click();
+    await page.keyboard.type('Test');
+    await expect(composer).toHaveValue('Test');
+  });
+
   test('"Uložiť zmeny" saves the edit and closes the sidebar', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await startSession(page);

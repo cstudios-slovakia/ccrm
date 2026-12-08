@@ -141,12 +141,28 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   // The composer starts at 4 rows and grows with its text; CSS caps it at 12 lines, then it scrolls.
-  useLayoutEffect(() => {
+  const fitComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [draftBody]);
+    // A hidden composer (the Activity pane below lg while the Details tab shows) measures 0:
+    // keep the 4-row default then instead of freezing the box at 0px.
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+  }, []);
+  useLayoutEffect(fitComposer, [draftBody, filter, fitComposer]);
+  // Re-measure when the composer is shown or resized (the pane becomes visible, the panel changes width).
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === lastWidth) return;
+      lastWidth = el.clientWidth;
+      fitComposer();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [filter, fitComposer]);
   const onTaskMetaChangeRef = useRef(onTaskMetaChange);
   onTaskMetaChangeRef.current = onTaskMetaChange;
   const lastMetaSigRef = useRef<string>(
