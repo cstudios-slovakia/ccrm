@@ -23,6 +23,7 @@ import { isInsideMenuEditLayer } from "./menuEdit/primitives";
 import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { StartMenuEditDialog } from "./menuEdit/StartMenuEditDialog";
 import { DASHBOARD_SECTION_LABEL_KEY, LEGACY_WIDGET_DASHBOARD, isRetiredSectionId } from "../utils/dashboardSection";
+import { isNavItemActive } from "../utils/navActive";
 
 interface StartMenuProps {
   isOpen: boolean;
@@ -975,7 +976,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                       <StartMenuItemTile
                         key={item.id}
                         item={item}
-                        isActive={activeTab === item.id || activeTab.startsWith(item.id + "/")}
+                        isActive={isNavItemActive(item.id, activeTab)}
                         isDefault={item.id === effectiveDefaultPage}
                         onClick={() => handleItemClick(item.id)}
                         systemLanguage={systemLanguage}

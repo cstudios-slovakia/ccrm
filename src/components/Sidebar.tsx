@@ -47,6 +47,7 @@ import { isInsideMenuEditLayer } from "./menuEdit/primitives";
 import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { SidebarEditPanel } from "./menuEdit/SidebarEditPanel";
 import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashboardSection";
+import { isNavItemActive } from "../utils/navActive";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -1175,11 +1176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             const item = entry.item;
             const isActive =
-              activeTab === item.id ||
-              activeTab.startsWith(item.id + "/") ||
-              activeTab.startsWith(item.id + "?") ||
-              (item.id === "clients" && activeTab.startsWith("client-")) ||
-              (item.id === "tasks" && activeTab.startsWith("task-"));
+              isNavItemActive(item.id, activeTab);
 
             return (
               <SidebarDockButton
@@ -1374,11 +1371,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               if (!item) return null;
               const Icon = item.icon;
               const isActive =
-                activeTab === item.id ||
-                activeTab.startsWith(item.id + "/") ||
-                activeTab.startsWith(item.id + "?") ||
-                (item.id === "clients" && activeTab.startsWith("client-")) ||
-                (item.id === "tasks" && activeTab.startsWith("task-"));
+                isNavItemActive(item.id, activeTab);
 
               const colorInfo = getSidebarItemColors(item, isActive);
 

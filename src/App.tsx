@@ -52,6 +52,7 @@ import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
 import { materializeDueCharges } from "./utils/recurringRuleDeletion";
 import { todayLocal, formatTimestampLocalized } from "./utils/localTime";
 import { parseAppHash, workspaceResetKey } from "./utils/hash";
+import { useWorkspaceScrollReset } from "./utils/workspaceScroll";
 import { isClientRecord, recordHref } from "./utils/clientRecord";
 import { hasLaunchIntent } from "./utils/launchIntent";
 import { useAppBadge } from "./utils/appBadge";
@@ -436,6 +437,7 @@ function App() {
   };
 
   const [activeTab, setActiveTab] = useState(getTabFromHash);
+  useWorkspaceScrollReset(activeTab);
   // The WhatsApp module keeps its frame alive (hidden) once opened, so coming back is instant and the badge stays live.
   const [whatsappOpened, setWhatsappOpened] = useState(false);
   const [whatsappUnread, setWhatsappUnread] = useState(0);
@@ -949,7 +951,6 @@ function App() {
   });
 
 
-
   // Roles Registry
   const [roles, setRoles] = useState<RolePermission[]>([]);
 
@@ -1253,7 +1254,6 @@ ${log.payload || ''}
       weeklyPlanEdit: access.canEdit("tasks.weekly_plan"),
     };
   })();
-
 
   const taskHubData = useMemo<TaskHubData>(() => ({
     projectTypes, projectStatuses, financialRecords, invoicesOffers, invoiceStatuses,

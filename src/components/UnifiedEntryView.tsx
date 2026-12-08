@@ -19,6 +19,7 @@ import { unifiedEntryKey } from "../utils/pendingDeletions";
 import { singleMessage } from "../utils/undoMessages";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { skAccusative, skAdj, skGenitive } from "../utils/skNoun";
 
 interface UnifiedEntryViewProps {
   registry: UnifiedEntryRegistry;
@@ -143,7 +144,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
     while (currentId) {
       const folder = rows.find(r => r.id === currentId && r.isFolder);
       if (folder) {
-        path.unshift({ id: folder.id, name: folder.title || t("Unnamed " + folderSingularEn, "Nepomenovaný " + folderSingularSk, "Névtelen " + folderSingularHu) });
+        path.unshift({ id: folder.id, name: folder.title || t("Unnamed " + folderSingularEn, skAdj(folderSingularSk, "Nepomenovaný", "Nepomenovaná", "Nepomenované") + " " + folderSingularSk.toLowerCase(), "Névtelen " + folderSingularHu) });
         currentId = folder.parentId;
       } else {
         break;
@@ -623,7 +624,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
     if (!editingEntryRow) {
       return (
         <div className="flex-1 overflow-y-auto px-6 py-6 text-center text-gray-500">
-          <p>{t(`${entrySingularEn} not found.`, `${entrySingularSk} sa nenašiel.`, `A(z) ${entrySingularHu} nem található.`)}</p>
+          <p>{t(`${entrySingularEn} not found.`, `${entrySingularSk} ${skAdj(entrySingularSk, "sa nenašiel", "sa nenašla", "sa nenašlo")}.`, `A(z) ${entrySingularHu} nem található.`)}</p>
           <button
             onClick={() => { window.location.hash = "ue_" + registry.id; }}
             className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-bold cursor-pointer"
@@ -875,7 +876,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                 className="px-4 py-2.5 rounded-md border border-gray-200 bg-white text-gray-600 hover:text-gray-800 hover:bg-gray-50 transition-colors text-ui font-heading font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <FolderPlus className="h-4 w-4" />
-                {t("New " + folderSingularEn, "Nový " + folderSingularSk.toLowerCase(), "Új " + folderSingularHu.toLowerCase())}
+                {t("New " + folderSingularEn, skAdj(folderSingularSk, "Nový", "Nová", "Nové") + " " + folderSingularSk.toLowerCase(), "Új " + folderSingularHu.toLowerCase())}
               </button>
             )}
             {canEdit && (
@@ -886,7 +887,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
               style={{ backgroundColor: registry.color }}
             >
               <Plus className="h-4.5 w-4.5" />
-              {t("New " + entrySingularEn, "Nový " + entrySingularSk.toLowerCase(), "Új " + entrySingularHu.toLowerCase())}
+              {t("New " + entrySingularEn, skAdj(entrySingularSk, "Nový", "Nová", "Nové") + " " + entrySingularSk.toLowerCase(), "Új " + entrySingularHu.toLowerCase())}
             </button>
             )}
           </div>
@@ -964,12 +965,12 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
           <div className="p-12 text-center text-gray-400">
             <span className="text-display">🗂️</span>
             <p className="text-ui font-bold text-gray-500 mt-2">
-              {t(`This ${folderSingularEn.toLowerCase()} is empty`, `${folderSingularSk} je prázdny`, `Ez a(z) ${folderSingularHu.toLowerCase()} üres`)}
+              {t(`This ${folderSingularEn.toLowerCase()} is empty`, `${folderSingularSk} ${skAdj(folderSingularSk, "je prázdny", "je prázdna", "je prázdne")}`, `Ez a(z) ${folderSingularHu.toLowerCase()} üres`)}
             </p>
             <p className="text-micro font-medium text-gray-400 mt-1">
               {t(
                 `Create a new ${entrySingularEn.toLowerCase()} or ${folderSingularEn.toLowerCase()} using the toolbar buttons.`,
-                `Vytvorte nový ${entrySingularSk.toLowerCase()} alebo ${folderSingularSk.toLowerCase()} pomocou tlačidiel vyššie.`,
+                `Vytvorte ${skAdj(entrySingularSk, "nový", "novú", "nové")} ${skAccusative(entrySingularSk.toLowerCase())} alebo ${skAdj(folderSingularSk, "nový", "novú", "nové")} ${skAccusative(folderSingularSk.toLowerCase())} pomocou tlačidiel vyššie.`,
                 `Hozzon létre egy új ${entrySingularHu.toLowerCase()} vagy ${folderSingularHu.toLowerCase()} elemet a fenti gombokkal.`)}
             </p>
           </div>
@@ -1233,7 +1234,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                                 setIsMoving(true);
                               }}
                               className="p-1.5 hover:bg-gray-100 text-gray-400 hover:text-gray-700 rounded-lg transition-colors cursor-pointer"
-                              title={t(`Move item to another ${folderSingularEn.toLowerCase()}`, `Presunúť do iného ${folderSingularSk.toLowerCase()}a`, `Áthelyezés másik ${folderSingularHu.toLowerCase()} elembe`)}
+                              title={t(`Move item to another ${folderSingularEn.toLowerCase()}`, `Presunúť do ${skAdj(folderSingularSk, "iného", "inej", "iného")} ${skGenitive(folderSingularSk.toLowerCase())}`, `Áthelyezés másik ${folderSingularHu.toLowerCase()} elembe`)}
                             >
                               <Move className="h-4 w-4" />
                             </button>
@@ -1250,8 +1251,8 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                             }}
                             className="p-1.5 hover:bg-gray-100 text-gray-400 hover:text-gray-700 rounded-lg transition-colors cursor-pointer"
                             title={row.isFolder
-                              ? t(`Edit ${folderSingularEn.toLowerCase()}`, `Upraviť ${folderSingularSk.toLowerCase()}`, `${folderSingularHu.toLowerCase()} szerkesztése`)
-                              : t(`Edit ${entrySingularEn.toLowerCase()}`, `Upraviť ${entrySingularSk.toLowerCase()}`, `${entrySingularHu.toLowerCase()} szerkesztése`)}
+                              ? t(`Edit ${folderSingularEn.toLowerCase()}`, `Upraviť ${skAccusative(folderSingularSk.toLowerCase())}`, `${folderSingularHu.toLowerCase()} szerkesztése`)
+                              : t(`Edit ${entrySingularEn.toLowerCase()}`, `Upraviť ${skAccusative(entrySingularSk.toLowerCase())}`, `${entrySingularHu.toLowerCase()} szerkesztése`)}
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
@@ -1289,11 +1290,11 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                 <h3 className="text-body font-heading font-bold text-gray-800">
                   {editingIsFolder
                     ? (editingRow
-                        ? t(`Edit ${folderSingularEn}`, `Upraviť ${folderSingularSk.toLowerCase()}`, `${folderSingularHu} szerkesztése`)
-                        : t(`New ${folderSingularEn}`, `Nový ${folderSingularSk}`, `Új ${folderSingularHu}`))
+                        ? t(`Edit ${folderSingularEn}`, `Upraviť ${skAccusative(folderSingularSk.toLowerCase())}`, `${folderSingularHu} szerkesztése`)
+                        : t(`New ${folderSingularEn}`, `${skAdj(folderSingularSk, "Nový", "Nová", "Nové")} ${folderSingularSk.toLowerCase()}`, `Új ${folderSingularHu}`))
                     : (editingRow
-                        ? t(`Edit ${entrySingularEn}`, `Upraviť ${entrySingularSk.toLowerCase()}`, `${entrySingularHu} szerkesztése`)
-                        : t(`New ${entrySingularEn}`, `Nový ${entrySingularSk}`, `Új ${entrySingularHu}`))}
+                        ? t(`Edit ${entrySingularEn}`, `Upraviť ${skAccusative(entrySingularSk.toLowerCase())}`, `${entrySingularHu} szerkesztése`)
+                        : t(`New ${entrySingularEn}`, `${skAdj(entrySingularSk, "Nový", "Nová", "Nové")} ${entrySingularSk.toLowerCase()}`, `Új ${entrySingularHu}`))}
                 </h3>
                 <button onClick={() => setIsEditing(false)} className="text-gray-400 hover:text-gray-600">
                   <X className="h-5 w-5" />
@@ -1306,8 +1307,8 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                   <div className="flex flex-col gap-1.5">
                     <label className="type-overline text-gray-400">
                       {editingIsFolder
-                        ? t(`${folderSingularEn} Name`, `Názov pre ${folderSingularSk.toLowerCase()}`, `${folderSingularHu} neve`)
-                        : t(`${entrySingularEn} Name`, `Názov pre ${entrySingularSk.toLowerCase()}`, `${entrySingularHu} neve`)} *
+                        ? t(`${folderSingularEn} Name`, `Názov pre ${skAccusative(folderSingularSk.toLowerCase())}`, `${folderSingularHu} neve`)
+                        : t(`${entrySingularEn} Name`, `Názov pre ${skAccusative(entrySingularSk.toLowerCase())}`, `${entrySingularHu} neve`)} *
                     </label>
                     <input
                       type="text"
@@ -1315,8 +1316,8 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                       onChange={(e) => setFormTitle(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-md border border-gray-200 text-ui font-semibold focus:outline-none focus:border-indigo-500 bg-white"
                       placeholder={editingIsFolder
-                        ? t(`Enter ${folderSingularEn.toLowerCase()} name...`, `Zadajte názov pre ${folderSingularSk.toLowerCase()}...`, `Adja meg a(z) ${folderSingularHu.toLowerCase()} nevét...`)
-                        : t(`Enter ${entrySingularEn.toLowerCase()} name...`, `Zadajte názov pre ${entrySingularSk.toLowerCase()}...`, `Adja meg a(z) ${entrySingularHu.toLowerCase()} nevét...`)}
+                        ? t(`Enter ${folderSingularEn.toLowerCase()} name...`, `Zadajte názov pre ${skAccusative(folderSingularSk.toLowerCase())}...`, `Adja meg a(z) ${folderSingularHu.toLowerCase()} nevét...`)
+                        : t(`Enter ${entrySingularEn.toLowerCase()} name...`, `Zadajte názov pre ${skAccusative(entrySingularSk.toLowerCase())}...`, `Adja meg a(z) ${entrySingularHu.toLowerCase()} nevét...`)}
                       required
                       autoFocus
                     />
@@ -1447,7 +1448,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
 
             <div className="space-y-4 text-left">
               <span className="type-overline text-gray-400 block">
-                {t(`Select target ${folderSingularEn.toLowerCase()}`, `Vyberte cieľový ${folderSingularSk.toLowerCase()}`, `Válassza ki a cél ${folderSingularHu.toLowerCase()} elemet`)}
+                {t(`Select target ${folderSingularEn.toLowerCase()}`, `Vyberte ${skAdj(folderSingularSk, "cieľový", "cieľovú", "cieľové")} ${skAccusative(folderSingularSk.toLowerCase())}`, `Válassza ki a cél ${folderSingularHu.toLowerCase()} elemet`)}
               </span>
 
               <div className="max-h-60 overflow-y-auto space-y-1 pr-1 border border-gray-100 rounded-lg p-2 bg-gray-50/50">

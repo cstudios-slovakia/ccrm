@@ -197,6 +197,9 @@ export const TableFullscreenEnhancer: React.FC<{ userLanguage: Language }> = ({ 
           host.style.position = "relative";
         }
 
+        // Marks the host so the last head cell keeps room for the button (index.css), instead of
+        // the button covering its label ("AKCIE" read "AK").
+        host.classList.add("ccrm-table-fs-host");
         let btn = host.querySelector(`:scope > button[${BTN_ATTR}]`) as HTMLButtonElement | null;
         if (!btn) {
           btn = document.createElement("button");
@@ -218,6 +221,7 @@ export const TableFullscreenEnhancer: React.FC<{ userLanguage: Language }> = ({ 
       root.querySelectorAll(`button[${BTN_ATTR}]`).forEach((b) => {
         const parent = b.parentElement;
         if (!parent || !validHosts.has(parent)) {
+          parent?.classList.remove("ccrm-table-fs-host");
           b.remove();
         }
       });

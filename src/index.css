@@ -2029,6 +2029,10 @@ dialog[open]::backdrop {
 .ccrm-table-fs-btn:active {
   transform: scale(0.94);
 }
+/* Room for the button in the last head cell (and its sticky copy), so it never covers the label. */
+.ccrm-table-fs-host thead tr > th:last-child {
+  padding-right: 2.25rem;
+}
 .ccrm-fs-ancestor {
   transform: none !important;
   filter: none !important;

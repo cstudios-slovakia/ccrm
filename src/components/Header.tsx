@@ -721,9 +721,12 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
 
                     {/* Utilities */}
-                    <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 md:gap-4 shrink-0">
+                    {/* Shrinks rather than overflowing the header: the room chip and the running
+                        timer give way (they truncate), the icon buttons keep their size. */}
+                    <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 lg:gap-2.5 xl:gap-4 min-w-0 shrink">
                         {roomsEnabled && (
-                            <div className="min-w-0 w-[8.5rem] xs:w-[10.5rem] sm:w-auto sm:max-w-[13rem] lg:max-w-[16rem]">
+                            /* A fixed width, not the content's: switching rooms must not move the arrows. */
+                            <div className="min-w-[6.5rem] w-[8.5rem] xs:w-[10.5rem] sm:w-48 xl:w-56 shrink">
                                 <RoomsHeaderWidget lang={systemLanguage} onBook={openRoomBooking} />
                             </div>
                         )}

@@ -55,7 +55,7 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
     <div
       data-testid="header-timer-running"
       onClick={toggle}
-      className={`inline-flex h-8.5 max-w-72 cursor-pointer items-center gap-2 rounded-md border pl-2.5 pr-0.5 shadow-2xs transition-colors xs:h-9 sm:h-10 ${open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
+      className={`inline-flex h-8.5 min-w-0 max-w-[min(18rem,100%)] cursor-pointer items-center gap-2 rounded-md border pl-2.5 pr-0.5 shadow-2xs transition-colors xs:h-9 sm:h-10 ${open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
     >
       <button
         type="button"
@@ -139,7 +139,7 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
         </button>
       ) : (
         // Not `relative`: the panel anchors to the (sticky) header, right-aligned, so it never runs under the sidebar.
-        <div ref={wrap} className="shrink-0" style={entityAccentStyle("time-tracking") as React.CSSProperties}>
+        <div ref={wrap} className="min-w-0 shrink" style={entityAccentStyle("time-tracking") as React.CSSProperties}>
           {several ? <CycleRing radius={8} className="max-w-72">{pill}</CycleRing> : pill}
           {open && deps && <HeaderTimerPanel deps={deps} onClose={() => setOpen(false)} />}
         </div>
