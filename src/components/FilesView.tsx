@@ -736,7 +736,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
       {/* 3. Files Datagrid Table */}
       <div className="rounded-lg border border-gray-200 bg-white shadow-xs overflow-clip">
         <div ref={tableWrapRef} className="table-page-wrap scrollbar-thin">
-          <table className="w-full border-collapse text-left min-w-295">
+          <table className="w-full border-collapse text-left min-w-195">
             <thead className="table-page-sticky-head">
               <tr className="bg-gray-50 text-gray-500 type-overline">
                 <ResizableTh listKey="files" colKey="files.th-filename" className="sticky bg-gray-50 z-10 py-3.5 px-6 border-b border-gray-200">{getTranslation(systemLanguage, "files.th_filename")}</ResizableTh>
@@ -746,7 +746,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                 <ResizableTh listKey="files" colKey="files.th-date" className="sticky bg-gray-50 z-10 py-3.5 px-4 border-b border-gray-200">{getTranslation(systemLanguage, "files.th_date")}</ResizableTh>
                 <ResizableTh listKey="files" colKey="files.th-size" className="sticky bg-gray-50 z-10 py-3.5 px-4 border-b border-gray-200">{getTranslation(systemLanguage, "files.th_size")}</ResizableTh>
                 <ResizableTh listKey="files" colKey="files.th-value" className="sticky bg-gray-50 z-10 py-3.5 px-4 border-b border-gray-200">{getTranslation(systemLanguage, "files.th_value")}</ResizableTh>
-                <th className="sticky bg-gray-50 z-10 py-3.5 px-6 text-right border-b border-gray-200">{getTranslation(systemLanguage, "files.th_actions")}</th>
+                <th className="sticky right-0 bg-gray-50 z-20 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] py-3.5 px-6 text-right border-b border-l border-gray-200">{getTranslation(systemLanguage, "files.th_actions")}</th>
               </tr>
             </thead>
 
@@ -778,7 +778,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                           <div className="flex flex-col min-w-0">
                             <span className="line-clamp-1 font-semibold text-gray-900 group-hover:text-entity-text transition-colors">{file.fileName}</span>
                             {file.summary && (
-                              <span className="text-micro text-gray-500 font-medium truncate max-w-sm ws-lg:max-w-md mt-0.5" title={file.summary}>
+                              <span className="text-micro text-gray-500 font-medium truncate max-w-60 ws-xl:max-w-sm mt-0.5" title={file.summary}>
                                 {file.summary}
                               </span>
                             )}
@@ -850,7 +850,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3.5 px-6 text-right whitespace-nowrap sticky right-0 z-10 bg-white border-l border-gray-200 transition-colors group-hover:bg-gray-50">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-gray-50">
                         <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                           {!(
                             file.clientName === "Unassigned Documents" ||

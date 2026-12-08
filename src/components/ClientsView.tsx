@@ -6219,7 +6219,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {/* 3. Clients Data Grid Table */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-xs overflow-clip">
         <div ref={tableWrapRef} className="table-page-wrap scrollbar-thin">
-          <table className="w-full ws-lg:min-w-[64rem] border-collapse text-left block ws-lg:table">
+          <table className="w-full border-collapse text-left block ws-lg:table">
             <thead className="hidden ws-lg:table-header-group table-page-sticky-head">
               <tr className="bg-gray-50/90 text-gray-500 type-overline select-none">
                 <ResizableTh listKey="clients" colKey="name"
@@ -6434,7 +6434,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <td className="inline-flex items-center ws-lg:table-cell py-1 ws-lg:py-3.5 px-0 ws-lg:px-4 text-slate-700 font-bold mr-3.5">
                       <div className="flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5 text-emerald-500 stroke-[2.5] shrink-0" />
-                        <span className="truncate text-slate-600" title={[client.street, client.city, client.country].filter(Boolean).join(", ")}>
+                        <span className="truncate max-w-56 ws-xl:max-w-80 text-slate-600" title={[client.street, client.city, client.country].filter(Boolean).join(", ")}>
                           {client.street ? `${client.street}, ` : ""}
                           {client.city || ""}
                           {client.country ? ` (${client.country})` : ""}

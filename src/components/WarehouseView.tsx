@@ -2484,7 +2484,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </div>
 
               <div ref={issueWrapRef} className="table-page-wrap">
-                <table className="w-full text-left text-ui text-gray-600 min-w-295">
+                <table className="w-full text-left text-ui text-gray-600 min-w-210">
                   <thead className="table-page-sticky-head border-b border-gray-200/80 type-overline text-gray-500">
                     <tr>
                       <th className="sticky z-10 bg-gray-100 py-3 px-3 w-10 text-center">#</th>
@@ -5112,7 +5112,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                     <ResizableTh listKey="warehouse-items" colKey="wap-purchase" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("WAP Purchase", "Nákup (WAP)", "Beszerzés (WAP)")}</ResizableTh>
                     <ResizableTh listKey="warehouse-items" colKey="default-sell" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("Default Sell", "Predajná cena", "Eladási ár")}</ResizableTh>
                     <ResizableTh listKey="warehouse-items" colKey="margin" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-center">{t("Margin %", "Marža %", "Árrés %")}</ResizableTh>
-                    <th className="sticky right-0 z-30 bg-gray-50 py-3 px-4 text-right">{t("Actions", "Akcie", "Műveletek")}</th>
+                    <th className="sticky right-0 z-30 bg-gray-50 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] py-3 px-4 text-right">{t("Actions", "Akcie", "Műveletek")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -5276,7 +5276,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                           </td>
 
                           {/* Actions */}
-                          <td className="sticky right-0 z-10 bg-white group-hover:bg-gray-50 py-3 px-4 text-right">
+                          <td className="sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] group-hover:bg-gray-50 py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
