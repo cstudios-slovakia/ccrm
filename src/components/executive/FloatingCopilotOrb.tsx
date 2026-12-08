@@ -27,6 +27,9 @@ const CORNER_COORDINATES = (w: number, h: number, orbSize = 64, pad = 24) => {
   };
 };
 
+/** Blobatar's blink keyframes (motion.css): exempt from the orb's slowed idle animation. */
+const ORB_REAL_TIME_ANIMATIONS = ["mo-blink"] as const;
+
 export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
   isOpen,
   onOpen,
@@ -46,8 +49,9 @@ export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
      that was the largest idle CPU cost in the app. 24 fps keeps the full animation for ~40% of
      the cost; on hover or while dragging it runs at full rate. At rest it also plays at 0.4x
      speed: the eyes glance somewhere new every ~2.3 s instead of every ~0.9 s (owner, 12-08),
-     and breathing and blinking slow down with them. Hovering wakes it up to full speed. */
-  useSteppedAnimations(orbRef, 24, !isHovered && !isDragging, 0.4);
+     and breathing slows down with them. Blinking keeps its normal pace (~5 s, owner, 12-08).
+     Hovering wakes it up to full speed. */
+  useSteppedAnimations(orbRef, 24, !isHovered && !isDragging, 0.4, ORB_REAL_TIME_ANIMATIONS);
   const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number; hasMoved: boolean }>({
     startX: 0,
     startY: 0,

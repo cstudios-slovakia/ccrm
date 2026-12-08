@@ -1,0 +1,1 @@
+- **The copilot button blinks at its normal pace again** (`FloatingCopilotOrb.tsx`, `useSteppedAnimations.ts`): the slowed idle animation (0.4x) no longer applies to the blink, so it blinks about every 5 s instead of every 12 s; eye glances and breathing stay slowed. New optional `realTime` argument on `useSteppedAnimations` lists keyframe animations that keep their own pace.

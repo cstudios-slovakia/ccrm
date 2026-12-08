@@ -16,13 +16,17 @@ import { useEffect, type RefObject } from "react";
  * `speed` below 1 also plays the keyframe animations slower (0.4 = 2.5x longer cycles), so an idle
  * face moves less often. Transitions (an expression change) keep their real duration, and with
  * `active` false everything is back at full speed without a jump: time only ever moves forward.
+ * Keyframe animations named in `realTime` (e.g. a blink) are exempt and keep their own pace.
  */
 export function useSteppedAnimations(
   ref: RefObject<Element | null>,
   fps: number,
   active: boolean,
-  speed = 1
+  speed = 1,
+  realTime: readonly string[] = []
 ): void {
+  // A string key, so a new array literal on every render does not restart the effect.
+  const realTimeKey = realTime.join(",");
   useEffect(() => {
     // Looked up on every step, not once: the element can mount after this effect ran (the orb
     // waits for the user's permissions), and an effect that gave up on an empty ref never re-runs.
@@ -34,6 +38,7 @@ export function useSteppedAnimations(
       for (const a of animations()) if (a.playState === "paused") a.play();
       return;
     }
+    const realTimeNames = new Set(realTimeKey ? realTimeKey.split(",") : []);
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -43,13 +48,14 @@ export function useSteppedAnimations(
       for (const a of animations()) {
         if (a.playState === "finished") continue;
         if (a.playState !== "paused") a.pause();
-        const isKeyframes = typeof CSSAnimation !== "undefined" && a instanceof CSSAnimation;
-        a.currentTime = (Number(a.currentTime) || 0) + (isKeyframes ? dt * speed : dt);
+        const slowed =
+          typeof CSSAnimation !== "undefined" && a instanceof CSSAnimation && !realTimeNames.has(a.animationName);
+        a.currentTime = (Number(a.currentTime) || 0) + (slowed ? dt * speed : dt);
       }
     }, 1000 / fps);
     return () => {
       window.clearInterval(timer);
       for (const a of animations()) if (a.playState === "paused") a.play();
     };
-  }, [ref, fps, active, speed]);
+  }, [ref, fps, active, speed, realTimeKey]);
 }
