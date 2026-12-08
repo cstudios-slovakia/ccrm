@@ -46,12 +46,13 @@ export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
   const orbRef = useRef<HTMLDivElement>(null);
   /* The face breathes, bobs and blinks nonstop, on every screen. Those SVG animations cannot
      run on the compositor, so each frame recalculates the page's style and layout: at 60 fps
-     that was the largest idle CPU cost in the app. 24 fps keeps the full animation for ~40% of
-     the cost; on hover or while dragging it runs at full rate. At rest it also plays at 0.4x
+     that was the largest idle CPU cost in the app. 16 fps (owner, 12-08; was 24) keeps the full
+     animation for about a quarter of the cost, and each step also makes the GPU re-raster the
+     face, so fewer steps are what cut the browser's GPU process; on hover or while dragging it runs at full rate. At rest it also plays at 0.4x
      speed: the eyes glance somewhere new every ~2.3 s instead of every ~0.9 s (owner, 12-08),
      and breathing slows down with them. Blinking keeps its normal pace (~5 s, owner, 12-08).
      Hovering wakes it up to full speed. */
-  useSteppedAnimations(orbRef, 24, !isHovered && !isDragging, 0.4, ORB_REAL_TIME_ANIMATIONS);
+  useSteppedAnimations(orbRef, 16, !isHovered && !isDragging, 0.4, ORB_REAL_TIME_ANIMATIONS);
   const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number; hasMoved: boolean }>({
     startX: 0,
     startY: 0,
