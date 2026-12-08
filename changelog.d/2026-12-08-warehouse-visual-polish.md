@@ -1,0 +1,5 @@
+- **Warehouse header has one "New document" menu** (`WarehouseView.tsx`, `warehouse/WarehouseDocMenu.tsx`): Receipt, Issue and Transfer moved into a single dropdown next to "New item", so the header no longer wraps into two rows.
+- **Warehouse stock table keeps codes, prices and quantities on one line** and scrolls sideways inside its wrapper instead of crushing columns; product names clamp to two lines.
+- **Product detail header**: the breadcrumb is a single aligned row with spacing above it, the last crumb truncates, the stock chip no longer wraps mid-text, and the VAT/extras fields stack on narrow widths.
+- **Slovak plurals on the warehouse metric cards** ("1 položka je kompletne vypredaná", "2 sledované položky", ...).
+- **Quantities and margin percentages use the locale decimal comma**, like money.
