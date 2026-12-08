@@ -244,8 +244,8 @@ export const RoomsHeaderWidget: React.FC<{
                 <h2 className="type-panel-title flex-1 text-gray-900">{t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}</h2>
                 <span className="type-meta pr-1 font-normal text-gray-500">{t(`${free} of ${statuses.length} free`, `${free} z ${statuses.length} voľných`, `${statuses.length}-ből ${free} szabad`)}</span>
               </div>
-              <OccupancyList statuses={statuses} now={now} t={t} onBook={book} loading={loading} error={error} onRetry={() => void reload()} />
-              <PanelFooter t={t} onBook={() => book()} onSchedule={() => setOpen(false)} phone />
+              <OccupancyList statuses={statuses} now={now} t={t} onBook={book} canBook={data.caps.book} loading={loading} error={error} onRetry={() => void reload()} />
+              <PanelFooter t={t} onSchedule={() => setOpen(false)} phone />
             </div>,
             document.body,
           )
@@ -255,27 +255,19 @@ export const RoomsHeaderWidget: React.FC<{
               <span className="type-card-title flex-1 text-gray-900">{t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}</span>
               <span className="type-meta font-normal text-gray-500">{t(`${free} of ${statuses.length} free`, `${free} z ${statuses.length} voľných`, `${statuses.length}-ből ${free} szabad`)}</span>
             </div>
-            <OccupancyList statuses={statuses} now={now} t={t} onBook={book} loading={loading} error={error} onRetry={() => void reload()} />
-            <PanelFooter t={t} onBook={() => book()} onSchedule={() => setOpen(false)} />
+            <OccupancyList statuses={statuses} now={now} t={t} onBook={book} canBook={data.caps.book} loading={loading} error={error} onRetry={() => void reload()} />
+            <PanelFooter t={t} onSchedule={() => setOpen(false)} />
           </div>
         ))}
     </div>
   );
 };
 
-const PanelFooter: React.FC<{ t: RoomsT; onBook: () => void; onSchedule: () => void; phone?: boolean }> = ({ t, onBook, onSchedule, phone }) => (
-  <div className={`flex items-center gap-2 border-t border-gray-200 bg-gray-50 ${phone ? "px-4 py-3" : "px-4 py-2.5"}`}>
+const PanelFooter: React.FC<{ t: RoomsT; onSchedule: () => void; phone?: boolean }> = ({ t, onSchedule, phone }) => (
+  <div className={`flex items-center border-t border-gray-200 bg-gray-50 ${phone ? "px-4 py-3" : "px-4 py-2.5"}`}>
     <a href="#rooms" onClick={onSchedule} className="text-ui font-semibold text-entity-text hover:underline">
       {t("Room schedule", "Rozvrh zasadačiek", "Tárgyalók beosztása")}
     </a>
-    <button
-      type="button"
-      onClick={onBook}
-      className={`ml-auto inline-flex items-center justify-center gap-2 rounded-md bg-entity-solid px-3.5 text-ui font-semibold text-white shadow-xs hover:bg-entity-solid-hover ${phone ? "h-11" : "h-9"}`}
-    >
-      <CalendarPlus className="size-4" />
-      {t("Book a room", "Rezervovať zasadačku", "Tárgyaló foglalása")}
-    </button>
   </div>
 );
 
@@ -285,10 +277,12 @@ export const OccupancyList: React.FC<{
   now: number;
   t: RoomsT;
   onBook: (initial: ReservationDialogInitial) => void;
+  /** False hides each room's book button (the user may view rooms but not book). */
+  canBook?: boolean;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-}> = ({ statuses, now, t, onBook, loading, error, onRetry }) => (
+}> = ({ statuses, now, t, onBook, canBook = true, loading, error, onRetry }) => (
   <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" aria-busy={loading}>
     {error && (
       <div className="flex items-center gap-2 border-b border-gray-100 bg-amber-50 px-4 py-2 text-caption text-amber-700">
@@ -301,7 +295,7 @@ export const OccupancyList: React.FC<{
       </div>
     )}
     {statuses.map((s) => (
-      <OccupancyRow key={s.room.id} s={s} now={now} t={t} onBook={onBook} />
+      <OccupancyRow key={s.room.id} s={s} now={now} t={t} onBook={onBook} canBook={canBook} />
     ))}
     {loading && statuses.length === 0 && (
       <div className="flex items-center justify-center gap-2 p-6 text-gray-500">
@@ -311,7 +305,7 @@ export const OccupancyList: React.FC<{
   </div>
 );
 
-const OccupancyRow: React.FC<{ s: RoomStatus; now: number; t: RoomsT; onBook: (initial: ReservationDialogInitial) => void }> = ({ s, now, t, onBook }) => {
+const OccupancyRow: React.FC<{ s: RoomStatus; now: number; t: RoomsT; onBook: (initial: ReservationDialogInitial) => void; canBook: boolean }> = ({ s, now, t, onBook, canBook }) => {
   const { room, rules, day } = s;
   const n = s.now;
   const line = statusLine(s, t);
@@ -350,6 +344,18 @@ const OccupancyRow: React.FC<{ s: RoomStatus; now: number; t: RoomsT; onBook: (i
             </span>
           )}
         </div>
+        {canBook && !s.unreachable && (
+          <button
+            type="button"
+            onClick={() => onBook({ roomId: room.id })}
+            aria-label={t(`Book ${room.name}`, `Rezervovať ${room.name}`, `${room.name} foglalása`)}
+            title={t("Book this room", "Rezervovať túto zasadačku", "Tárgyaló foglalása")}
+            data-testid="rooms-occupancy-book"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-xs transition-colors hover:border-entity-border hover:bg-entity-subtle hover:text-entity-text"
+          >
+            <CalendarPlus className="size-4" />
+          </button>
+        )}
       </div>
       {/* The day from opening to closing: bookings as blocks, now as a line. */}
       <div className="relative h-2 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">

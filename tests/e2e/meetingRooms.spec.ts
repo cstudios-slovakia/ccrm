@@ -27,6 +27,18 @@ test.describe('Meeting rooms', () => {
     await expect(page.getByTestId('rooms-occupancy-row')).toHaveCount(3);
   });
 
+  test('each room in the header panel has its own book button that preselects that room', async ({ page }) => {
+    await gotoView(page, '#dashboard');
+    await page.getByTestId('rooms-occupancy-chip').click();
+    const rows = page.getByTestId('rooms-occupancy-row');
+    await expect(rows).toHaveCount(3);
+    const last = rows.last();
+    const name = (await last.locator('span.truncate').first().innerText()).trim();
+    await last.getByTestId('rooms-occupancy-book').click();
+    await expect(page.getByTestId('reservation-dialog')).toBeVisible();
+    await expect(page.getByRole('radio', { name: new RegExp(name) })).toHaveAttribute('aria-checked', 'true');
+  });
+
   test('the booking dialog opens from the rooms page', async ({ page }) => {
     await gotoView(page, '#rooms');
     await page.getByRole('button', { name: /Book a room|Rezervovať zasadačku|Tárgyaló foglalása/ }).first().click();
