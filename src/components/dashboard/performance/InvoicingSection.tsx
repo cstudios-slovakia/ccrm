@@ -98,7 +98,7 @@ const GroupCard = ({
                   data-testid={`invoicing-open-${row.id}`}
                   className="text-micro font-medium text-blue-600 tabular-nums"
                 >
-                  {t("Unpaid invoiced", "Neuhradené faktúry", "Kifizetetlen számlák")}: {money(row.invoicedOpen, currencyCode, language, 2)}
+                  {t("Unpaid invoiced", "Neuhradené faktúry", "Kifizetetlen számlák")}: <span className="whitespace-nowrap">{money(row.invoicedOpen, currencyCode, language, 2)}</span>
                 </span>
               )}
             </div>
@@ -113,7 +113,7 @@ const GroupCard = ({
             <span className={`${PILL} ${row.included ? "text-gray-600" : "text-gray-500"}`}>{row.count}</span>
             <span
               title={primaryValueHint}
-              className={`text-right font-bold tabular-nums ${row.included ? "text-gray-900" : "text-gray-500"}`}
+              className={`whitespace-nowrap text-right font-bold tabular-nums ${row.included ? "text-gray-900" : "text-gray-500"}`}
             >
               {money(row.value, currencyCode, language, 2)}
             </span>
@@ -121,15 +121,15 @@ const GroupCard = ({
         ))}
       </div>
       <div className={FOOT}>
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <span className="text-ui font-semibold text-gray-600">{t("Total", "Spolu", "Összesen")}</span>
           {includedOpenTotal > 0 && (
             <span className="text-micro font-medium text-blue-600 tabular-nums">
-              {t("Invoiced, unpaid", "Vyfakturované, neuhradené", "Számlázva, fizetetlen")}: {money(includedOpenTotal, currencyCode, language, 2)}
+              {t("Invoiced, unpaid", "Vyfakturované, neuhradené", "Számlázva, fizetetlen")}: <span className="whitespace-nowrap">{money(includedOpenTotal, currencyCode, language, 2)}</span>
             </span>
           )}
         </div>
-        <span className="type-metric text-gray-900">{money(group.total, currencyCode, language, 2)}</span>
+        <span className="type-metric shrink-0 whitespace-nowrap text-gray-900">{money(group.total, currencyCode, language, 2)}</span>
       </div>
     </Card>
   );
@@ -218,7 +218,7 @@ export const InvoicingSection = ({
                 {t("Deals and Pipeline", "Obchody a Pipeline", "Üzletek és Pipeline")}
               </span>
               <span className={`${PILL} text-gray-600`}>{percent(data.pipelineSharePct, language, 0)}</span>
-              <span className="text-right font-bold tabular-nums text-gray-900">
+              <span className="whitespace-nowrap text-right font-bold tabular-nums text-gray-900">
                 {money(data.pipeline.total, currencyCode, language, 2)}
               </span>
             </div>
@@ -228,14 +228,14 @@ export const InvoicingSection = ({
                 {t("Projects and Deliveries", "Projekty a Realizácie", "Projektek és Megvalósítások")}
               </span>
               <span className={`${PILL} text-gray-600`}>{percent(data.projectsSharePct, language, 0)}</span>
-              <span className="text-right font-bold tabular-nums text-gray-900">
+              <span className="whitespace-nowrap text-right font-bold tabular-nums text-gray-900">
                 {money(data.projects.total, currencyCode, language, 2)}
               </span>
             </div>
           </div>
           <div className={FOOT}>
             <span className="text-ui font-semibold text-gray-600">= {t("Total", "Spolu", "Összesen")}</span>
-            <span className="type-metric text-gray-900">{money(data.total, currencyCode, language, 2)}</span>
+            <span className="type-metric shrink-0 whitespace-nowrap text-gray-900">{money(data.total, currencyCode, language, 2)}</span>
           </div>
         </Card>
       </div>
