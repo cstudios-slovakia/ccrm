@@ -65,7 +65,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             {actions}
             <button
               onClick={() => window.print()}
-              className="flex items-center gap-1 px-3 py-1.5 bg-entity-solid hover:bg-entity-solid-hover rounded-md text-ui font-semibold text-white shadow-xs cursor-pointer transition-all"
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 px-3 py-1.5 bg-entity-solid hover:bg-entity-solid-hover rounded-md text-ui font-semibold text-white shadow-xs cursor-pointer transition-all"
             >
               <Printer className="h-3.5 w-3.5" />
               {t("Print / PDF", "Tlač / PDF", "Nyomtatás")}

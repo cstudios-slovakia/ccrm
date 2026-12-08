@@ -1,3 +1,4 @@
+import { OfferLogo } from "./OfferLogo";
 import React from "react";
 import type { InvoiceOffer, CompanyBillingSettings, UspCardItem } from "../../types";
 import type { Language } from "../../utils/translations";
@@ -113,7 +114,7 @@ export const DefaultOfferTemplate: React.FC<DefaultOfferTemplateProps> = ({
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center pb-6 border-b border-slate-100 gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           {logoUrl ? (
-            <img src={logoUrl} alt={companyName || "Logo"} className="h-12 w-auto max-w-[180px] object-contain" />
+            <OfferLogo src={logoUrl} alt={companyName} className="h-12 w-auto max-w-[180px] object-contain" />
           ) : (
             <div className="bg-slate-950 text-white p-3 rounded-xl flex items-center justify-center font-black tracking-widest text-lg shadow-md shrink-0">
               {brandInitials}

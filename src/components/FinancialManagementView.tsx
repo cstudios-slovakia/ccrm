@@ -5461,8 +5461,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
         </>}
         subtitle={t("Track planned vs real cash flows, project revenue profitability, single & recurring expenses, and 3-level categories.", "Sledovanie plánovaných a reálnych tokov, ziskovosti projektov, jednorazových a pravidelných výdavkov a 3 úrovní kategórií.", "Tervezett és valós pénzáramlások, projektjövedelmezőség, rendszeres kiadások és 3 szintű kategóriák.")}
         actions={<>
-          {/* Quick Actions — one row, equal height, never wrapping into a stack */}
-          <div className="flex items-center gap-2 shrink-0 max-w-full overflow-x-auto scrollbar-none">
+          {/* Quick Actions — wrap together as a group when they do not fit */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             {showSettings ? (
               <button
                 type="button"
@@ -5495,7 +5495,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
             )}
 
             {setFinancialMode && (
-              <div className="hidden ws-sm:flex items-center gap-0.5 bg-gray-100 p-0.5 rounded-md border border-gray-200">
+              <div className="hidden ws-sm:flex shrink-0 items-center gap-0.5 bg-gray-100 p-0.5 rounded-md border border-gray-200">
                 <button
                   type="button"
                   onClick={() => setFinancialMode("connected")}
@@ -5527,7 +5527,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
               type="button"
               onClick={() => setShowSettings(true)}
               title={t("Finance settings", "Nastavenia financií", "Pénzügyi beállítások")}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-md border border-gray-200 bg-white text-gray-600 font-semibold text-ui hover:bg-gray-50 hover:text-gray-900 transition-colors cursor-pointer shadow-2xs"
+              className="flex shrink-0 whitespace-nowrap items-center gap-1.5 px-3 py-2 rounded-md border border-gray-200 bg-white text-gray-600 font-semibold text-ui hover:bg-gray-50 hover:text-gray-900 transition-colors cursor-pointer shadow-2xs"
             >
               <Settings className="h-4 w-4 shrink-0" />
               <span className="hidden ws-sm:inline">{t("Settings", "Nastavenia", "Beállítások")}</span>
@@ -5628,8 +5628,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                 {financialMode === "simplified" ? (
                   <>
                     {/* Year Selector for Simplified Mode */}
-                    <div className="flex items-center bg-gray-100 p-1 rounded-md border border-gray-200">
-                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1">
+                    <div className="flex shrink-0 items-center bg-gray-100 p-1 rounded-md border border-gray-200">
+                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1 whitespace-nowrap">
                         <Calendar className="h-3.5 w-3.5" />
                         {t("Year", "Rok", "Év")}
                       </span>
@@ -5655,7 +5655,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                     </div>
 
                     {/* Mode Switcher Pill */}
-                    <div className="bg-gray-100 p-1 rounded-md flex items-center gap-1 border border-gray-200">
+                    <div className="bg-gray-100 p-1 rounded-md flex shrink-0 items-center gap-1 border border-gray-200">
                       <button
                         type="button"
                         onClick={() => handleSetTrendMode("relative")}
@@ -5685,8 +5685,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                 ) : (
                   <>
                     {/* Resolution Pill: Weeks vs. Months */}
-                    <div className="bg-gray-100 p-1 rounded-md flex items-center gap-1 border border-gray-200">
-                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1">
+                    <div className="bg-gray-100 p-1 rounded-md flex shrink-0 items-center gap-1 border border-gray-200">
+                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1 whitespace-nowrap">
                         <Calendar className="h-3.5 w-3.5" />
                         {t("Resolution", "Rozlíšenie", "Felbontás")}
                       </span>
@@ -5717,7 +5717,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                     </div>
 
                     {/* Mode Switcher Pill */}
-                    <div className="bg-gray-100 p-1 rounded-md flex items-center gap-1 border border-gray-200">
+                    <div className="bg-gray-100 p-1 rounded-md flex shrink-0 items-center gap-1 border border-gray-200">
                       <button
                         type="button"
                         onClick={() => handleSetTrendMode("relative")}
@@ -5745,8 +5745,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                     </div>
 
                     {/* History Pill: how far back the chart reaches */}
-                    <div className="bg-gray-100 p-1 rounded-md flex items-center gap-1 border border-gray-200">
-                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1">
+                    <div className="bg-gray-100 p-1 rounded-md flex shrink-0 items-center gap-1 border border-gray-200">
+                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1 whitespace-nowrap">
                         <History className="h-3.5 w-3.5" />
                         {t("History", "História", "Előzmények")}
                       </span>
@@ -5776,8 +5776,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                     </div>
 
                     {/* Forecast Horizon Pill: whether the projection runs, and how far forward */}
-                    <div className="bg-gray-100 p-1 rounded-md flex items-center gap-1 border border-gray-200">
-                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1">
+                    <div className="bg-gray-100 p-1 rounded-md flex shrink-0 items-center gap-1 border border-gray-200">
+                      <span className="pl-2 pr-1 type-overline text-gray-500 flex items-center gap-1 whitespace-nowrap">
                         <CalendarDays className="h-3.5 w-3.5" />
                         {t("Forecast horizon", "Horizont prognózy", "Előrejelzési időtáv")}
                       </span>

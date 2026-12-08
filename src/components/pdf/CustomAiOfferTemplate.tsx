@@ -1,3 +1,4 @@
+import { OfferLogo } from "./OfferLogo";
 import React from "react";
 import type { InvoiceOffer, CompanyBillingSettings, AiCustomTemplate, UspCardItem } from "../../types";
 import type { Language } from "../../utils/translations";
@@ -197,9 +198,9 @@ export const CustomAiOfferTemplate: React.FC<CustomAiOfferTemplateProps> = ({
   const brandBlock = (
     <div className="flex items-center gap-3.5 min-w-0">
       {logoUrl ? (
-        <img
+        <OfferLogo
           src={logoUrl}
-          alt={companyName || "Logo"}
+          alt={companyName}
           className={cn("h-12 w-auto max-w-[180px] object-contain", isBand && "bg-white rounded-lg p-1.5")}
         />
       ) : (

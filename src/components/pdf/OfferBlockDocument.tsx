@@ -1,3 +1,4 @@
+import { OfferLogo } from "./OfferLogo";
 import React from "react";
 import type { AiCustomTemplate, CompanyBillingSettings, InvoiceOffer, InvoiceOfferItem } from "../../types";
 import type { Language } from "../../utils/translations";
@@ -211,7 +212,7 @@ export const OfferBlockDocument: React.FC<OfferBlockDocumentProps> = ({
       return (
         <div>
           {url ? (
-            <img src={url} alt={name || "Logo"} className="h-12 w-auto max-w-[180px] object-contain" />
+            <OfferLogo src={url} alt={name} className="h-12 w-auto max-w-[180px] object-contain" />
           ) : (
             <div className="inline-flex bg-slate-950 text-white p-3 rounded-xl font-black tracking-widest">{initials}</div>
           )}
