@@ -143,7 +143,7 @@ export function TaskSidePanel({
         aria-label={ariaLabel}
         tabIndex={-1}
         onKeyDown={onDialogKeyDown}
-        className={`relative flex h-full flex-col overflow-hidden border-l border-gray-200 bg-white shadow-lg outline-none lg:flex-row ${panelWidthClass(hasAside)} ${
+        className={`relative flex h-full flex-col overflow-clip border-l border-gray-200 bg-white shadow-lg outline-none lg:flex-row ${panelWidthClass(hasAside)} ${
           closing ? "animate-slide-out-right" : "animate-slide-in-right"
         }`}
       >
@@ -195,7 +195,9 @@ export function TaskSidePanel({
             id={`${idBase}-pane-details`}
             role={hasAside ? "tabpanel" : undefined}
             aria-labelledby={hasAside ? `${idBase}-tab-details` : undefined}
-            className={`order-3 min-h-0 flex-1 overflow-y-auto ${tab === "activity" ? "hidden lg:block" : "block"}`}
+            // `relative`: the block editor's floating pieces (side menu, toolbars) are absolutely positioned, and
+            // without a positioned scroll pane they hang off the dialog, make *it* scrollable and push the header away.
+            className={`relative order-3 min-h-0 flex-1 overflow-y-auto ${tab === "activity" ? "hidden lg:block" : "block"}`}
           >
             {main}
           </div>
