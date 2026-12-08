@@ -179,7 +179,10 @@ export const FloatingCopilotOrb: React.FC<FloatingCopilotOrbProps> = ({
             name={`Executive Leader (${VERSION_CODENAME})`}
             roleColor="purple"
             size={64}
-            animate="always"
+            /* Alive on hover only. The orb is on every screen, and an SVG face that blinks and
+               breathes nonstop cannot run on the compositor: it cost a full style recalculation
+               and layout on every frame, ~20% of a CPU core while the app sat idle. */
+            animate="hover"
             expression={isHovered ? "wink" : isDragging ? "surprised" : "idle"}
             frameless={true}
           />

@@ -1738,6 +1738,20 @@ dialog[open]::backdrop {
   animation: aurora-pulse-3 20s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob { animation: none !important; }
+}
+
+/* Blobatar avatars (`@blobatar/react`) in "hover" mode run every idle keyframe nonstop with
+   `--mo-amp: 0`: nothing moves, but each one costs a style recalculation on every frame.
+   The library pauses them only on touch devices; pause them on a mouse too until hovered.
+   Identical on screen (every keyframe is scaled by --mo-amp, which is 0 here). Avatars with
+   an expression (`mo-expr`) or `animate="always"` keep running. */
+.mo-root:not(.mo-always):not(.mo-expr):not(:hover),
+.mo-root:not(.mo-always):not(.mo-expr):not(:hover) * {
+  animation-play-state: paused;
+}
+
 
 /* ===========================================================================
    VIEW SIZE — see docs/VIEW-SIZE.md
