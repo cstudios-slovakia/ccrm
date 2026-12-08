@@ -338,7 +338,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
               <div className="flex items-center gap-2 rounded-md border border-entity-border bg-entity-subtle px-3 py-2 text-ui font-semibold text-entity-text" style={entityAccentStyle("tasks") as React.CSSProperties} data-testid="entry-linked-task">
                 <CheckCircle2 className="size-4 shrink-0 text-entity-text" />
                 <span className="min-w-0 flex-1 truncate">{linkedTask?.title ?? entry.title}</span>
-                <TaskOpenLink taskId={taskId} />
+                <TaskOpenLink taskId={taskId} onOpen={close} />
                 {!readOnly && (
                   <button type="button" onClick={unlink} title={t("Unlink the task: the entry keeps this title as its own", "Odpojiť úlohu: záznam si ponechá tento názov", "Feladat leválasztása: a bejegyzés megtartja ezt a címet")} data-testid="entry-unlink" className="inline-flex items-center gap-1 text-gray-400 hover:text-gray-700 cursor-pointer">
                     <Unlink className="size-4" />

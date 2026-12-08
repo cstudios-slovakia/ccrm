@@ -14,6 +14,8 @@ export function slDays(n: number): string {
 /** "Annual leave (Dovolenka)" -> just the name in the UI language; plain names pass through. */
 export function singleLangName(name: string, lang: string): string {
   const m = /^(.+?)\s*\(([^()]+)\)\s*$/.exec(name || "");
-  if (!m) return name;
+  // Only a bilingual "English (Slovenčina)" name: the bracket holds one to three plain words.
+  // "Unpaid leave (max 5 days)" is a note, not a translation, and stays whole.
+  if (!m || !/^\p{L}+(?: \p{L}+){0,2}$/u.test(m[2].trim())) return name;
   return lang === "sk" ? m[2].trim() : m[1].trim();
 }

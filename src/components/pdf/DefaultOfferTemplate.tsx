@@ -113,13 +113,17 @@ export const DefaultOfferTemplate: React.FC<DefaultOfferTemplateProps> = ({
       {/* 1. Brand & contact */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center pb-6 border-b border-slate-100 gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          {logoUrl ? (
-            <OfferLogo src={logoUrl} alt={companyName} className="h-12 w-auto max-w-[180px] object-contain" />
-          ) : (
-            <div className="bg-slate-950 text-white p-3 rounded-xl flex items-center justify-center font-black tracking-widest text-lg shadow-md shrink-0">
-              {brandInitials}
-            </div>
-          )}
+          {/* The initials stand in when there is no logo or it fails to load. */}
+          <OfferLogo
+            src={logoUrl}
+            alt={companyName}
+            className="h-12 w-auto max-w-[180px] object-contain"
+            fallback={
+              <div className="bg-slate-950 text-white p-3 rounded-xl flex items-center justify-center font-black tracking-widest text-lg shadow-md shrink-0">
+                {brandInitials}
+              </div>
+            }
+          />
           <div className="min-w-0">
             <h1 className="text-xl font-black tracking-tight text-slate-950 uppercase truncate">
               {companyName || t("Company not configured", "Firma nie je nastavená", "A cég nincs beállítva")}

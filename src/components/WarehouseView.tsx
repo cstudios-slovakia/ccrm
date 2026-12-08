@@ -74,7 +74,7 @@ const formatCurrency = (val: number, lang: Language, currency?: string | null) =
   formatMoney(val, currency, lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const fmtDec = (v: number, lang: Language) => formatNumber(v, lang, { maximumFractionDigits: 1 });
-const fmtQty = (v: number, lang: Language) => formatNumber(v, lang, { maximumFractionDigits: 2 });
+const fmtQty = (v: number, lang: Language) => formatNumber(v, lang, { maximumFractionDigits: 3 });
 
 const getExpirationStatus = (expirationDate: string): { status: "expired" | "warning" | "ok"; daysRemaining: number } => {
   const daysRemaining = isoDaysBetween(todayLocal(), expirationDate.slice(0, 10));
@@ -5276,7 +5276,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                           </td>
 
                           {/* Actions */}
-                          <td className="sticky right-0 z-10 bg-white py-3 px-4 text-right">
+                          <td className="sticky right-0 z-10 bg-white group-hover:bg-gray-50 py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"

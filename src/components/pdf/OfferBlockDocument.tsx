@@ -211,11 +211,12 @@ export const OfferBlockDocument: React.FC<OfferBlockDocumentProps> = ({
       const initials = name ? name.replace(/[^\p{L}\p{N} ]/gu, "").slice(0, 3).toUpperCase() : "—";
       return (
         <div>
-          {url ? (
-            <OfferLogo src={url} alt={name} className="h-12 w-auto max-w-[180px] object-contain" />
-          ) : (
-            <div className="inline-flex bg-slate-950 text-white p-3 rounded-xl font-black tracking-widest">{initials}</div>
-          )}
+          <OfferLogo
+            src={url}
+            alt={name}
+            className="h-12 w-auto max-w-[180px] object-contain"
+            fallback={<div className="inline-flex bg-slate-950 text-white p-3 rounded-xl font-black tracking-widest">{initials}</div>}
+          />
           {editing && !url && <IdentityHint editing={editing} empty />}
         </div>
       );

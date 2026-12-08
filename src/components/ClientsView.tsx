@@ -3291,7 +3291,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           badges={<>
                 {activeClient.clientType && (
                   <span className="capitalize px-2.5 py-0.5 rounded-md type-overline bg-entity-subtle text-entity-text border border-entity-border">
-                    {activeClient.clientType === "business" ? t("Business", "Firma", "Cég") : activeClient.clientType === "person" ? t("Person", "Osoba", "Személy") : activeClient.clientType}
+                    {activeClient.clientType === "business" ? t("Business", "Firma", "Cég") : activeClient.clientType === "person" ? t("Person", "Osoba", "Személy") : activeClient.clientType === "partner" ? t("Partner", "Partner", "Partner") : activeClient.clientType}
                   </span>
                 )}
                 {activeClient.clientType === "person" && activeClient.companyClientId && companyByIdMap.get(activeClient.companyClientId) && (() => {

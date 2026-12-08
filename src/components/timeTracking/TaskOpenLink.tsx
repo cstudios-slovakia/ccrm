@@ -2,13 +2,17 @@ import { ExternalLink } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 
 /** Small icon link that opens a task's detail page (`#task-<id>`, the route every task link uses). */
-export function TaskOpenLink({ taskId, className = "" }: { taskId: string; className?: string }) {
+/** `onOpen` lets a drawer close itself first, or the task page would load underneath it. */
+export function TaskOpenLink({ taskId, className = "", onOpen }: { taskId: string; className?: string; onOpen?: () => void }) {
   const { t } = useTimeTracking();
   const label = t("Open task", "Otvoriť úlohu", "Feladat megnyitása");
   return (
     <a
       href={`#task-${encodeURIComponent(taskId)}`}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen?.();
+      }}
       title={label}
       aria-label={label}
       data-testid="open-task-link"
