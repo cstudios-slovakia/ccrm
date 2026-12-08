@@ -1,0 +1,2 @@
+- **Employee form and list read in the UI language**: leave type names show one language ("Sick leave (PN / OČR)" included), placeholders and the default country are translated, leave quota labels wrap instead of being cut, and the list shows the last paid month as "nov 2026".
+- **Project detail and project list fit narrow screens**: the value row wraps as a group, the "mark as paid" button stays on one line, long contact e-mails truncate with a tooltip, deadline chips keep their width, and an unknown manager shows "Unknown user" instead of a raw id.

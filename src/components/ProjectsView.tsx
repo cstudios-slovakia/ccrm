@@ -1219,6 +1219,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   /* How much time is left, in words. Red past the deadline, amber inside the
      type's warning window, plain otherwise — and never alarming for a project
      that is already finished or cancelled. */
+  /* Managers are stored as names; a leftover raw user id ("u-…") whose user is gone
+     reads as a neutral placeholder instead of the id. */
+  const managerLabel = (n: string) => {
+    if (!/^u-/i.test(n)) return displayEmployeeName(n);
+    const u = users.find((x) => x.id === n);
+    return u?.name ? displayEmployeeName(u.name) : t("Unknown user", "Neznámy používateľ", "Ismeretlen felhasználó");
+  };
+
   const deadlineLabel = (dl: ProjectDeadlineStatus) =>
     dl.tone === "finished"
       ? t(
@@ -1448,8 +1456,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       case "managers":
         return p.managers && p.managers.length > 0
           ? (
-            <span className="block truncate max-w-[14rem] text-ui font-semibold text-slate-500" title={p.managers.map(n => displayEmployeeName(n)).join(", ")}>
-              {p.managers.map(n => displayEmployeeName(n)).join(", ")}
+            <span className="block truncate max-w-[14rem] text-ui font-semibold text-slate-500" title={p.managers.map(managerLabel).join(", ")}>
+              {p.managers.map(managerLabel).join(", ")}
             </span>
           )
           : emptyCell;
@@ -1473,7 +1481,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         );
       case "deadline":
         return dl ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-[9.5rem]">
             {renderDeadlineBadge(dl)}
             {renderDelayFlag(p, dl)}
           </div>
@@ -2390,7 +2398,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 {p.managers && p.managers.length > 0 ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 text-micro font-bold text-slate-700 bg-slate-50 shrink-0">
                                     <Users className="h-3 w-3 text-slate-400 shrink-0" />
-                                    <span className="truncate max-w-35">{p.managers.join(", ")}</span>
+                                    <span className="truncate max-w-35">{p.managers.map(managerLabel).join(", ")}</span>
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-rose-200 text-micro font-semibold text-rose-600 bg-rose-50 shrink-0">
@@ -2634,7 +2642,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     {p.managers && p.managers.length > 0 && (
                       <div className="flex items-center gap-1 text-caption text-slate-400 font-bold mt-2">
                         <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{p.managers.join(", ")}</span>
+                        <span className="truncate">{p.managers.map(managerLabel).join(", ")}</span>
                       </div>
                     )}
 

@@ -34,6 +34,7 @@ import type {
   EmployeeSettings,
   EmployeeVacation
 } from "../../types";
+import { localeCodeFor } from "../../utils/localTime";
 import { formatNumber } from "../../utils/currency";
 import { employeeKind, needsFullName, type EmployeeKind } from "../../utils/employeeIdentity";
 import { useUserPref } from "../../utils/userPrefs";
@@ -97,6 +98,11 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
   const [employeesOrder, setEmployeesOrder] = useUserPref("employeesOrder");
   const isStructure = viewMode === "structure";
 
+  const monthLabel = (key: string) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(key || "");
+    if (!m) return key;
+    return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString(localeCodeFor(asLang(systemLanguage)), { month: "short", year: "numeric" });
+  };
   const t = (en: string, sk: string, hu: string) => {
     if (systemLanguage === "hu") return hu;
     if (systemLanguage === "sk") return sk;
@@ -763,7 +769,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                         <span className="font-mono font-bold text-gray-900 block text-ui whitespace-nowrap">
                           {formatNumber(emp.salaryAmount, systemLanguage)} {systemCurrency}
                         </span>
-                        <span className="text-micro text-gray-400 block mt-0.5 whitespace-nowrap">
+                        <span className="text-micro text-gray-400 block mt-0.5">
                           {emp.salaryType === "hourly"
                             ? t("hourly", "hodinová", "órabér")
                             : emp.salaryType === "daily"
@@ -786,8 +792,8 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                                 <span className={`font-mono font-bold block text-ui whitespace-nowrap ${paid > 0 ? "text-gray-900" : "text-gray-400"}`}>
                                   {formatNumber(paid, systemLanguage)} {systemCurrency}
                                 </span>
-                                <span className="text-micro text-gray-400 block mt-0.5 whitespace-nowrap">
-                                  {lastSal.periodKey || lastMonthKey}
+                                <span className="text-micro text-gray-400 block mt-0.5">
+                                  {monthLabel(lastSal.periodKey || lastMonthKey)}
                                   {paid <= 0 && total > 0
                                     ? ` · ${t("planned", "plán", "terv")}: ${formatNumber(total, systemLanguage)} ${systemCurrency}`
                                     : paid > 0 && total > 0 && Math.abs(paid - total) > 0.01

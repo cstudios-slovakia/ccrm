@@ -2990,9 +2990,9 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                                 </a>
                               </div>
                               {contact.email && (
-                                <div className="flex items-center gap-1.5 text-slate-500">
+                                <div className="flex items-center gap-1.5 text-slate-500 min-w-0">
                                   <Mail className="h-3 w-3 text-slate-400 shrink-0" />
-                                  <span>{contact.email}</span>
+                                  <span className="truncate" title={contact.email}>{contact.email}</span>
                                 </div>
                               )}
                               {contact.phone && (
@@ -3167,7 +3167,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                     </span>
                     <span className="font-semibold text-gray-800 block truncate">
                       {pairedLead.email ? (
-                        <span className="flex items-center gap-1"><Mail className="h-3 w-3 text-entity-text shrink-0" /><span className="truncate">{pairedLead.email}</span></span>
+                        <span className="flex items-center gap-1"><Mail className="h-3 w-3 text-entity-text shrink-0" /><span className="truncate" title={pairedLead.email}>{pairedLead.email}</span></span>
                       ) : noneAdded}
                     </span>
                   </div>
@@ -4331,7 +4331,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                 {/* 0A. PROJECT VALUE & INVOICABLE */}
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                       <Receipt className="h-4 w-4 text-blue-600 shrink-0" />
                       <span className="text-ui font-bold text-slate-900">
                         {t("Project Value & Invoicable", "Hodnota projektu a fakturácia", "Projekt értéke és számlázható")}
@@ -4347,7 +4347,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                                 "Zdedené z prepojeného leadu. Kliknutím na Upraviť hodnotu nastavíte sumu pre tento projekt.",
                                 "A kapcsolódó leadből örökölve. Kattintson az Érték módosítása gombra egyedi projektérték megadásához.",
                               )}
-                              className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-micro font-semibold text-amber-700"
+                              className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-micro font-semibold text-amber-700 whitespace-nowrap"
                             >
                               {t("From lead", "Z leadu", "Leadből")}
                             </span>
@@ -4360,7 +4360,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => { setRemainingEditor(null); setContractValueDraft(billing.value > 0 ? String(billing.value) : ""); }}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-ui font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95"
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-ui font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95 whitespace-nowrap"
                       >
                         {billing.value > 0 ? <Edit3 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                         {billing.value > 0
@@ -4578,7 +4578,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => openRemainingEditor("payment", billing.invoicedOpen)}
-                          className="mt-1 w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-ui font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95"
+                          className="mt-1 w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-ui font-bold whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95"
                         >
                           <CircleCheck className="h-3.5 w-3.5" />
                           {billing.received + billing.invoicedOpen === 0

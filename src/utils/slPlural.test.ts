@@ -16,4 +16,6 @@ test("only a bilingual name is split", () => {
   assert.equal(singleLangName("Leave for days worked (Náhradné voľno)", "sk"), "Náhradné voľno");
   assert.equal(singleLangName("Unpaid leave (max 5 days)", "sk"), "Unpaid leave (max 5 days)");
   assert.equal(singleLangName("Sick leave", "sk"), "Sick leave");
+  assert.equal(singleLangName("Sick leave (PN / OČR)", "sk"), "PN / OČR");
+  assert.equal(singleLangName("Sick leave (PN / OČR)", "en"), "Sick leave");
 });

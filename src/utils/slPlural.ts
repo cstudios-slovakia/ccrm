@@ -16,6 +16,6 @@ export function singleLangName(name: string, lang: string): string {
   const m = /^(.+?)\s*\(([^()]+)\)\s*$/.exec(name || "");
   // Only a bilingual "English (Slovenčina)" name: the bracket holds one to three plain words.
   // "Unpaid leave (max 5 days)" is a note, not a translation, and stays whole.
-  if (!m || !/^\p{L}+(?: \p{L}+){0,2}$/u.test(m[2].trim())) return name;
+  if (!m || !/^\p{L}+(?:(?: \/ | )\p{L}+){0,2}$/u.test(m[2].trim())) return name;
   return lang === "sk" ? m[2].trim() : m[1].trim();
 }

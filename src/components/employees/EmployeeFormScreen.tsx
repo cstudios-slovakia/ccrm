@@ -1,4 +1,5 @@
 import { localeCodeFor } from "../../utils/localTime";
+import { singleLangName } from "../../utils/slPlural";
 import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { PageHeader } from "../layout";
@@ -588,7 +589,7 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                   type="text"
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
-                  placeholder="e.g. 880512/7412"
+                  placeholder={t("e.g. 880512/7412", "napr. 880512/7412", "pl. 880512/7412")}
                   className="w-full px-4 py-2.5 text-body bg-white border border-gray-200 rounded-lg text-gray-900 font-mono focus:outline-none focus:ring-2 focus:ring-[#c29b62] shadow-sm"
                 />
               </div>
@@ -622,7 +623,7 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@company.com"
+                    placeholder={t("name@company.com", "meno@firma.sk", "nev@cegnev.hu")}
                     className="w-full pl-10 pr-4 py-2.5 text-body bg-white border border-gray-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#c29b62] shadow-sm"
                   />
                 </div>
@@ -656,7 +657,7 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                   type="text"
                   value={addressStreet}
                   onChange={(e) => setAddressStreet(e.target.value)}
-                  placeholder="e.g. Ružová dolina 25/B"
+                  placeholder={t("e.g. Ružová dolina 25/B", "napr. Ružová dolina 25/B", "pl. Ružová dolina 25/B")}
                   className="w-full px-4 py-2.5 text-body bg-white border border-gray-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#c29b62] shadow-sm"
                 />
               </div>
@@ -693,9 +694,9 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={addressCountry}
+                  value={addressCountry === "Slovakia" ? t("Slovakia", "Slovensko", "Szlovákia") : addressCountry}
                   onChange={(e) => setAddressCountry(e.target.value)}
-                  placeholder="Slovakia"
+                  placeholder={t("Slovakia", "Slovensko", "Szlovákia")}
                   className="w-full px-4 py-2.5 text-body bg-white border border-gray-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#c29b62] shadow-sm"
                 />
               </div>
@@ -914,7 +915,7 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               {(settings.vacationTypes && settings.vacationTypes.length > 0
                 ? settings.vacationTypes
                 : [
@@ -925,8 +926,8 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                   ]
               ).map((vt) => (
                 <div key={vt.id} className="p-3.5 rounded-lg bg-gray-50 border border-gray-200/80">
-                  <span className="block text-ui font-semibold text-gray-700 truncate mb-1.5" title={vt.name}>
-                    {vt.name}
+                  <span className="block text-ui font-semibold text-gray-700 mb-1.5 break-words" title={vt.name}>
+                    {singleLangName(vt.name, systemLanguage)}
                   </span>
                   <div className="flex items-center gap-2">
                     <input
