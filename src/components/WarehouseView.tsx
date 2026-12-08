@@ -58,7 +58,8 @@ import { fetchCompanyDetailsByCompanyId } from "../utils/companyRegistryApi";
 import { registryCountryOf } from "../utils/companyRegistry";
 import type { CompanyDetails, CompanyLookupField, CompanySuggestion } from "../utils/companyRegistry";
 import { formatMoney, formatNumber } from "../utils/currency";
-import { WarehouseDocMenu, pluralForm } from "./warehouse/WarehouseDocMenu";
+import { WarehouseDocMenu } from "./warehouse/WarehouseDocMenu";
+import { slPlural } from "../utils/slPlural";
 import { formatDateLocalized, formatTimestampLocalized, todayLocal, nowLocalDateTime } from "../utils/localTime";
 import { isoDaysBetween } from "../utils/recurringExpenses";
 import { nextWeightedAveragePrice } from "../utils/warehousePricing";
@@ -4952,7 +4953,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 text-ui text-gray-500">
-            <span className="font-semibold text-gray-700">{metrics.itemCount}</span> {t("products tracked", pluralForm(metrics.itemCount, systemLanguage, "sledovaná položka", "sledované položky", "sledovaných položiek"), "nyilvántartott tétel")}
+            <span className="font-semibold text-gray-700">{metrics.itemCount}</span> {t("products tracked", slPlural(metrics.itemCount, "sledovaná položka", "sledované položky", "sledovaných položiek"), "nyilvántartott tétel")}
           </div>
         </div>
 
@@ -4979,7 +4980,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 text-ui text-gray-500">
-            <span>{metrics.outOfStockCount} {t(metrics.outOfStockCount === 1 ? "item is out of stock" : "items are out of stock", pluralForm(metrics.outOfStockCount, systemLanguage, "položka je kompletne vypredaná", "položky sú kompletne vypredané", "položiek je kompletne vypredaných"), "termék kifogyott")}</span>
+            <span>{metrics.outOfStockCount} {t(metrics.outOfStockCount === 1 ? "item is out of stock" : "items are out of stock", slPlural(metrics.outOfStockCount, "položka je kompletne vypredaná", "položky sú kompletne vypredané", "položiek je kompletne vypredaných"), "termék kifogyott")}</span>
           </div>
         </div>
 
@@ -5275,7 +5276,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                           </td>
 
                           {/* Actions */}
-                          <td className="py-3 px-4 text-right">
+                          <td className="sticky right-0 z-10 bg-white py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"

@@ -1,3 +1,4 @@
+import { slPlural } from "./slPlural";
 type Lang = "en" | "sk" | "hu" | string;
 
 /** Visible label of a social post status (the stored value stays English). */
@@ -14,7 +15,7 @@ export function socialStatusLabel(status: string, lang: Lang): string {
 
 /** "1 post", "2 posts"; Slovak 1 príspevok, 2-4 príspevky, 5+ príspevkov; Hungarian does not inflect. */
 export function postsCountLabel(n: number, lang: Lang): string {
-  if (lang === "sk") return `${n} ${n === 1 ? "príspevok" : n >= 2 && n <= 4 ? "príspevky" : "príspevkov"}`;
+  if (lang === "sk") return `${n} ${slPlural(n, "príspevok", "príspevky", "príspevkov")}`;
   if (lang === "hu") return `${n} bejegyzés`;
   return `${n} ${n === 1 ? "post" : "posts"}`;
 }

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronDown, FilePlus2 } from "lucide-react";
-import type { Language } from "../../utils/translations";
 
 type T = (en: string, sk: string, hu: string) => string;
 
@@ -73,13 +72,4 @@ export function WarehouseDocMenu({
       )}
     </div>
   );
-}
-
-/** Slovak 1 / 2-4 / 5+ (and en/hu one / other) noun-form picker. */
-export function pluralForm(n: number, lang: Language | string, one: string, few: string, many: string): string {
-  if (lang === "sk" || lang === "cs") {
-    const a = Math.abs(n);
-    return a === 1 ? one : a >= 2 && a <= 4 ? few : many;
-  }
-  return Math.abs(n) === 1 ? one : many;
 }
