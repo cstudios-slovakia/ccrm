@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TaskOpenLink } from "./TaskOpenLink";
 import { AlignLeft, ArrowRight, Building2, CalendarDays, CheckSquare, Clock, Euro, ListPlus, Plus, X } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { clientForTask, matchOpenTasks, matchOpenTickets } from "../../utils/timeLinks.ts";
@@ -461,6 +462,7 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
         <span className={`${staticChip} max-w-48 gap-1.5 pr-2 font-medium text-gray-600`} data-testid="timer-linked-task" title={linkedName}>
           <CheckSquare className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{linkedKind}</span>
+          {linked === "task" && (running?.taskId || task?.id) && <TaskOpenLink taskId={(running?.taskId || task?.id) as string} />}
           {running ? (
             <span className="w-1" aria-hidden />
           ) : (

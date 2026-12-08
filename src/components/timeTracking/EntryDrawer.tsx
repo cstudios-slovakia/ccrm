@@ -31,6 +31,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { projectClientName } from "./projectClient";
 import { DrawerWorkedLine } from "./WorkedLine";
 import { RateExplanation } from "./RateExplanation";
+import { TaskOpenLink } from "./TaskOpenLink";
 import { canRenameTitle, renameHint, useMoney, useTimeLookups, type TimeDeps } from "./shared";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import { projectColor } from "../../utils/timeTracking.ts";
@@ -264,13 +265,13 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
       data-testid="entry-drawer"
     >
       <div onClick={close} className={`absolute inset-0 bg-gray-900/40 ${closing ? "animate-fade-out" : "animate-fade-in"}`} />
-      <div className={`relative flex h-full w-full max-w-md flex-col overflow-hidden bg-white shadow-xl ${closing ? "animate-slide-out-right" : "animate-slide-in-right"}`}>
-        <div className="flex items-center justify-between border-b border-gray-100 px-6 pt-6 pb-4 shrink-0">
-          <span className="type-overline inline-flex items-center gap-1.5 rounded-md border border-entity-border bg-entity-subtle px-2.5 py-0.5 text-entity-text">
+      <div className={`relative flex h-full w-full max-w-md min-w-0 flex-col overflow-hidden bg-white shadow-xl ${closing ? "animate-slide-out-right" : "animate-slide-in-right"}`}>
+        <div className="flex items-center justify-between gap-1 border-b border-gray-100 px-6 pt-6 pb-4 shrink-0">
+          <span className="type-overline inline-flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md border border-entity-border bg-entity-subtle px-2.5 py-0.5 text-entity-text">
             <Clock className="size-3.5" />
             {readOnly ? t("Time entry", "Záznam času", "Időbejegyzés") : isNew ? t("New time entry", "Nový záznam času", "Új időbejegyzés") : t("Edit time entry", "Upraviť záznam času", "Időbejegyzés szerkesztése")}
           </span>
-          <span className="ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-1.5" data-testid="entry-source-chips">
+          <span className="ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [&>*]:whitespace-nowrap" data-testid="entry-source-chips">
             {(entry.taskId || originTask) && <span className={chipClass}>{t("Started from task", "Spustené z úlohy", "Feladatból indítva")}</span>}
             {sourceChip && <span className={chipClass}>{sourceChip}</span>}
           </span>
@@ -279,7 +280,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4">
+        <div className="min-w-0 flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-6 py-4">
         {reason && (
           <p className={`mb-4 rounded-md px-3 py-2 text-ui ${isAdmin ? "bg-amber-50 text-amber-900" : "bg-gray-100 text-gray-700"}`} data-testid="entry-locked">
             {isAdmin
@@ -288,9 +289,9 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </p>
         )}
 
-        <div className="grid gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {/* Title */}
-          <label className="grid gap-1">
+          <label className="grid min-w-0 gap-1">
             <span className="type-label text-gray-600">{t("Title", "Názov", "Cím")}</span>
             <input
               value={title}
@@ -306,7 +307,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </label>
 
           {/* Description / Work report (Markdown) */}
-          <div className="grid gap-1">
+          <div className="grid min-w-0 gap-1">
             <span className="type-label text-gray-600">{t("Description / Report", "Popis / Report", "Leírás / Jelentés")}</span>
             <MarkdownReportEditor
               value={note}
@@ -320,7 +321,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {/* Task link (primary entity) */}
-          <div className="grid gap-1">
+          <div className="grid min-w-0 gap-1">
             <span className="type-label text-gray-600">
               {t("Task", "Úloha", "Feladat")}
               {/* The server enforces the rule on a new entry and on a linked or running one; an old unlinked entry stays editable without a task. */}
@@ -337,6 +338,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
               <div className="flex items-center gap-2 rounded-md border border-entity-border bg-entity-subtle px-3 py-2 text-ui font-semibold text-entity-text" style={entityAccentStyle("tasks") as React.CSSProperties} data-testid="entry-linked-task">
                 <CheckCircle2 className="size-4 shrink-0 text-entity-text" />
                 <span className="min-w-0 flex-1 truncate">{linkedTask?.title ?? entry.title}</span>
+                <TaskOpenLink taskId={taskId} />
                 {!readOnly && (
                   <button type="button" onClick={unlink} title={t("Unlink the task: the entry keeps this title as its own", "Odpojiť úlohu: záznam si ponechá tento názov", "Feladat leválasztása: a bejegyzés megtartja ezt a címet")} data-testid="entry-unlink" className="inline-flex items-center gap-1 text-gray-400 hover:text-gray-700 cursor-pointer">
                     <Unlink className="size-4" />
@@ -371,7 +373,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {/* Project & Client (derived from task when linked; editable on standalone entries) */}
-          <div className="grid gap-1">
+          <div className="grid min-w-0 gap-1">
             <span className="type-label text-gray-600">{taskId ? t("Project & Client", "Projekt a klient", "Projekt és ügyfél") : t("Project", "Projekt", "Projekt")}</span>
             {taskId ? (() => {
               const effProj = linkedTask?.relatedProjectId || (taskId === entry.taskId ? entry.projectId : null) || null;
@@ -416,7 +418,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {deps.canLinkTicket && !taskId && (
-            <div className="grid gap-1">
+            <div className="grid min-w-0 gap-1">
               <span className="type-label text-gray-600">{t("Ticket", "Tiket", "Jegy")}</span>
               {ticketId ? (
                 <div className="flex items-center gap-2 rounded-md border border-entity-border bg-entity-subtle px-3 py-2 text-ui font-semibold text-entity-text" style={entityAccentStyle("tickets") as React.CSSProperties} data-testid="entry-linked-ticket">
@@ -471,7 +473,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
 
           {/* Person */}
           {viewer.canTeam && (
-            <label className="grid gap-1">
+            <label className="grid min-w-0 gap-1">
               <span className="type-label text-gray-600">
                 {t("Person", "Osoba", "Személy")}
                 {!readOnly && <span className="type-meta ml-1 font-normal text-gray-400">{t("· whose time", "· čí je to čas", "· kié az idő")}</span>}
@@ -489,7 +491,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
             </label>
           )}
 
-          <label className="grid gap-1">
+          <label className="grid min-w-0 gap-1">
             <span className="type-label text-gray-600">{t("Tags", "Štítky", "Címkék")}</span>
             <input value={tags} onChange={(e) => setTags(e.target.value)} readOnly={readOnly} placeholder={t("comma, separated", "oddelené, čiarkou", "vesszővel, elválasztva")} className="h-10 rounded-md border border-gray-200 px-3 text-ui outline-none focus:border-entity" />
           </label>
@@ -551,7 +553,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           )}
 
           {/* Provenance */}
-          <p className="type-meta text-gray-500" data-testid="entry-provenance">
+          <p className="type-meta break-words text-gray-500" data-testid="entry-provenance">
             {importTool
               ? `${t(`Imported from ${importTool} by`, `Z ${importTool} importoval`, `${importTool}-importot végezte:`)} ${recordedBy?.name ?? "—"}`
               : `${t("Recorded by", "Zaznamenal", "Rögzítette")} ${recordedBy?.name ?? "—"} ${t("with", "cez", "ezzel:")} ${sourceText}`}

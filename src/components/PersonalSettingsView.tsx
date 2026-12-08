@@ -446,9 +446,9 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
 
           {/* TAB 1: User Profile Settings */}
           {activeSubTab === "profile" && (
-            <form onSubmit={handleSaveProfile} className="p-6 rounded-lg space-y-6 border border-gray-200 bg-white shadow-xs max-w-2xl">
+            <form onSubmit={handleSaveProfile} className="p-6 rounded-lg space-y-6 border border-gray-200 bg-white shadow-xs">
               <h3 className="text-body font-heading font-bold text-gray-900 flex items-center gap-2 border-b border-gray-200 pb-3">
-                <User className="h-4.5 w-4.5 text-entity-text" /> {t("Personal Information", "Osobné Údaje", "Személyes adatok")}
+                <User className="h-4.5 w-4.5 text-entity-text" /> {t("Personal Information", "Osobné údaje", "Személyes adatok")}
               </h3>
 
               {!canChangeAccount && (

@@ -1,0 +1,3 @@
+- **Time entry drawer fits its panel, and tasks are linked** (`EntryDrawer.tsx`, `TimerBar.tsx`, `TaskOpenLink.tsx`): the drawer's grid no longer grows past the panel, so inputs and the footer wrap inside it; the attached task has an "Open task" link in the drawer and on the running-timer bar.
+- **Social media header, labels and list width** (`SocialMediaView.tsx`, `socialLabels.ts`): the data toggle and view tabs no longer overlap the title, post statuses are translated, the per-day count uses correct Slovak plurals, and post cards fill the available width.
+- **Personal settings**: the "Personal information" card has the same width as the nav card above it, and the Slovak heading is "Osobné údaje".
