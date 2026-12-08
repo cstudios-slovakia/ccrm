@@ -1,3 +1,4 @@
+import { slDays } from "../utils/slPlural";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { displayEmployeeName } from "../utils/nameOrder";
 import { userPickerNames } from "../utils/projectEmployees";
@@ -1228,10 +1229,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       : dl.tone === "closed"
       ? formatDateLocalized(dl.deadline, userLanguage)
       : dl.isOverdue
-        ? t(`${dl.overdueDays} days overdue`, `${dl.overdueDays} dní po termíne`, `${dl.overdueDays} nappal késésben`)
+        ? t(`${dl.overdueDays} days overdue`, `${slDays(dl.overdueDays)} po termíne`, `${dl.overdueDays} nappal késésben`)
         : dl.daysLeft === 0
           ? t("Due today", "Termín je dnes", "Ma esedékes")
-          : t(`${dl.daysLeft} days left`, `Ostáva ${dl.daysLeft} dní`, `${dl.daysLeft} nap van hátra`);
+          : t(`${dl.daysLeft} days left`, `${dl.daysLeft === 1 ? "Ostáva" : dl.daysLeft < 5 && dl.daysLeft > 1 ? "Ostávajú" : "Ostáva"} ${slDays(dl.daysLeft)}`, `${dl.daysLeft} nap van hátra`);
 
   const deadlineToneClass = (dl: ProjectDeadlineStatus) =>
     dl.tone === "overdue"
@@ -1249,7 +1250,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       : dl.finishedLateDays > 0
         ? t(
             `Deadline ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — finished ${dl.finishedLateDays} days late`,
-            `Termín ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — dokončené ${dl.finishedLateDays} dní po termíne`,
+            `Termín ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — dokončené ${slDays(dl.finishedLateDays)} po termíne`,
             `Határidő ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — ${dl.finishedLateDays} nap késéssel befejezve`,
           )
         : t(
@@ -1442,7 +1443,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         );
       case "client":
         return lead?.name
-          ? <span className="text-ui font-semibold text-slate-600">{lead.name}</span>
+          ? <span className="block truncate min-w-[10rem] max-w-[16rem] text-ui font-semibold text-slate-600" title={lead.name}>{lead.name}</span>
           : emptyCell;
       case "managers":
         return p.managers && p.managers.length > 0
@@ -1825,7 +1826,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           {/* One filter bar, one row. On mobile, search and switcher are on top, and dropdown filters are side scrollable. */}
           <div className="relative z-20 flex flex-col ws-sm:flex-row ws-sm:flex-wrap ws-sm:items-center gap-2 ws-sm:gap-2.5 p-2 ws-sm:p-2.5 rounded-lg border border-gray-200 bg-white shadow-xs">
             {/* Search + Action Menus Row on Mobile / Inline on Desktop */}
-            <div className="flex items-center gap-2 w-full ws-sm:w-auto ws-sm:flex-1 ws-sm:max-w-xs">
+            <div className="flex items-center gap-2 w-full ws-sm:w-auto ws-sm:flex-1 ws-sm:min-w-[12rem] ws-sm:max-w-xs">
               {/* Search */}
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -1900,7 +1901,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               ))}
 
               {/* Archive Filter */}
-              <div className="w-35 shrink-0">
+              <div className="w-40 shrink-0 whitespace-nowrap">
                 <CustomSelect
                   className="h-10"
                   icon={<Archive className="h-3.5 w-3.5 shrink-0 text-amber-500" />}

@@ -3291,7 +3291,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           badges={<>
                 {activeClient.clientType && (
                   <span className="capitalize px-2.5 py-0.5 rounded-md type-overline bg-entity-subtle text-entity-text border border-entity-border">
-                    {activeClient.clientType}
+                    {activeClient.clientType === "business" ? t("Business", "Firma", "Cég") : activeClient.clientType === "person" ? t("Person", "Osoba", "Személy") : activeClient.clientType}
                   </span>
                 )}
                 {activeClient.clientType === "person" && activeClient.companyClientId && companyByIdMap.get(activeClient.companyClientId) && (() => {
@@ -3350,7 +3350,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               className="h-9 px-3 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white transition-all text-ui font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
               title={t("Place new order for this client", "Vystaviť novú objednávku pre tohto klienta", "Új rendelés feladása")}
             >
-              <SectionIcon id="orders" className="h-4 w-4" />
+              <Plus className="h-4 w-4 shrink-0" />
               <span>{t("New order", "Nová objednávka", "Új rendelés")}</span>
             </button>
           )}
@@ -3393,7 +3393,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         {isOpenAiConfigured && (localSummary || isGeneratingSummary) && (
           <div className="flex flex-wrap items-center gap-3" style={entityAccentStyle("rag_ai")}>
             {/* AI Summary Card */}
-            <div className="flex items-center gap-2.5 bg-entity-subtle/70 border border-entity-border p-2.5 px-3.5 rounded-lg max-w-xl text-ui font-medium text-gray-900 shadow-xs transition-all animate-fade-in">
+            <div className="flex items-center gap-2.5 bg-entity-subtle/70 border border-entity-border p-2.5 px-3.5 rounded-lg w-full text-ui font-medium text-gray-900 shadow-xs transition-all animate-fade-in">
               <Brain className={`h-4.5 w-4.5 text-entity-text shrink-0 ${isGeneratingSummary ? 'animate-pulse' : ''}`} />
               <div>
                 {isGeneratingSummary && !localSummary ? (
@@ -4257,7 +4257,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   {type === "email" && (systemLanguage === "sk" ? "E-mail" : systemLanguage === "hu" ? "E-mail" : "Email")}
                                   {type === "note" && (systemLanguage === "sk" ? "Poznámka" : systemLanguage === "hu" ? "Jegyzet" : "Note")}
                                   {type === "offer" && (systemLanguage === "sk" ? "Ponuka" : systemLanguage === "hu" ? "Ajánlat" : "Offer")}
-                                  {type === "appointment" && (systemLanguage === "sk" ? "Meet" : systemLanguage === "hu" ? "Találkozó" : "Meet")}
+                                  {type === "appointment" && (systemLanguage === "sk" ? "Stretnutie" : systemLanguage === "hu" ? "Megbeszélés" : "Meeting")}
                                 </span>
                               </button>
                             );
@@ -6131,7 +6131,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       <div className="flex flex-col ws-sm:flex-row items-stretch ws-sm:items-center justify-between gap-3">
         {/* Sort Controls (Quick selector, especially powerful on mobile where table headers are hidden) */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-md px-3 py-1.5 text-ui text-gray-700 shadow-2xs">
+          <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-md px-3 h-9 text-ui text-gray-700 shadow-2xs">
             <ArrowUpDown className="h-3.5 w-3.5 text-entity-text shrink-0 stroke-[2]" />
             <span className="type-overline text-gray-400">
               {t("Sort:", "Zoradiť:", "Rendezés:")}
@@ -6146,7 +6146,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   handleSort(val, true);
                 }
               }}
-              className="bg-transparent text-ui font-semibold text-gray-900 focus:outline-none cursor-pointer pr-1"
+              className="bg-transparent text-ui font-medium text-gray-900 focus:outline-none cursor-pointer pr-1"
             >
               <option value="">{t("Default", "Predvolené", "Alapértelmezett")}</option>
               <option value="name">{getTranslation(systemLanguage, "leads.table.client")}</option>
@@ -6219,7 +6219,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {/* 3. Clients Data Grid Table */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-xs overflow-clip">
         <div ref={tableWrapRef} className="table-page-wrap scrollbar-thin">
-          <table className="w-full border-collapse text-left block ws-lg:table">
+          <table className="w-full ws-lg:min-w-[64rem] border-collapse text-left block ws-lg:table">
             <thead className="hidden ws-lg:table-header-group table-page-sticky-head">
               <tr className="bg-gray-50/90 text-gray-500 type-overline select-none">
                 <ResizableTh listKey="clients" colKey="name"
@@ -6415,7 +6415,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     {/* Phone */}
                     <td className="inline-flex items-center ws-lg:table-cell py-1 ws-lg:py-3.5 px-0 ws-lg:px-4 text-slate-700 font-bold mr-3.5">
                       {client.phone ? (
-                        <span className="flex items-center gap-1"><Phone className="h-3 w-3 text-emerald-500 stroke-[2.5]" /> {client.phone}</span>
+                        <span className="flex items-center gap-1 whitespace-nowrap"><Phone className="h-3 w-3 text-emerald-500 stroke-[2.5] shrink-0" /> {client.phone}</span>
                       ) : (
                         <span className="text-slate-300 italic">{t("None", "Žiadne", "Nincs")}</span>
                       )}
@@ -6424,7 +6424,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     {/* Email */}
                     <td className="inline-flex items-center ws-lg:table-cell py-1 ws-lg:py-3.5 px-0 ws-lg:px-4 text-slate-700 font-bold mr-3.5">
                       {client.email ? (
-                        <span className="flex items-center gap-1 truncate max-w-35"><Mail className="h-3 w-3 text-emerald-500 stroke-[2.5]" /> {client.email}</span>
+                        <span className="flex items-center gap-1 max-w-35" title={client.email}><Mail className="h-3 w-3 text-emerald-500 stroke-[2.5] shrink-0" /> <span className="truncate">{client.email}</span></span>
                       ) : (
                         <span className="text-slate-300 italic">{t("None", "Žiadne", "Nincs")}</span>
                       )}
@@ -6434,7 +6434,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <td className="inline-flex items-center ws-lg:table-cell py-1 ws-lg:py-3.5 px-0 ws-lg:px-4 text-slate-700 font-bold mr-3.5">
                       <div className="flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5 text-emerald-500 stroke-[2.5] shrink-0" />
-                        <span className="line-clamp-1 text-slate-600">
+                        <span className="truncate text-slate-600" title={[client.street, client.city, client.country].filter(Boolean).join(", ")}>
                           {client.street ? `${client.street}, ` : ""}
                           {client.city || ""}
                           {client.country ? ` (${client.country})` : ""}
@@ -6486,7 +6486,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <td className="inline-flex items-center ws-lg:table-cell py-1.5 ws-lg:py-3.5 px-0 ws-lg:px-6 font-heading font-semibold text-entity-text text-body w-full ws-lg:w-auto mt-1 ws-lg:mt-0 pt-2 ws-lg:pt-3.5 border-t border-gray-100 ws-lg:border-t-0">
                       <div className="flex items-center gap-1.5">
                         <span className="type-overline text-gray-400 ws-lg:hidden">{t("Worth", "Hodnota", "Érték")}:</span>
-                        <span className="font-heading font-semibold text-entity-text text-body">
+                        <span className="font-heading font-semibold text-entity-text text-body whitespace-nowrap">
                           {money(client.totalValue, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>

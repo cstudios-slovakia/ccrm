@@ -435,6 +435,13 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
             {currentView === "detail" && selectedEmployee && (
               <div className="flex items-center gap-2 pl-2 min-w-0 max-w-full">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("list")}
+                  className="text-ui font-heading font-semibold text-gray-500 hover:text-[#b58b4c] transition cursor-pointer shrink-0"
+                >
+                  {t("Employees", "Zamestnanci", "Munkatársak")}
+                </button>
                 <ChevronRight className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                 <span className="text-ui font-heading font-bold text-[#b58b4c] truncate">
                   {selectedEmployee.name}
