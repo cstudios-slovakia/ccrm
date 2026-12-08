@@ -457,11 +457,11 @@ const ClosedTasksToggleBar: React.FC<{
                 ) : null}
                 {grouping}
                 </div>
-                <div className="flex items-center gap-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5 text-caption font-medium text-slate-400 whitespace-nowrap">
+                <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+                    <div className="flex shrink-0 items-center gap-1.5 text-caption font-medium text-slate-400 whitespace-nowrap">
                         <span
                             onClick={() => onToggleShowClosed(!showClosedTasks)}
-                            className="hover:text-slate-600 transition-colors cursor-pointer"
+                            className="shrink-0 whitespace-nowrap hover:text-slate-600 transition-colors cursor-pointer"
                         >
                             {t(
                                 "Show closed tasks (<",
@@ -496,11 +496,11 @@ const ClosedTasksToggleBar: React.FC<{
                                 "Počet dní pre zobrazenie dokončených úloh",
                                 "Napok száma lezárt feladatokhoz",
                             )}
-                            className="w-10 h-5 px-1 py-0 text-center font-bold text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs text-caption select-text"
+                            className="w-10 h-5 shrink-0 px-1 py-0 text-center font-bold text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs text-caption select-text"
                         />
                         <span
                             onClick={() => onToggleShowClosed(!showClosedTasks)}
-                            className="hover:text-slate-600 transition-colors cursor-pointer"
+                            className="shrink-0 whitespace-nowrap hover:text-slate-600 transition-colors cursor-pointer"
                         >
                             {daysLabel}
                         </span>
@@ -3136,8 +3136,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // My Tasks, the team board and the archive (the choice is global).
     const groupingControls = (
         <div className="flex flex-wrap items-center gap-2" data-testid="task-grouping">
-            <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
-                <span className="text-slate-500 whitespace-nowrap">
+            <div className="flex shrink-0 items-center gap-1.5 text-ui font-bold whitespace-nowrap">
+                <span className="shrink-0 text-slate-500 whitespace-nowrap">
                     {t("Group by:", "Zoskupiť podľa:", "Csoportosítás:")}
                 </span>
                 <CustomSelect

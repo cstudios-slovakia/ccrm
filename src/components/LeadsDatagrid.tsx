@@ -431,11 +431,11 @@ const CalendarPane: React.FC<{
                 </span>
             </div>
 
-            <div className="grid grid-cols-8 gap-y-1 text-center items-center">
+            <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-y-1 text-center items-center">
                 {/* Week column header */}
-                <span className="type-overline text-slate-300">
+                <span className="type-overline truncate text-slate-300" title={getTranslation(systemLanguage, "dashboard.picker.week_label")}>
                     {systemLanguage === "sk"
-                        ? "Týž"
+                        ? "Týž."
                         : systemLanguage === "hu"
                           ? "Hét"
                           : "Wk"}
@@ -9010,14 +9010,14 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             </div>
 
                                             {/* Actions bottom block */}
-                                            <div className="flex justify-between items-center border-t border-slate-100 pt-3 text-micro font-bold text-slate-400">
-                                                <span>
+                                            <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-micro font-bold text-slate-400">
+                                                <span className="min-w-0 flex-1 basis-40">
                                                     {getTranslation(
                                                         systemLanguage,
                                                         "dashboard.picker.info",
                                                     )}
                                                 </span>
-                                                <div className="flex gap-2">
+                                                <div className="flex shrink-0 gap-2 whitespace-nowrap">
                                                     <button
                                                         type="button"
                                                         onClick={() => {

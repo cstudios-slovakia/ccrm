@@ -147,9 +147,9 @@ export const CalendarPane: React.FC<{
         <span className="type-overline font-heading text-gray-800">{title}</span>
       </div>
       
-      <div className="grid grid-cols-8 gap-y-1 text-center items-center">
+      <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-y-1 text-center items-center">
         {/* Week column header */}
-        <span className="type-overline text-gray-300">{getTranslation(systemLanguage, "dashboard.picker.week_label")}</span>
+        {(() => { const w = systemLanguage === "sk" ? "Týž." : systemLanguage === "hu" ? "Hét" : "Wk"; return <span title={getTranslation(systemLanguage, "dashboard.picker.week_label")} className="type-overline text-gray-300 truncate">{w}</span>; })()}
         {getDayNames().map(d => (
           <span key={d} className="type-overline text-gray-400">{d}</span>
         ))}
@@ -1108,9 +1108,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
 
                   {/* Actions bottom block */}
-                  <div className="flex justify-between items-center border-t border-gray-100 pt-4 text-micro font-bold text-gray-400">
-                    <span>{getTranslation(systemLanguage, "dashboard.picker.info")}</span>
-                    <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-2 border-t border-gray-100 pt-4 text-micro font-bold text-gray-400">
+                    <span className="min-w-0 flex-1 basis-40">{getTranslation(systemLanguage, "dashboard.picker.info")}</span>
+                    <div className="flex shrink-0 gap-2 whitespace-nowrap">
                       <button 
                         type="button"
                         onClick={() => {

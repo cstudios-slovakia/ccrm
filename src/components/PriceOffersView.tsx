@@ -406,6 +406,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                 onChange={next => handleChangeStatus(offer.id, next)}
                 options={statusOptionsFor(offer.status)}
                 unstyled
+                optionTypeClass="type-overline"
                 className="gap-1.5 px-2.5 py-1 rounded-full type-overline border cursor-pointer transition-all hover:brightness-95"
                 style={statusBadgeStyle(offer.status)}
               />

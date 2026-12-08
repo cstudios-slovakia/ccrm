@@ -1,0 +1,4 @@
+- **Date-range picker**: the week column header is abbreviated ("Týž." / "Wk" / "Hét", full word on hover) so it no longer prints over the Monday column, and the hint wraps above the Reset / Apply buttons instead of being crammed beside them.
+- **Tasks toolbar**: the "Group by" label and the "Show closed tasks (< N days)" label stay on one line.
+- **Dropdowns** (orders status, any select) cap their height to the room left on screen, so a menu opened from the last rows no longer runs off the bottom.
+- **Price offer status menu** uses the same type role as the status chips.
