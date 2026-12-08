@@ -1,7 +1,0 @@
-- **Client financial report**: bullet points no longer show raw `<strong class=...>` markup (list items were escaped twice).
-- **Ticket detail**: event-type buttons keep whole labels and wrap, the title wraps to two lines, and a truncated assignee shows its full name on hover.
-- **Price offer editor**: item names wrap and grow instead of being cut off.
-- **Social media analytics**: x-axis date labels are no longer truncated.
-- **Newsletter**: "Preheader" label translated (sk/hu) and a new campaign gets a localized default title.
-- **Finance header**: the Connected / Simplified switch uses the standard segmented control.
-- **Warehouse**: the stock status is hidden on an empty new-item form; "Ziskovosť a štatistiky" capitalisation.

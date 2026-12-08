@@ -1,2 +1,0 @@
-- **Custom module pages** (`UnifiedEntryView.tsx`): the header uses the shared page header (icon beside the title), the subtitle reads "Prehľad záznamov v module ..." instead of "Správa: ...", the due-date label is plain "Termín", and the entry detail form uses the full page width.
-- **Meeting editor** (`MeetingRoomView.tsx`): the title placeholder and the "Automatické ukladanie..." status are darker, and the red recording dot has an accessible label.

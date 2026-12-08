@@ -1,0 +1,1 @@
+function e(e,t,n,r){let i=Math.abs(Math.trunc(e));return i===1?t:i>=2&&i<=4?n:r}function t(t){return`${t} ${e(t,`deň`,`dni`,`dní`)}`}function n(e,t){let n=/^(.+?)\s*\(([^()]+)\)\s*$/.exec(e||``);return!n||!/^\p{L}+(?:(?: \/ | )\p{L}+){0,2}$/u.test(n[2].trim())?e:t===`sk`?n[2].trim():n[1].trim()}export{t as n,e as r,n as t};

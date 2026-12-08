@@ -1,8 +1,0 @@
-- **Header no longer overflows, and the room chip stops jumping** (`Header.tsx`, `HeaderTimerPill.tsx`): the utilities group can shrink, so the room chip and the running-timer pill truncate instead of pushing the right-hand buttons off the screen. The room chip has a fixed width, so its arrows stay put when you switch rooms.
-- **"Add new" button and other Tremor controls had a 16px font** (`lib/tremorUtils.ts`): `cx` used plain tailwind-merge, which read `text-ui` as a colour and dropped it next to `text-gray-900`. It now uses the same merge as `cn`.
-- **Page headers wrap as one group** (`layout/PageHeader.tsx`): the title keeps at least 20rem, and actions that do not fit beside it move to their own row as a group, instead of a ragged column next to a squeezed title.
-- **The table "full screen" button no longer covers the last column's label** (`TableFullscreenEnhancer.tsx`, `index.css`): the last head cell keeps room for it.
-- **A new page starts at the top** (`utils/workspaceScroll.ts`): opening a detail view or another module no longer keeps the previous page's scroll position. Sub-tabs and filter changes keep it, and Back returns to where you were in the list.
-- **The start menu highlights Clients on a client detail** (`utils/navActive.ts`): the dock, the sidebar and the start menu share one rule for the active entry.
-- **Custom modules use correct Slovak grammar** (`utils/skNoun.ts`, `UnifiedEntryView.tsx`): "Nová licencia", "Názov pre licenciu", "sa nenašla" and similar, inferred from the item name's gender.
-- **Tests**: `navActive.test.ts`, `skNoun.test.ts`.

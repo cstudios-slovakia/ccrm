@@ -1,2 +1,0 @@
-- **MCP `log_project_timeline_note` no longer fails with "Database error"** (`api/mcp_ext_crm_plus.php`): it wrote an `author` column that the project timeline tables (`proj_timeline_<type>`) never had, so every call failed after the note was already saved and no "Note added" entry reached the timeline. The note and its timeline entry are now written in one transaction, and a title longer than 255 characters is shortened instead of failing.
-- **Tests**: `scripts/agent/project-timeline-insert.test.mjs` (the handler's INSERT uses only columns the timeline table has).

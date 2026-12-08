@@ -1,4 +1,0 @@
-- **Start menu and dock labels no longer cut off** (`StartMenu.tsx`, `Sidebar.tsx`): module titles wrap to two lines and section headings wrap instead of truncating; the expanded dock is a little wider. The dock no longer hover-expands over an open Start menu.
-- **Edit-menu dialog columns** (`StartMenuEditDialog.tsx`, `StartMenuEditRow.tsx`): the columns have a minimum width, so module names no longer break in the middle of a word.
-- **Favourites panel starts right of the dock** (`FavoritesDrawer.tsx`): it no longer covers the Start button.
-- **Profile settings** (`SidebarSettings.tsx`): the "NEW" badge is translated and the unpinned-menu heading sits above its hint.
