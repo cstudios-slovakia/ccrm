@@ -4,6 +4,7 @@ import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { useRecentProjects } from "../../hooks/useRecentProjects";
 import { CycleRing } from "./CycleRing";
 import { ClockDigits } from "./ClockDigits";
+import { PulseDot } from "./PulseDot";
 import { RoundTimerButton, roundButtonClass, roundButtonRadius } from "./RoundTimerButton";
 import { TimerBar } from "./TimerBar";
 import type { TimeDeps } from "./shared";
@@ -65,8 +66,8 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
         className="flex min-w-0 items-center gap-2 text-left text-ui cursor-pointer"
       >
         {/* One dot: it pulses to say "recording" and takes the project's colour when there is one. */}
-        <span
-          className="size-2.5 shrink-0 animate-pulse rounded-full motion-reduce:animate-none"
+        <PulseDot
+          className="size-2.5 shrink-0"
           style={{ backgroundColor: running.projectId ? projectColor(running.projectId) : "#e11d48" }}
           data-testid="header-timer-dot"
         />

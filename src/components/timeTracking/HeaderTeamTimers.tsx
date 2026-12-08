@@ -5,6 +5,7 @@ import { fetchTeamRunning, type TeamRunningEntry } from "../../utils/timeTrackin
 import { elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import { ClockDigits } from "./ClockDigits";
+import { PulseDot } from "./PulseDot";
 import type { TimeDeps } from "./shared";
 
 const initialsOf = (name: string): string =>
@@ -113,7 +114,7 @@ export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
             : "border-emerald-200 bg-emerald-50/90 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100/80"
         }`}
       >
-        <span className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
+        <PulseDot className="size-2 shrink-0 bg-emerald-500" />
         <span className="flex -space-x-1.5">
           {visiblePeople.map((person) => (
             <span

@@ -45,12 +45,19 @@ export function useSteppedAnimations(
       const dt = now - last;
       last = now;
       if (document.visibilityState === "hidden") return;
-      for (const a of animations()) {
-        if (a.playState === "finished") continue;
-        if (a.playState !== "paused") a.pause();
+      // Read everything first, then write. A CSS animation's getters flush pending style, and
+      // each write leaves style dirty again: interleaved, that was one full style recalculation
+      // per animation per step (~13 a step on the orb) instead of one.
+      const steps = animations().flatMap((a) => {
+        const state = a.playState;
+        if (state === "finished") return [];
         const slowed =
           typeof CSSAnimation !== "undefined" && a instanceof CSSAnimation && !realTimeNames.has(a.animationName);
-        a.currentTime = (Number(a.currentTime) || 0) + (slowed ? dt * speed : dt);
+        return [{ a, playing: state !== "paused", time: (Number(a.currentTime) || 0) + (slowed ? dt * speed : dt) }];
+      });
+      for (const { a, playing, time } of steps) {
+        if (playing) a.pause();
+        a.currentTime = time;
       }
     }, 1000 / fps);
     return () => {
