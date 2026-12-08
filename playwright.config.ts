@@ -34,7 +34,7 @@ persistSuiteKind(inferSuiteKindFromArgv());
  * dev server lands.
  *
  * Set QA_REUSE_SERVER=1 to reuse an already-running server on the QA port when
- * you are iterating and want to skip the few seconds of Vite startup.
+ * you are iterating and want to skip the build and server startup.
  */
 const QA_PORT = Number(process.env.QA_PORT ?? 5273);
 const QA_URL = `http://localhost:${QA_PORT}`;
@@ -43,15 +43,21 @@ const QA_URL = `http://localhost:${QA_PORT}`;
 const EXTERNAL_TARGET = process.env.BASE_URL;
 
 /**
- * Vite is started from its own bin script, not through `npm run dev`. Through
- * npm the server is a great-grandchild (npm -> shell -> node), and playwright's
- * kill at the end of a run does not always reach it on Windows: a leftover
- * server was found still burning a full core hours after its run had ended,
- * and the port it held made the next run refuse to start. Spawned directly it
- * is in playwright's own process tree and dies with the run.
+ * The server is `scripts/qa/qa-server.mjs`: it builds the app (skipped when the sources did not
+ * change) and serves the bundle with `vite preview`. A Vite dev server held ~1.85 GB for the whole
+ * run; the preview server is a small static server. The bundle keeps React's development runtime,
+ * so its console warnings still surface as findings. `QA_BUILD_MODE=production` tests the real
+ * minified bundle, `QA_SERVER=dev` the old dev server.
+ *
+ * It is started directly with node, not through `npm run`. Through npm the server is a
+ * great-grandchild (npm -> shell -> node), and playwright's kill at the end of a run does not
+ * always reach it on Windows: a leftover server was found still burning a full core hours after
+ * its run had ended, and the port it held made the next run refuse to start. Spawned directly it
+ * is in playwright's own process tree and dies with the run (the script builds in a child that
+ * has exited before the server starts, and serves from its own process).
  */
-const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-const DEV_SERVER_COMMAND = `"${process.execPath}" "${VITE_BIN}" --port ${QA_PORT} --strictPort`;
+const QA_SERVER_SCRIPT = path.join(ROOT, 'scripts', 'qa', 'qa-server.mjs');
+const QA_SERVER_COMMAND = `"${process.execPath}" "${QA_SERVER_SCRIPT}" --port ${QA_PORT}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -125,18 +131,19 @@ export default defineConfig({
     },
   ],
 
-  /* BASE_URL means "audit that deployment"; starting a local dev server then
+  /* BASE_URL means "audit that deployment"; starting a local server then
      would be pointless and would make the run wait on a port nobody uses. */
   webServer: EXTERNAL_TARGET ? undefined : {
-    command: DEV_SERVER_COMMAND,
+    command: QA_SERVER_COMMAND,
     url: QA_URL,
     reuseExistingServer: process.env.QA_REUSE_SERVER === '1',
-    timeout: 120 * 1000,
+    /* Includes the build: ~5 s warm, longer on a starved machine or a cold CI runner. */
+    timeout: 180 * 1000,
     stdout: 'ignore',
     /* Vite forwards every browser console warning here (THREE deprecations and
        friends), which buries the run's own output. Playwright still fails
        loudly if the server never comes up. Set QA_SERVER_LOGS=1 when you need
-       to debug the dev server itself. */
+       to debug the server or a failing build. */
     stderr: process.env.QA_SERVER_LOGS === '1' ? 'pipe' : 'ignore',
   },
 });

@@ -50,7 +50,9 @@ release, a deploy, or any "is everything still fine?" question, run
 `node scripts/qa/run-qa.mjs --files src/components/EmailView.tsx -- --list`
 prints what a given change would run, without opening a browser.
 
-The dev server starts automatically on **port 5273** - deliberately not 5173, and
+The run builds the app (`scripts/qa/qa-server.mjs`: `vite build` into
+`test-results/qa-build/`, skipped when the sources did not change, then `vite preview`;
+~170 MB instead of a ~1.85 GB dev server) and serves it on **port 5273** - deliberately not 5173, and
 not adjacent to it. Vite walks upward (5174, 5175, ...) when 5173 is busy, so a
 second checkout's dev server lands exactly there. `--strictPort` plus no implicit
 reuse means a run either audits *this* checkout or refuses to start, instead of
@@ -95,8 +97,10 @@ Environment switches:
   a defect looked like.
 - `QA_KEEP_RUNS=n` - how many past run folders to keep (default 10).
 - `QA_OPEN=1` - open the report automatically when defects are found.
-- `QA_PORT=n` / `QA_REUSE_SERVER=1` - dev-server port, and reuse an existing one.
-- `QA_SERVER_LOGS=1` - un-silence the Vite dev server output.
+- `QA_PORT=n` / `QA_REUSE_SERVER=1` - server port, and reuse an existing one.
+- `QA_BUILD_MODE=production` - test the minified production bundle instead of the development-runtime one.
+- `QA_SERVER=dev` - run against a Vite dev server instead of a built bundle.
+- `QA_SERVER_LOGS=1` - un-silence the server and build output.
 - `QA_RECORDING=path.json` - replay a single recording.
 - `BASE_URL=...` - audit a deployed environment (no local dev server is started).
 

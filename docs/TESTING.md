@@ -33,9 +33,14 @@ Then, any time you want:
 npm run test:qa
 ```
 
-The dev server starts automatically on port **5273** - not the 5173 you develop
-on, so a run always audits *this* checkout. Set `QA_REUSE_SERVER=1` to reuse a
-server you already have on that port.
+The run builds the app and serves the bundle on port **5273** - not the 5173 you
+develop on, so a run always audits *this* checkout. The server is
+`scripts/qa/qa-server.mjs`: a `vite build` into `test-results/qa-build/` (~5 s,
+skipped when nothing it reads changed) and a `vite preview` of it (~170 MB, where a
+dev server held ~1.85 GB for the whole run). The bundle keeps React's development
+runtime, unminified, so React's console warnings and readable stack frames still
+reach the report. Set `QA_REUSE_SERVER=1` to reuse a server you already have on
+that port.
 
 ---
 
@@ -162,7 +167,9 @@ runner kills its own process tree, so nothing is left behind to sweep.
 | `QA_MAX_CORES` | half the machine | Hard CPU ceiling; browsers are pinned to that many cores. `0` disables. |
 | `QA_VIDEO` | off | `QA_VIDEO=1` records video (one `ffmpeg` per worker). Traces already show failures. |
 | `QA_ALLOW_FULL` | off | `QA_ALLOW_FULL=1` lets a selection that is the full suite start (the deploy gate sets it; CI needs no switch). |
-| `QA_PORT` | `5273` | Port of the dev server the run starts. |
+| `QA_PORT` | `5273` | Port of the server the run starts. |
+| `QA_BUILD_MODE` | `development` | `production` tests the real minified production bundle (React warnings are gone from it). |
+| `QA_SERVER` | build | `QA_SERVER=dev` runs against a Vite dev server instead of a built bundle (the old behaviour). |
 | `QA_REUSE_SERVER` | off | `QA_REUSE_SERVER=1` reuses a server already on `QA_PORT` instead of starting one. |
 | `QA_KEEP_RUNS` | `10` | How many past run folders to keep on disk. |
 | `QA_OPEN` | off | `QA_OPEN=1` opens the report automatically when defects are found. |
