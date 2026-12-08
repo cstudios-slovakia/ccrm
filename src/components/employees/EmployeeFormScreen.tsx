@@ -695,7 +695,11 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
                 <input
                   type="text"
                   value={addressCountry === "Slovakia" ? t("Slovakia", "Slovensko", "Szlovákia") : addressCountry}
-                  onChange={(e) => setAddressCountry(e.target.value)}
+                  onChange={(e) => {
+                    // The localized name of the stored default is stored as that default, so the column keeps one spelling.
+                    const v = e.target.value;
+                    setAddressCountry(v.trim() === t("Slovakia", "Slovensko", "Szlovákia") ? "Slovakia" : v);
+                  }}
                   placeholder={t("Slovakia", "Slovensko", "Szlovákia")}
                   className="w-full px-4 py-2.5 text-body bg-white border border-gray-200 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#c29b62] shadow-sm"
                 />
