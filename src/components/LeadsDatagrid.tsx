@@ -10750,12 +10750,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         "Pridajte nové riadky do aktívnej tabuľky leadov",
                                         "Adjon új sorokat az aktív lead táblázathoz",
                                     )}{" "}
-                                    {PRODUCT_NAME}{" "}
-                                    {t(
-                                        "leads datagrid (Bottom Slideout)",
-                                        "(spodné okno)",
-                                        "(alsó panel)",
-                                    )}
+                                    {PRODUCT_NAME}
                                 </p>
                             </div>
                             <button
@@ -10903,6 +10898,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     </div>
                                 ) : (
                                     <div className="space-y-1">
+                                        <label className="type-overline text-slate-500">
+                                            {t("Title", "Názov", "Megnevezés")}
+                                        </label>
                                         <input
                                             type="text"
                                             required
@@ -11338,9 +11336,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 >
                                     <Plus className="h-3.5 w-3.5" />{" "}
                                     {t(
-                                        "Inject Row",
-                                        "Pridať riadok",
-                                        "Sor beszúrása",
+                                        "Add lead",
+                                        "Pridať lead",
+                                        "Lead hozzáadása",
                                     )}
                                 </button>
                             </div>

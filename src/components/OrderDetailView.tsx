@@ -43,6 +43,17 @@ import type {
 import type { Language } from "../utils/translations";
 import { EntityHeader } from "./layout";
 import { CustomSelect } from "./ui/CustomSelect";
+import { canonicalCountry, countryLabel } from "../utils/companyRegistry";
+
+// Delivery country is stored as an ISO code; the English name feeds countryLabel for the localized display.
+const ORDER_COUNTRY_OPTIONS = [
+  { code: "SK", name: "Slovakia" },
+  { code: "CZ", name: "Czech Republic" },
+  { code: "HU", name: "Hungary" },
+  { code: "AT", name: "Austria" },
+  { code: "DE", name: "Germany" },
+  { code: "PL", name: "Poland" },
+];
 import { OrderProjectPicker } from "./orders/OrderProjectLink";
 import {
   orderStatusLabel,
@@ -801,7 +812,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenClient(selectedClient.id)}
-                            className="text-micro font-semibold text-entity-text flex items-center gap-1 hover:underline cursor-pointer"
+                            className="text-micro font-semibold text-entity-text flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
                           >
                             {t("Open Profile", "Otvoriť profil", "Profil megnyitása")}
                             <ExternalLink className="size-3" />
@@ -810,7 +821,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                         <button
                           type="button"
                           onClick={handleClearClient}
-                          className="text-micro font-semibold text-rose-600 hover:text-rose-800 flex items-center gap-1 hover:underline cursor-pointer"
+                          className="text-micro font-semibold text-rose-600 hover:text-rose-800 flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
                         >
                           <X className="size-3" />
                           {t("Change / Detach", "Zmeniť / Odpojiť", "Módosítás / Leválasztás")}
@@ -874,7 +885,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelectClient(selectedClient)}
-                        className="text-micro font-semibold text-entity-text flex items-center gap-1 hover:underline cursor-pointer"
+                        className="text-micro font-semibold text-entity-text flex items-center gap-1 hover:underline cursor-pointer whitespace-nowrap"
                       >
                         <RotateCcw className="size-3" />
                         {t("Re-sync addresses", "Znovu zosúladiť adresy", "Címek újraszinkronizálása")}
@@ -1028,7 +1039,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyBillingToDelivery}
-                className="text-micro font-semibold text-entity-text hover:underline cursor-pointer"
+                className="text-micro font-semibold text-entity-text hover:underline cursor-pointer whitespace-nowrap"
               >
                 {t("Copy from billing", "Kopírovať z fakturačnej", "Másolás számlázási címből")}
               </button>
@@ -1103,21 +1114,21 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 <label className="type-overline text-gray-500 block">
                   {t("Country", "Štát", "Ország")}
                 </label>
-                <select
+                <CustomSelect
                   value={formData.delivery?.country || "SK"}
-                  onChange={e => setFormData({
+                  onChange={v => setFormData({
                     ...formData,
-                    delivery: { ...formData.delivery, country: e.target.value }
+                    delivery: { ...formData.delivery, country: v }
                   })}
-                  className="w-full px-3 py-2 bg-white border border-gray-200 rounded-md text-ui text-gray-900 font-medium shadow-2xs focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity"
-                >
-                  <option value="SK">Slovensko</option>
-                  <option value="CZ">Česká republika</option>
-                  <option value="HU">Magyarország</option>
-                  <option value="AT">Österreich</option>
-                  <option value="DE">Deutschland</option>
-                  <option value="PL">Polska</option>
-                </select>
+                  options={(() => {
+                    const current = formData.delivery?.country || "SK";
+                    const list = ORDER_COUNTRY_OPTIONS.map(o => ({
+                      value: o.code,
+                      label: countryLabel(canonicalCountry(o.name), userLanguage),
+                    }));
+                    return list.some(o => o.value === current) ? list : [{ value: current, label: current }, ...list];
+                  })()}
+                />
               </div>
 
               <div className="ws-sm:col-span-2 space-y-1">
@@ -1216,7 +1227,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               <button
                 type="button"
                 onClick={handleCopyDeliveryToBilling}
-                className="text-micro font-semibold text-entity-text hover:underline cursor-pointer"
+                className="text-micro font-semibold text-entity-text hover:underline cursor-pointer whitespace-nowrap"
               >
                 {t("Same as delivery", "Zhodná s dodacou", "Megegyezik a szállítással")}
               </button>
