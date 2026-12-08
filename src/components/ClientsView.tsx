@@ -39,7 +39,7 @@ import type { PriceLevel } from "../utils/priceLevels";
 import { CompanyLookupSpinner, CompanySuggestions } from "./ui/CompanySuggestions";
 import { useCompanyLookup } from "../utils/useCompanyLookup";
 import type { CompanyDetails, CompanyLookupField, CompanySuggestion } from "../utils/companyRegistry";
-import { registryCountryOf } from "../utils/companyRegistry";
+import { registryCountryOf, EUROPEAN_COUNTRIES, canonicalCountry, countryLabel } from "../utils/companyRegistry";
 import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import type { EditorBlock } from "./BlockEditor";
@@ -3146,16 +3146,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       .toUpperCase();
   };
 
-  // Preset European countries dropdown
-  const europeanCountries = [
-    "Slovakia", "Hungary", "Austria", "Czechia", "Poland",
-    "Germany", "France", "Italy", "Spain", "United Kingdom", 
-    "Netherlands", "Belgium", "Switzerland", "Czech Republic",
-    "Bulgaria", "Croatia", "Cyprus", "Denmark", "Estonia",
-    "Finland", "Greece", "Ireland", "Latvia", "Lithuania",
-    "Luxembourg", "Malta", "Portugal", "Romania", "Slovenia",
-    "Sweden"
-  ];
+  // One country list for the app (utils/companyRegistry.ts), shown in the UI language.
+  const countryOptions = EUROPEAN_COUNTRIES.map(country => ({ value: country, label: countryLabel(country, systemLanguage) }));
 
   // Helper to color-code events
   const getEventColors = (type: string) => {
@@ -3725,9 +3717,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <label className="type-overline text-slate-400">{getTranslation(systemLanguage, "profile.country")}</label>
                     {isEditingProfile ? (
                       <CustomSelect
-                        value={profileCountry}
+                        value={canonicalCountry(profileCountry)}
                         onChange={(v) => setProfileCountry(v)}
-                        options={europeanCountries.map(country => ({ value: country, label: country }))}
+                        options={countryOptions}
                       />
                     ) : (
                       <div className="pl-0 text-slate-900 font-bold cursor-default select-all">
@@ -6787,9 +6779,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       {systemLanguage === "sk" ? "Krajina" : systemLanguage === "hu" ? "Ország" : "Country"}
                     </label>
                     <CustomSelect
-                      value={newClientCountry}
+                      value={canonicalCountry(newClientCountry)}
                       onChange={(v) => setNewClientCountry(v)}
-                      options={europeanCountries.map(country => ({ value: country, label: country }))}
+                      options={countryOptions}
                     />
                   </div>
                   

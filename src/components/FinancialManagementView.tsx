@@ -5501,8 +5501,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
  activeId={financialMode === "simplified" ? "simplified" : "connected"}
  onSelect={(id) => setFinancialMode(id === "simplified" ? "simplified" : "connected")}
  items={[
- { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt") },
- { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített") },
+ { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt"), title: t("Connected: synced with financial movements", "Prepojený: synchronizovaný s pohybmi", "Összekapcsolt: mozgásokkal szinkronizálva") },
+ { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített"), title: t("Simplified: Excel-like editable table with equations", "Zjednodušený: excelovská tabuľka s rovnicami", "Egyszerűsített: excel táblázat egyenletekkel") },
  ]}
 /></div>
             )}
@@ -6805,8 +6805,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
  activeId={financialMode === "simplified" ? "simplified" : "connected"}
  onSelect={(id) => setFinancialMode(id === "simplified" ? "simplified" : "connected")}
  items={[
- { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt") },
- { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített") },
+ { id: "connected", label: t("Connected", "Prepojený", "Összekapcsolt"), title: t("Connected: synced with financial movements", "Prepojený: synchronizovaný s pohybmi", "Összekapcsolt: mozgásokkal szinkronizálva") },
+ { id: "simplified", label: "⚡ " + t("Simplified", "Zjednodušený", "Egyszerűsített"), title: t("Simplified: Excel-like editable table with equations", "Zjednodušený: excelovská tabuľka s rovnicami", "Egyszerűsített: excel táblázat egyenletekkel") },
  ]}
 /></div>
                 )}

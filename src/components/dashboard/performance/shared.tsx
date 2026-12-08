@@ -259,7 +259,7 @@ export const SegmentedSwitch = ({
   fill = false,
 }: {
   ariaLabel: string;
-  items: { id: string; label: string }[];
+  items: { id: string; label: string; title?: string }[];
   activeId: string | null;
   onSelect: (id: string) => void;
   /** Segments share the width and are lower (inside a card). */
@@ -271,6 +271,7 @@ export const SegmentedSwitch = ({
         key={item.id}
         type="button"
         aria-pressed={item.id === activeId}
+        title={item.title}
         onClick={() => onSelect(item.id)}
         className={`text-ui rounded-md font-semibold transition-colors ${fill ? "h-8 flex-1" : "h-9 px-3"} ${
           item.id === activeId ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700"
