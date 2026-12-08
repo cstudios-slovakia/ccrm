@@ -597,7 +597,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const widthClasses = {
     compact: {
       collapsed: "w-16",
-      expanded: "w-56",
+      expanded: "w-60",
       itemPad: "px-2.5 py-1.5",
       itemHeight: "h-7",
       iconSize: "h-4 w-4",
@@ -607,7 +607,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     comfortable: {
       collapsed: "w-20",
-      expanded: "w-64",
+      expanded: "w-72",
       itemPad: "px-3 py-2.5",
       itemHeight: "h-10",
       iconSize: "h-5 w-5",
@@ -617,7 +617,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     spacious: {
       collapsed: "w-24",
-      expanded: "w-72",
+      expanded: "w-80",
       itemPad: "px-4 py-3.5",
       itemHeight: "h-[3.25rem]",
       iconSize: "h-6 w-6",
@@ -994,7 +994,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ref={sidebarRef}
         data-sidebar="true"
         onMouseEnter={() => {
-          if (!isPinned && sidebarUnpinnedStyle === "overlay") {
+          // While the Start menu is open the dock must not hover-expand over it (it
+          // would animate through a too-narrow width and show clipped labels).
+          if (!isPinned && sidebarUnpinnedStyle === "overlay" && !isStartMenuOpen) {
             setIsCollapsed(false);
           }
         }}

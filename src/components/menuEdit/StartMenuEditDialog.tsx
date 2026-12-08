@@ -515,7 +515,7 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-6 pt-4 pb-6">
-          <div className="grid grid-cols-4 gap-4 items-start">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4 items-start">
             {groups.map((g, i) =>
               i === groups.length - 1 ? (
                 <div key={g.id} className="flex flex-col gap-4 min-w-0">

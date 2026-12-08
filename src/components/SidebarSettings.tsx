@@ -157,7 +157,7 @@ export const SidebarSettings: React.FC<SidebarSettingsProps> = ({ systemLanguage
 
         {/* 3. Unpinned Interaction Style */}
         <div className={cn("p-4 rounded-lg bg-white border border-gray-200/80 shadow-xs space-y-3", !compact && "md:col-span-2")}>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-0.5">
             <label className="type-overline text-gray-600 block">
               {t("Unpinned Interaction Style", "Štýl nepripnutého menu", "Nem rögzített oldalsáv stílusa")}
             </label>
@@ -211,7 +211,7 @@ export const SidebarSettings: React.FC<SidebarSettingsProps> = ({ systemLanguage
                 <span className="text-ui font-bold text-gray-800 flex items-center gap-1.5">
                   {t("Dynamic macOS Dock", "Dynamický macOS Dock", "Dinamikus macOS Dock")}
                   <span className="type-overline px-1.5 py-0.2 rounded-md bg-purple-100 text-purple-700">
-                    NEW
+                    {t("NEW", "NOVÉ", "ÚJ")}
                   </span>
                 </span>
                 <span className="text-micro text-gray-500 leading-snug block mt-0.5">

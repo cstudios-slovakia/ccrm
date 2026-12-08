@@ -88,7 +88,7 @@ export const EditRow: React.FC<EditRowProps> = ({
           <Icon className="size-4 shrink-0" style={{ color: item.color }} />
           <span
             className={cn(
-              "flex-1 min-w-0 text-ui font-medium leading-snug text-slate-800 break-words",
+              "flex-1 min-w-0 text-ui font-medium leading-snug text-slate-800 break-words hyphens-auto",
               isDefault && "flex items-center gap-2 flex-wrap"
             )}
           >
@@ -148,7 +148,7 @@ export const HiddenRow: React.FC<HiddenRowProps> = ({ item, strings, dragging, o
         <>
           <Grip className="cursor-grab active:cursor-grabbing" />
           <Icon className="size-4 shrink-0" style={{ color: item.color }} />
-          <span className="flex-1 min-w-0 text-ui font-medium leading-snug text-slate-800 break-words">
+          <span className="flex-1 min-w-0 text-ui font-medium leading-snug text-slate-800 break-words hyphens-auto">
             {item.label}
           </span>
           <button
