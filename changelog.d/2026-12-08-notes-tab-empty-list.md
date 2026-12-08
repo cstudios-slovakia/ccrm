@@ -1,0 +1,1 @@
+- Fix: the Notes tab of a project or lead no longer shows the "section could not be displayed" screen when the server answers without a notes list; it shows an empty list.

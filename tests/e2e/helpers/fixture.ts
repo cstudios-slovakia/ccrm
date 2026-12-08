@@ -1996,6 +1996,15 @@ export async function installBackendMocks(
     };
   };
 
+  // Notes tab (leads, projects): an empty list, so the tab renders instead of hitting the generic catch-all.
+  await page.route('**/api/notes.php**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(route.request().method() === 'GET' ? { notes: [] } : { success: true }),
+    }),
+  );
+
   await page.route('**/api/notifications.php**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
