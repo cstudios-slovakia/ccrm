@@ -108,6 +108,7 @@ import { WeeklyPlanView } from "./WeeklyPlanView";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { blockNotesToPlainText } from "../utils/blockNotes";
+import { formatLateness, minutesLate } from "../utils/taskLateness";
 
 import { ResizableTh } from "./ui/ResizableTh";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
@@ -1258,32 +1259,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             })
             .sort(byDeadlineTime);
 
-    const calculateOverdueDays = (
-        deadlineStr: string,
-        completedAtStr?: string,
-        deadlineTimeStr?: string,
-    ) => {
-        if (!completedAtStr) return null;
-        const compParts = completedAtStr.split(" ");
-        const compDateStr = compParts[0]; // YYYY-MM-DD
-        const compTimeStr = compParts[1] || "00:00"; // HH:MM
-
-        if (compDateStr < deadlineStr) return null;
-
-        const limitTime = deadlineTimeStr || "23:59";
-        if (compDateStr === deadlineStr) {
-            if (compTimeStr <= limitTime) return null;
-            return 1; // Completed late on the same day
-        }
-
-        const deadDate = new Date(`${deadlineStr}T${limitTime}:00`);
-        const compDate = new Date(`${compDateStr}T${compTimeStr}:00`);
-        const diffTime = compDate.getTime() - deadDate.getTime();
-        if (diffTime <= 0) return null;
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        return diffDays;
-    };
-
     const completedUsersList = useMemo(() => {
         const list = users.map((u) => u.name);
         listTasks.forEach((t) => {
@@ -1345,12 +1320,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             // Done tab's count reads 0 while it is on.
             if (archiveTimingFilter === "not_completed") return false;
             if (archiveTimingFilter !== "all") {
-                const overdueDays = calculateOverdueDays(
+                const lateMinutes = minutesLate(
                     task.deadline,
                     task.completedAt,
                     task.deadlineTime,
                 );
-                const isOverdue = overdueDays !== null && overdueDays > 0;
+                const isOverdue = lateMinutes !== null;
                 if (archiveTimingFilter === "overdue" && !isOverdue)
                     return false;
                 if (archiveTimingFilter === "on_time" && isOverdue)
@@ -1443,12 +1418,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 if (isDone) return false;
             } else if (archiveTimingFilter !== "all") {
                 if (!isDone) return false;
-                const overdueDays = calculateOverdueDays(
+                const lateMinutes = minutesLate(
                     task.deadline,
                     task.completedAt,
                     task.deadlineTime,
                 );
-                const isOverdue = overdueDays !== null && overdueDays > 0;
+                const isOverdue = lateMinutes !== null;
                 if (archiveTimingFilter === "overdue" && !isOverdue)
                     return false;
                 if (archiveTimingFilter === "on_time" && isOverdue)
@@ -2803,15 +2778,13 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // list and the archive calendar's day view, so a completed task reads the
     // same either way.
     const renderArchivedTaskRow = (task: Task) => {
-        const overdueDays =
-            calculateOverdueDays(
+        const lateMinutes =
+            minutesLate(
                 task.deadline,
                 task.completedAt,
                 task.deadlineTime,
             );
-        const isOverdue =
-            overdueDays !== null &&
-            overdueDays > 0;
+        const isOverdue = lateMinutes !== null;
         const isSelected = selectedTaskIds.has(task.id);
         return (
             <div
@@ -2936,9 +2909,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 >
                                     ⚠️{" "}
                                     {t(
-                                        `Overdue by ${overdueDays}d`,
-                                        `Zmeškané o ${overdueDays}d`,
-                                        `${overdueDays}d késés`,
+                                        `Overdue by ${formatLateness(lateMinutes!)}`,
+                                        `Zmeškané o ${formatLateness(lateMinutes!)}`,
+                                        `${formatLateness(lateMinutes!)} késés`,
                                     )}
                                 </button>
                             ) : (
@@ -4332,16 +4305,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 {/* Events List with vertical track */}
                                 <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
                                     {group.events.map((ev) => {
-                                        const overdueDays =
+                                        const lateMinutes =
                                             ev.type === "completed" && ev.task.completedAt
-                                                ? calculateOverdueDays(
+                                                ? minutesLate(
                                                       ev.task.deadline,
                                                       ev.task.completedAt,
                                                       ev.task.deadlineTime,
                                                   )
                                                 : null;
                                         const isLateCompleted =
-                                            overdueDays !== null && overdueDays > 0;
+                                            lateMinutes !== null;
 
                                         return (
                                             <div
@@ -4396,7 +4369,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                                                     }`}
                                                                 >
                                                                     {isLateCompleted
-                                                                        ? `${t("Late", "Omeškané", "Késve")} (+${overdueDays}d)`
+                                                                        ? `${t("Late", "Omeškané", "Késve")} (+${formatLateness(lateMinutes!)})`
                                                                         : t("On Time", "Načas", "Időben")}
                                                                 </span>
                                                             )}

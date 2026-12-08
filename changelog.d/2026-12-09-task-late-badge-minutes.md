@@ -1,0 +1,2 @@
+- **A task finished a few minutes after its deadline no longer reads "Late (+1D)"** (`taskLateness.ts`, `TaskDashboardView.tsx`): a completion later than the deadline time on the same day was hard-coded to one day, and any lateness was rounded up to whole days. The timeline badge and the archive row now say how late it really was ("+13 min", "+5 h", "+2 d"), counting only days that passed.
+- **Tests**: `taskLateness.test.ts` (on time, the 16:00 / 16:13 case, just after midnight, unit boundaries, bad input).
