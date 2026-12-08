@@ -793,7 +793,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                                   {formatNumber(paid, systemLanguage)} {systemCurrency}
                                 </span>
                                 <span className="text-micro text-gray-400 block mt-0.5">
-                                  {monthLabel(lastSal.periodKey || lastMonthKey)}
+                                  {monthLabel(lastMonthKey) /* the matched salary is always last month; stored keys vary ("2026-11", "11/2026") */}
                                   {paid <= 0 && total > 0
                                     ? ` · ${t("planned", "plán", "terv")}: ${formatNumber(total, systemLanguage)} ${systemCurrency}`
                                     : paid > 0 && total > 0 && Math.abs(paid - total) > 0.01

@@ -57,7 +57,7 @@ const CATEGORY_ROW_STYLES = {
     swatch: "h-2.5 w-2.5",
     name: "text-gray-800 font-medium",
     badge: "text-micro text-gray-500",
-    badgeText: ["(Level 3)", "(Úroveň 3)", "(3. szint)"] as const,
+    badgeText: ["Level 3", "Úroveň 3", "3. szint"] as const,
     trash: "h-3 w-3"
   }
 } as const;
