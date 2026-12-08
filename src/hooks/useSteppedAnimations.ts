@@ -12,8 +12,17 @@ import { useEffect, type RefObject } from "react";
  * The animations are collected again on every step, not once: CSS creates new Animation objects
  * whenever the subtree re-renders or a class changes (an expression on hover), and a pause taken
  * once at mount silently stops applying. Not available (old browser) = animations run normally.
+ *
+ * `speed` below 1 also plays the keyframe animations slower (0.4 = 2.5x longer cycles), so an idle
+ * face moves less often. Transitions (an expression change) keep their real duration, and with
+ * `active` false everything is back at full speed without a jump: time only ever moves forward.
  */
-export function useSteppedAnimations(ref: RefObject<Element | null>, fps: number, active: boolean): void {
+export function useSteppedAnimations(
+  ref: RefObject<Element | null>,
+  fps: number,
+  active: boolean,
+  speed = 1
+): void {
   useEffect(() => {
     // Looked up on every step, not once: the element can mount after this effect ran (the orb
     // waits for the user's permissions), and an effect that gave up on an empty ref never re-runs.
@@ -34,12 +43,13 @@ export function useSteppedAnimations(ref: RefObject<Element | null>, fps: number
       for (const a of animations()) {
         if (a.playState === "finished") continue;
         if (a.playState !== "paused") a.pause();
-        a.currentTime = (Number(a.currentTime) || 0) + dt;
+        const isKeyframes = typeof CSSAnimation !== "undefined" && a instanceof CSSAnimation;
+        a.currentTime = (Number(a.currentTime) || 0) + (isKeyframes ? dt * speed : dt);
       }
     }, 1000 / fps);
     return () => {
       window.clearInterval(timer);
       for (const a of animations()) if (a.playState === "paused") a.play();
     };
-  }, [ref, fps, active]);
+  }, [ref, fps, active, speed]);
 }
