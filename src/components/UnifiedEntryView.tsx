@@ -680,7 +680,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
         </div>
 
         {/* Edit Form */}
-        <div className="max-w-2xl bg-white rounded-lg border border-gray-200 shadow-xl p-6 text-left">
+        <div className="w-full bg-white rounded-lg border border-gray-200 shadow-xl p-6 text-left">
           <form onSubmit={handleSaveDedicatedEntry}>
           <fieldset disabled={!canEdit} className="space-y-6">
             {/* Title module */}
@@ -706,7 +706,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
               <div className="grid grid-cols-1 ws-md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="type-overline text-gray-400">
-                    {t("Due Date", "Termín (Due Date)", "Határidő")}
+                    {t("Due Date", "Termín", "Határidő")}
                   </label>
                   <input
                     type="date"
@@ -841,14 +841,12 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
           which read as a badge competing with the app header above it. The registry
           color now lives in the inline icon and the primary action only. */}
       <PageHeader
-        title={<>
-          {(() => {
-              const IconComponent = (Icons as any)[registry.icon] || Icons.FolderOpen;
-              return <IconComponent className="h-6 w-6 shrink-0" style={{ color: registry.color }} />;
-            })()}
-            {registry.name}
-        </>}
-        subtitle={t(`Manage: ${registry.name.toLowerCase()}`, `Správa: ${registry.name.toLowerCase()}`, `Kezelés: ${registry.name.toLowerCase()}`)}
+        icon={(() => {
+          const IconComponent = (Icons as any)[registry.icon] || Icons.FolderOpen;
+          return <IconComponent style={{ color: registry.color }} />;
+        })()}
+        title={registry.name}
+        subtitle={t(`Records in ${registry.name}`, `Prehľad záznamov v module ${registry.name}`, `${registry.name} – bejegyzések`)}
         actions={<>
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <FavoriteHeartButton
@@ -1329,7 +1327,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                   <div className="space-y-3">
                     <div className="flex flex-col gap-1.5">
                       <label className="type-overline text-gray-400">
-                        {t("Due Date", "Termín (Due Date)", "Határidő")}
+                        {t("Due Date", "Termín", "Határidő")}
                       </label>
                       <input
                         type="date"

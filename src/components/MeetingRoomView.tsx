@@ -2094,7 +2094,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                     setSelectedMeeting(updated);
                     setMeetingNotes((prev) => prev.map((m) => m.id === selectedMeeting.id ? updated : m));
                   }}
-                  className="w-full type-entity-title text-gray-800 placeholder:text-gray-300 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
+                  className="w-full type-entity-title text-gray-800 placeholder:text-gray-400 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
                 />
               </div>
 
@@ -2286,7 +2286,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                       setAudioUrl(null);
                     }}
                     className="w-3.5 h-3.5 rounded-full bg-rose-600 border border-white hover:bg-rose-700 hover:scale-110 active:scale-95 transition-all cursor-pointer shadow-md shadow-rose-600/30 animate-pulse shrink-0"
-                    title={t("Enable recording", "Zapnúť nahrávanie", "Felvétel engedélyezése")}
+                    title={t("Enable recording", "Zapnúť nahrávanie", "Felvétel engedélyezése")} aria-label={t("Enable recording", "Zapnúť nahrávanie", "Felvétel engedélyezése")}
                   />
                 )}
               </div>
@@ -2473,7 +2473,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
 
             {/* Right controls: Save button */}
             <div className="flex items-center gap-3">
-              <span className="text-micro text-gray-400 font-bold animate-pulse">
+              <span className="text-micro text-gray-500 font-bold animate-pulse">
                 {t("Autosaving...", "Automatické ukladanie...", "Automatikus mentés...")}
               </span>
               <button
@@ -2619,7 +2619,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                         placeholder={t("Untitled Document...", "Názov dokumentu / stretnutia...", "Névtelen dokumentum...")}
                         value={newTitle}
                         onChange={(e) => setNewTitle(e.target.value)}
-                        className="w-full type-entity-title text-gray-800 placeholder:text-gray-300 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
+                        className="w-full type-entity-title text-gray-800 placeholder:text-gray-400 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
                       />
                     </div>
 
@@ -2679,7 +2679,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                     placeholder={t("Untitled Document...", "Názov dokumentu / stretnutia...", "Névtelen dokumentum...")}
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    className="w-full type-entity-title text-gray-800 placeholder:text-gray-300 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
+                    className="w-full type-entity-title text-gray-800 placeholder:text-gray-400 bg-transparent border-none outline-none focus:outline-none focus:ring-0 focus:border-none p-0 m-0"
                   />
                 </div>
 
