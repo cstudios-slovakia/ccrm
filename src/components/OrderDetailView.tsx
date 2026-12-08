@@ -220,7 +220,8 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
     if (!name) return "?";
     const parts = name.trim().split(/\s+/);
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    // First two words, as the client list does: the last word is often a legal form ("s.r.o.").
+    return (parts[0][0] + parts[1][0]).toUpperCase();
   };
 
   // Matched selected client from CRM database

@@ -436,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
 
     return (
-        <header className="h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 md:px-6 flex items-center justify-between sticky top-0 z-50 select-none">
+        <header className="app-header h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 md:px-6 flex items-center justify-between sticky top-0 z-50 select-none">
             <style>{`
         @keyframes slideInRight {
           from { transform: translateX(100%); }
@@ -570,7 +570,7 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
                 <>
                     {/* Brand Title */}
-                    <div className="flex flex-col min-w-0 shrink">
+                    <div className="flex flex-col min-w-0 shrink-0 max-w-48">
                         <h1 className="text-body xs:text-title-sm font-heading font-extrabold text-slate-900 leading-none truncate">
                             {systemName}
                         </h1>
@@ -628,7 +628,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                         {/* Dropdown Suggestions */}
                         {showSearchDropdown && (
-                            <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-lg border border-gray-200 shadow-xl max-h-95 overflow-y-auto z-[999] p-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                            <div className="absolute left-0 right-0 min-w-80 max-w-[min(28rem,calc(100vw-2rem))] top-full mt-1.5 bg-white rounded-lg border border-gray-200 shadow-xl max-h-95 overflow-y-auto z-[999] p-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
                                 {searchResults.length === 0 ? (
                                     <div className="py-6 text-center text-ui text-gray-400 font-medium">
                                         {systemLanguage === "sk"
@@ -726,7 +726,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 lg:gap-2.5 xl:gap-4 min-w-0 shrink">
                         {roomsEnabled && (
                             /* A fixed width, not the content's: switching rooms must not move the arrows. */
-                            <div className="min-w-[6.5rem] w-[8.5rem] xs:w-[10.5rem] sm:w-48 xl:w-56 shrink">
+                            <div className="min-w-[6.5rem] w-[8.5rem] xs:w-[10.5rem] sm:w-48 xl:w-56 shrink hdr-narrow:hidden">
                                 <RoomsHeaderWidget lang={systemLanguage} onBook={openRoomBooking} />
                             </div>
                         )}

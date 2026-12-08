@@ -324,7 +324,7 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
           disabled={unreadCount === 0}
           data-testid="notif-mark-all-read"
           onClick={onMarkAllRead}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-micro font-semibold text-slate-600 hover:text-slate-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-default cursor-pointer transition-colors"
+          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-2 py-1 rounded text-micro font-semibold text-slate-600 hover:text-slate-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-default cursor-pointer transition-colors"
         >
           <CheckCheck className="h-3.5 w-3.5" />
           <span>{t("Mark all read", "Označiť prečítané", "Mind olvasott")}</span>

@@ -591,7 +591,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
     const firstDay = new Date(year, month, 1);
     const lastDay = new Date(year, month + 1, 0);
     const daysInMonth = lastDay.getDate();
-    const startingDayOfWeek = firstDay.getDay(); // 0 is Sunday
+    const startingDayOfWeek = (firstDay.getDay() + 6) % 7; // weeks start on Monday, as in the rest of the app
 
     const days: Array<{ dateStr: string; dayNum: number; isCurrentMonth: boolean; posts: SocialPost[] }> = [];
 
@@ -1493,7 +1493,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
               <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                 <div className="flex items-center gap-3">
                   <Calendar className="h-6 w-6 text-indigo-600" />
-                  <h2 className="text-title font-heading font-bold text-gray-900">
+                  <h2 className="text-title font-heading font-bold text-gray-900 first-letter:uppercase">
                     {calendarDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: 'long', year: 'numeric' })}
                   </h2>
                 </div>
@@ -1530,7 +1530,15 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                   column labels cannot drift out of step with the cells. */}
               <div className="overflow-x-auto -mx-2 px-2">
               <div className="min-w-140 grid grid-cols-7 gap-2 text-center type-overline text-gray-400">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => (
+                {[
+                  t("Mon", "Po", "H"),
+                  t("Tue", "Ut", "K"),
+                  t("Wed", "St", "Sze"),
+                  t("Thu", "Št", "Cs"),
+                  t("Fri", "Pi", "P"),
+                  t("Sat", "So", "Szo"),
+                  t("Sun", "Ne", "V"),
+                ].map(d => (
                   <div key={d} className="py-1">{d}</div>
                 ))}
               </div>

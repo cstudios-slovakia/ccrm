@@ -1900,6 +1900,11 @@ dialog[open]::backdrop {
 @custom-variant ws-xl  { @container workspace (width >= 96em)  { @slot; } }
 @custom-variant ws-2xl { @container workspace (width >= 120em) { @slot; } }
 
+/* The app header is its own container: a docked side panel (notifications) narrows
+   it without changing the window width, so viewport breakpoints cannot see it. */
+.app-header { container: app-header / inline-size; }
+@custom-variant hdr-narrow { @container app-header (width < 52rem) { @slot; } }
+
 @custom-variant compact (&:where([data-view-size="compact"], [data-view-size="compact"] *));
 @custom-variant normal (&:where([data-view-size="normal"], [data-view-size="normal"] *));
 @custom-variant big (&:where([data-view-size="big"], [data-view-size="big"] *));

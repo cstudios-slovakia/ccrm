@@ -1658,11 +1658,11 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
   const getSentimentBadge = (sentiment: "positive" | "neutral" | "negative") => {
     switch (sentiment) {
       case "positive":
-        return <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/50 type-overline">{t("🟢 Positive", "🟢 Pozitívne", "🟢 Pozitív")}</span>;
+        return <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/50 type-overline">{t("🟢 Positive", "🟢 Pozitívne", "🟢 Pozitív")}</span>;
       case "negative":
-        return <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/50 type-overline">{t("🔴 Critical", "🔴 Kritické", "🔴 Kritikus")}</span>;
+        return <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/50 type-overline">{t("🔴 Critical", "🔴 Kritické", "🔴 Kritikus")}</span>;
       default:
-        return <span className="px-2.5 py-1 rounded-full bg-gray-50 text-gray-700 border border-gray-200/50 type-overline">{t("⚪ Neutral", "⚪ Neutrálne", "⚪ Semleges")}</span>;
+        return <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full bg-gray-50 text-gray-700 border border-gray-200/50 type-overline">{t("⚪ Neutral", "⚪ Neutrálne", "⚪ Semleges")}</span>;
     }
   };
 
