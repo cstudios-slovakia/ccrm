@@ -295,7 +295,7 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
       </div>
 
       {/* Filter & Mark All Read bar */}
-      <div className="px-3 py-2 border-b border-gray-100 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-2 border-b border-gray-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 shrink-0">
         <div className="inline-flex rounded-md bg-gray-100 p-0.5 border border-gray-200/80">
           <button
             type="button"

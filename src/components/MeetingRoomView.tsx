@@ -1486,7 +1486,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
 
     const finalTitle = newTitle.trim() || t("Untitled Note", "Nepomenovaný zápis", "Névtelen jegyzet");
     let primaryLeadId = "";
-    let primaryLeadName = "General Contact";
+    let primaryLeadName = t("General Contact", "Všeobecný kontakt", "Általános kapcsolat");
 
     if (attachedClients.length > 0) {
       const firstClient = leads.find((l) => String(l.id) === attachedClients[0]);
@@ -2030,9 +2030,10 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                     <div className="flex items-center justify-between ws-md:justify-end gap-6 shrink-0 border-t ws-md:border-t-0 border-gray-100 pt-3 ws-md:pt-0">
                       <span className="flex items-center gap-1.5 text-ui text-gray-500 font-semibold">
                         <User className="h-4 w-4 text-gray-400" />
-                        {m.leadName}
+                        {/* Notes saved without a contact stored the English placeholder. */}
+                        {m.leadName === "General Contact" ? t("General Contact", "Všeobecný kontakt", "Általános kapcsolat") : m.leadName}
                       </span>
-                      <div className="w-24 flex justify-end">
+                      <div className="min-w-24 shrink-0 flex justify-end">
                         {m.aiSummary ? getSentimentBadge(m.aiSummary.sentiment) : null}
                       </div>
                       
