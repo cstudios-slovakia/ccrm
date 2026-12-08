@@ -1,2 +1,0 @@
-- **Booking a meeting room starts from the room itself** (`RoomsOccupancy.tsx`): the header panel no longer has one global "Book a room" button in its footer. Every room row has its own small icon button that opens the booking dialog with that room already selected (hidden for rooms whose owner cannot be reached, and for users who may not book). The "R" shortcut and the Meetings menu entry still open the dialog without a preselected room.
-- **Tests**: `meetingRooms.spec.ts` (the per-room book button preselects its room).
