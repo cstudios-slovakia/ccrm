@@ -35,7 +35,7 @@ npm run test:qa
 
 The run builds the app and serves the bundle on port **5273** - not the 5173 you
 develop on, so a run always audits *this* checkout. The server is
-`scripts/qa/qa-server.mjs`: a `vite build` into `test-results/qa-build/` (~5 s,
+`scripts/qa/qa-server.mjs`: a `vite build` into `test-results/qa-build-<port>/` (~5 s,
 skipped when nothing it reads changed) and a `vite preview` of it (~170 MB, where a
 dev server held ~1.85 GB for the whole run). The bundle keeps React's development
 runtime, unminified, so React's console warnings and readable stack frames still

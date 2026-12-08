@@ -26,11 +26,12 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
-const OUT_DIR = path.join(ROOT, 'test-results', 'qa-build');
-const STAMP_FILE = path.join(OUT_DIR, '.qa-build-stamp');
-
 const portArg = process.argv.indexOf('--port');
 const port = Number(portArg > -1 ? process.argv[portArg + 1] : process.env.QA_PORT ?? 5273);
+// One folder per port: a second server in the same checkout (a probe on another port) would
+// otherwise rebuild, and empty, the folder a running suite is serving from.
+const OUT_DIR = path.join(ROOT, 'test-results', `qa-build-${port}`);
+const STAMP_FILE = path.join(OUT_DIR, '.qa-build-stamp');
 const mode = process.env.QA_BUILD_MODE === 'production' ? 'production' : 'development';
 
 /** Everything `vite build` reads. A change to any of these invalidates the bundle. */

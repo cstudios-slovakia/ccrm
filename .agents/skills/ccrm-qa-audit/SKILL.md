@@ -51,7 +51,7 @@ release, a deploy, or any "is everything still fine?" question, run
 prints what a given change would run, without opening a browser.
 
 The run builds the app (`scripts/qa/qa-server.mjs`: `vite build` into
-`test-results/qa-build/`, skipped when the sources did not change, then `vite preview`;
+`test-results/qa-build-<port>/`, skipped when the sources did not change, then `vite preview`;
 ~170 MB instead of a ~1.85 GB dev server) and serves it on **port 5273** - deliberately not 5173, and
 not adjacent to it. Vite walks upward (5174, 5175, ...) when 5173 is busy, so a
 second checkout's dev server lands exactly there. `--strictPort` plus no implicit
