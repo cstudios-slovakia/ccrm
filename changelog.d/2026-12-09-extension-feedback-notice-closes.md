@@ -1,1 +1,0 @@
-- **The extension's "Timer started / Check-in confirmed" notice closes itself again** (`extensions/chrome-time-tracker/src/background.ts`): the auto-close used `window.setTimeout`, and a service worker has no `window`, so the call threw and the notice stayed until dismissed.
