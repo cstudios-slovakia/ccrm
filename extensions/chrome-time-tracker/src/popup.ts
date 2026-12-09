@@ -2,6 +2,7 @@ import "./popup.css";
 import { EXTENSION_VERSION, badgeLabel, hostOnly } from "../../../src/utils/timeTrackerRules.ts";
 import { applyMarkdownFormat, renderBasicMarkdown } from "../../../src/utils/basicMarkdown.ts";
 import { TrackerError, trackerCall } from "./client.ts";
+import { answerNotWorking, answerStillWorking } from "./answer.ts";
 import { loadLocal, saveLocal, type ExtensionPrefs, type QueueItem } from "./storage.ts";
 import { PRODUCT_NAME, errorMessage, t } from "./i18n.ts";
 import { formatClock, formatCountdown, serverOffset, timeOfDay, type PresenceState } from "./presence.ts";
@@ -1010,7 +1011,8 @@ function extrasTop(extras: Extras): string {
       <div class="question" role="alert">
         <div class="spread"><strong>${esc(t("Still working?", "Stále pracujete?", "Még dolgozik?"))}</strong><span class="countdown" id="countdown"></span></div>
         <p class="muted" style="margin:0;color:#92400e">${esc(deadlineText)}</p>
-        <button id="confirm" class="primary wide" type="button">${esc(testActive ? t("Stop alert preview", "Zastaviť ukážku", "Előnézet leállítása") : t("Still working — keep running", "Áno, pracujem — pokračovať", "Igen, dolgozom — folytatás"))}</button>
+        <button id="confirm" class="primary wide" type="button">${esc(testActive ? t("Stop alert preview", "Zastaviť ukážku", "Előnézet leállítása") : t("Yes, still working", "Áno, pracujem — pokračovať", "Igen, dolgozom — folytatás"))}</button>
+        ${testActive ? "" : `<button id="presence-no" class="stop wide" type="button">${SQUARE} ${esc(t("No, stop timers", "Nie, zastaviť časovače", "Nem, időzítők leállítása"))}</button>`}
       </div>`;
   }
   if (p?.phase === "paused") {
@@ -1064,6 +1066,7 @@ function wireExtras(extras: Extras): void {
     }
     await confirmPresence();
   });
+  app.querySelector("#presence-no")?.addEventListener("click", () => void stopAllAnswer());
   app.querySelectorAll<HTMLElement>(".resume-item").forEach((button) => {
     button.addEventListener("click", () => {
       const item = extras.paused[Number(button.dataset.index)];
@@ -1083,12 +1086,32 @@ function showNotice(message: string): void {
   if (box) box.innerHTML = `<p class="error">${esc(message)}</p>`;
 }
 
+/** "No" on the question: stop every running timer. A timer that needs a project is finished with its own Stop. */
+async function stopAllAnswer(): Promise<void> {
+  const buttons = app.querySelectorAll<HTMLButtonElement>("#confirm, #presence-no");
+  buttons.forEach((b) => (b.disabled = true));
+  const state = await loadLocal();
+  try {
+    await answerNotWorking(state);
+    if (isAlertWindow) {
+      window.close();
+      return;
+    }
+  } catch (error) {
+    buttons.forEach((b) => (b.disabled = false));
+    showNotice(errorMessage(error instanceof TrackerError ? error.code : "offline"));
+    return;
+  }
+  await refreshBadge();
+  await showTracker();
+}
+
 async function confirmPresence(): Promise<void> {
   const button = app.querySelector("#confirm") as HTMLButtonElement | null;
   if (button) button.disabled = true;
   const state = await loadLocal();
   try {
-    await trackerCall(state.ccrmUrl, state.deviceKey, "POST", "confirm");
+    await answerStillWorking(state);
     if (isAlertWindow) {
       window.close();
       return;

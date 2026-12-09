@@ -2,7 +2,10 @@
 /**
  * Presence pushes of the time tracking module (TT2 D7.5, D8.4, C9): the question, "paused", "stopped" and a
  * silent "cleared". Payload builders are separate from the senders so they can be tested without sending.
- * No action buttons and no token: the user answers inside the app (the notification only opens it).
+ * The question and the "paused" notice carry action buttons (Yes / No, Resume / Stop). No token: the service worker
+ * answers with the signed-in session through the same endpoint as the app, so a signed-out browser falls back to
+ * opening the app (D8.4, C9 as changed on 2026-12-09). The service worker maps `action` ids to calls: tt-confirm,
+ * tt-resume, tt-stop. `data.feedback` is the localized line it shows once the answer went through.
  */
 require_once __DIR__ . '/webpush.php';
 require_once __DIR__ . '/time_entries_lib.php';
@@ -30,6 +33,13 @@ if (!function_exists('ccrm_tt_push_text')) {
             'pause_at' => ['en' => 'Timers pause at {t}', 'sk' => 'Časovače sa pozastavia o {t}', 'hu' => 'Az időzítők {t}-kor szünetelnek'],
             'paused' => ['en' => 'Paused at {t}', 'sk' => 'Pozastavené o {t}', 'hu' => 'Szüneteltetve: {t}'],
             'stopped' => ['en' => 'Timers stopped at {t}', 'sk' => 'Časovače zastavené o {t}', 'hu' => 'Időzítők leállítva: {t}'],
+            'btn_yes' => ['en' => 'Yes', 'sk' => 'Áno', 'hu' => 'Igen'],
+            'btn_no' => ['en' => 'No, stop timers', 'sk' => 'Nie, zastaviť', 'hu' => 'Nem, leállítás'],
+            'btn_resume' => ['en' => 'Resume', 'sk' => 'Pokračovať', 'hu' => 'Folytatás'],
+            'btn_stop' => ['en' => 'Stop', 'sk' => 'Zastaviť', 'hu' => 'Leállítás'],
+            'done_confirm' => ['en' => 'Check-in confirmed', 'sk' => 'Prítomnosť potvrdená', 'hu' => 'Munka megerősítve'],
+            'done_stop' => ['en' => 'Timers stopped', 'sk' => 'Časovače zastavené', 'hu' => 'Időzítők leállítva'],
+            'done_resume' => ['en' => 'Timers resumed', 'sk' => 'Časovače obnovené', 'hu' => 'Időzítők folytatva'],
         ];
         $row = $texts[$key] ?? null;
         if ($row === null) {
@@ -62,7 +72,17 @@ if (!function_exists('ccrm_tt_push_build_question')) {
             'renotify' => true,
             'requireInteraction' => true,
             'url' => '/#time-tracking',
-            'data' => ['url' => '/#time-tracking', 'kind' => 'tt-presence'],
+            // Yes = still working (the app's "Still working"), No = stop every timer (the app's "Stop all").
+            'actions' => [
+                ['action' => 'tt-confirm', 'title' => ccrm_tt_push_text('btn_yes', $lang)],
+                ['action' => 'tt-stop', 'title' => ccrm_tt_push_text('btn_no', $lang)],
+            ],
+            'data' => [
+                'url' => '/#time-tracking',
+                'kind' => 'tt-presence',
+                'phase' => 'question',
+                'feedback' => ['tt-confirm' => ccrm_tt_push_text('done_confirm', $lang), 'tt-stop' => ccrm_tt_push_text('done_stop', $lang)],
+            ],
         ];
     }
 }
@@ -70,14 +90,23 @@ if (!function_exists('ccrm_tt_push_build_question')) {
 if (!function_exists('ccrm_tt_push_build_notice')) {
     /** $key is 'paused' or 'stopped'. */
     function ccrm_tt_push_build_notice(string $key, string $lang, string $atUtc): array {
-        return [
+        $notice = [
             'title' => ccrm_tt_push_text($key, $lang, ccrm_tt_push_clock($atUtc)),
             'body' => '',
             'tag' => 'tt-presence',
             'renotify' => true,
             'url' => '/#time-tracking',
-            'data' => ['url' => '/#time-tracking', 'kind' => 'tt-presence'],
+            'data' => ['url' => '/#time-tracking', 'kind' => 'tt-presence', 'phase' => $key],
         ];
+        if ($key === 'paused') {
+            // The app's "Resume" / "Stop" after the automatic pause. "Timers stopped" has nothing left to answer.
+            $notice['actions'] = [
+                ['action' => 'tt-resume', 'title' => ccrm_tt_push_text('btn_resume', $lang)],
+                ['action' => 'tt-stop', 'title' => ccrm_tt_push_text('btn_stop', $lang)],
+            ];
+            $notice['data']['feedback'] = ['tt-resume' => ccrm_tt_push_text('done_resume', $lang), 'tt-stop' => ccrm_tt_push_text('done_stop', $lang)];
+        }
+        return $notice;
     }
 }
 
