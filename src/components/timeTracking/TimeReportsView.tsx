@@ -230,6 +230,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
         total: t("Totals", "Spolu", "Összesen"),
         workedHours: t("Worked hours", "Odpracované hodiny", "Ledolgozott órák"),
         leverage: t("Leverage", "Násobok", "Szorzó"),
+        seconds: t("Seconds", "Sekundy", "Másodperc"),
       },
       { group: groupLabel, person: personName, project: projectName },
     );

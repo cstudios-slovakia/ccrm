@@ -115,6 +115,7 @@ export function ProjectTimeTab({
         total: t("Totals", "Spolu", "Összesen"),
         workedHours: t("Worked hours", "Odpracované hodiny", "Ledolgozott órák"),
         leverage: t("Leverage", "Násobok", "Szorzó"),
+        seconds: t("Seconds", "Sekundy", "Másodperc"),
       },
       { group: (key) => key, person: (id) => users.find((u) => u.id === id)?.name || id, project: () => project.name || project.id },
     );
