@@ -503,6 +503,20 @@ function ccrm_extract_pdf_text($filePath) {
                 }
             }
             
+            // Only page content carries the document's words. A ToUnicode CMap
+            // ("/Registry (Adobe) /Ordering (UCS)") or an embedded font program
+            // ("... OpenType Layout logic copyright ...") also holds parenthesized
+            // strings, and those read as real words, so they slipped past the
+            // readability filter and filled timeline entries with "Adobe UCS Adobe
+            // UCS ...". Read strings only between the BT / ET text operators.
+            if (stripos($stream, 'begincmap') !== false) {
+                continue;
+            }
+            if (!preg_match_all('/(?:^|\s)BT\s(.*?)\sET(?=\s|$)/s', $stream, $blocks)) {
+                continue;
+            }
+            $stream = implode("\n", $blocks[1]);
+
             // Extract parenthesized strings inside Tj / TJ operators
             preg_match_all('/(?<=\()([^\)]*)(?=\))/s', $stream, $textMatches);
             if (!empty($textMatches[0])) {
