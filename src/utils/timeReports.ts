@@ -420,7 +420,7 @@ const costCells = (bag: MoneyByCurrency, codes: string[]): string[] => codes.map
 export const reportCsv = (
   report: BuiltReport,
   mode: "summary" | "detailed",
-  headers: { group: string; date: string; person: string; project: string; title: string; hours: string; billable: string; cost: string; total: string; workedHours?: string; leverage?: string },
+  headers: { group: string; date: string; person: string; project: string; title: string; hours: string; billable: string; cost: string; total: string; workedHours?: string; leverage?: string; seconds?: string },
   label: { group: (key: string) => string; person: (userId: string) => string; project: (id: string | null) => string },
 ): string => {
   const codes = [...new Set(report.lines.flatMap((l) => Object.keys(l.cost)))].sort();
@@ -437,11 +437,13 @@ export const reportCsv = (
     }
     lines.push([headers.total, wh(report.totals.seconds), wh(report.totals.workedSeconds), report.leverage == null ? "" : report.leverage.toFixed(2), wh(report.totals.billableSeconds), ...costCells(report.totals.cost, codes)].map(csvCell).join(","));
   } else {
-    lines.push([headers.date, headers.person, headers.project, headers.title, headers.hours, headers.workedHours ?? "Worked hours", headers.billable, ...codes.map((c) => `${headers.cost} ${c}`)].map(csvCell).join(","));
+    // The last column is exact whole seconds: "Hours" is rounded per row, so its rows do not add up to the
+    // total. It stays LAST, because readers (the invoice tool) may pick columns by position.
+    lines.push([headers.date, headers.person, headers.project, headers.title, headers.hours, headers.workedHours ?? "Worked hours", headers.billable, ...codes.map((c) => `${headers.cost} ${c}`), headers.seconds ?? "Seconds"].map(csvCell).join(","));
     for (const l of report.lines) {
-      lines.push([l.entryDate, label.person(l.userId), label.project(l.projectId), l.title, wh(l.seconds), wh(l.workedSeconds), l.billable ? "1" : "0", ...costCells(l.cost, codes)].map(csvCell).join(","));
+      lines.push([l.entryDate, label.person(l.userId), label.project(l.projectId), l.title, wh(l.seconds), wh(l.workedSeconds), l.billable ? "1" : "0", ...costCells(l.cost, codes), Math.round(l.seconds)].map(csvCell).join(","));
     }
-    lines.push([headers.total, "", "", "", wh(report.totals.seconds), wh(report.totals.workedSeconds), "", ...costCells(report.totals.cost, codes)].map(csvCell).join(","));
+    lines.push([headers.total, "", "", "", wh(report.totals.seconds), wh(report.totals.workedSeconds), "", ...costCells(report.totals.cost, codes), Math.round(report.totals.seconds)].map(csvCell).join(","));
   }
   return `\uFEFF${lines.join("\n")}`;
 };

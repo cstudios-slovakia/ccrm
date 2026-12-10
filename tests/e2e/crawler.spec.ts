@@ -39,6 +39,7 @@ const MODULES: ModuleUnderTest[] = [
   { name: 'Warehouse', hash: '#warehouse', drilldown: true },
   { name: 'Financial Management', hash: '#financial', drilldown: true },
   { name: 'Meeting Room', hash: '#meetings' },
+  { name: 'Meeting rooms', hash: '#rooms' },
   { name: 'Files Manager', hash: '#files', drilldown: true },
   { name: 'Email Hub', hash: '#email' },
   { name: 'Automation', hash: '#automation' },

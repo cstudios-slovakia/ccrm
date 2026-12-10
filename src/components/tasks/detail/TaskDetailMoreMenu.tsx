@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Archive, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import type { Language } from "../../../utils/translations";
 import type { Translate } from "../../../utils/taskLabels";
@@ -8,10 +8,14 @@ import { AnchoredPopover } from "./AnchoredPopover";
 const item =
   "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-ui font-medium transition-colors cursor-pointer";
 
+/** The look of one row of the menu, for the extra rows a caller passes as `children`. */
+export const TASK_MORE_MENU_ITEM = item;
+
 /**
  * The task detail's "…" button: Archive (or Unarchive) and Delete, kept out of the header so the
  * destructive actions are one step away. Archive and Delete still ask for a hold and offer Undo.
- * Renders nothing when the viewer may do neither.
+ * `children` adds rows after them (the side panel's "delete the whole series"); they close the menu
+ * themselves if they need to. Renders nothing when the viewer may do neither and there are no extra rows.
  */
 export function TaskDetailMoreMenu({
   title,
@@ -23,6 +27,7 @@ export function TaskDetailMoreMenu({
   onDelete,
   lang,
   t,
+  children,
 }: {
   title: string;
   archived: boolean;
@@ -33,10 +38,12 @@ export function TaskDetailMoreMenu({
   onDelete: () => void;
   lang: Language;
   t: Translate;
+  /** Extra rows; a function gets `close`, so a row that opens a dialog can shut the menu first. */
+  children?: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!canArchive && !canDelete) return null;
+  if (!canArchive && !canDelete && !children) return null;
   const run = (fn: () => void) => () => {
     setOpen(false);
     fn();
@@ -50,8 +57,8 @@ export function TaskDetailMoreMenu({
         data-testid="task-detail-more-btn"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t("More actions", "Ďalšie akcie", "További műveletek")}
-        title={t("More actions", "Ďalšie akcie", "További műveletek")}
+        aria-label={t("More actions: archive, delete", "Ďalšie akcie: archivovať, odstrániť", "További műveletek: archiválás, törlés")}
+        title={t("More actions: archive, delete", "Ďalšie akcie: archivovať, odstrániť", "További műveletek: archiválás, törlés")}
         onClick={() => setOpen((v) => !v)}
         className={`grid size-9 shrink-0 place-items-center rounded-md border bg-white text-gray-500 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring ${
           open ? "border-entity-solid ring-2 ring-entity-ring" : "border-gray-200"
@@ -102,6 +109,7 @@ export function TaskDetailMoreMenu({
             {t("Delete", "Odstrániť", "Törlés")}
           </HoldToConfirmButton>
         )}
+        {typeof children === "function" ? children(() => setOpen(false)) : children}
       </AnchoredPopover>
     </>
   );

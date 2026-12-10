@@ -1738,6 +1738,20 @@ dialog[open]::backdrop {
   animation: aurora-pulse-3 20s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob { animation: none !important; }
+}
+
+/* Blobatar avatars (`@blobatar/react`) in "hover" mode run every idle keyframe nonstop with
+   `--mo-amp: 0`: nothing moves, but each one costs a style recalculation on every frame.
+   The library pauses them only on touch devices; pause them on a mouse too until hovered.
+   Identical on screen (every keyframe is scaled by --mo-amp, which is 0 here). Avatars with
+   an expression (`mo-expr`) or `animate="always"` keep running. */
+.mo-root:not(.mo-always):not(.mo-expr):not(:hover),
+.mo-root:not(.mo-always):not(.mo-expr):not(:hover) * {
+  animation-play-state: paused;
+}
+
 
 /* ===========================================================================
    VIEW SIZE — see docs/VIEW-SIZE.md
@@ -1886,6 +1900,17 @@ dialog[open]::backdrop {
 @custom-variant ws-xl  { @container workspace (width >= 96em)  { @slot; } }
 @custom-variant ws-2xl { @container workspace (width >= 120em) { @slot; } }
 
+/* A task list row is its own container: the same row sits in a full-width list, in half of a
+   two-column view (My Tasks with the calendar, Global Tasks) and in a narrow day view, so it must
+   switch between its one-line and two-line layout by its own width, not the workspace's. */
+.task-row-box { container: tasklist / inline-size; }
+@custom-variant row-sm { @container tasklist (width >= 40em) { @slot; } }
+
+/* The app header is its own container: a docked side panel (notifications) narrows
+   it without changing the window width, so viewport breakpoints cannot see it. */
+.app-header { container: app-header / inline-size; }
+@custom-variant hdr-narrow { @container app-header (width < 52rem) { @slot; } }
+
 @custom-variant compact (&:where([data-view-size="compact"], [data-view-size="compact"] *));
 @custom-variant normal (&:where([data-view-size="normal"], [data-view-size="normal"] *));
 @custom-variant big (&:where([data-view-size="big"], [data-view-size="big"] *));
@@ -2014,6 +2039,10 @@ dialog[open]::backdrop {
 }
 .ccrm-table-fs-btn:active {
   transform: scale(0.94);
+}
+/* Room for the button in the last head cell (and its sticky copy), so it never covers the label. */
+.ccrm-table-fs-host thead tr > th:last-child {
+  padding-right: 2.25rem;
 }
 .ccrm-fs-ancestor {
   transform: none !important;

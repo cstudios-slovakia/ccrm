@@ -110,6 +110,8 @@ export function AnchoredPopover({
         visibility: coords ? "visible" : "hidden",
       }}
       className={`overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg ${className}`}
+      // Lets a side panel underneath know an open popover takes Escape (`isPopupOpen`).
+      data-anchored-popover=""
       {...(rest as React.ComponentProps<typeof motion.div>)}
     >
       {children}

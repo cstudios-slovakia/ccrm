@@ -289,7 +289,8 @@ Symptom → root cause → proposed fix. Fixed only in the phase named.
 17. **Working away from the screen.** A two-hour client meeting is work with nobody at the
     keyboard, and a running timer would be paused during it. The owner's rule: the timer is for
     work at the computer; a meeting or a call is recorded as a regular manual entry. There is no
-    way to answer in advance or from a notification (C9).
+    way to answer in advance (C9); the notification's Yes / No buttons answer the question that is
+    already asked.
 18. **It is an accuracy tool, not a control.** Manual entries exist, so auto-pause cannot prevent
     dishonest tracking; it prevents forgotten timers, which matter more now that one forgotten
     hour can bill three clients. Entries it ended are marked, so a pattern is visible (D6).
@@ -322,7 +323,7 @@ so a later change of mind is a setting change, not a rebuild.
 | C6 | ✅ | **One presence cycle per user,** not per entry. Any deliberate timer action (start, resume, stop one of several, edit a running entry) counts as an answer and restarts the 50 minutes. | 6, 7 |
 | C7 | ✅ | When nobody answers, the entries end at **the moment of the question** (minute 50). The unanswered ten minutes are not kept. Setting `trimTo`: `prompt` \| `deadline`. | 6 |
 | C8 | ✅ | After a pause, resuming starts a **new entry from that moment** (the owner's rule). There is no "I was working the whole time" button; a manual edit remains possible and is audit-logged like any edit. | 6, 7 |
-| C9 | ✅ | **No answering in advance and no answering from a notification** (owner, 2026-11-19). There is no "don't ask for N minutes", and the push notification has no buttons: it only alerts, and a click opens the app. The question is answered in the app's own dialog, nowhere else. A meeting or a phone call away from the computer is recorded as a regular manual entry, not with a running timer. Still 🟡 inside this decision: the dialog is also shown when the app is open on a phone (a person may track from the phone app). | 6, 7 |
+| C9 | ✅ | **No answering in advance** (owner, 2026-11-19). There is no "don't ask for N minutes". A meeting or a phone call away from the computer is recorded as a regular manual entry, not with a running timer. **Changed 2026-12-09 (owner):** the question can be answered from the notification itself. The push notification and the extension's system notification carry two buttons: **Yes** (still working, the same as the dialog's "Still working") and **No** (stop every timer, the same as "Stop all"); after the automatic pause the push offers **Resume** / **Stop**. A button answers only the question that is already asked, never ahead of it, and only with the signed-in session (web push) or the paired device key (extension), so there is still no token link. Where a button cannot answer (signed out, too late, a timer that needs a project, offline) the click opens the app and the dialog finishes it. Still 🟡 inside this decision: the dialog is also shown when the app is open on a phone (a person may track from the phone app). | 6, 7 |
 | C10 | ✅ | Part-time people: add `employees.hours_per_day` (NULL = the company's `hoursPerDay`). It scales the monthly divisor and the daily target. | 3 |
 | C11 | ✅ | Leave that counts: `employee_vacations` rows with status `approved` or `taken`. A leave type with `isPaid: true` raises the rate; `isPaid: false` (default for sick and unpaid leave) leaves it unchanged. No partial sick-pay model. | 3 |
 | C12 | ✅ | A month's rate is **provisional while the month is open** and is re-priced automatically when salary, leave or holidays change. The month closes when its payroll record is closed, else at the end of the following month. After that only the admin "Re-price a period" changes it. Replaces TIME-TRACKING C7.5. | 3 |
@@ -649,8 +650,11 @@ New module `public/api/time_presence_lib.php`. Under the per-user lock (D5.1):
    `paused_at = deadlineAt`, `pause_reason = 'presence'`,
    `resume_until = deadlineAt + resumeWindow`; settle; `anchor_at = NULL`.
 2. Paused items with `resume_until < now`: clear the marker.
-3. `autoStopAt`: a running item past the company-timezone auto-stop time ends at that time,
-   `end_reason = 'auto_stop'` (this finally implements the old setting, A4.2).
+3. `autoStopAt`: a running item that has run at least 24 h ends at the first company-timezone
+   auto-stop time at or after start + 24 h, `end_reason = 'auto_stop'` (this finally implements the
+   old setting, A4.2). Changed 2026-12-10 at the owner's request: before, the first auto-stop time
+   after the start ended it, which cut work tracked across midnight. An entry may therefore be up to
+   48 h (`CCRM_TE_MAX_SECONDS`).
 
 **Lazy and exact.** It runs at the top of every time-tracking API call for the caller, and from
 `cron.php` every minute for every user with a timer item. Because the end time is computed from
@@ -662,7 +666,8 @@ the cron has not run for five minutes).
 
 - `POST confirm` (session, in `time_entries.php`): allowed while `now < deadlineAt`;
   `anchor_at = now`. After the deadline: 409 `paused` with the state; the UI offers Resume.
-- There is no other way to answer: no snooze, no notification button, no token link (C9).
+- Other ways to answer: the notification buttons (C9, changed 2026-12-09) and the extension widget; they call the
+  same `confirm` / `stop` / `resume` actions. No snooze and no token link.
 - Start, resume, stopping one of several, editing a running entry: `anchor_at = now` (C6).
 - The first Start after an empty running set sets `anchor_at`.
 
@@ -675,9 +680,12 @@ at 09:50".
 
 - New sender `ccrm_send_push_to_user_id()` in `webpush.php` (the existing one targets a name or
   an e-mail).
-- **The notification only alerts (C9).** It has no action buttons and carries no token. A click
-  opens or focuses the app on the time-tracking page, where the person answers in the dialog
-  while signed in. No session-less endpoint exists for answering.
+- **The notification carries buttons (C9, changed 2026-12-09)** and no token. The question has **Yes** (`tt-confirm`)
+  and **No, stop timers** (`tt-stop`); the "paused" notice has **Resume** (`tt-resume`) and **Stop** (`tt-stop`);
+  "stopped" has none. The payload holds `actions` (id and localized title) and `data.feedback` (the localized line
+  shown after the answer). The service worker answers with the signed-in session through `time_entries.php`.
+  A click on the body still opens or focuses the app on the time-tracking page, where the dialog answers it.
+  No session-less endpoint exists for answering: signed out, the button opens the app instead.
 - On every answer the server sends a silent push "cleared" so other devices close the
   notification and stop the sound.
 
@@ -714,16 +722,30 @@ closes it in all (the existing `BroadcastChannel`). Tab title: `⏰ 9:12 · Stil
 
 ### D8.4 The service worker (`public/sw.js`)
 
-The presence notification has no actions (C9). A click opens or focuses the app at
-`#time-tracking`, as notification clicks do today; opening the app answers nothing, the person
-still has to press **Still working** in the dialog. The worker gains one thing: on the silent
-"cleared" push it closes the open `tt-presence` notification and tells the open pages. The
-pass-through `fetch` handler stays as it is (no caching, `docs/PWA.md`).
+The presence notification has the buttons of D7.5 (C9, changed 2026-12-09). The worker forwards a push's
+`actions` (at most two) and `requireInteraction` to `showNotification`. A button click posts one request
+to `/api/time_entries.php` (same origin, session cookie): `tt-confirm` = `confirm`, `tt-stop` = `stop` with
+`all`, `tt-resume` = `resume` with `all`. When it succeeds the worker tells the open pages (the same message
+as "cleared"), shows `data.feedback` on the `tt-presence` tag and closes it after four seconds. When it does
+not (401, 409 `paused`, `project_required`, offline) it opens the app at `#time-tracking` instead. A click on
+the body opens or focuses the app as before. On the silent "cleared" push it closes the open `tt-presence`
+notification and tells the open pages. The pass-through `fetch` handler stays as it is (no caching,
+`docs/PWA.md`).
+
+**Extension.** The system notification (`chrome.notifications`) has the same two buttons, Yes and No; they call
+`confirm` and (for each running timer) `stop` with the device key, and the widget's question card has the same
+"No, stop timers" next to "Yes, still working" (`extensions/chrome-time-tracker/src/answer.ts`).
 
 ### D8.5 Removed
 
-`IdleReminder.tsx`, `idleReminderMinutes` and `longEntryWarnHours` leave the UI. The server
-sanitizer still accepts the old keys.
+`IdleReminder.tsx` and `idleReminderMinutes` leave the UI. The server sanitizer still accepts the
+old keys.
+
+`longEntryWarnHours` came back on 2026-12-10 (owner's request, "like Toggl"): Settings → "Remind about
+long timers after (hours)", default 10, null = off. A running item that reaches it, and every further
+multiple, gets a push "Timer running for N h" with a Stop button (`ccrm_tt_push_long`, sent by the cron
+pass for steps that fell after its previous run), and the header pill turns amber with a one-time toast
+per item and step (`src/utils/longRunningTimer.ts`).
 
 ## D9. Which sum uses which measure
 

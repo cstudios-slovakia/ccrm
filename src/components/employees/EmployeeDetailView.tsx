@@ -1,3 +1,4 @@
+import { singleLangName } from "../../utils/slPlural";
 import { formatDateLocalized, localeCodeFor } from "../../utils/localTime";
 import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo } from "react";
@@ -335,7 +336,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
       stats[vt.id] = {
         used: 0,
         allowance,
-        name: vt.name,
+        name: singleLangName(vt.name, systemLanguage),
         color: vt.color || "#c29b62"
       };
     });
@@ -875,7 +876,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
       {/* Main Split Layout: Left Profile & Documents, Right 3 Sub-Tabs */}
       <div className="grid grid-cols-1 ws-lg:grid-cols-12 gap-6">
         {/* LEFT COLUMN: Profile Info & Contracts (4 cols) */}
-        <div className="ws-lg:col-span-4 space-y-6">
+        <div className="ws-lg:col-span-5 ws-xl:col-span-4 min-w-[18rem] space-y-6">
           {/* Profile Card (Display Mode or In-Place Edit Mode) */}
           {isEditingCard ? (
             /* IN-PLACE EDIT MODE */
@@ -1021,7 +1022,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                       <div key={vt.id} className="p-2 rounded-md bg-gray-50 border border-gray-200/80 space-y-1">
                         <label className="text-micro font-bold text-gray-700 flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: vt.color || "#c29b62" }} />
-                          <span className="truncate">{vt.name}</span>
+                          <span className="truncate">{singleLangName(vt.name, systemLanguage)}</span>
                         </label>
                         <div className="flex items-center gap-1.5">
                           <input
@@ -1517,7 +1518,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                     const stats = vacationStats[vt.id] || {
                       used: 0,
                       allowance: employee.vacationAllowances?.[vt.id] ?? vt.defaultAllowance ?? 25,
-                      name: vt.name,
+                      name: singleLangName(vt.name, systemLanguage),
                       color: vt.color || "#c29b62"
                     };
                     const allowance = stats.allowance || 0;
@@ -1533,7 +1534,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: vt.color || "#c29b62" }}
                             />
-                            {vt.name}
+                            {singleLangName(vt.name, systemLanguage)}
                           </span>
                           <div className="flex items-center gap-2">
                             {isSensitiveHidden ? (
@@ -1734,7 +1735,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
         </div>
 
         {/* RIGHT COLUMN: 3 SUB-TABS (8 cols) */}
-        <div className="ws-lg:col-span-8 space-y-6">
+        <div className="ws-lg:col-span-7 ws-xl:col-span-8 min-w-0 space-y-6">
           {/* Sub-Tabs Navigation */}
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-gray-100 rounded-lg border border-gray-200 max-w-full">
             {hasHoursTab && (

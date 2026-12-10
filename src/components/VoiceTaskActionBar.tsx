@@ -31,6 +31,10 @@ export interface VoiceTaskActionBarProps {
     manualButtonIcon?: React.ReactNode;
     manualButtonClassName?: string;
     voiceButtonClassName?: string;
+    /** Label of the voice button; defaults to "Record" (shown from the xl width up). */
+    voiceButtonText?: string;
+    /** Classes of the voice button label; overrides the "hidden below xl" default. */
+    voiceButtonTextClassName?: string;
     containerClassName?: string;
     hideManualButton?: boolean;
     isSubmittingManual?: boolean;
@@ -71,6 +75,8 @@ export const VoiceTaskActionBar: React.FC<VoiceTaskActionBarProps> = ({
     manualButtonIcon,
     manualButtonClassName,
     voiceButtonClassName,
+    voiceButtonText,
+    voiceButtonTextClassName,
     containerClassName = "",
     hideManualButton = false,
     isSubmittingManual = false,
@@ -905,8 +911,8 @@ export const VoiceTaskActionBar: React.FC<VoiceTaskActionBarProps> = ({
                         )}
                     >
                         <Mic className="h-4 w-4 shrink-0 stroke-[2.5]" />
-                        <span className="hidden ws-xl:inline text-caption truncate">
-                            {t("Record", "Hlasom", "Hanggal")}
+                        <span className={voiceButtonTextClassName || "hidden ws-xl:inline text-caption truncate"}>
+                            {voiceButtonText || t("Record", "Hlasom", "Hanggal")}
                         </span>
                     </button>
                 )}

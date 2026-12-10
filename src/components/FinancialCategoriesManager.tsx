@@ -41,7 +41,7 @@ const CATEGORY_ROW_STYLES = {
     swatch: "h-3.5 w-3.5",
     name: "font-semibold text-ui text-gray-900",
     badge: "px-2 py-0.5 rounded-md text-micro font-semibold bg-gray-200 text-gray-700",
-    badgeText: "Level 1",
+    badgeText: ["Level 1", "Úroveň 1", "1. szint"] as const,
     trash: "h-3.5 w-3.5"
   },
   2: {
@@ -49,7 +49,7 @@ const CATEGORY_ROW_STYLES = {
     swatch: "h-3 w-3",
     name: "font-semibold text-ui text-gray-900",
     badge: "px-1.5 py-0.5 rounded-md text-micro bg-gray-100 text-gray-600",
-    badgeText: "Level 2",
+    badgeText: ["Level 2", "Úroveň 2", "2. szint"] as const,
     trash: "h-3 w-3"
   },
   3: {
@@ -57,7 +57,7 @@ const CATEGORY_ROW_STYLES = {
     swatch: "h-2.5 w-2.5",
     name: "text-gray-800 font-medium",
     badge: "text-micro text-gray-500",
-    badgeText: "(Level 3)",
+    badgeText: ["Level 3", "Úroveň 3", "3. szint"] as const,
     trash: "h-3 w-3"
   }
 } as const;
@@ -489,7 +489,7 @@ export const FinancialCategoriesManager: React.FC<FinancialCategoriesManagerProp
               <CornerLeftUp className={styles.trash} />
             </button>
           )}
-          <span className={`shrink-0 ${styles.badge}`}>{styles.badgeText}</span>
+          <span className={`shrink-0 ${styles.badge}`}>{t(styles.badgeText[0], styles.badgeText[1], styles.badgeText[2])}</span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {canDelete && (

@@ -82,12 +82,38 @@ export type CompanyLookupField = "name" | "companyId" | "taxId" | "vatId";
 export const EUROPEAN_COUNTRIES = [
   "Slovakia", "Hungary", "Austria", "Czechia", "Poland",
   "Germany", "France", "Italy", "Spain", "United Kingdom",
-  "Netherlands", "Belgium", "Switzerland", "Czech Republic",
+  "Netherlands", "Belgium", "Switzerland",
   "Bulgaria", "Croatia", "Cyprus", "Denmark", "Estonia",
   "Finland", "Greece", "Ireland", "Latvia", "Lithuania",
   "Luxembourg", "Malta", "Portugal", "Romania", "Slovenia",
   "Sweden"
 ];
+
+const COUNTRY_ISO: Record<string, string> = {
+  Slovakia: "SK", Hungary: "HU", Austria: "AT", Czechia: "CZ", "Czech Republic": "CZ", Poland: "PL",
+  Germany: "DE", France: "FR", Italy: "IT", Spain: "ES", "United Kingdom": "GB",
+  Netherlands: "NL", Belgium: "BE", Switzerland: "CH", Bulgaria: "BG", Croatia: "HR",
+  Cyprus: "CY", Denmark: "DK", Estonia: "EE", Finland: "FI", Greece: "GR", Ireland: "IE",
+  Latvia: "LV", Lithuania: "LT", Luxembourg: "LU", Malta: "MT", Portugal: "PT", Romania: "RO",
+  Slovenia: "SI", Sweden: "SE",
+};
+
+/** Folds the legacy "Czech Republic" spelling into the listed "Czechia" so a stored value stays selectable. */
+export function canonicalCountry(country?: string | null): string {
+  const value = (country || "").trim();
+  return value === "Czech Republic" ? "Czechia" : value;
+}
+
+/** Display name of a stored (English) country in the UI language; the stored value is unchanged. */
+export function countryLabel(country: string, locale: string): string {
+  const code = COUNTRY_ISO[country];
+  if (!code) return country;
+  try {
+    return new Intl.DisplayNames([locale], { type: "region" }).of(code) || country;
+  } catch {
+    return country;
+  }
+}
 
 /** Shortest query the registers answer usefully. */
 export const COMPANY_QUERY_MIN_LENGTH = 3;

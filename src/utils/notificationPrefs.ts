@@ -2,11 +2,11 @@
 // No React and no fetch here so it stays unit-testable.
 
 export type NotificationChannel = "inapp" | "push" | "email";
-export type NotificationGroup = "me" | "watching" | "deadlines" | "digest";
+export type NotificationGroup = "me" | "watching" | "deadlines" | "digest" | "rooms";
 export type NotificationPresetId = "recommended" | "focused" | "all" | "minimal";
 
 export const NOTIFICATION_CHANNELS: NotificationChannel[] = ["inapp", "push", "email"];
-export const NOTIFICATION_GROUPS: NotificationGroup[] = ["me", "watching", "deadlines", "digest"];
+export const NOTIFICATION_GROUPS: NotificationGroup[] = ["me", "watching", "deadlines", "digest", "rooms"];
 export const NOTIFICATION_PRESET_IDS: NotificationPresetId[] = ["recommended", "focused", "all", "minimal"];
 
 export type ChannelFlags = Partial<Record<NotificationChannel, boolean>>;

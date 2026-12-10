@@ -63,10 +63,11 @@ export function formatMoney(
   const position = resolveCurrencyPosition(currency, language);
   const locale = language === "sk" ? "sk-SK" : language === "hu" ? "hu-HU" : "sk-SK";
   const code = currency || currencyForRegion(language);
+  // Without options toLocaleString keeps up to three decimals ("16 196,667 €"); money has two.
   const opts =
-    toLocaleOpts === undefined && ZERO_DECIMAL_CURRENCIES.has(code)
-      ? { maximumFractionDigits: 0 }
-      : toLocaleOpts;
+    toLocaleOpts !== undefined
+      ? toLocaleOpts
+      : { maximumFractionDigits: ZERO_DECIMAL_CURRENCIES.has(code) ? 0 : 2 };
   const numStr = value.toLocaleString(locale, opts);
   return position === "suffix" ? `${numStr} ${symbol}` : `${symbol}${numStr}`;
 }

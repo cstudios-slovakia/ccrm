@@ -57,7 +57,9 @@ import { useCompanyLookup } from "../utils/useCompanyLookup";
 import { fetchCompanyDetailsByCompanyId } from "../utils/companyRegistryApi";
 import { registryCountryOf } from "../utils/companyRegistry";
 import type { CompanyDetails, CompanyLookupField, CompanySuggestion } from "../utils/companyRegistry";
-import { formatMoney } from "../utils/currency";
+import { formatMoney, formatNumber } from "../utils/currency";
+import { WarehouseDocMenu } from "./warehouse/WarehouseDocMenu";
+import { slPlural } from "../utils/slPlural";
 import { formatDateLocalized, formatTimestampLocalized, todayLocal, nowLocalDateTime } from "../utils/localTime";
 import { isoDaysBetween } from "../utils/recurringExpenses";
 import { nextWeightedAveragePrice } from "../utils/warehousePricing";
@@ -70,6 +72,9 @@ import { FULL_MODULE_ACCESS, type ModuleAccess } from "../utils/permissions";
 
 const formatCurrency = (val: number, lang: Language, currency?: string | null) =>
   formatMoney(val, currency, lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const fmtDec = (v: number, lang: Language) => formatNumber(v, lang, { maximumFractionDigits: 1 });
+const fmtQty = (v: number, lang: Language) => formatNumber(v, lang, { maximumFractionDigits: 3 });
 
 const getExpirationStatus = (expirationDate: string): { status: "expired" | "warning" | "ok"; daysRemaining: number } => {
   const daysRemaining = isoDaysBetween(todayLocal(), expirationDate.slice(0, 10));
@@ -2424,7 +2429,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                             <div className="flex items-center gap-3 shrink-0 text-right">
                               <div>
                                 <div className={`text-ui font-bold ${isAvailable ? "text-emerald-700" : "text-rose-600"}`}>
-                                  {stock.available} {prod.unit}
+                                  {fmtQty(stock.available, systemLanguage)} {prod.unit}
                                 </div>
                                 <span className="text-micro text-gray-400">{t("available", "k dispozícii", "elérhető")}</span>
                               </div>
@@ -2801,24 +2806,24 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
             <div className="min-w-0">
               {!isHeaderStuck && (
-                <div className="flex items-center gap-2 text-ui font-semibold text-gray-400 mb-1 transition-all">
-                  <span>{t("Warehouse", "Sklad", "Raktár")}</span>
-                  <span>/</span>
-                  <span>{t("Product Catalog", "Katalóg tovaru", "Termékkatalógus")}</span>
-                  <span>/</span>
-                  <span className="text-entity-text font-bold truncate max-w-50 ws-sm:max-w-xs">{isNew ? t("New Product", "Nový tovar", "Új termék") : currentItem?.name}</span>
+                <div className="flex items-center gap-2 min-w-0 text-ui font-semibold leading-none text-gray-400 pt-1 mb-2 whitespace-nowrap transition-all">
+                  <span className="shrink-0">{t("Warehouse", "Sklad", "Raktár")}</span>
+                  <span className="shrink-0 text-gray-300" aria-hidden="true">/</span>
+                  <span className="shrink-0">{t("Product Catalog", "Katalóg tovaru", "Termékkatalógus")}</span>
+                  <span className="shrink-0 text-gray-300" aria-hidden="true">/</span>
+                  <span className="min-w-0 flex-1 text-entity-text font-bold truncate">{isNew ? t("New Product", "Nový tovar", "Új termék") : currentItem?.name}</span>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 ws-md:gap-3">
-                <h1 className={`font-bold text-gray-900 tracking-tight transition-all truncate ${
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 ws-md:gap-x-3">
+                <h1 className={`font-bold text-gray-900 tracking-tight transition-all truncate max-w-full ${
                   isHeaderStuck ? "text-title-sm" : "text-title"
                 }`}>
                   {isNew ? t("New Product / Material", "Pridať nový tovar do katalógu", "Új termék felvitele") : itemForm.name || currentItem?.name}
                 </h1>
                 {!isNew && (
                   <>
-                    <span className={`rounded-md font-mono font-bold bg-gray-100 text-gray-700 border border-gray-200 transition-all ${
+                    <span className={`rounded-md font-mono font-bold whitespace-nowrap bg-gray-100 text-gray-700 border border-gray-200 transition-all ${
                       isHeaderStuck ? "px-2 py-0.5 text-micro" : "px-2.5 py-0.5 text-ui"
                     }`}>
                       {itemForm.sku}
@@ -2843,7 +2848,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                         +{itemForm.categories.length - 2}
                       </span>
                     )}
-                    <span className={`rounded-full font-bold transition-all ${
+                    <span className={`rounded-full font-bold whitespace-nowrap transition-all ${
                       isHeaderStuck ? "px-2 py-0.5 text-micro" : "px-2.5 py-0.5 text-ui"
                     } ${
                       overallStock.onHand === 0 
@@ -2856,7 +2861,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                         ? t("Out of stock", "Vypredané", "Kifogyott")
                         : overallStock.onHand <= itemForm.minStock
                         ? t("Low stock", "Nízka zásoba", "Alacsony készlet")
-                        : t("In stock", "Na sklade", "Készleten")} ({overallStock.onHand} {itemForm.unit})
+                        : t("In stock", "Na sklade", "Készleten")} ({fmtQty(overallStock.onHand, systemLanguage)} {itemForm.unit})
                     </span>
                   </>
                 )}
@@ -3016,13 +3021,13 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
           {/* FLOW TRAJECTORY & HEALTH BAR */}
           <div className="p-3.5 rounded-lg bg-gray-50 border border-gray-200/80 flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className={`w-3 h-3 rounded-full ${totalStock > (itemForm.minStock || 0) ? "bg-emerald-500 animate-pulse" : "bg-amber-500 animate-bounce"}`} />
+              {(editingItem || (itemForm.minStock || 0) > 0) && <div className={`w-3 h-3 rounded-full ${totalStock > (itemForm.minStock || 0) ? "bg-emerald-500 animate-pulse" : "bg-amber-500 animate-bounce"}`} />}
               <div>
-                <span className="text-ui font-bold text-gray-800 block">
+                {(editingItem || (itemForm.minStock || 0) > 0) && <span className="text-ui font-bold text-gray-800 block">
                   {totalStock > (itemForm.minStock || 0) 
                     ? t("Stock Status: Optimal & Healthy", "Stav zásob: Optimálny a v norme", "Készletállapot: Megfelelő")
                     : t("Stock Status: Low Inventory Alert!", "Stav zásob: Nízka zásoba — potrebné doobjednať!", "Készletállapot: Alacsony készlet!")}
-                </span>
+                </span>}
                 <span className="text-caption text-gray-400">
                   {t("Min Alert threshold", "Minimálny limit", "Minimális limit")}: {itemForm.minStock} {itemForm.unit} · {t("Target", "Cieľ", "Cél")}: {itemForm.optimalStock} {itemForm.unit}
                 </span>
@@ -3262,7 +3267,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
               {/* 3b. VAT, PRICE LEVELS, PACKAGING, WEIGHT, ALTERNATIVE CODES, EXTERNAL REFERENCE */}
               <div className="space-y-3 rounded-lg border border-gray-200/80 bg-gray-50/50 p-3" data-testid="item-extras">
-                <div className="grid grid-cols-1 ws-sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 ws-md:grid-cols-2 gap-3">
                   <div>
                     <label className="block type-overline text-gray-700 mb-1">
                       {t("VAT rate", "Sadzba DPH", "ÁFA-kulcs")}
@@ -3726,7 +3731,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               value={productDetailTab}
               onChange={setProductDetailTab}
               items={[
-                { key: "statistics", icon: <TrendingUp className="w-4 h-4" />, label: t("Profitability & Statistics", "Ziskovosť a Štatistiky", "Jövedelmezőség és Statisztika") },
+                { key: "statistics", icon: <TrendingUp className="w-4 h-4" />, label: t("Profitability & Statistics", "Ziskovosť a štatistiky", "Jövedelmezőség és Statisztika") },
                 { key: "warehouse", icon: <Building2 className="w-4 h-4" />, label: itemForm.hasExpiration ? t("Warehouses & FEFO Map", "Sklady a FEFO mapa", "Raktárak és FEFO térkép") : t("Warehouse Stock", "Stavy na skladoch", "Raktári készletek") },
                 { key: "movements", icon: <ArrowLeftRight className="w-4 h-4" />, label: <><span>{t("Movements", "Pohyby tovaru", "Mozgások")}</span>
                 {itemMovements.length > 0 && (
@@ -3956,7 +3961,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                                   </div>
                                 </td>
                                 <td className="py-4 px-4 text-right font-mono font-bold text-gray-900 text-body">
-                                  {onHand} <span className="text-ui font-normal text-gray-400">{itemForm.unit}</span>
+                                  {fmtQty(onHand, systemLanguage)} <span className="text-ui font-normal text-gray-400">{itemForm.unit}</span>
                                 </td>
                                 <td className="py-4 px-4 text-right font-mono text-gray-500">
                                   {res} <span className="text-ui font-normal text-gray-400">{itemForm.unit}</span>
@@ -4046,7 +4051,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                             <div className="flex items-center gap-3 self-end ws-sm:self-center">
                               <div className="text-right">
                                 <span className="type-overline text-gray-400 block">{t("Physical", "Fyzicky", "Fizikai")}</span>
-                                <span className="font-mono font-bold text-gray-900 text-ui">{onHand} {itemForm.unit}</span>
+                                <span className="font-mono font-bold text-gray-900 text-ui">{fmtQty(onHand, systemLanguage)} {itemForm.unit}</span>
                               </div>
                               <div className="text-right">
                                 <span className="type-overline text-gray-400 block">{t("Reserved", "Rezervované", "Foglalt")}</span>
@@ -4911,7 +4916,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             {canEdit && (
             <button
               onClick={handleOpenCreateItem}
-              className="flex items-center gap-2 px-4 py-2.5 bg-gray-900 hover:bg-gray-800 text-white rounded-lg text-ui font-semibold shadow-md transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2.5 whitespace-nowrap bg-gray-900 hover:bg-gray-800 text-white rounded-lg text-ui font-semibold shadow-md transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{t("New Item", "Nový tovar", "Új termék")}</span>
@@ -4919,33 +4924,12 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             )}
 
             {canEdit && (
-            <button
-              onClick={() => setIsReceiptModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-ui font-semibold shadow-md shadow-emerald-600/20 transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              <ArrowDownLeft className="w-4 h-4" />
-              <span>{t("Receipt (PRI)", "Príjemka (PRI)", "Bevételezés")}</span>
-            </button>
-            )}
-
-            {canEdit && (
-            <button
-              onClick={() => handleOpenGoodsIssue()}
-              className="flex items-center gap-2 px-4 py-2.5 bg-entity-solid hover:bg-entity-solid text-white rounded-lg text-ui font-semibold shadow-md shadow-xs transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-            >
-              <ArrowUpRight className="w-4 h-4" />
-              <span>{t("Issue (VYD)", "Výdajka (VYD)", "Kiadás")}</span>
-            </button>
-            )}
-
-            {canEdit && (
-            <button
-              onClick={() => setIsTransferModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-ui font-semibold transition hover:scale-[1.02] active:scale-[0.98] cursor-pointer border border-gray-200"
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-              <span>{t("Transfer", "Prevodka", "Átadás")}</span>
-            </button>
+              <WarehouseDocMenu
+                t={t}
+                onReceipt={() => setIsReceiptModalOpen(true)}
+                onIssue={() => handleOpenGoodsIssue()}
+                onTransfer={() => setIsTransferModalOpen(true)}
+              />
             )}
           </div>
         </>}
@@ -4969,7 +4953,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 text-ui text-gray-500">
-            <span className="font-semibold text-gray-700">{metrics.itemCount}</span> {t("products tracked", "sledovaných položiek", "nyilvántartott tétel")}
+            <span className="font-semibold text-gray-700">{metrics.itemCount}</span> {t("products tracked", slPlural(metrics.itemCount, "sledovaná položka", "sledované položky", "sledovaných položiek"), "nyilvántartott tétel")}
           </div>
         </div>
 
@@ -4996,7 +4980,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 text-ui text-gray-500">
-            <span>{metrics.outOfStockCount} {t("out of stock items", "položiek je kompletne vypredaných", "termék kifogyott")}</span>
+            <span>{metrics.outOfStockCount} {t(metrics.outOfStockCount === 1 ? "item is out of stock" : "items are out of stock", slPlural(metrics.outOfStockCount, "položka je kompletne vypredaná", "položky sú kompletne vypredané", "položiek je kompletne vypredaných"), "termék kifogyott")}</span>
           </div>
         </div>
 
@@ -5038,7 +5022,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center gap-1.5 text-ui text-emerald-700 font-semibold">
-            <span>{t("Avg. Margin", "Priem. marža", "Átlagos árrés")}: {metrics.averageMarginPercent.toFixed(1)}%</span>
+            <span>{t("Avg. Margin", "Priem. marža", "Átlagos árrés")}: {fmtDec(metrics.averageMarginPercent, systemLanguage)}%</span>
           </div>
         </div>
       </StatGrid>
@@ -5120,15 +5104,15 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               <table className="w-full text-left text-ui text-gray-600 min-w-210">
                 <thead className="table-page-sticky-head border-b border-gray-200/80 type-overline text-gray-500">
                   <tr>
-                    <ResizableTh listKey="warehouse-items" colKey="product-sku" className="sticky z-10 bg-gray-50 py-3 px-4">{t("Product & SKU", "Tovar & SKU", "Termék & Cikkszám")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="category-location" className="sticky z-10 bg-gray-50 py-3 px-4">{t("Category & Location", "Kategória & Pozícia", "Kategória & Hely")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="physical-stock" className="sticky z-10 bg-gray-50 py-3 px-4 text-right">{t("Physical Stock", "Fyzický stav", "Fizikai készlet")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="reserved" className="sticky z-10 bg-gray-50 py-3 px-4 text-right">{t("Reserved", "Rezervované", "Foglalt")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="available" className="sticky z-10 bg-gray-50 py-3 px-4 text-right">{t("Available", "K dispozícii", "Elérhető")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="wap-purchase" className="sticky z-10 bg-gray-50 py-3 px-4 text-right">{t("WAP Purchase", "Nákup (WAP)", "Beszerzés (WAP)")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="default-sell" className="sticky z-10 bg-gray-50 py-3 px-4 text-right">{t("Default Sell", "Predajná cena", "Eladási ár")}</ResizableTh>
-                    <ResizableTh listKey="warehouse-items" colKey="margin" className="sticky z-10 bg-gray-50 py-3 px-4 text-center">{t("Margin %", "Marža %", "Árrés %")}</ResizableTh>
-                    <th className="sticky right-0 z-30 bg-gray-50 py-3 px-4 text-right">{t("Actions", "Akcie", "Műveletek")}</th>
+                    <ResizableTh listKey="warehouse-items" colKey="product-sku" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap">{t("Product & SKU", "Tovar & SKU", "Termék & Cikkszám")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="category-location" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap">{t("Category & Location", "Kategória & Pozícia", "Kategória & Hely")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="physical-stock" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("Physical Stock", "Fyzický stav", "Fizikai készlet")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="reserved" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("Reserved", "Rezervované", "Foglalt")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="available" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("Available", "K dispozícii", "Elérhető")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="wap-purchase" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("WAP Purchase", "Nákup (WAP)", "Beszerzés (WAP)")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="default-sell" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-right">{t("Default Sell", "Predajná cena", "Eladási ár")}</ResizableTh>
+                    <ResizableTh listKey="warehouse-items" colKey="margin" className="sticky z-10 bg-gray-50 py-3 px-4 whitespace-nowrap text-center">{t("Margin %", "Marža %", "Árrés %")}</ResizableTh>
+                    <th className="sticky right-0 z-30 bg-gray-50 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] py-3 px-4 text-right">{t("Actions", "Akcie", "Műveletek")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -5176,7 +5160,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                                       e.preventDefault();
                                       handleOpenEditItem(item);
                                     }}
-                                    className="font-bold text-gray-900 group-hover:text-entity-text transition hover:underline"
+                                    className="font-bold text-gray-900 group-hover:text-entity-text transition hover:underline line-clamp-2"
                                   >
                                     {item.name}
                                   </a>
@@ -5186,7 +5170,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-2 mt-0.5 text-caption text-gray-400 font-mono">
+                                <div className="flex items-center gap-2 mt-0.5 text-caption text-gray-400 font-mono whitespace-nowrap">
                                   <span>{item.sku}</span>
                                   {item.barcode && (
                                     <>
@@ -5236,63 +5220,63 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
                           {/* Physical Stock */}
                           <td className="py-3 px-4 text-right">
-                            <div className="font-bold text-gray-900 text-body">
-                              {stock.onHand} <span className="text-ui font-normal text-gray-500">{item.unit}</span>
+                            <div className="font-bold text-gray-900 text-body whitespace-nowrap">
+                              {fmtQty(stock.onHand, systemLanguage)} <span className="text-ui font-normal text-gray-500">{item.unit}</span>
                             </div>
                             {isOut ? (
                               <span className="type-overline text-rose-600">{t("Out of stock", "Vypredané", "Kifogyott")}</span>
                             ) : isLow ? (
-                              <span className="text-micro font-bold text-amber-600">{t("Min", "Min", "Min")}: {item.minStock} {item.unit}</span>
+                              <span className="text-micro font-bold text-amber-600 whitespace-nowrap">{t("Min", "Min", "Min")}: {fmtQty(item.minStock, systemLanguage)} {item.unit}</span>
                             ) : (
-                              <span className="text-micro text-gray-400">{t("Optimal", "Optimum", "Optimális")}: {item.optimalStock} {item.unit}</span>
+                              <span className="text-micro text-gray-400 whitespace-nowrap">{t("Optimal", "Optimum", "Optimális")}: {fmtQty(item.optimalStock, systemLanguage)} {item.unit}</span>
                             )}
                           </td>
 
                           {/* Reserved */}
                           <td className="py-3 px-4 text-right">
-                            <span className="font-semibold text-gray-500">
-                              {stock.reserved} <span className="text-caption font-normal">{item.unit}</span>
+                            <span className="font-semibold text-gray-500 whitespace-nowrap">
+                              {fmtQty(stock.reserved, systemLanguage)} <span className="text-caption font-normal">{item.unit}</span>
                             </span>
                           </td>
 
                           {/* Available */}
                           <td className="py-3 px-4 text-right">
-                            <span className={`font-bold text-body ${stock.available > 0 ? "text-emerald-700" : "text-rose-600"}`}>
-                              {stock.available} <span className="text-ui font-normal">{item.unit}</span>
+                            <span className={`font-bold text-body whitespace-nowrap ${stock.available > 0 ? "text-emerald-700" : "text-rose-600"}`}>
+                              {fmtQty(stock.available, systemLanguage)} <span className="text-ui font-normal">{item.unit}</span>
                             </span>
                           </td>
 
                           {/* WAP Purchase */}
                           <td className="py-3 px-4 text-right">
-                            <div className="font-semibold text-gray-900">
+                            <div className="font-semibold text-gray-900 whitespace-nowrap">
                               {formatCurrency(item.avgPurchasePrice, systemLanguage, systemCurrency)}
                             </div>
-                            <span className="text-micro text-gray-400">{t("per", "za", "/")} {item.unit}</span>
+                            <span className="text-micro text-gray-400 whitespace-nowrap">{t("per", "za", "/")} {item.unit}</span>
                           </td>
 
                           {/* Default Sell */}
                           <td className="py-3 px-4 text-right">
-                            <div className="font-bold text-entity-text">
+                            <div className="font-bold text-entity-text whitespace-nowrap">
                               {formatCurrency(item.defaultSellPrice, systemLanguage, systemCurrency)}
                             </div>
-                            <span className="text-micro text-gray-400">{t("per", "za", "/")} {item.unit}</span>
+                            <span className="text-micro text-gray-400 whitespace-nowrap">{t("per", "za", "/")} {item.unit}</span>
                           </td>
 
                           {/* Margin % */}
                           <td className="py-3 px-4 text-center">
-                            <span className={`px-2 py-0.5 rounded-full text-micro font-bold ${
+                            <span className={`px-2 py-0.5 rounded-full text-micro font-bold whitespace-nowrap ${
                               marginPct >= 40
                                 ? "bg-emerald-100 text-emerald-800"
                                 : marginPct >= 20
                                 ? "bg-entity-subtle text-entity-text"
                                 : "bg-gray-100 text-gray-700"
                             }`}>
-                              {marginPct.toFixed(1)}%
+                              {fmtDec(marginPct, systemLanguage)}%
                             </span>
                           </td>
 
                           {/* Actions */}
-                          <td className="py-3 px-4 text-right">
+                          <td className="sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] group-hover:bg-gray-50 py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"

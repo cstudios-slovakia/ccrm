@@ -51,6 +51,8 @@ if (!function_exists('ccrm_deleted_entities')) {
             'orders' => "COALESCE(NULLIF(`order_number`, ''), `id`)",
             'weekly_plan_cards' => 'LEFT(`content`, 120)',
             'agency_workers' => '`full_name`',
+            'rooms' => '`name`',
+            'room_reservations' => '`title`',
             'tickets' => "CONCAT(`ticket_number`, ' ', `title`)",
             'support_contracts' => 'NULL',
             'client_contacts' => '`name`',

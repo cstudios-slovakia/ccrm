@@ -406,6 +406,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                 onChange={next => handleChangeStatus(offer.id, next)}
                 options={statusOptionsFor(offer.status)}
                 unstyled
+                optionTypeClass="type-overline"
                 className="gap-1.5 px-2.5 py-1 rounded-full type-overline border cursor-pointer transition-all hover:brightness-95"
                 style={statusBadgeStyle(offer.status)}
               />
@@ -772,10 +773,10 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
               "Állítson ki árajánlatokat az ügyfelekhez és a raktárhoz kapcsolva. A számlák a Dokumentumtárban találhatók."
             )}
         actions={<>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-row flex-wrap items-center gap-2">
             <button
               onClick={() => setShowSettings(true)}
-              className="flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 hover:border-entity-border text-gray-700 text-ui font-semibold rounded-md shadow-2xs transition-all cursor-pointer"
+              className="flex shrink-0 whitespace-nowrap items-center gap-2 px-3.5 py-2 bg-white border border-gray-200 hover:border-entity-border text-gray-700 text-ui font-semibold rounded-md shadow-2xs transition-all cursor-pointer"
             >
               <Settings className="h-4 w-4 text-entity-text" />
               <span>{t("Offer settings", "Nastavenia ponúk", "Ajánlat-beállítások")}</span>

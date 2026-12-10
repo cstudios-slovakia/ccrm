@@ -41,6 +41,10 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   task_due_today: AlarmClock,
   task_overdue: BellRing,
   task_reminder: Bell,
+  room_reminder: AlarmClock,
+  room_cancelled: BellRing,
+  room_attendee: UserPlus,
+  room_disabled: BellRing,
   mention: AtSign,
   chat_mention: AtSign,
   app_update: Sparkles,
@@ -249,10 +253,13 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
     if (!item.isRead) onMarkRead(item.id);
     const rawHash = (item.url || "").replace(/^\/?#?/, "").trim();
     const isGenericTasks = !rawHash || /^tasks\/?$/i.test(rawHash);
+    // A room reservation opens its card; a room-level notice (switched-off room) keeps its own url.
     const hash =
       isGenericTasks && item.entityType === "task" && item.entityId
         ? `task-${encodeURIComponent(item.entityId)}`
-        : rawHash || "tasks";
+        : !rawHash && item.entityType === "room_reservation" && item.entityId
+          ? `rooms/r/${encodeURIComponent(item.entityId)}`
+          : rawHash || "tasks";
     window.location.hash = hash;
     // Sidebar stays open on click on both desktop and mobile by design.
   };
@@ -288,7 +295,7 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
       </div>
 
       {/* Filter & Mark All Read bar */}
-      <div className="px-3 py-2 border-b border-gray-100 bg-slate-50/70 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-2 border-b border-gray-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 shrink-0">
         <div className="inline-flex rounded-md bg-gray-100 p-0.5 border border-gray-200/80">
           <button
             type="button"
@@ -317,7 +324,7 @@ export const NotificationSidebar: React.FC<NotificationSidebarProps> = ({
           disabled={unreadCount === 0}
           data-testid="notif-mark-all-read"
           onClick={onMarkAllRead}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-micro font-semibold text-slate-600 hover:text-slate-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-default cursor-pointer transition-colors"
+          className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 px-2 py-1 rounded text-micro font-semibold text-slate-600 hover:text-slate-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-default cursor-pointer transition-colors"
         >
           <CheckCheck className="h-3.5 w-3.5" />
           <span>{t("Mark all read", "Označiť prečítané", "Mind olvasott")}</span>

@@ -34,6 +34,12 @@ test("formatMoney: HUF is a suffix currency without decimals", () => {
   assert.equal(norm(formatMoney(12345.5, "HUF", "hu", { minimumFractionDigits: 1, maximumFractionDigits: 1 })), "12 345,5 Ft");
 });
 
+test("formatMoney: never more than two decimals by default", () => {
+  const norm = (s: string) => s.replace(/\s| | /g, " ");
+  assert.equal(norm(formatMoney(16196.6667, "EUR", "sk")), "16 196,67 €");
+  assert.equal(norm(formatMoney(10, "EUR", "sk")), "10 €");
+});
+
 test("defaultCurrencyForLanguage follows decision B4", () => {
   assert.equal(defaultCurrencyForLanguage("sk"), "EUR");
   assert.equal(defaultCurrencyForLanguage("hu"), "HUF");

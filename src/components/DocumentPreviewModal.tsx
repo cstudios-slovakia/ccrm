@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { ExternalLink, FileText, Printer, X } from "lucide-react";
 import type { AiCustomTemplate, CompanyBillingSettings, InvoiceOffer } from "../types";
 import type { Language } from "../utils/translations";
@@ -40,8 +41,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       : null;
   const reconstructed = doc.mode === "custom" ? normalizeOfferDocument(template?.document) : null;
 
-  return (
-    <div style={entityAccentStyle("invoices")} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+  // On <body> and above the sticky app header (z-50): inside the workspace the header cut the modal's top off.
+  return createPortal(
+    <div style={entityAccentStyle("invoices")} className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
       <div className="bg-white rounded-lg border border-gray-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="p-4 border-b border-gray-200 flex justify-between items-center gap-3 bg-gray-50">
           <div className="flex items-center gap-2 font-semibold text-body text-gray-900 min-w-0">
@@ -65,7 +67,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             {actions}
             <button
               onClick={() => window.print()}
-              className="flex items-center gap-1 px-3 py-1.5 bg-entity-solid hover:bg-entity-solid-hover rounded-md text-ui font-semibold text-white shadow-xs cursor-pointer transition-all"
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 px-3 py-1.5 bg-entity-solid hover:bg-entity-solid-hover rounded-md text-ui font-semibold text-white shadow-xs cursor-pointer transition-all"
             >
               <Printer className="h-3.5 w-3.5" />
               {t("Print / PDF", "Tlač / PDF", "Nyomtatás")}
@@ -108,6 +110,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

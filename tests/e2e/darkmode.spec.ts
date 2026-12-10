@@ -385,11 +385,10 @@ test.describe('Dark mode', () => {
     // The create-task drawer is the header's own form and reaches every module,
     // so one broken colour in it is a defect on every screen at once.
     await gotoView(page, '#dashboard');
+    // Since 443af332 the header has an "Add new" menu in place of the New task button.
     await measureAfter('create task drawer', async () => {
-      await page
-        .getByRole('button', { name: /VYTVORIŤ NOVÚ ÚLOHU|CREATE NEW TASK|ÚJ FELADAT/i })
-        .first()
-        .click();
+      await page.locator('header').getByTestId('header-quick-add').click();
+      await page.getByTestId('quick-add-task').click();
     });
 
     if (findings.length) {

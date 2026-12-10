@@ -1,3 +1,4 @@
+import { slPlural } from "../../utils/slPlural";
 import { StatGrid } from "../layout";
 import { displayEmployeeName } from "../../utils/nameOrder";
 import { SectionIcon } from "../icons/SectionIcon";
@@ -33,6 +34,7 @@ import type {
   EmployeeSettings,
   EmployeeVacation
 } from "../../types";
+import { localeCodeFor } from "../../utils/localTime";
 import { formatNumber } from "../../utils/currency";
 import { employeeKind, needsFullName, type EmployeeKind } from "../../utils/employeeIdentity";
 import { useUserPref } from "../../utils/userPrefs";
@@ -96,6 +98,11 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
   const [employeesOrder, setEmployeesOrder] = useUserPref("employeesOrder");
   const isStructure = viewMode === "structure";
 
+  const monthLabel = (key: string) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(key || "");
+    if (!m) return key;
+    return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString(localeCodeFor(asLang(systemLanguage)), { month: "short", year: "numeric" });
+  };
   const t = (en: string, sk: string, hu: string) => {
     if (systemLanguage === "hu") return hu;
     if (systemLanguage === "sk") return sk;
@@ -139,7 +146,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
       probs.push(
         t(
           `${unpaidSalCount} unpaid salary record(s) across the team`,
-          `${unpaidSalCount} neuhradená mzda / záznam v tíme`,
+          `${unpaidSalCount} ${slPlural(unpaidSalCount, "neuhradený mzdový záznam", "neuhradené mzdové záznamy", "neuhradených mzdových záznamov")} v tíme`,
           `${unpaidSalCount} kifizetetlen bérrekord a csapatban`
         )
       );
@@ -149,7 +156,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
       probs.push(
         t(
           `${missingContracts.length} active employee(s) missing uploaded contract (${missingContracts.slice(0, 3).map((e) => e.name).join(", ")}${missingContracts.length > 3 ? "…" : ""})`,
-          `${missingContracts.length} aktívny zamestnanec bez nahranej zmluvy (${missingContracts.slice(0, 3).map((e) => e.name).join(", ")}${missingContracts.length > 3 ? "…" : ""})`,
+          `${missingContracts.length} ${slPlural(missingContracts.length, "aktívny zamestnanec", "aktívni zamestnanci", "aktívnych zamestnancov")} bez nahranej zmluvy (${missingContracts.slice(0, 3).map((e) => e.name).join(", ")}${missingContracts.length > 3 ? "…" : ""})`,
           `${missingContracts.length} aktív alkalmazott feltöltött szerződés nélkül (${missingContracts.slice(0, 3).map((e) => e.name).join(", ")}${missingContracts.length > 3 ? "…" : ""})`
         )
       );
@@ -159,7 +166,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
       probs.push(
         t(
           `${pendingVacs.length} pending vacation/absence request(s) awaiting approval`,
-          `${pendingVacs.length} čakajúca žiadosť o dovolenku/absenciu`,
+          `${pendingVacs.length} ${slPlural(pendingVacs.length, "čakajúca žiadosť", "čakajúce žiadosti", "čakajúcich žiadostí")} o dovolenku/absenciu`,
           `${pendingVacs.length} jóváhagyásra váró szabadságkérelem`
         )
       );
@@ -169,7 +176,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
       probs.push(
         t(
           `${missingContacts.length} active employee(s) missing email & phone`,
-          `${missingContacts.length} aktívny zamestnanec bez e-mailu a telefónu`,
+          `${missingContacts.length} ${slPlural(missingContacts.length, "aktívny zamestnanec", "aktívni zamestnanci", "aktívnych zamestnancov")} bez e-mailu a telefónu`,
           `${missingContacts.length} aktív alkalmazott e-mail és telefon nélkül`
         )
       );
@@ -449,7 +456,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
               </span>
               {combinedRosterProblems.length > 0 && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-micro font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                  ⚠️ {combinedRosterProblems.length} {t("problem(s)", "problém(y)", "probléma")}
+                  ⚠️ {combinedRosterProblems.length} {t(combinedRosterProblems.length === 1 ? "problem" : "problems", slPlural(combinedRosterProblems.length, "problém", "problémy", "problémov"), "probléma")}
                 </span>
               )}
             </div>
@@ -658,7 +665,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
             </p>
           )}
           <div ref={tableWrapRef} className="table-page-wrap">
-            <table className="w-full text-left text-ui border-collapse">
+            <table className="w-full min-w-[64rem] text-left text-ui border-collapse">
               <thead className="table-page-sticky-head">
                 <tr className="border-b border-gray-200/80 bg-gray-50 text-gray-500 type-overline">
                   <ResizableTh listKey="employees" colKey="employee" className="sticky z-10 bg-gray-50 py-3.5 px-4">{t("Employee", "Zamestnanec", "Alkalmazott")}</ResizableTh>
@@ -753,13 +760,13 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                       {/* Contact */}
                       <td className="py-3.5 px-4 text-gray-600">
                         {emp.email && <div className="truncate font-medium">{emp.email}</div>}
-                        {emp.phone && <div className="text-micro text-gray-400 mt-0.5">{emp.phone}</div>}
+                        {emp.phone && <div className="text-micro text-gray-400 mt-0.5 whitespace-nowrap">{emp.phone}</div>}
                       </td>
 
                       {/* Compensation */}
                       {rights.salaries && (
                       <td className="py-3.5 px-4">
-                        <span className="font-mono font-bold text-gray-900 block text-ui">
+                        <span className="font-mono font-bold text-gray-900 block text-ui whitespace-nowrap">
                           {formatNumber(emp.salaryAmount, systemLanguage)} {systemCurrency}
                         </span>
                         <span className="text-micro text-gray-400 block mt-0.5">
@@ -782,11 +789,11 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                           <td className="py-3.5 px-4">
                             {lastSal ? (
                               <>
-                                <span className={`font-mono font-bold block text-ui ${paid > 0 ? "text-gray-900" : "text-gray-400"}`}>
+                                <span className={`font-mono font-bold block text-ui whitespace-nowrap ${paid > 0 ? "text-gray-900" : "text-gray-400"}`}>
                                   {formatNumber(paid, systemLanguage)} {systemCurrency}
                                 </span>
                                 <span className="text-micro text-gray-400 block mt-0.5">
-                                  {lastSal.periodKey || lastMonthKey}
+                                  {monthLabel(lastMonthKey) /* the matched salary is always last month; stored keys vary ("2026-11", "11/2026") */}
                                   {paid <= 0 && total > 0
                                     ? ` · ${t("planned", "plán", "terv")}: ${formatNumber(total, systemLanguage)} ${systemCurrency}`
                                     : paid > 0 && total > 0 && Math.abs(paid - total) > 0.01
@@ -830,7 +837,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                       {/* Status badge */}
                       <td className="py-3.5 px-4 text-center">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full type-overline ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full type-overline whitespace-nowrap ${
                             emp.isActive !== false
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                               : "bg-gray-100 text-gray-500 border border-gray-200"
@@ -844,7 +851,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right sticky right-0 z-10 bg-white group-hover:bg-gray-50 border-l border-gray-100/80 transition-colors">
                         <div
-                          className="flex items-center justify-end gap-1.5"
+                          className="flex items-center justify-end gap-1.5 whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {rights.edit && (

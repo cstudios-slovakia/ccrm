@@ -46,6 +46,7 @@ require_once __DIR__ . '/mcp_lists_money.php';
 require_once __DIR__ . '/mcp_lists_people.php';
 require_once __DIR__ . '/mcp_ext_modules.php';
 require_once __DIR__ . '/mcp_ext_agency.php';
+require_once __DIR__ . '/mcp_ext_rooms.php';
 require_once __DIR__ . '/mcp_ext_catalog.php';
 require_once __DIR__ . '/mcp_ext_crm_plus.php';
 require_once __DIR__ . '/mcp_ext_commercial.php';
@@ -223,6 +224,7 @@ function mcp_tool_permissions(): array {
     $map += mcp_deleted_permissions();
     $map += mcp_ext_modules_permissions();
     $map += mcp_ext_agency_permissions();
+    $map += mcp_ext_rooms_permissions();
     $map += mcp_ext_catalog_permissions();
     $map += mcp_ext_crm_plus_permissions();
     $map += mcp_ext_commercial_permissions();
@@ -487,6 +489,7 @@ function mcp_get_tool_definitions(): array {
         mcp_deleted_tool_definitions(),
         mcp_get_module_tool_definitions(),
         mcp_get_agency_tool_definitions(),
+        mcp_get_rooms_tool_definitions(),
         mcp_ext_catalog_tool_definitions(),
         mcp_ext_crm_plus_tool_definitions(),
         mcp_ext_commercial_tool_definitions(),
@@ -1000,7 +1003,7 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'update_invoice_status',
-            'description' => 'Set a document to draft, sent or cancelled. Statuses are configurable (Price offers → Settings): "sent" means any configured status of the open group, and "draft"/"cancelled" the draft/cancelled groups, given by its key. Proformas and invoices use their own list, offers theirs. Approving, invoicing and settling money cannot be done through MCP (they change the books). Cancelling an invoice cancels its unsettled ledger movement; money already recorded stays.',
+            'description' => 'Set a document to draft, sent or cancelled. Statuses are configurable (Price offers → Settings): "sent" means any configured status of the open group, and "draft"/"cancelled" the draft/cancelled groups, given by its key. Proformas and invoices use their own list, offers theirs. Approving and invoicing cannot be done through MCP (they change the books); to record a payment of an invoice use settle_financial_movement with invoice_id. Cancelling an invoice cancels its unsettled ledger movement; money already recorded stays.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -2107,6 +2110,8 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_modules_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_agency_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_ext_rooms_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_ext_catalog_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;

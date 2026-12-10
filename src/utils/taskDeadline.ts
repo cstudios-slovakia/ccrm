@@ -82,26 +82,41 @@ export const deadlineChange = (
   return { deadline: next, originalDeadline: task.originalDeadline ?? null, deadlineMoves: moves };
 };
 
-export type QuickDeadlineKey = "today" | "tomorrow" | "nextMonday" | "plusWeek" | "plusMonth";
+export type QuickDeadlineKey = "today" | "tomorrow" | "friday" | "nextMonday" | "plusWeek" | "plusMonth";
 
 export interface QuickDeadline {
   key: QuickDeadlineKey;
   date: string;
 }
 
-/** The one-click dates offered next to a deadline field, none of them earlier than `min`. */
-export const quickDeadlines = (min: string, now: Date = new Date()): QuickDeadline[] => {
+/** The five picks a deadline field offers unless the caller names its own. */
+const DEFAULT_QUICK_KEYS: ReadonlyArray<QuickDeadlineKey> = ["today", "tomorrow", "nextMonday", "plusWeek", "plusMonth"];
+
+/**
+ * The one-click dates offered next to a deadline field, none of them earlier than `min`.
+ * `keys` picks which ones, in that order (the new task window offers today, tomorrow, friday and
+ * +1 week); left out, the five defaults. `friday` is the coming Friday and, like every pick, is
+ * dropped when an earlier pick already offers the same day (on a Thursday it is tomorrow).
+ */
+export const quickDeadlines = (
+  min: string,
+  now: Date = new Date(),
+  keys: ReadonlyArray<QuickDeadlineKey> = DEFAULT_QUICK_KEYS,
+): QuickDeadline[] => {
   const today = todayStr(now);
   const dow = now.getDay(); // 0 = Sunday
   const untilMonday = ((8 - dow) % 7) || 7;
+  const untilFriday = (12 - dow) % 7; // 0 on a Friday: the pick is today, so it is dropped
   const [y, m, d] = today.split("-").map(Number);
-  const all: QuickDeadline[] = [
-    { key: "today", date: today },
-    { key: "tomorrow", date: addDays(today, 1) },
-    { key: "nextMonday", date: addDays(today, untilMonday) },
-    { key: "plusWeek", date: addDays(today, 7) },
-    { key: "plusMonth", date: toDateStr(new Date(y, m, d)) },
-  ];
+  const byKey: Record<QuickDeadlineKey, string> = {
+    today,
+    tomorrow: addDays(today, 1),
+    friday: addDays(today, untilFriday),
+    nextMonday: addDays(today, untilMonday),
+    plusWeek: addDays(today, 7),
+    plusMonth: toDateStr(new Date(y, m, d)),
+  };
+  const all: QuickDeadline[] = keys.map((key) => ({ key, date: byKey[key] }));
   const seen = new Set<string>();
   return all.filter((q) => {
     if (min && q.date < min) return false;

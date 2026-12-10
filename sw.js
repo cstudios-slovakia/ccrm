@@ -68,9 +68,21 @@ self.addEventListener("push", (event) => {
     badge: payload.badge || "/favicon.svg",
     tag: payload.tag || "ccrm-" + Date.now(),
     vibrate: [200, 100, 200],
-    renotify: true,
+    // A repeat of the same notice (renotify: false, e.g. the long-running timer reminder) stays quiet.
+    renotify: payload.renotify !== false,
+    // The presence question stays on screen until answered (D7.5); other pushes keep the browser default.
+    requireInteraction: payload.requireInteraction === true,
     data: Object.assign({ url: payload.url || "/#tasks" }, payload.data || {})
   };
+  // Action buttons (the presence Yes / No). Only well-formed ones, at most two; an id this file does
+  // not know falls through to "open the app" in notificationclick.
+  if (Array.isArray(payload.actions)) {
+    const actions = payload.actions
+      .filter((a) => a && typeof a.action === "string" && typeof a.title === "string")
+      .slice(0, 2)
+      .map((a) => ({ action: a.action, title: a.title }));
+    if (actions.length) notificationOptions.actions = actions;
+  }
 
   event.waitUntil(
     Promise.all([
@@ -82,16 +94,65 @@ self.addEventListener("push", (event) => {
   );
 });
 
+// The presence buttons answer with the signed-in session, through the endpoint the app itself uses
+// (api/time_entries.php, session auth): Yes = confirm, No / Stop = stop all (also ends pauses),
+// Resume = resume all. Signed out, too late (409 paused), a timer that needs a project, or offline:
+// nothing was answered, so the app opens at the time-tracking view where the dialog finishes it.
+const TT_ANSWERS = {
+  "tt-confirm": { action: "confirm" },
+  "tt-stop": { action: "stop", all: true },
+  "tt-resume": { action: "resume", all: true }
+};
+
+function answerPresence(actionId, feedback) {
+  return fetch("/api/time_entries.php", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(TT_ANSWERS[actionId])
+  })
+    .then((res) => res.json().catch(() => null).then((body) => res.ok && body && body.success === true))
+    .catch(() => false)
+    .then((ok) => {
+      if (!ok) return false;
+      const line = feedback && typeof feedback[actionId] === "string" ? feedback[actionId] : "";
+      return clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+        // Open pages re-read the running state (same message as the silent "cleared" push).
+        windowClients.forEach((c) => c.postMessage({ type: "tt-presence-cleared" }));
+        if (!line) return true;
+        // A short confirmation on the same tag, closed again after a few seconds.
+        return self.registration
+          .showNotification(line, { tag: "tt-presence", silent: true, icon: "/icon_192.png", badge: "/favicon.svg", data: { url: "/#time-tracking", kind: "tt-presence-result" } })
+          .then(() => new Promise((resolve) => setTimeout(resolve, 4000)))
+          .then(() => self.registration.getNotifications({ tag: "tt-presence" }))
+          .then((open) => {
+            open.filter((n) => n.data && n.data.kind === "tt-presence-result").forEach((n) => n.close());
+            return true;
+          });
+      });
+    });
+}
+
 // Open or focus CRM when user taps the notification
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+
+  const clicked = event.notification.data || {};
+  if (event.action && clicked.kind === "tt-presence" && Object.prototype.hasOwnProperty.call(TT_ANSWERS, event.action)) {
+    event.waitUntil(
+      answerPresence(event.action, clicked.feedback).then((answered) => {
+        if (!answered) return openApp(new URL("/#time-tracking", self.location.origin).href);
+      })
+    );
+    return;
+  }
 
   // The notification payload is data, not code: only a URL on this origin may be
   // opened. Anything else (an absolute URL to another site, javascript:, data:) falls
   // back to the tasks view instead of sending the user — or the focused CRM window —
   // somewhere an attacker chose.
-  // A presence notification only opens the app at the time-tracking view (D8.4/C9): the
-  // question is answered in the app, never from the notification.
+  // A click on the body of a presence notification only opens the app at the time-tracking view;
+  // its buttons were handled above.
   const data = event.notification.data || {};
   const isPresence = data.kind === "tt-presence";
   const taskId = data.taskId || (data.entityType === "task" && data.entityId ? data.entityId : "");
@@ -113,7 +174,12 @@ self.addEventListener("notificationclick", (event) => {
     // malformed URL: keep the default
   }
 
-  event.waitUntil(
+  event.waitUntil(openApp(targetUrl));
+});
+
+// Focus an open CRM window and deliver the hash route, else open a new one.
+function openApp(targetUrl) {
+  return (
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
       // If a CRM window is already open, focus it and deliver the exact hash route
       for (let client of windowClients) {
@@ -140,4 +206,4 @@ self.addEventListener("notificationclick", (event) => {
       }
     })
   );
-});
+}

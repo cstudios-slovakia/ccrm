@@ -33,6 +33,7 @@ import { oauthChecks } from './oauth.mjs';
 import { deleteChecks } from './deletes.mjs';
 import { deleteChecksTasks } from './deletes_tasks.mjs';
 import { deleteChecksModules } from './deletes_modules.mjs';
+import { settleChecks } from './settle.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
@@ -91,7 +92,7 @@ const isErr = (r, re) => !!(r && r.__error && (!re || re.test(r.__error)));
 const forbidden = (r) => !!(r && r.__rpc && r.__rpc.code === -32003);
 
 // ----------------------------------------------------------------------------- setup / teardown
-const MODULES = ['dashboard', 'tasks', 'tasks.weekly_plan', 'leads', 'clients', 'projects', 'invoices', 'orders', 'warehouse', 'financial', 'employees', 'meetings', 'tickets', 'time_tracking', 'whatsapp', 'files', 'email', 'unified_entries', 'automation', 'social_media', 'agency', 'newsletter'];
+const MODULES = ['dashboard', 'tasks', 'tasks.weekly_plan', 'leads', 'clients', 'projects', 'invoices', 'orders', 'warehouse', 'financial', 'employees', 'meetings', 'tickets', 'time_tracking', 'whatsapp', 'files', 'email', 'unified_entries', 'automation', 'social_media', 'agency', 'newsletter', 'rooms'];
 const SETTINGS_KEYS = ['general_config', 'pm_managers', 'pipeline_stages', 'traffic_sources', 'ai_config', 'system_reset', 'nav_edit'];
 const role = (name, level) => ({
   name,
@@ -102,7 +103,7 @@ const role = (name, level) => ({
     'time_tracking_team': 'nothing', 'time_tracking_costs': 'nothing', 'tickets.time': 'nothing',
     'agency.personal': 'nothing', 'agency.payments': 'nothing', 'agency.delete': 'nothing',
     'newsletter_send': 'nothing', 'newsletter_settings': 'nothing',
-    'self.profile': 'nothing', 'self.vacations': 'nothing', 'self.payroll': 'nothing',
+    'self.profile': 'nothing', 'self.vacations': 'nothing', 'self.payroll': 'nothing', 'rooms.others': 'nothing', 'rooms.manage': 'nothing',
     // HR field groups, written out so nothing falls back to the legacy "edit" default: personal data and
     // documents are off; leave is on for the editor only (the leave tools need it).
     'employees.personal': 'nothing', 'employees.files': 'nothing', 'employees.vacations': level === 'edit' ? 'edit' : 'nothing',
@@ -2019,6 +2020,7 @@ const GROUPS = {
   deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_tasks: () => deleteChecksTasks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_modules: () => deleteChecksModules({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
+  settle: () => settleChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden }),
   oauth: () => oauthChecks({ base: `${BASE}/${SCRATCH_NAME}`, tokens: TOKENS, check, section, sql, cell, listTools,
     hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
 };

@@ -38,6 +38,14 @@ export function TimerRulesCard({
   const [lockOn, setLockOn] = useState(draft.lockAfterDays !== null);
   const lastAuto = useRef(draft.autoStopAt ?? "23:59");
   const lastLock = useRef(draft.lockAfterDays ?? 14);
+  // Old data may lack the key: the server's default (10 h) applies then.
+  const longHours = draft.longEntryWarnHours === undefined ? 10 : draft.longEntryWarnHours;
+  const [longOn, setLongOn] = useState(longHours !== null);
+  const lastLong = useRef(longHours ?? 10);
+  useEffect(() => {
+    if (longHours !== null) { lastLong.current = longHours; setLongOn(true); }
+    else if (!canEdit) setLongOn(false);
+  }, [longHours, canEdit]);
   useEffect(() => {
     if (draft.autoStopAt !== null) { lastAuto.current = draft.autoStopAt; setAutoOn(true); }
     else if (!canEdit) setAutoOn(false);
@@ -48,7 +56,8 @@ export function TimerRulesCard({
     project: t("Require a project before Stop", "Vyžadovať projekt pred zastavením", "Projekt megkövetelése a leállítás előtt"),
     task: t("Require a task", "Vyžadovať úlohu", "Feladat megkövetelése"),
     billable: t("New entries are billable", "Nové záznamy sú fakturovateľné", "Az új bejegyzések számlázhatók"),
-    autoStop: t("Stop running timers at", "Zastaviť bežiace časovače o", "Futó időzítők leállítása ekkor"),
+    autoStop: t("Stop forgotten timers at", "Zastaviť zabudnuté časovače o", "Elfelejtett időzítők leállítása ekkor"),
+    longRun: t("Remind about long timers after (hours)", "Pripomenúť dlho bežiaci časovač po (hodinách)", "Emlékeztető hosszan futó időzítőről ennyi óra után"),
     lock: t("Lock entries older than (days)", "Zamknúť záznamy staršie ako (dni)", "Ennél régebbi bejegyzések zárolása (nap)"),
     approval: t("Weekly approval", "Týždenné schvaľovanie", "Heti jóváhagyás"),
   };
@@ -64,9 +73,13 @@ export function TimerRulesCard({
         <Row title={titles.billable} note={t("The Billable switch starts on; you can still change it on each entry.", "Prepínač Fakturovateľné je predvolene zapnutý; na každom zázname ho môžete zmeniť.", "A Számlázható kapcsoló alapból be van kapcsolva; bejegyzésenként továbbra is módosítható.")}>
           {sw("billableByDefault", titles.billable)}
         </Row>
-        <Row title={titles.autoStop} note={t("Timers still running at this time are stopped (company time zone).", "Časovače, ktoré o tomto čase stále bežia, sa zastavia (časové pásmo firmy).", "Az ekkor még futó időzítők leállnak (a cég időzónája szerint).")}>
+        <Row title={titles.autoStop} note={t("A timer that has run for at least 24 hours stops at the next occurrence of this time (company time zone). Work past midnight is never cut.", "Časovač, ktorý beží aspoň 24 hodín, sa zastaví najbližšie o tomto čase (časové pásmo firmy). Práca cez polnoc sa nikdy nepreruší.", "A legalább 24 órája futó időzítő ennek az időpontnak a következő elérésekor leáll (a cég időzónája szerint). Az éjfélen átnyúló munkát sosem vágja el.")}>
           <input disabled={!canEdit || !autoOn} type="time" value={draft.autoStopAt ?? ""} onChange={(e) => set("autoStopAt", e.target.value || null)} onBlur={() => { if (draft.autoStopAt === null) set("autoStopAt", lastAuto.current); }} aria-label={titles.autoStop} className={box} data-testid="tt-autoStopAt-time" />
           <Switch checked={autoOn} disabled={!canEdit} onChange={(next) => { setAutoOn(next); set("autoStopAt", next ? lastAuto.current : null); }} testId="tt-autoStopAt" label={titles.autoStop} tone="emerald" />
+        </Row>
+        <Row title={titles.longRun} note={t("When a timer runs this long, and again after every further such stretch, its owner gets a notification with a Stop button and the timer is marked in the app.", "Keď časovač beží takto dlho, a potom znova po každom ďalšom takom úseku, jeho vlastník dostane notifikáciu s tlačidlom Zastaviť a časovač sa v aplikácii zvýrazní.", "Ha egy időzítő ennyi ideje fut, majd minden további ilyen szakasz után, a tulajdonosa értesítést kap Leállítás gombbal, az alkalmazásban pedig kiemelés jelzi.")}>
+          <input disabled={!canEdit || !longOn} type="number" min={1} max={48} value={longHours ?? ""} onChange={(e) => { const n = parseInt(e.target.value, 10); set("longEntryWarnHours", Number.isFinite(n) ? Math.max(1, Math.min(48, n)) : null); }} onBlur={() => { if (longHours === null) set("longEntryWarnHours", lastLong.current); }} aria-label={titles.longRun} className={box} data-testid="tt-long-warn-hours" />
+          <Switch checked={longOn} disabled={!canEdit} onChange={(next) => { setLongOn(next); set("longEntryWarnHours", next ? lastLong.current : null); }} testId="tt-long-warn-on" label={titles.longRun} tone="emerald" />
         </Row>
         <Row title={titles.lock} note={t("Older entries can be changed only by an admin, and the change is logged. Paid payroll months are locked whatever this says.", "Staršie záznamy môže zmeniť len administrátor a zmena sa zapíše do auditu. Uhradené mzdové mesiace sú zamknuté bez ohľadu na toto nastavenie.", "A régebbi bejegyzéseket csak adminisztrátor módosíthatja, a módosítás az auditnaplóba kerül. A kifizetett bérhónapok ettől függetlenül zároltak.")}>
           <input disabled={!canEdit || !lockOn} type="number" min={0} value={draft.lockAfterDays ?? ""} onChange={(e) => set("lockAfterDays", e.target.value && Number.isFinite(parseFloat(e.target.value)) ? parseFloat(e.target.value) : null)} onBlur={() => { if (draft.lockAfterDays === null) set("lockAfterDays", lastLock.current); }} aria-label={titles.lock} className={box} data-testid="tt-lock-after-days" />

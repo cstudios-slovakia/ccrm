@@ -1,3 +1,4 @@
+import { slDays } from "../utils/slPlural";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { displayEmployeeName } from "../utils/nameOrder";
 import { userPickerNames } from "../utils/projectEmployees";
@@ -1218,6 +1219,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   /* How much time is left, in words. Red past the deadline, amber inside the
      type's warning window, plain otherwise — and never alarming for a project
      that is already finished or cancelled. */
+  /* Managers are stored as names; a leftover raw user id ("u-…") whose user is gone
+     reads as a neutral placeholder instead of the id. */
+  const managerLabel = (n: string) => {
+    if (!/^u-/i.test(n)) return displayEmployeeName(n);
+    const u = users.find((x) => x.id === n);
+    return u?.name ? displayEmployeeName(u.name) : t("Unknown user", "Neznámy používateľ", "Ismeretlen felhasználó");
+  };
+
   const deadlineLabel = (dl: ProjectDeadlineStatus) =>
     dl.tone === "finished"
       ? t(
@@ -1228,10 +1237,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       : dl.tone === "closed"
       ? formatDateLocalized(dl.deadline, userLanguage)
       : dl.isOverdue
-        ? t(`${dl.overdueDays} days overdue`, `${dl.overdueDays} dní po termíne`, `${dl.overdueDays} nappal késésben`)
+        ? t(`${dl.overdueDays} days overdue`, `${slDays(dl.overdueDays)} po termíne`, `${dl.overdueDays} nappal késésben`)
         : dl.daysLeft === 0
           ? t("Due today", "Termín je dnes", "Ma esedékes")
-          : t(`${dl.daysLeft} days left`, `Ostáva ${dl.daysLeft} dní`, `${dl.daysLeft} nap van hátra`);
+          : t(`${dl.daysLeft} days left`, `${dl.daysLeft === 1 ? "Ostáva" : dl.daysLeft < 5 && dl.daysLeft > 1 ? "Ostávajú" : "Ostáva"} ${slDays(dl.daysLeft)}`, `${dl.daysLeft} nap van hátra`);
 
   const deadlineToneClass = (dl: ProjectDeadlineStatus) =>
     dl.tone === "overdue"
@@ -1249,7 +1258,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       : dl.finishedLateDays > 0
         ? t(
             `Deadline ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — finished ${dl.finishedLateDays} days late`,
-            `Termín ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — dokončené ${dl.finishedLateDays} dní po termíne`,
+            `Termín ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — dokončené ${slDays(dl.finishedLateDays)} po termíne`,
             `Határidő ${formatDateLocalized(dl.plannedDeadline, userLanguage)} — ${dl.finishedLateDays} nap késéssel befejezve`,
           )
         : t(
@@ -1442,13 +1451,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         );
       case "client":
         return lead?.name
-          ? <span className="text-ui font-semibold text-slate-600">{lead.name}</span>
+          ? <span className="block truncate min-w-[10rem] max-w-[16rem] text-ui font-semibold text-slate-600" title={lead.name}>{lead.name}</span>
           : emptyCell;
       case "managers":
         return p.managers && p.managers.length > 0
           ? (
-            <span className="block truncate max-w-[14rem] text-ui font-semibold text-slate-500" title={p.managers.map(n => displayEmployeeName(n)).join(", ")}>
-              {p.managers.map(n => displayEmployeeName(n)).join(", ")}
+            <span className="block truncate max-w-[14rem] text-ui font-semibold text-slate-500" title={p.managers.map(managerLabel).join(", ")}>
+              {p.managers.map(managerLabel).join(", ")}
             </span>
           )
           : emptyCell;
@@ -1472,7 +1481,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         );
       case "deadline":
         return dl ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-[9.5rem]">
             {renderDeadlineBadge(dl)}
             {renderDelayFlag(p, dl)}
           </div>
@@ -1825,7 +1834,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           {/* One filter bar, one row. On mobile, search and switcher are on top, and dropdown filters are side scrollable. */}
           <div className="relative z-20 flex flex-col ws-sm:flex-row ws-sm:flex-wrap ws-sm:items-center gap-2 ws-sm:gap-2.5 p-2 ws-sm:p-2.5 rounded-lg border border-gray-200 bg-white shadow-xs">
             {/* Search + Action Menus Row on Mobile / Inline on Desktop */}
-            <div className="flex items-center gap-2 w-full ws-sm:w-auto ws-sm:flex-1 ws-sm:max-w-xs">
+            <div className="flex items-center gap-2 w-full ws-sm:w-auto ws-sm:flex-1 ws-sm:min-w-[12rem] ws-sm:max-w-xs">
               {/* Search */}
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -1900,7 +1909,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               ))}
 
               {/* Archive Filter */}
-              <div className="w-35 shrink-0">
+              <div className="w-40 shrink-0 whitespace-nowrap">
                 <CustomSelect
                   className="h-10"
                   icon={<Archive className="h-3.5 w-3.5 shrink-0 text-amber-500" />}
@@ -2389,7 +2398,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 {p.managers && p.managers.length > 0 ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 text-micro font-bold text-slate-700 bg-slate-50 shrink-0">
                                     <Users className="h-3 w-3 text-slate-400 shrink-0" />
-                                    <span className="truncate max-w-35">{p.managers.join(", ")}</span>
+                                    <span className="truncate max-w-35">{p.managers.map(managerLabel).join(", ")}</span>
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-rose-200 text-micro font-semibold text-rose-600 bg-rose-50 shrink-0">
@@ -2633,7 +2642,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     {p.managers && p.managers.length > 0 && (
                       <div className="flex items-center gap-1 text-caption text-slate-400 font-bold mt-2">
                         <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                        <span className="truncate">{p.managers.join(", ")}</span>
+                        <span className="truncate">{p.managers.map(managerLabel).join(", ")}</span>
                       </div>
                     )}
 

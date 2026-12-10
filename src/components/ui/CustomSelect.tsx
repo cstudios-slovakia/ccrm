@@ -72,6 +72,8 @@ interface CustomSelectProps {
   style?: React.CSSProperties;
   /** Size the trigger to its label. The closed control shows the whole label. */
   fitLabel?: boolean;
+  /** Type role of the option rows (default `text-body font-medium`); a chip-like select passes the chip's role. */
+  optionTypeClass?: string;
 }
 
 /** The dot that carries an option's colour. */
@@ -103,6 +105,8 @@ interface Coords {
   width: number;
   maxWidth: number;
   openUp: boolean;
+  /** Room left on the side the panel opens to, so a tall list scrolls instead of running off screen. */
+  maxHeight: number;
 }
 
 const PANEL_MAX_HEIGHT_BASE = 260;
@@ -202,6 +206,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   onCreate,
   style,
   fitLabel = false,
+  optionTypeClass = "text-body font-medium",
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
@@ -280,6 +285,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       width,
       maxWidth,
       openUp,
+      maxHeight: Math.max(120, Math.min(panelMaxHeight(), (openUp ? rect.top : spaceBelow) - 12)),
     });
   };
 
@@ -452,6 +458,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         <span className={`flex items-center gap-1.5 ${fitLabel ? "whitespace-nowrap" : "min-w-0 truncate"}`}>
           {icon ?? selected?.icon ?? (selected?.color ? <ColorDot color={selected.color} /> : null)}
           <span
+            title={typeof selected?.label === "string" ? selected.label : undefined}
             className={`${fitLabel ? "whitespace-nowrap" : "truncate"} ${!selected ? "text-gray-400 font-normal" : ""} ${
               capitals && selected ? "uppercase tracking-wide" : ""
             }`}
@@ -483,7 +490,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                   right: coords?.right,
                   minWidth: coords?.width ?? 160,
                   maxWidth: coords?.maxWidth,
-                  maxHeight: panelMaxHeight(),
+                  maxHeight: coords?.maxHeight ?? panelMaxHeight(),
                   zIndex: PANEL_Z,
                   transformOrigin: coords?.openUp ? "bottom" : "top",
                   visibility: coords ? "visible" : "hidden",
@@ -555,7 +562,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
                           e.stopPropagation();
                           pick(opt);
                         }}
-                        className={`w-full flex items-center gap-2 px-3.5 py-2 text-left text-body font-medium transition-colors cursor-pointer ${
+                        className={`w-full flex items-center gap-2 px-3.5 py-2 text-left ${optionTypeClass} transition-colors cursor-pointer ${
                           opt.disabled
                             ? "opacity-40 cursor-not-allowed"
                             : opt.value === value

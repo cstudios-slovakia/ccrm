@@ -2,7 +2,8 @@ import { badgeLabel, hostOnly, matchingSite, mergeActivityBlocks, ACTIVITY_MERGE
 import { TrackerError, trackerCall } from "./client.ts";
 import { loadLocal, saveLocal, type TrackerLocal } from "./storage.ts";
 import { alertFrameBadge, badgeFor, iconSetFor, localPhase, snapshotFrom, type IdleState, type PresenceSnapshot } from "./presence.ts";
-import { PRODUCT_NAME, t } from "./i18n.ts";
+import { PRODUCT_NAME, errorMessage, t } from "./i18n.ts";
+import { answerNotWorking, answerStillWorking } from "./answer.ts";
 
 declare const chrome: any;
 
@@ -93,7 +94,8 @@ async function showFeedbackNotification(title: string, message: string): Promise
       message,
       priority: 1,
     });
-    window.setTimeout?.(() => {
+    // `window` does not exist in a service worker: the old call threw here and the notice never closed.
+    setTimeout(() => {
       void chrome.notifications?.clear?.(FEEDBACK_NOTIFICATION_ID);
     }, 4500);
   } catch {
@@ -204,16 +206,17 @@ async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<
       : 0;
 
   if (chrome.notifications?.create) {
+    const clock = new Date(deadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const timeNote = deadlineMs > Date.now()
       ? t(
-          `Confirm in ${PRODUCT_NAME} widget before ${new Date(deadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} or timers will auto-pause.`,
-          `Potvrďte v miniaplikácii ${PRODUCT_NAME} do ${new Date(deadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}, inak sa časovače pozastavia.`,
-          `Erősítse meg a ${PRODUCT_NAME} ablakban ${new Date(deadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}-ig, különben az időzítők szünetelnek.`
+          `Answer before ${clock}: Yes keeps your timers running, No stops them. Otherwise they auto-pause.`,
+          `Odpovedzte do ${clock}: Áno nechá časovače bežať, Nie ich zastaví. Inak sa pozastavia.`,
+          `Válaszoljon ${clock}-ig: az Igen futni hagyja az időzítőket, a Nem leállítja őket. Különben szünetelnek.`
         )
       : t(
-          `Confirm in the ${PRODUCT_NAME} timer widget that you are still working.`,
-          `Potvrďte v časovači ${PRODUCT_NAME}, že stále pracujete.`,
-          `Erősítse meg a ${PRODUCT_NAME} időzítőben, hogy még dolgozik.`
+          "Are you still working? Yes keeps your timers running, No stops them.",
+          "Stále pracujete? Áno nechá časovače bežať, Nie ich zastaví.",
+          "Még dolgozik? Az Igen futni hagyja az időzítőket, a Nem leállítja őket."
         );
     await chrome.notifications.create(QUESTION_NOTIFICATION_ID, {
       type: "basic",
@@ -222,6 +225,8 @@ async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<
       message: timeNote,
       priority: 2,
       requireInteraction: true,
+      // Index 0 = Yes, 1 = No (see onButtonClicked below).
+      buttons: [{ title: t("Yes", "Áno", "Igen") }, { title: t("No, stop timers", "Nie, zastaviť", "Nem, leállítás") }],
     }).catch(() => {});
   }
 
@@ -510,6 +515,42 @@ chrome.notifications?.onClicked?.addListener((notificationId: string) => {
   if (notificationId === QUESTION_NOTIFICATION_ID) {
     void openConfirmationWidget();
   }
+});
+
+/** The Yes / No buttons on the question notification answer it without opening anything. */
+async function answerQuestionFromNotification(answer: "yes" | "no"): Promise<void> {
+  const state = await loadLocal();
+  if (!state.deviceKey || !state.ccrmUrl) {
+    await openConfirmationWidget();
+    return;
+  }
+  try {
+    if (answer === "yes") {
+      await answerStillWorking(state);
+    } else {
+      await answerNotWorking(state);
+    }
+  } catch (error) {
+    const code = error instanceof TrackerError ? error.code : "offline";
+    await tick();
+    // Offline, a timer that needs a project or task, or too late (409 paused): only the widget can finish it.
+    await showFeedbackNotification(t("Could not answer", "Odpoveď sa nepodarila", "A válasz sikertelen"), errorMessage(code));
+    if (code === "project_required" || code === "task_required") await openConfirmationWidget();
+    return;
+  }
+  await chrome.notifications?.clear?.(QUESTION_NOTIFICATION_ID);
+  await tick();
+  await showFeedbackNotification(
+    answer === "yes" ? t("Check-in confirmed", "Prítomnosť potvrdená", "Munka megerősítve") : t("Timers stopped", "Časovače zastavené", "Időzítők leállítva"),
+    answer === "yes"
+      ? t("Your timers keep running for another 50 minutes.", "Vaše časovače bežia ďalších 50 minút.", "Az időzítők további 50 percig futnak.")
+      : t("Your work was saved.", "Vaša práca bola uložená.", "A munkája mentve lett.")
+  );
+}
+
+chrome.notifications?.onButtonClicked?.addListener((notificationId: string, buttonIndex: number) => {
+  if (notificationId !== QUESTION_NOTIFICATION_ID) return;
+  void answerQuestionFromNotification(buttonIndex === 0 ? "yes" : "no");
 });
 
 chrome.contextMenus?.onClicked?.addListener(async (info: any, tab: any) => {

@@ -5,7 +5,7 @@ import type { Language } from "../../utils/translations";
 import { CustomSelect } from "../ui/CustomSelect";
 import { CompanyLookupSpinner, CompanySuggestions } from "../ui/CompanySuggestions";
 import { useCompanyLookup } from "../../utils/useCompanyLookup";
-import { applyCompanyDetailsToLead, registryCountryOf, EUROPEAN_COUNTRIES } from "../../utils/companyRegistry";
+import { applyCompanyDetailsToLead, registryCountryOf, EUROPEAN_COUNTRIES, canonicalCountry, countryLabel } from "../../utils/companyRegistry";
 import type { CompanyBackedRecord, CompanyLookupField, CompanySuggestion } from "../../utils/companyRegistry";
 import { todayLocal, nowLocalStamp } from "../../utils/localTime";
 import { cn } from "../../utils/cn";
@@ -271,9 +271,9 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             <div>
               <label className={labelClass}>{t("Country", "Krajina", "Ország")}</label>
               <CustomSelect
-                value={newClientCountry}
+                value={canonicalCountry(newClientCountry)}
                 onChange={v => patchNewClientAddress({ country: v })}
-                options={EUROPEAN_COUNTRIES.map(c => ({ value: c, label: c }))}
+                options={EUROPEAN_COUNTRIES.map(c => ({ value: c, label: countryLabel(c, lang) }))}
               />
             </div>
             <div className="ws-sm:col-span-2 relative">

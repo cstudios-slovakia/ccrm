@@ -35,6 +35,7 @@ import {
   spanForDrop,
   spanFromEntry,
   spanFromUntimedDrop,
+  timingKeepingLength,
   spanToInstants,
   visibleDays,
   visibleScrollFraction,
@@ -103,6 +104,16 @@ test("drag-to-create, move and resize stay on the snap and keep a minimum length
   const clamped = moveSpan({ startMin: 60, endMin: 120 }, -1000);
   assert.equal(clamped.startMin, 0);
   assert.equal(clamped.endMin - clamped.startMin, 60);
+  // Off-grid entries keep their exact length: 09:25–10:15 (50 min) moved an hour is 10:30–11:20.
+  const odd = moveSpan({ startMin: 9 * 60 + 25, endMin: 10 * 60 + 15 }, 60);
+  assert.equal(odd.startMin, 10 * 60 + 30);
+  assert.equal(odd.endMin - odd.startMin, 50);
+  // ...and so does a timer entry with seconds, and one longer than a day.
+  const secs = moveSpan({ startMin: 9 * 60 + 47.25, endMin: 10 * 60 + 42.5 }, 30);
+  assert.equal(secs.endMin - secs.startMin, 55.25);
+  const long = moveSpan({ startMin: 20 * 60, endMin: 20 * 60 + 30 * 60 }, -60);
+  assert.equal(long.endMin - long.startMin, 30 * 60);
+  assert.equal(moveSpan({ startMin: 23 * 60, endMin: 24 * 60 }, 600).startMin, MINUTES_PER_DAY - SNAP_MINUTES);
 
   const resized = resizeSpan({ startMin: 22 * 60, endMin: 23 * 60 }, MINUTES_PER_DAY);
   assert.equal(resized.startMin, 22 * 60);
@@ -138,8 +149,11 @@ test("midnight crossing is a +1 marker on the start day, and the duration is the
   if (springStart.getTimezoneOffset() !== springEnd.getTimezoneOffset()) {
     assert.notEqual(springUtc, clockSeconds === 0 ? -1 : (210 - 90) * 60);
   }
-  const fitted = fitSpanDuration("2026-10-25", { startMin: 0, endMin: MINUTES_PER_DAY });
+  const fitted = fitSpanDuration("2026-10-25", { startMin: 0, endMin: MINUTES_PER_DAY }, 86400);
   assert.ok(spanToInstants("2026-10-25", fitted).durationSec <= 86400);
+  // The default cap is the API's 48 h: a 30-hour span is kept whole.
+  const long = fitSpanDuration("2026-10-20", { startMin: 0, endMin: 30 * 60 });
+  assert.equal(long.endMin, 30 * 60);
 });
 
 test("a running entry's duration follows now, and its start cannot move past now", () => {
@@ -158,7 +172,7 @@ test("hours-only entries sit in the untimed lane until a drop gives them a snapp
   assert.equal(isUntimed(entry({ startAt: "2026-10-26T08:00:00.000Z", running: true })), false);
   const dropped = spanFromUntimedDrop(8 * 60 + 7, 50 * 60);
   assert.equal(dropped.startMin, 8 * 60);
-  assert.equal(dropped.endMin - dropped.startMin, 45);
+  assert.equal(dropped.endMin - dropped.startMin, 50);
   assert.equal(spanForDrop(9 * 60).endMin - spanForDrop(9 * 60).startMin, 60);
   const hours = entry({ id: "h", durationSec: 1800 });
   const timed = entry({
@@ -252,4 +266,15 @@ test("the holiday country follows the person being viewed, never a language", ()
   assert.equal(countryForScope("erik", "peter", "SK", "SK", people), "HU");
   assert.equal(countryForScope("ada", "peter", "SK", "HU", people), "HU");
   assert.equal(countryForScope("peter", "peter", "SK", "HU", people), "SK");
+});
+
+test("a moved entry saves its new start and keeps the tracked seconds, also over midnight", () => {
+  const moved = timingKeepingLength("2026-10-20", 10 * 60 + 30, 3017);
+  assert.equal(moved.entryDate, "2026-10-20");
+  assert.equal(moved.startAt, instantFromLocal("2026-10-20", 10 * 60 + 30).toISOString());
+  assert.equal(moved.durationSec, 3017);
+  assert.equal(Date.parse(moved.endAt) - Date.parse(moved.startAt), 3017 * 1000);
+  // 23:00 + 30 h ends the day after next; the length is still 30 h exactly.
+  const long = timingKeepingLength("2026-10-20", 23 * 60, 30 * 3600);
+  assert.equal(Date.parse(long.endAt) - Date.parse(long.startAt), 30 * 3600 * 1000);
 });

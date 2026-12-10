@@ -18,6 +18,8 @@ import { buildSyncPayload } from './helpers/fixture';
 const PROJECT_NAME = 'Strecha Silvia — etapa 1';
 const TAB = /^(Tasks|Úlohy|Feladatok)/;
 const NEW_TASK_BUTTON = /^(Create New Task|Vytvoriť novú úlohu|Új feladat)$/;
+/** The round complete check of a row (TaskCompleteCheck). */
+const MARK_DONE = /^(Mark as done|Označiť ako hotové|Megjelölés készként)$/;
 /** A missing control fails in seconds, not at the 240 s test timeout. */
 const STEP = { timeout: 10_000 };
 
@@ -111,10 +113,10 @@ test.describe('Project tasks', () => {
 
     // Clicking a row opens the full task drawer; a change there is saved.
     await row(page, 'QA hromadná druhá').getByRole('button', { name: /^QA hromadná druhá/ }).click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     await expect(drawer).toBeVisible();
     await page.screenshot({ path: 'test-results/project-tasks-drawer.png', fullPage: false });
-    const title = drawer.locator('form input[type="text"]').first();
+    const title = drawer.getByLabel(/^(Task title|Názov úlohy|Feladat címe)$/);
     await title.fill('QA hromadná druhá — upravená');
     await drawer.locator('button[type="submit"]').click();
     await expect(drawer).toBeHidden();
@@ -125,9 +127,9 @@ test.describe('Project tasks', () => {
       })
       .toBe(true);
 
-    // The checkbox finishes a task: it leaves the open list.
-    await row(page, 'QA úloha jedna').getByRole('checkbox').click();
-    await expect(page.locator('ul').first().locator('li').filter({ hasText: 'QA úloha jedna' })).toHaveCount(0);
+    // The round check finishes a task: it leaves the open list.
+    await row(page, 'QA úloha jedna').getByRole('button', { name: MARK_DONE }).click();
+    await expect(page.getByTestId('entity-tasks-open').locator('li').filter({ hasText: 'QA úloha jedna' })).toHaveCount(0);
     await expect
       .poll(() => {
         const task = [...pushed.values()].find((t) => t.title === 'QA úloha jedna');

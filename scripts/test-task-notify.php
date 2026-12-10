@@ -15,7 +15,7 @@ $check = static function (bool $ok, string $label) use (&$failures): void {
 };
 
 $catalog = ccrm_task_notify_catalog();
-$check(count($catalog) === 13, 'catalog has the 13 events of C1');
+$check(count($catalog) === 17, 'catalog has the 13 events of C1 and the 4 meeting room events');
 foreach (array_keys($catalog) as $id) {
     $check(strlen($id) <= 24, "{$id} fits notifications.kind");
 }
@@ -41,6 +41,8 @@ $check($p['all']['daily_digest'] === ['inapp' => false, 'push' => false, 'email'
 $check($p['minimal']['task_reminder'] === ['inapp' => true, 'push' => false, 'email' => true], 'minimal keeps reminder e-mail');
 $check($p['minimal']['daily_digest']['email'] === false, 'minimal: digest off');
 $check($p['minimal']['task_assigned'] === ['inapp' => true, 'push' => false, 'email' => false], 'minimal: in-app only');
+$check($def['events']['room_reminder'] === ['inapp' => true, 'push' => true, 'email' => false], 'room_reminder on/on, no e-mail');
+$check($p['all']['room_cancelled']['email'] === false, 'room events never e-mail');
 
 // Merge: a stored custom map missing an event gets that event's default.
 $merged = ccrm_task_notify_merge_prefs(['preset' => 'custom', 'events' => ['task_status' => ['push' => true], 'bogus' => ['inapp' => true]], 'options' => ['digestTime' => '07:30', 'smartEmail' => false]]);

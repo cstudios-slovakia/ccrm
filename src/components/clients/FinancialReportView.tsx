@@ -250,7 +250,7 @@ export const FinancialReportView: React.FC<FinancialReportViewProps> = ({ summar
           <h4 key={i} className="type-overline text-slate-600 mt-4 mb-1.5" dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(h3Match[1]) }} />
         );
       } else if (listMatch) {
-        listItems.push(formatInlineMarkdown(listMatch[1]));
+        listItems.push(listMatch[1]);
       } else if (isTableLine) {
         const cells = line.split('|').map(c => c.trim()).filter((_, idx, arr) => idx > 0 && idx < arr.length - 1);
         const isSeparator = cells.every(c => /^[-:]+$/.test(c));

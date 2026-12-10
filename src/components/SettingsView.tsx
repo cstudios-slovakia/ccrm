@@ -50,7 +50,7 @@ import { CommitOnBlurInput } from "./ui/CommitOnBlurInput";
 import { findSelf } from "../utils/sessionIdentity";
 import { CompanyLookupSpinner, CompanySuggestions } from "./ui/CompanySuggestions";
 import { useCompanyLookup } from "../utils/useCompanyLookup";
-import { EUROPEAN_COUNTRIES, registryCountryOf } from "../utils/companyRegistry";
+import { EUROPEAN_COUNTRIES, registryCountryOf, canonicalCountry, countryLabel } from "../utils/companyRegistry";
 import type { CompanyDetails, CompanyLookupField, CompanySuggestion } from "../utils/companyRegistry";
 import { cn } from "../utils/cn";
 import { SecretInput } from "./ui/SecretInput";
@@ -116,6 +116,7 @@ import { AiUsagePanel } from "./settings/AiUsagePanel";
 import { WaaiIntegrationSettings } from "./settings/WaaiIntegrationSettings";
 import { AiIntegrationSettings } from "./settings/AiIntegrationSettings";
 import { AgencySettingsSection } from "./agency/AgencySettingsSection";
+import { RoomsSettingsSection } from "./rooms/RoomsSettingsSection";
 import { listLlmSourceConnectors, type LlmSourceConnector } from "../utils/companyMailboxes";
 
 /** The billing fields the company forms own. Saving writes only these, so a payment or shipping edit made elsewhere is never overwritten. */
@@ -1583,6 +1584,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // underneath fills itself. Sole traders (zrsr.sk) resolve like companies do.
   // The country has no saved value on a fresh install, and the register has to
   // be picked before the first search — Slovakia is where this CRM is used.
+  const [logoBroken, setLogoBroken] = React.useState("");
   const billingCountry = billingForm.country || "Slovakia";
   const billingLookup = useCompanyLookup<CompanyLookupField>({
     country: billingCountry,
@@ -6546,11 +6548,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             </div>
                             {billingForm.companyLogoUrl ? (
                               <div className="space-y-2 flex flex-col items-center">
-                                <img
-                                  src={billingForm.companyLogoUrl}
-                                  alt="Company Logo"
-                                  className="h-16 w-auto max-w-50 object-contain bg-white p-2 rounded-md border border-gray-200 shadow-xs"
-                                />
+                                {logoBroken === billingForm.companyLogoUrl ? (
+                                  <div className="h-16 w-32 rounded-md border border-gray-200 bg-white flex items-center justify-center text-gray-400 text-ui font-semibold">
+                                    {t("Logo unavailable", "Logo nie je dostupné", "A logó nem érhető el")}
+                                  </div>
+                                ) : (
+                                  <img
+                                    src={billingForm.companyLogoUrl}
+                                    alt={t("Company logo", "Firemné logo", "Céglogó")}
+                                    onError={() => setLogoBroken(billingForm.companyLogoUrl || "")}
+                                    className="h-16 w-auto max-w-50 object-contain bg-white p-2 rounded-md border border-gray-200 shadow-xs"
+                                  />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setBillingForm(prev => ({ ...prev, companyLogoUrl: "" }))}
@@ -6808,9 +6817,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               {t("Country", "Krajina", "Ország")}
                             </label>
                             <CustomSelect
-                              value={billingCountry}
+                              value={canonicalCountry(billingCountry)}
                               onChange={value => setBillingForm(prev => ({ ...prev, country: value }))}
-                              options={EUROPEAN_COUNTRIES.map(country => ({ value: country, label: country }))}
+                              options={EUROPEAN_COUNTRIES.map(country => ({ value: country, label: countryLabel(country, userLanguage) }))}
                             />
                           </div>
                         </div>
@@ -7041,6 +7050,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onConnectionChange={onClickUpConnectionChange}
           />
         );
+      case "rooms/rooms":
+        return <RoomsSettingsSection lang={userLanguage} canEdit={getPermission("rooms.manage") === "edit"} />;
       case "agency/workflow":
         return (
           <AgencySettingsSection

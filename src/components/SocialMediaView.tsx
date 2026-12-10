@@ -14,6 +14,7 @@ import { getDemoSocialPosts } from "../demo/packs/socialPosts";
 import { FULL_MODULE_ACCESS, type ModuleAccess } from "../utils/permissions";
 import { StatGrid, EntityHeader, PageHeader, Tabs } from "./layout";
 import { entityAccentStyle } from "../utils/entityAccent";
+import { postsCountLabel, socialStatusLabel } from "../utils/socialLabels";
 import { useListFilter } from "../hooks/useListFilter";
 import { PRODUCT_NAME } from "../utils/brand";
 
@@ -590,7 +591,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
     const firstDay = new Date(year, month, 1);
     const lastDay = new Date(year, month + 1, 0);
     const daysInMonth = lastDay.getDate();
-    const startingDayOfWeek = firstDay.getDay(); // 0 is Sunday
+    const startingDayOfWeek = (firstDay.getDay() + 6) % 7; // weeks start on Monday, as in the rest of the app
 
     const days: Array<{ dateStr: string; dayNum: number; isCurrentMonth: boolean; posts: SocialPost[] }> = [];
 
@@ -665,7 +666,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
               </div>
             </div>
             <span className="px-2.5 py-0.5 rounded-full type-overline bg-gray-800 text-gray-300 border border-gray-700">
-              {post.status}
+              {socialStatusLabel(post.status, systemLanguage)}
             </span>
           </div>
 
@@ -753,7 +754,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
               </div>
             </div>
             <span className="px-2 py-0.5 rounded-full type-overline bg-blue-50 text-blue-700 border border-blue-200">
-              {post.status}
+              {socialStatusLabel(post.status, systemLanguage)}
             </span>
           </div>
 
@@ -793,7 +794,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
           <span className={`px-2.5 py-0.5 rounded-full type-overline ${
             post.status === "published" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"
           }`}>
-            {post.status}
+            {socialStatusLabel(post.status, systemLanguage)}
           </span>
         </div>
 
@@ -877,7 +878,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                   <span className={`px-2.5 py-0.5 rounded-full type-overline ${
                     selectedPostModal.status === "published" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"
                   }`}>
-                    {selectedPostModal.status}
+                    {socialStatusLabel(selectedPostModal.status, systemLanguage)}
                   </span>
                 </div>
 
@@ -1082,10 +1083,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
         </div>
       ) : (
         <div className="space-y-6">
-          {/* HEADER SECTION — same shape as every other module: title block on the
-              left, actions on the right, hairline rule underneath. This view used to
-              paint its own glass hero bar with a gradient badge, which read as a
-              second header competing with the app header above it. */}
+          {/* HEADER SECTION: title left, actions right, hairline rule underneath (same as every module). */}
           <PageHeader
             icon={<SectionIcon id="social_media" />}
             title={t("Social Media Hub", "Správa sociálnych sietí", "Közösségi Média Hub")}
@@ -1095,7 +1093,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                   "Többcsatornás bejegyzéskezelő, ütemezési naptár és eléréselemzés."
                 )}
             actions={<>
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <div className="flex min-w-0 max-w-full items-center gap-2 flex-wrap">
                 {!canEdit && (
                   <span
                     title={t("Your role can view this module but not change it.", "Vaša rola môže tento modul zobraziť, ale nie meniť.", "A szerepköre megtekintheti ezt a modult, de nem módosíthatja.")}
@@ -1137,7 +1135,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                 )}
 
                 {/* View Switcher Tabs (3 top views) */}
-                <Tabs
+                <div className="min-w-0 max-w-full"><Tabs
                   value={activeView}
                   onChange={setActiveView}
                   items={[
@@ -1145,7 +1143,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                     { key: "calendar", icon: <Calendar className="h-3.5 w-3.5 ws-sm:h-4 ws-sm:w-4 text-indigo-500" />, label: t("Calendar View", "Kalendár", "Naptár nézet") },
                     { key: "analytics", icon: <BarChart3 className="h-3.5 w-3.5 ws-sm:h-4 ws-sm:w-4 text-emerald-500" />, label: t("Analytics View", "Analytika", "Analitika nézet") },
                   ]}
-                />
+                /></div>
               </div>
             </>}
           />
@@ -1289,7 +1287,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
         </div>
 
         {/* CENTER CONTENT: Views (List, Calendar, Analytics) */}
-        <div className="ws-lg:col-span-9 space-y-6">
+        <div className="ws-lg:col-span-9 min-w-0 space-y-6">
 
           {/* ============================================================ */}
           {/* VIEW 1: LIST VIEW (Default - Grouped Same-Day Cards)        */}
@@ -1368,12 +1366,12 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                         </div>
                         <div className="h-px bg-gray-200 flex-1"></div>
                         <span className="type-overline text-gray-400">
-                          {dayPosts.length} {t("Posts", "Príspevkov", "Bejegyzés")}
+                          {postsCountLabel(dayPosts.length, systemLanguage)}
                         </span>
                       </div>
 
                       {/* Same-Day Cards Grid Layout */}
-                      <div className="grid grid-cols-1 ws-md:grid-cols-2 ws-lg:grid-cols-3 gap-5">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-5">
                         {dayPosts.map((post) => {
                           const platformMeta = getPlatformMeta(post.platform);
                           return (
@@ -1402,7 +1400,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                                         ? "bg-indigo-100 text-indigo-800 border border-indigo-200" 
                                         : "bg-gray-100 text-gray-700 border border-gray-200"
                                   }`}>
-                                    {post.status}
+                                    {socialStatusLabel(post.status, systemLanguage)}
                                   </span>
                                 </div>
 
@@ -1495,7 +1493,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
               <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                 <div className="flex items-center gap-3">
                   <Calendar className="h-6 w-6 text-indigo-600" />
-                  <h2 className="text-title font-heading font-bold text-gray-900">
+                  <h2 className="text-title font-heading font-bold text-gray-900 first-letter:uppercase">
                     {calendarDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { month: 'long', year: 'numeric' })}
                   </h2>
                 </div>
@@ -1532,7 +1530,15 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                   column labels cannot drift out of step with the cells. */}
               <div className="overflow-x-auto -mx-2 px-2">
               <div className="min-w-140 grid grid-cols-7 gap-2 text-center type-overline text-gray-400">
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => (
+                {[
+                  t("Mon", "Po", "H"),
+                  t("Tue", "Ut", "K"),
+                  t("Wed", "St", "Sze"),
+                  t("Thu", "Št", "Cs"),
+                  t("Fri", "Pi", "P"),
+                  t("Sat", "So", "Szo"),
+                  t("Sun", "Ne", "V"),
+                ].map(d => (
                   <div key={d} className="py-1">{d}</div>
                 ))}
               </div>
@@ -1859,7 +1865,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                                   style={{ height: `${(b.posts / max) * 100}%` }}
                                 ></div>
                               </div>
-                              <span className="type-overline text-gray-400 truncate w-full text-center">
+                              <span className="type-overline text-gray-400 w-0 flex justify-center whitespace-nowrap">
                                 {idx % labelEvery === 0 ? b.label : ""}
                               </span>
                             </div>
@@ -1943,7 +1949,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                                   style={{ height: `${(vals[idx] / max) * 100}%` }}
                                 ></div>
                               </div>
-                              <span className="type-overline text-gray-400 truncate w-full text-center">
+                              <span className="type-overline text-gray-400 w-0 flex justify-center whitespace-nowrap">
                                 {idx % labelEvery === 0 ? b.label : ""}
                               </span>
                             </div>
@@ -2326,7 +2332,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                           </div>
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full type-overline bg-gray-800 text-gray-300 border border-gray-700">
-                          {post.status}
+                          {socialStatusLabel(post.status, systemLanguage)}
                         </span>
                       </div>
 
@@ -2424,7 +2430,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded-full type-overline bg-blue-50 text-blue-700 border border-blue-200">
-                          {post.status}
+                          {socialStatusLabel(post.status, systemLanguage)}
                         </span>
                       </div>
 
@@ -2469,7 +2475,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                       <span className={`px-2.5 py-0.5 rounded-full type-overline ${
                         post.status === "published" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"
                       }`}>
-                        {post.status}
+                        {socialStatusLabel(post.status, systemLanguage)}
                       </span>
                     </div>
 

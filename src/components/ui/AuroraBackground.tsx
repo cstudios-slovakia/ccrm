@@ -164,6 +164,13 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+/** `rgba(r, g, b, a)` with its alpha multiplied by `k`; any other colour string is returned as is. */
+function withAlphaScale(color: string, k: number): string {
+  const m = color.match(/^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/);
+  if (!m) return color;
+  return `rgba(${m[1]}, ${m[2]}, ${m[3]}, ${Math.round(Number(m[4]) * k * 1000) / 1000})`;
+}
+
 export const AuroraBackground: React.FC<AuroraBackgroundProps> = ({
   activeTab,
   customDashboards = [],
@@ -273,40 +280,48 @@ export const AuroraBackground: React.FC<AuroraBackgroundProps> = ({
     });
   }, [targetColors]);
 
-  const renderBlobLayer = (colors: ThemeColors, opacity: number, key: string) => (
-    <div
-      key={key}
-      className="aurora-blob-layer absolute inset-0 pointer-events-none will-change-opacity"
-      style={{
-        opacity,
-        transition: `opacity ${transitionDurationMs}ms ease-in-out`,
-      }}
-    >
-      {/* Aurora Ambient Blob 1 (Top Left / Upper Canvas) */}
-      <div
-        className="aurora-blob absolute -top-[12%] -left-[10%] w-145 h-145 md:w-200 md:h-200 rounded-full blur-[110px] md:blur-[140px] opacity-90 will-change-transform animate-aurora-pulse-1"
-        style={{
-          background: `radial-gradient(circle at center, ${colors.primary} 0%, ${colors.secondary} 45%, transparent 75%)`,
-        }}
-      />
+  /* The blobs are soft radial gradients that already fade to transparent at their edge, with
+     no CSS `blur()`. A 110-150 px blur on three ~800 px layers that move nonstop made the GPU
+     re-render every blurred surface on every frame (~35% of a core with the app idle); a
+     gradient layer is drawn once and only moved. The extra stops ease the fade so it reads as
+     soft as the blur did. The layer that has faded out (the other half of the cross-fade)
+     stops its animations instead of drifting invisibly. */
+  /* A blur spreads the colour over a wider area, so it peaks lower: the gradient starts at ~70%
+     of the colour's alpha and fades out along an eased curve to match. */
+  const fade = (a: string, b: string) =>
+    `radial-gradient(circle closest-side at center, ${withAlphaScale(a, 0.7)} 0%, ${withAlphaScale(b, 0.58)} 30%, ${withAlphaScale(b, 0.36)} 52%, ${withAlphaScale(b, 0.16)} 72%, ${withAlphaScale(b, 0.05)} 88%, transparent 100%)`;
 
-      {/* Aurora Ambient Blob 2 (Top Right / Middle Right Canvas) */}
+  const renderBlobLayer = (colors: ThemeColors, opacity: number, key: string) => {
+    const animationPlayState = opacity === 0 ? "paused" : "running";
+    return (
       <div
-        className="aurora-blob absolute top-[8%] -right-[12%] w-125 h-125 md:w-180 md:h-180 rounded-full blur-[110px] md:blur-[140px] opacity-80 will-change-transform animate-aurora-pulse-2"
+        key={key}
+        className="aurora-blob-layer absolute inset-0 pointer-events-none will-change-opacity"
         style={{
-          background: `radial-gradient(circle at center, ${colors.secondary} 0%, ${colors.accent} 50%, transparent 75%)`,
+          opacity,
+          transition: `opacity ${transitionDurationMs}ms ease-in-out`,
         }}
-      />
+      >
+        {/* Aurora Ambient Blob 1 (Top Left / Upper Canvas) */}
+        <div
+          className="aurora-blob absolute -top-[22%] -left-[18%] w-180 h-180 md:w-250 md:h-250 rounded-full opacity-90 will-change-transform animate-aurora-pulse-1"
+          style={{ background: fade(colors.primary, colors.secondary), animationPlayState }}
+        />
 
-      {/* Aurora Ambient Blob 3 (Bottom Center / Left subtle glow) */}
-      <div
-        className="aurora-blob absolute -bottom-[15%] left-[20%] w-112.5 h-112.5 md:w-162.5 md:h-162.5 rounded-full blur-[120px] md:blur-[150px] opacity-70 will-change-transform animate-aurora-pulse-3"
-        style={{
-          background: `radial-gradient(circle at center, ${colors.accent} 0%, ${colors.primary} 45%, transparent 75%)`,
-        }}
-      />
-    </div>
-  );
+        {/* Aurora Ambient Blob 2 (Top Right / Middle Right Canvas) */}
+        <div
+          className="aurora-blob absolute -top-[2%] -right-[20%] w-160 h-160 md:w-230 md:h-230 rounded-full opacity-80 will-change-transform animate-aurora-pulse-2"
+          style={{ background: fade(colors.secondary, colors.accent), animationPlayState }}
+        />
+
+        {/* Aurora Ambient Blob 3 (Bottom Center / Left subtle glow) */}
+        <div
+          className="aurora-blob absolute -bottom-[26%] left-[12%] w-150 h-150 md:w-212.5 md:h-212.5 rounded-full opacity-70 will-change-transform animate-aurora-pulse-3"
+          style={{ background: fade(colors.accent, colors.primary), animationPlayState }}
+        />
+      </div>
+    );
+  };
 
   return (
     <div

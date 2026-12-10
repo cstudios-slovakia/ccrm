@@ -19,7 +19,7 @@ const json = (body: unknown): RequestInit => ({
 
 /** The record's notes, newest first. */
 export const listNotes = async (entityType: NoteEntityType, entityId: string): Promise<Note[]> =>
-  (await request<{ notes: Note[] }>(`/api/notes.php?entity_type=${entityType}&entity_id=${encodeURIComponent(entityId)}`)).notes;
+  ((await request<{ notes?: Note[] }>(`/api/notes.php?entity_type=${entityType}&entity_id=${encodeURIComponent(entityId)}`)).notes ?? []);
 
 /** `at` is the browser's local wall-clock stamp, the clock timeline entries use. */
 export const createNote = async (entityType: NoteEntityType, entityId: string, content: string, at: string): Promise<Note> =>

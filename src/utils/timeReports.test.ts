@@ -265,10 +265,47 @@ test("CSV carries worked hours next to hours and leverage in summary; the client
   assert.equal(summary[0], "\uFEFFGroup,Hours,Worked hours,Leverage,Billable,Cost EUR");
   assert.equal(summary[1], "u1,2.00,1.00,2.00,2.00,2.00");
   const detailed = reportCsv(report, "detailed", headers, label).split("\n");
-  assert.equal(detailed[0], "\uFEFFDate,Person,Project,Title,Hours,Worked hours,Billable,Cost EUR");
-  assert.equal(detailed[1], "2026-05-04,u1,p,A,1.00,0.50,1,1.00");
+  assert.equal(detailed[0], "\uFEFFDate,Person,Project,Title,Hours,Worked hours,Billable,Cost EUR,Seconds");
+  assert.equal(detailed[1], "2026-05-04,u1,p,A,1.00,0.50,1,1.00,3600");
   assert.deepEqual(clientPdfRows(report, { person: () => "x", project: () => "y" }).map((r) => r.hours), ["1.00", "1.00"]);
   assert.deepEqual(clientPdfRows(report, { person: () => "x", project: () => "y" }, (d) => `<${d}>`).map((r) => r.date), ["<2026-05-04>", "<2026-05-04>"]);
+});
+
+test("detailed CSV ends with exact whole seconds that add up to the totals row (Hours is rounded per row and does not)", () => {
+  // 1000 s = 0.2777… h prints as 0.28 on every row, so three rows read 0.84 h while the total (3002 s) reads 0.83 h.
+  const mk = (id: string, durationSec: number): ReportEntry => ({
+    id, userId: "u1", projectId: "p", clientId: null, entryDate: "2026-05-04", title: id, durationSec, workedSec: 600, billable: true, cost: 1, currency: "EUR",
+  });
+  const report = buildReport({
+    entries: [mk("a", 1000), mk("b", 1000), mk("c", 1000), { ...mk("d", 2), billable: false }],
+    filters: { from: "2026-05-01", to: "2026-05-31", userId: null, projectId: null, clientId: null, billable: "all", groupBy: "person" },
+    rounding: { minutes: 0, mode: "nearest" },
+    viewerUserId: "u1",
+    canCosts: true,
+    currency: "EUR",
+    workingDays: 20,
+  });
+  const headers = { group: "Group", date: "Date", person: "Person", project: "Project", title: "Title", hours: "Hours", billable: "Billable", cost: "Cost", total: "Total", seconds: "Sekundy" };
+  const label = { group: (k: string) => k, person: (u: string) => u, project: (p: string | null) => p ?? "" };
+  const rows = reportCsv(report, "detailed", headers, label).split("\n").map((r) => r.split(","));
+  const [head, ...rest] = rows;
+  const total = rest[rest.length - 1];
+  const entryRows = rest.slice(0, -1);
+  assert.equal(head[head.length - 1], "Sekundy");
+  assert.equal(entryRows.length, 4);
+  for (const r of rows) assert.equal(r.length, head.length);
+  const secs = entryRows.map((r) => Number(r[r.length - 1]));
+  assert.ok(secs.every((n) => Number.isInteger(n)));
+  assert.equal(secs.reduce((a, b) => a + b, 0), Number(total[total.length - 1]));
+  assert.equal(Number(total[total.length - 1]), 3002);
+  assert.equal(total[0], "Total");
+  // The per-row hours really do drift, which is why the column exists; and nothing else moved.
+  assert.notEqual(entryRows.reduce((a, r) => a + Number(r[4]), 0).toFixed(2), total[4]);
+  assert.deepEqual(entryRows[0].slice(0, -1), ["2026-05-04", "u1", "p", "a", "0.28", "0.17", "1", "1.00"]);
+  // Without a translated header the English fallback is used; summary mode is untouched.
+  const { seconds: _s, ...noSeconds } = headers;
+  assert.equal(reportCsv(report, "detailed", noSeconds, label).split("\n")[0].split(",").pop(), "Seconds");
+  assert.equal(reportCsv(report, "summary", headers, label).split("\n")[0], "﻿Group,Hours,Worked hours,Leverage,Billable,Cost EUR");
 });
 
 test("client-only task entries count under client work, client filter/grouping, and salary allocation; project+client counts in both", () => {

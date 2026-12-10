@@ -47,6 +47,7 @@ import { isInsideMenuEditLayer } from "./menuEdit/primitives";
 import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { SidebarEditPanel } from "./menuEdit/SidebarEditPanel";
 import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashboardSection";
+import { isNavItemActive } from "../utils/navActive";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -104,6 +105,12 @@ const withTasksSection = (layout: string[]): string[] => {
     next = [...next];
     const at = next.indexOf("employees");
     next.splice(at === -1 ? next.length : at + 1, 0, "agency");
+  }
+  // Meeting rooms ("Zasadačky") arrived after the layouts were saved: behind Meetings.
+  if (!next.includes("rooms")) {
+    next = [...next];
+    const at = next.indexOf("meetings");
+    next.splice(at === -1 ? next.length : at + 1, 0, "rooms");
   }
   return next;
 };
@@ -462,6 +469,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       "employees",
       "agency",
       "meetings",
+      "rooms",
       ...dynamicUeItems.map((item) => item.id),
       ...dynamicDashItems.map((item) => item.id),
       "files",
@@ -517,6 +525,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: "employees", label: getTranslation(systemLanguage, "sidebar.employees"), icon: EmployeeTieIcon, color: "#c29b62" },
       { id: "agency", label: systemLanguage === "sk" ? "Personálna agentúra" : systemLanguage === "hu" ? "Munkaerő-közvetítés" : "Agency", icon: Icons.UserCheck || Users, color: "#5c6f28" },
       { id: "meetings", label: getTranslation(systemLanguage, "sidebar.meetings"), icon: PencilLine, color: "var(--color-indigo-600)" },
+      { id: "rooms", label: systemLanguage === "sk" ? "Zasadačky" : systemLanguage === "hu" ? "Tárgyalók" : "Meeting rooms", icon: Icons.DoorOpen || PencilLine, color: "#d9480f" },
       ...dynamicUeItems,
       ...dynamicDashItems,
       { id: "files", label: getTranslation(systemLanguage, "sidebar.files"), icon: FolderOpen, color: "var(--color-amber-700)" },
@@ -588,7 +597,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const widthClasses = {
     compact: {
       collapsed: "w-16",
-      expanded: "w-56",
+      expanded: "w-60",
       itemPad: "px-2.5 py-1.5",
       itemHeight: "h-7",
       iconSize: "h-4 w-4",
@@ -598,7 +607,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     comfortable: {
       collapsed: "w-20",
-      expanded: "w-64",
+      expanded: "w-72",
       itemPad: "px-3 py-2.5",
       itemHeight: "h-10",
       iconSize: "h-5 w-5",
@@ -608,7 +617,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     spacious: {
       collapsed: "w-24",
-      expanded: "w-72",
+      expanded: "w-80",
       itemPad: "px-4 py-3.5",
       itemHeight: "h-[3.25rem]",
       iconSize: "h-6 w-6",
@@ -985,7 +994,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ref={sidebarRef}
         data-sidebar="true"
         onMouseEnter={() => {
-          if (!isPinned && sidebarUnpinnedStyle === "overlay") {
+          // While the Start menu is open the dock must not hover-expand over it (it
+          // would animate through a too-narrow width and show clipped labels).
+          if (!isPinned && sidebarUnpinnedStyle === "overlay" && !isStartMenuOpen) {
             setIsCollapsed(false);
           }
         }}
@@ -1167,11 +1178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             const item = entry.item;
             const isActive =
-              activeTab === item.id ||
-              activeTab.startsWith(item.id + "/") ||
-              activeTab.startsWith(item.id + "?") ||
-              (item.id === "clients" && activeTab.startsWith("client-")) ||
-              (item.id === "tasks" && activeTab.startsWith("task-"));
+              isNavItemActive(item.id, activeTab);
 
             return (
               <SidebarDockButton
@@ -1366,11 +1373,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               if (!item) return null;
               const Icon = item.icon;
               const isActive =
-                activeTab === item.id ||
-                activeTab.startsWith(item.id + "/") ||
-                activeTab.startsWith(item.id + "?") ||
-                (item.id === "clients" && activeTab.startsWith("client-")) ||
-                (item.id === "tasks" && activeTab.startsWith("task-"));
+                isNavItemActive(item.id, activeTab);
 
               const colorInfo = getSidebarItemColors(item, isActive);
 

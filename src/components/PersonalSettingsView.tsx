@@ -360,9 +360,9 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
         icon={<Settings className="h-6 w-6 text-pink-500" />}
         title={t("Personal Settings", "Osobné nastavenia", "Személyes beállítások")}
         subtitle={t(
-            "Manage your credentials and configure your unified SMTP / IMAP email inbox",
-            "Spravujte svoj profil a nakonfigurujte SMTP / IMAP prepojenie schránky",
-            "Kezelje hitelesítő adatait és állítsa be egységes SMTP / IMAP e-mail postafiókját"
+            "Manage your profile, mailbox, notifications and other personal settings",
+            "Spravujte svoj profil, schránku, upozornenia a ďalšie osobné nastavenia",
+            "Kezelje profilját, postafiókját, értesítéseit és egyéb személyes beállításait"
           )}
       />
 
@@ -446,9 +446,9 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
 
           {/* TAB 1: User Profile Settings */}
           {activeSubTab === "profile" && (
-            <form onSubmit={handleSaveProfile} className="p-6 rounded-lg space-y-6 border border-gray-200 bg-white shadow-xs max-w-2xl">
+            <form onSubmit={handleSaveProfile} className="p-6 rounded-lg space-y-6 border border-gray-200 bg-white shadow-xs">
               <h3 className="text-body font-heading font-bold text-gray-900 flex items-center gap-2 border-b border-gray-200 pb-3">
-                <User className="h-4.5 w-4.5 text-entity-text" /> {t("Personal Information", "Osobné Údaje", "Személyes adatok")}
+                <User className="h-4.5 w-4.5 text-entity-text" /> {t("Personal Information", "Osobné údaje", "Személyes adatok")}
               </h3>
 
               {!canChangeAccount && (
@@ -538,7 +538,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
 
           {/* TAB 2: Email Server Config */}
           {activeSubTab === "email" && (
-            <div className="grid grid-cols-1 ws-xl:grid-cols-12 gap-8 max-w-5xl">
+            <div className="grid grid-cols-1 ws-xl:grid-cols-12 gap-8">
               {emailSettings.isValidated === true ? (
                 <div className="ws-xl:col-span-8 p-6 rounded-lg space-y-6 border-2 border-emerald-500 bg-emerald-50 shadow-xs flex flex-col justify-between text-left animate-fade-in">
                   <div>
@@ -665,7 +665,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
                 <>
                   <form onSubmit={handleSaveEmailSettings} className="ws-xl:col-span-8 p-6 rounded-lg space-y-5 border border-gray-200 bg-white shadow-xs">
                     <h3 className="text-body font-heading font-bold text-gray-900 flex items-center gap-2 border-b border-gray-200 pb-3">
-                      <Mail className="h-4.5 w-4.5 text-pink-500" /> {t("Mail Server Integration", "Konfigurácia Mailového Servera", "Levelezőszerver integráció")}
+                      <Mail className="h-4.5 w-4.5 text-pink-500" /> {t("Mail Server Integration", "Konfigurácia mailového servera", "Levelezőszerver integráció")}
                     </h3>
 
                     <div className="grid grid-cols-2 gap-4">
@@ -744,7 +744,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
                                 value={emailSettings.imapSecure}
                                 onChange={(v) => setEmailSettings((prev: any) => ({ ...prev, imapSecure: v }))}
                                 options={[
-                                  { value: "ssl", label: t("SSL / TLS (Secure)", "SSL / TLS (Zabezpečené)", "SSL / TLS (Biztonságos)") },
+                                  { value: "ssl", label: "SSL / TLS" },
                                   { value: "tls", label: "STARTTLS" },
                                   { value: "none", label: t("None / Unencrypted", "Žiadne / Nešifrované", "Nincs / Titkosítatlan") },
                                 ]}
@@ -813,7 +813,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
                                 value={emailSettings.smtpSecure}
                                 onChange={(v) => setEmailSettings((prev: any) => ({ ...prev, smtpSecure: v }))}
                                 options={[
-                                  { value: "ssl", label: t("SSL / TLS (Secure)", "SSL / TLS (Zabezpečené)", "SSL / TLS (Biztonságos)") },
+                                  { value: "ssl", label: "SSL / TLS" },
                                   { value: "tls", label: "STARTTLS" },
                                   { value: "none", label: t("None / Unencrypted", "Žiadne / Nešifrované", "Nincs / Titkosítatlan") },
                                 ]}
@@ -942,7 +942,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
                           <strong className="text-gray-800">{t("Microsoft 365 / Exchange Online:", "Microsoft 365 / Exchange Online:", "Microsoft 365 / Exchange Online:")}</strong> {t("Microsoft no longer accepts a password for these mailboxes. Choose Microsoft 365 / Exchange Online above and sign in with Microsoft.", "Microsoft pre tieto schránky už neprijíma heslo. Vyberte vyššie Microsoft 365 / Exchange Online a prihláste sa cez Microsoft.", "A Microsoft ezekhez a postafiókokhoz már nem fogad el jelszót. Válassza fent a Microsoft 365 / Exchange Online lehetőséget, és jelentkezzen be a Microsofttal.")}
                         </li>
                         <li>
-                          <strong className="text-gray-800">{t("Server Endpoints:", "Koncové body servera:", "Szerver végpontok:")}</strong> {t("Autodiscovery URL is recommended, e.g.,", "Odporúča sa adresa URL automatického zisťovania, napr.,", "Az automatikus felderítési URL ajánlott, pl.,")} <code className="bg-white px-1.5 py-0.5 rounded border border-gray-200 font-mono text-micro">https://outlook.office365.com/EWS/Exchange.asmx</code>.
+                          <strong className="text-gray-800">{t("Server Endpoints:", "Koncové body servera:", "Szerver végpontok:")}</strong> {t("Autodiscovery URL is recommended, e.g.,", "Odporúča sa adresa URL automatického zisťovania, napr.,", "Az automatikus felderítési URL ajánlott, pl.,")} <code className="bg-white px-1.5 py-0.5 rounded border border-gray-200 font-mono text-micro break-all">https://outlook.office365.com/EWS/Exchange.asmx</code>.
                         </li>
                         <li>
                           <strong className="text-gray-800">{t("OAuth Requirements:", "Požiadavky OAuth:", "OAuth követelmények:")}</strong> {t("Multi-factor authentication accounts must generate a specific", "Účty s viacfaktorovým overením musia vygenerovať osobitné", "A többtényezős hitelesítést használó fiókoknak külön kell létrehozniuk egy")} <strong className="text-gray-800">App Password</strong> {t("inside Azure / Microsoft security preferences.", "v nastaveniach zabezpečenia Azure / Microsoft.", "jelszót az Azure / Microsoft biztonsági beállításaiban.")}

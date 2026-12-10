@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { TaskFile } from "../types";
 import { TaskInlineFileBlock } from "./tasks/TaskInlineFileBlock";
+import { BLOCK_ROW_ATTR, useBlockSelection } from "./blockEditor/useBlockSelection";
 import { cn } from "../utils/cn";
 import { getTranslation } from "../utils/translations";
 import { sanitizeRichHtml, htmlToText, escapeHtml } from "../utils/safeHtml";
@@ -389,6 +390,17 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
   const [showToolbar, setShowToolbar] = useState(false);
   const [toolbarCoords, setToolbarCoords] = useState({ top: 0, left: 0 });
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Several blocks selected at once (drag across blocks, second Ctrl+A): see useBlockSelection.
+  const { selectedIds: selectedBlockIds } = useBlockSelection({
+    containerRef,
+    blocks,
+    setBlocks,
+    readOnly,
+    focusBlock: setFocusBlockId,
+    makeEmptyParagraph,
+    makeId: () => makeEmptyParagraph().id,
+  });
 
   // Block menu/popover state (fixed viewport coordinates, portaled to document.body)
   const [activeMenuBlockId, setActiveMenuBlockId] = useState<string | null>(null);
@@ -826,6 +838,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
     return (
     <div
       ref={containerRef}
+      tabIndex={readOnly ? undefined : -1}
       onDragOver={(e) => {
         if (!readOnly && onUploadFile && Array.from(e.dataTransfer.types).includes("Files")) {
           e.preventDefault();
@@ -851,7 +864,8 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         }
       }}
       className={cn(
-        "relative w-full select-text bg-transparent border-none shadow-none p-0 m-0 rounded-xl transition-shadow",
+        "relative w-full select-text bg-transparent border-none shadow-none p-0 m-0 rounded-xl transition-shadow focus:outline-none",
+        selectedBlockIds.length > 0 && "[&_[contenteditable]]:select-none",
         editorDragOver && "ring-2 ring-entity-solid/60 bg-entity-subtle/20",
         fillHeight && "flex flex-col grow"
       )}
@@ -1076,12 +1090,30 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         {blocks.map((block, idx) => {
           const isMenuOpen = !readOnly && activeMenuBlockId === block.id;
           const bannerInfo = block.type === "banner" ? getBannerStyles(block) : null;
+          // Selected blocks read as one band: the highlight also fills the gap down to a selected
+          // neighbour (the rows are spaced by a margin, which a background cannot paint).
+          const isBlockSelected = selectedBlockIds.includes(block.id);
+          const joinsPrev = isBlockSelected && idx > 0 && selectedBlockIds.includes(blocks[idx - 1].id);
+          const joinsNext = isBlockSelected && idx < blocks.length - 1 && selectedBlockIds.includes(blocks[idx + 1].id);
 
           return (
             <div
               key={block.id}
               ref={(el) => { blockRowRefs.current[block.id] = el; }}
-              className="group relative flex items-start gap-2 w-full"
+              {...{ [BLOCK_ROW_ATTR]: block.id }}
+              data-block-selected={isBlockSelected ? "true" : undefined}
+              data-block-joined-next={joinsNext ? "true" : undefined}
+              className={cn(
+                "group relative flex items-start gap-2 w-full",
+                isBlockSelected && "bg-entity-subtle/70",
+                isBlockSelected && !joinsPrev && "rounded-t-md",
+                isBlockSelected && !joinsNext && "rounded-b-md",
+                joinsNext &&
+                  cn(
+                    "after:absolute after:inset-x-0 after:top-full after:bg-entity-subtle/70 after:pointer-events-none",
+                    compact ? "after:h-1" : "after:h-4",
+                  ),
+              )}
             >
               {/* LEFT HOVER / FOCUS MENUS CONTAINER */}
               {!readOnly && (

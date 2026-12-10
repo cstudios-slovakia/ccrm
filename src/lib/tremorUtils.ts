@@ -1,9 +1,13 @@
-import clsx, { type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import type { ClassValue } from "clsx";
+import { cn } from "../utils/cn";
 
-/** Tremor cx utility */
+/**
+ * Tremor cx utility. The same merge as `cn`: plain tailwind-merge read the type-role sizes
+ * (`text-ui`) as colours and dropped them next to `text-gray-900`, so such controls fell back
+ * to the inherited 16px (the header's "Add new" button was twice the size of its neighbours).
+ */
 export function cx(...args: ClassValue[]): string {
-  return twMerge(clsx(...args));
+  return cn(...args);
 }
 
 /** Tremor focusInput — entity-accent aware */

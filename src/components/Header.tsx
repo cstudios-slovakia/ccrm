@@ -38,6 +38,8 @@ import { FavoritesDrawer } from "./FavoritesDrawer";
 import { HeaderTimerPill } from "./timeTracking/HeaderTimerPill";
 import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
+import { RoomsHeaderWidget, RoomsMenuGroup, RoomsMobileCard, useRoomsShortcut } from "./rooms/RoomsOccupancy";
+import { openRoomBooking } from "./rooms/RoomsDialogHost";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
 
@@ -68,6 +70,8 @@ interface HeaderProps {
     unreadNotifications?: number;
     isNotificationSidebarOpen?: boolean;
     onToggleNotificationSidebar?: () => void;
+    /** Meeting rooms module on and readable: occupancy chip, menu group and the "R" shortcut. */
+    roomsEnabled?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -90,12 +94,15 @@ export const Header: React.FC<HeaderProps> = ({
     unreadNotifications = 0,
     isNotificationSidebarOpen = false,
     onToggleNotificationSidebar,
+    roomsEnabled = false,
 }) => {
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
     const [isProfileOpen, setIsProfileOpen] = React.useState(false);
     const [isClosing, setIsClosing] = React.useState(false);
     const [isMeetingsOpen, setIsMeetingsOpen] = React.useState(false);
+    const bookRoom = React.useCallback(() => openRoomBooking(), []);
+    useRoomsShortcut(roomsEnabled, bookRoom);
     const [isFavoritesOpen, setIsFavoritesOpen] = React.useState(false);
     const { favoritesCount } = useFavorites();
     const [isMobileSearchOpen, setIsMobileSearchOpen] = React.useState(false);
@@ -281,11 +288,13 @@ export const Header: React.FC<HeaderProps> = ({
                 setIsMeetingsOpen(false);
                 setIsToolboxOpen(false);
                 searchInputRef.current?.blur();
+                if (isProfileOpen) handleClose();
             }
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, []);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- handleClose only calls setters
+    }, [isProfileOpen]);
 
     const fetchSearchResults = async (val: string) => {
         if (val.trim().length < 2) {
@@ -429,7 +438,7 @@ export const Header: React.FC<HeaderProps> = ({
     };
 
     return (
-        <header className="h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 md:px-6 flex items-center justify-between sticky top-0 z-50 select-none">
+        <header className="app-header h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 md:px-6 flex items-center justify-between sticky top-0 z-50 select-none">
             <style>{`
         @keyframes slideInRight {
           from { transform: translateX(100%); }
@@ -563,7 +572,7 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
                 <>
                     {/* Brand Title */}
-                    <div className="flex flex-col min-w-0 shrink">
+                    <div className="flex flex-col min-w-0 shrink-0 max-w-48">
                         <h1 className="text-body xs:text-title-sm font-heading font-extrabold text-slate-900 leading-none truncate">
                             {systemName}
                         </h1>
@@ -621,7 +630,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                         {/* Dropdown Suggestions */}
                         {showSearchDropdown && (
-                            <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-lg border border-gray-200 shadow-xl max-h-95 overflow-y-auto z-[999] p-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                            <div className="absolute left-0 right-0 min-w-80 max-w-[min(28rem,calc(100vw-2rem))] top-full mt-1.5 bg-white rounded-lg border border-gray-200 shadow-xl max-h-95 overflow-y-auto z-[999] p-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
                                 {searchResults.length === 0 ? (
                                     <div className="py-6 text-center text-ui text-gray-400 font-medium">
                                         {systemLanguage === "sk"
@@ -714,7 +723,15 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
 
                     {/* Utilities */}
-                    <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 md:gap-4 shrink-0">
+                    {/* Shrinks rather than overflowing the header: the room chip and the running
+                        timer give way (they truncate), the icon buttons keep their size. */}
+                    <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 lg:gap-2.5 xl:gap-4 min-w-0 shrink">
+                        {roomsEnabled && (
+                            /* A fixed width, not the content's: switching rooms must not move the arrows. */
+                            <div className="min-w-[6.5rem] w-[8.5rem] xs:w-[10.5rem] sm:w-48 xl:w-56 shrink hdr-narrow:hidden">
+                                <RoomsHeaderWidget lang={systemLanguage} onBook={openRoomBooking} />
+                            </div>
+                        )}
                         <HeaderTeamTimers deps={timeDeps} />
                         <HeaderTimerPill deps={timeDeps} />
 
@@ -828,7 +845,7 @@ export const Header: React.FC<HeaderProps> = ({
                         />
 
                         {/* Desktop Meetings Button */}
-                        {canOpenRoute("meetings") && (
+                        {(canOpenRoute("meetings") || roomsEnabled) && (
                         <div className="relative hidden sm:block" ref={meetingsDropdownRef}>
                             <button
                                 onClick={() => setIsMeetingsOpen(!isMeetingsOpen)}
@@ -836,15 +853,15 @@ export const Header: React.FC<HeaderProps> = ({
                                 aria-haspopup="menu"
                                 className={headerIconButton(isMeetingsOpen)}
                                 aria-label={t(
-                                    "Meeting Room Menu",
-                                    "Menu zasadačky",
-                                    "Tárgyaló menü",
+                                    "Meetings menu",
+                                    "Menu stretnutí",
+                                    "Megbeszélések menü",
                                 )}
                                 title={
                                     systemLanguage === "sk"
-                                        ? "Zasadačka a stretnutia"
+                                        ? "Stretnutia a poznámky"
                                         : systemLanguage === "hu"
-                                          ? "Tárgyaló és megbeszélések"
+                                          ? "Megbeszélések és jegyzetek"
                                           : "Meetings & Notes"
                                 }
                             >
@@ -853,13 +870,14 @@ export const Header: React.FC<HeaderProps> = ({
 
                             {/* Popover Dropdown Panel */}
                             {isMeetingsOpen && (
-                                <div role="menu" className={`${headerMenuPanel} w-60 flex flex-col gap-0.5`}>
+                                <div role="menu" className={`${headerMenuPanel} w-64 flex flex-col gap-0.5`}>
+                                    {canOpenRoute("meetings") && (<>
                                     <div className={headerMenuLabel}>
                                         {systemLanguage === "sk"
-                                            ? "Rýchle akcie zasadačky"
+                                            ? "Rýchle akcie stretnutí"
                                             : systemLanguage === "hu"
-                                              ? "Gyors tárgyaló műveletek"
-                                              : "Meeting Room Quick Actions"}
+                                              ? "Gyors megbeszélés-műveletek"
+                                              : "Meeting quick actions"}
                                     </div>
 
                                     {/* Record Meeting */}
@@ -931,6 +949,19 @@ export const Header: React.FC<HeaderProps> = ({
                                                   : "Show Meetings"}
                                         </span>
                                     </button>
+                                    </>)}
+                                    {roomsEnabled && (
+                                        <RoomsMenuGroup
+                                            lang={systemLanguage}
+                                            itemClass={headerMenuItem}
+                                            labelClass={headerMenuLabel}
+                                            onBook={() => {
+                                                setIsMeetingsOpen(false);
+                                                openRoomBooking();
+                                            }}
+                                            onDone={() => setIsMeetingsOpen(false)}
+                                        />
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -1029,7 +1060,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                             <IconComponent className="h-4 w-4 shrink-0" />
                                                         )}
                                                         {btnStyle !== "icon_only" && (
-                                                            <span className="truncate">
+                                                            <span className="min-w-0 line-clamp-2 break-words text-left">
                                                                 {wf.name}
                                                             </span>
                                                         )}
@@ -1158,7 +1189,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                 <PencilLine className="h-3.5 w-3.5" />
                                             </div>
                                             <span className="text-ui font-bold text-slate-800">
-                                                {t("Meeting Room", "Zasadačka a stretnutia", "Tárgyaló és megbeszélések")}
+                                                {t("Meetings & Notes", "Stretnutia a poznámky", "Megbeszélések és jegyzetek")}
                                             </span>
                                         </div>
                                     </div>
@@ -1211,6 +1242,17 @@ export const Header: React.FC<HeaderProps> = ({
                                         </span>
                                     </button>
                                 </div>
+                            )}
+
+                            {roomsEnabled && (
+                                <RoomsMobileCard
+                                    lang={systemLanguage}
+                                    onBook={() => {
+                                        handleCloseMobileSlider();
+                                        openRoomBooking();
+                                    }}
+                                    onDone={handleCloseMobileSlider}
+                                />
                             )}
 
                             {/* Manual Triggers Widget Box (if configured) */}

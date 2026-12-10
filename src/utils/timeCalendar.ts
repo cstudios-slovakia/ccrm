@@ -19,8 +19,8 @@ export const VISIBLE_START_MIN = 8 * 60;
 export const VISIBLE_END_MIN = 20 * 60;
 export const DEFAULT_ZOOM = "week" as const;
 export const DEFAULT_BLOCK_MINUTES = 60;
-/** The API rejects a duration above 24 hours. */
-export const MAX_DURATION_SEC = 86400;
+/** The API rejects a duration above 48 hours (CCRM_TE_MAX_SECONDS in api/time_entries.php). */
+export const MAX_DURATION_SEC = 172800;
 
 export type CalendarZoom = "day" | "week" | "month";
 
@@ -65,9 +65,16 @@ export const snapSpan = (startMin: number, endMin: number, snap = SNAP_MINUTES):
   return { startMin: start, endMin: end };
 };
 
-/** Move a block by a minute delta, keeping its length (then snapped). */
-export const moveSpan = (span: MinuteSpan, deltaMin: number, snap = SNAP_MINUTES): MinuteSpan =>
-  snapSpan(span.startMin + deltaMin, span.endMin + deltaMin, snap);
+/**
+ * Move a block by a minute delta. The start snaps to the grid where it is released and stays inside
+ * its day; the length is kept exactly (no snapping of the end, no 24-hour cut), so a 09:25–10:15
+ * entry moved an hour reads 10:30–11:20, still 50 minutes.
+ */
+export const moveSpan = (span: MinuteSpan, deltaMin: number, snap = SNAP_MINUTES): MinuteSpan => {
+  const length = Math.max(0, span.endMin - span.startMin);
+  const startMin = clampMinute(snapMinute(span.startMin + deltaMin, snap), 0, MINUTES_PER_DAY - snap);
+  return { startMin, endMin: startMin + length };
+};
 
 /** Drag the bottom edge. The start stays put. */
 export const resizeSpan = (span: MinuteSpan, newEndMin: number, snap = SNAP_MINUTES): MinuteSpan =>
@@ -137,7 +144,7 @@ export const spanToInstants = (day: string, span: MinuteSpan): { start: Date; en
   return { start, end, durationSec: durationSecFromUtc(start.getTime(), end.getTime()) };
 };
 
-/** Pull the end back, one snap at a time, until the UTC duration fits the API's 24-hour cap. */
+/** Pull the end back, one snap at a time, until the UTC duration fits the API's 48-hour cap. */
 export const fitSpanDuration = (day: string, span: MinuteSpan, maxSec = MAX_DURATION_SEC): MinuteSpan => {
   let end = span.endMin;
   let guard = 0;
@@ -226,11 +233,26 @@ export const entryDurationSec = (
   return Math.max(0, entry.durationSec ?? 0);
 };
 
-/** Dropping an hours-only entry (or a task) onto the grid gives it a snapped start and keeps its length. */
+/** Dropping an hours-only entry (or a task) onto the grid gives it a snapped start and keeps its length exactly. */
 export const spanFromUntimedDrop = (startMin: number, durationSec: number, snap = SNAP_MINUTES): MinuteSpan => {
   const start = clampMinute(snapMinute(startMin, snap), 0, MINUTES_PER_DAY - snap);
-  const durMin = Math.max(snap, snapMinute(Math.round((durationSec || 0) / 60), snap) || snap);
-  return snapSpan(start, start + durMin, snap);
+  const durMin = Math.max(1, (durationSec || 0) / 60);
+  return { startMin: start, endMin: start + durMin };
+};
+
+/**
+ * What a moved entry saves: the new start (a whole grid minute of `day`) and an end exactly
+ * `durationSec` later in UTC, so the tracked time is kept to the second, across midnight and DST.
+ */
+export const timingKeepingLength = (
+  day: string,
+  startMin: number,
+  durationSec: number,
+): { entryDate: string; startAt: string; endAt: string; durationSec: number } => {
+  const norm = normalizeSpanDay(day, { startMin: Math.floor(startMin), endMin: Math.floor(startMin) });
+  const start = instantFromLocal(norm.day, norm.span.startMin);
+  const seconds = Math.max(0, Math.round(durationSec));
+  return { entryDate: norm.day, startAt: start.toISOString(), endAt: new Date(start.getTime() + seconds * 1000).toISOString(), durationSec: seconds };
 };
 
 export const spanForDrop = (startMin: number, durationMin = DEFAULT_BLOCK_MINUTES, snap = SNAP_MINUTES): MinuteSpan =>

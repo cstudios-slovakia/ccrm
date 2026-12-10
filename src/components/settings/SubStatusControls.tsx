@@ -67,7 +67,7 @@ export const SubStatusParentSelect: React.FC<{
       value={value}
       onChange={onChange}
       options={[
-        { value: "", label: pick(lang, "Under: none (main status)", "Pod: nič (hlavný stav)", "Alatta: nincs (fő állapot)") },
+        { value: "", label: pick(lang, "Main status (no parent)", "Hlavný stav (bez nadradeného)", "Fő állapot (nincs szülő)") },
         ...options,
       ]}
     />

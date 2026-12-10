@@ -3,7 +3,6 @@ import { useState } from "react";
 import {
   Calendar,
   CheckCircle2,
-  Circle,
   Download,
   Eye,
   FileText,
@@ -21,6 +20,8 @@ import { CrmTaskInfo } from "./CrmTaskInfo.tsx";
 import { TaskUpdateComposer } from "./TaskUpdateComposer.tsx";
 import { getPanelI18n } from "./panelI18n.ts";
 import { blockNotesToPlainText } from "../../../../utils/blockNotes.ts";
+import { TaskCompleteCheck } from "../../../tasks/controls/TaskCompleteCheck.tsx";
+import type { Translate } from "../../../../utils/taskLabels.ts";
 
 interface Props {
   client: WaaiClient;
@@ -35,6 +36,18 @@ interface Props {
   className?: string;
 }
 
+/** The panel has its own string table; the shared task controls take the app's `t(en, sk, hu)`. */
+const translateFor =
+  (language: string): Translate =>
+  (en, sk, hu) => {
+    const code = language.slice(0, 2);
+    return code === "sk" ? sk : code === "hu" ? hu : en;
+  };
+
+/** The square icon button of the panel header (refresh, close). */
+const ICON_BUTTON =
+  "grid size-9 shrink-0 cursor-pointer place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-colors hover:bg-gray-50 hover:text-gray-700 disabled:opacity-50";
+
 export const ChatTasks = ({
   client,
   conversationId,
@@ -48,6 +61,7 @@ export const ChatTasks = ({
   className = "",
 }: Props) => {
   const t = getPanelI18n(language).tasks;
+  const tr = translateFor(language);
 
   const {
     tasks,
@@ -85,14 +99,18 @@ export const ChatTasks = ({
   };
 
   return (
-    <div className={`flex flex-col gap-4 ${className}`}>
-      {/* Header and Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1">
+    <div className={`flex flex-col gap-3 ${className}`} data-testid="wa-chat-tasks">
+      {/* Filter segment, refresh and close */}
+      <div className="flex items-center gap-2">
+        <div
+          role="tablist"
+          aria-label={t.filterLabel}
+          className="flex h-10.5 min-w-0 flex-1 gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1"
+        >
           {(["open", "completed", "all"] as const).map((key) => {
             const count =
               key === "open"
-                ? tasks.filter((t) => t.status === "open").length
+                ? tasks.filter((x) => x.status === "open").length
                 : key === "completed"
                   ? completedTasks.length
                   : tasks.length;
@@ -101,64 +119,60 @@ export const ChatTasks = ({
               <button
                 key={key}
                 type="button"
+                role="tab"
+                aria-selected={filter === key}
                 onClick={() => setFilter(key)}
-                className={`type-meta cursor-pointer rounded-xl px-3 py-1 font-semibold transition-all duration-150 ${
+                className={`type-label flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 font-semibold transition-all duration-150 ${
                   filter === key
-                    ? "bg-white text-slate-800 shadow-xs"
-                    : "text-slate-500 hover:text-slate-800"
+                    ? "bg-white text-green-700 shadow-xs ring-1 ring-green-700/30"
+                    : "text-gray-600 hover:text-gray-800"
                 }`}
               >
-                {t.filters[key]} ({count})
+                {t.filters[key]}
+                <span className="tabular-nums opacity-70">{count}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Refresh button */}
-          <button
-            type="button"
-            onClick={() => void reload()}
-            disabled={loading}
-            aria-label="Refresh tasks"
-            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
+        <button
+          type="button"
+          onClick={() => void reload()}
+          disabled={loading}
+          aria-label={t.refresh}
+          className={ICON_BUTTON}
+        >
+          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+        </button>
 
-          {/* Report done / Task update composer button */}
-          <button
-            type="button"
-            onClick={() => setComposerOpen(true)}
-            className="type-meta inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-green-600 px-3.5 py-1.5 font-bold text-white shadow-xs shadow-green-600/20 transition-all hover:bg-green-500 active:scale-[0.98]"
-          >
-            <Send className="size-3.5" />
-            {t.reportDone}
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label={t.close} className={ICON_BUTTON}>
+            <X className="size-4" aria-hidden="true" />
           </button>
-
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 cursor-pointer"
-            >
-              <X className="size-4" />
-            </button>
-          )}
-        </div>
+        )}
       </div>
+
+      {/* Report done / Task update composer button */}
+      <button
+        type="button"
+        onClick={() => setComposerOpen(true)}
+        data-testid="wa-report-open"
+        className="type-label inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-gray-200 bg-white px-3.5 font-semibold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-[0.99]"
+      >
+        <Send className="size-4" aria-hidden="true" />
+        {t.reportDone}
+      </button>
 
       {/* Error state */}
       {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-rose-700">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">
           <p className="type-body">{error}</p>
         </div>
       )}
 
       {/* Loading state */}
       {loading && tasks.length === 0 && (
-        <div className="flex items-center justify-center gap-2 py-8 text-slate-500">
+        <div className="flex items-center justify-center gap-2 py-8 text-gray-500">
           <Loader2 className="size-5 animate-spin text-green-600" />
           <span className="type-body">{t.loading}</span>
         </div>
@@ -166,109 +180,97 @@ export const ChatTasks = ({
 
       {/* Empty states */}
       {!loading && filteredTasks.length === 0 && (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 py-10 text-center">
-          <CheckCircle2 className="size-8 text-slate-300 mb-2" />
-          <p className="type-body font-medium text-slate-700">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-gray-200 py-10 text-center">
+          <CheckCircle2 className="mb-2 size-8 text-gray-300" />
+          <p className="type-body font-medium text-gray-700">
             {filter === "completed" ? t.noTasks : t.allCaughtUp}
           </p>
-          <p className="type-meta mt-1 text-slate-400">
+          <p className="type-meta mt-1 text-gray-400">
             {filter === "open" ? t.allCaughtUp : t.noTasks}
           </p>
         </div>
       )}
 
-      {/* Task Cards List */}
-      <ul className="flex flex-col gap-2.5">
+      {/* Task rows */}
+      <ul className="flex flex-col">
         {filteredTasks.map((task) => {
           const isDone = task.status === "completed";
-          const cannotReopen = task.crm_linked && isDone;
+          const cannotReopen = Boolean(task.crm_linked) && isDone;
 
           return (
             <li
               key={task.id}
-              className={`group flex flex-col gap-2 rounded-2xl border p-4 transition-all duration-150 ${
-                isDone
-                  ? "border-slate-100 bg-slate-50/60 opacity-80"
-                  : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs"
-              }`}
+              data-testid="wa-chat-task"
+              className="flex items-start gap-2.5 border-t border-gray-200 py-3 first:border-t-0"
             >
-              <div className="flex items-start gap-3">
-                {/* Status Toggle Checkbox */}
-                <button
-                  type="button"
-                  disabled={cannotReopen}
-                  onClick={() => void handleToggle(task)}
-                  aria-label={isDone ? t.markOpen : t.markDone}
-                  title={cannotReopen ? t.linkedHint : isDone ? t.markOpen : t.markDone}
-                  className={`mt-0.5 shrink-0 rounded-full transition-transform active:scale-90 ${
-                    cannotReopen
-                      ? "cursor-not-allowed opacity-50"
-                      : "cursor-pointer hover:opacity-80"
+              {/* Round check: completes or reopens. A task linked to an app task stays read-only here. */}
+              <TaskCompleteCheck
+                done={isDone}
+                onToggle={() => void handleToggle(task)}
+                canEdit={!cannotReopen}
+                t={tr}
+                label={isDone ? t.markOpen : t.markDone}
+                title={cannotReopen ? t.linkedHint : isDone ? t.markOpen : t.markDone}
+                testId="wa-chat-task-check"
+                className="mt-1"
+              />
+
+              <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+                <h4
+                  className={`type-body font-semibold ${
+                    isDone ? "text-gray-500 line-through" : "text-gray-900"
                   }`}
                 >
-                  {isDone ? (
-                    <CheckCircle2 className="size-5 text-green-600" />
-                  ) : (
-                    <Circle className="size-5 text-slate-300 group-hover:text-slate-400" />
-                  )}
-                </button>
+                  {task.title}
+                </h4>
 
-                {/* Task Details */}
-                <div className="min-w-0 flex-1">
-                  <h4
-                    className={`type-body font-semibold transition-colors ${
-                      isDone ? "text-slate-500 line-through" : "text-slate-800"
-                    }`}
-                  >
-                    {task.title}
-                  </h4>
+                {task.description && (
+                  <p className="type-body whitespace-pre-line text-gray-600">
+                    {blockNotesToPlainText(task.description)}
+                  </p>
+                )}
 
-                  {task.description && (
-                    <p className="type-body mt-1 text-slate-600 whitespace-pre-line">
-                      {blockNotesToPlainText(task.description)}
-                    </p>
+                {/* Assignee, due date and the link to the app's task */}
+                <div className="type-meta flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {task.assignee && (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-gray-500">
+                      <User className="size-3" aria-hidden="true" />
+                      {task.assignee}
+                    </span>
                   )}
 
-                  {/* Metadata Chips: Assignee, Dates, CRM */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    {task.assignee && (
-                      <span className="type-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600">
-                        <User className="size-3 text-slate-400" />
-                        {task.assignee}
-                      </span>
-                    )}
-
-                    {task.due_at && (
-                      <span className="type-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600">
-                        <Calendar className="size-3 text-slate-400" />
-                        {t.dueOn(formatDueDate(task.due_at, language))}
-                      </span>
-                    )}
-
-                    {/* CRM Info Badge & Link */}
-                    <CrmTaskInfo
-                      task={task}
-                      language={language}
-                      onOpenRecord={onOpenRecord}
-                    />
-                  </div>
-
-                  {/* Task Attachments */}
-                  {task.attachments && task.attachments.length > 0 && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
-                      <span className="type-meta text-slate-400">{t.attachments}:</span>
-                      {task.attachments.map((att, idx) => (
-                        <TaskAttachmentItem
-                          key={`${att.message_id}-${idx}`}
-                          attachment={att}
-                          client={client}
-                          onPreviewImage={(url, title) => setPreviewImage({ url, title })}
-                          downloadLabel={t.download}
-                        />
-                      ))}
-                    </div>
+                  {task.due_at && (
+                    <span
+                      className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-gray-500"
+                      title={t.dueOn(formatDueDate(task.due_at, language))}
+                    >
+                      <Calendar className="size-3" aria-hidden="true" />
+                      {formatDueDate(task.due_at, language)}
+                    </span>
                   )}
+
+                  <CrmTaskInfo task={task} language={language} onOpenRecord={onOpenRecord} />
                 </div>
+
+                {cannotReopen && <p className="type-meta text-gray-500">{t.linkedHint}</p>}
+
+                {/* Task Attachments */}
+                {task.attachments && task.attachments.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5">
+                    <span className="type-meta text-gray-400">{t.attachments}:</span>
+                    {task.attachments.map((att, idx) => (
+                      <TaskAttachmentItem
+                        key={`${att.message_id}-${idx}`}
+                        attachment={att}
+                        client={client}
+                        onPreviewImage={(url, title) => setPreviewImage({ url, title })}
+                        downloadLabel={t.download}
+                        photoLabel={t.photo}
+                        documentLabel={t.document}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             </li>
           );
@@ -327,15 +329,19 @@ function TaskAttachmentItem({
   client,
   onPreviewImage,
   downloadLabel,
+  photoLabel,
+  documentLabel,
 }: {
   attachment: TaskAttachmentDto;
   client: WaaiClient;
   onPreviewImage: (url: string, title: string) => void;
   downloadLabel: string;
+  photoLabel: string;
+  documentLabel: string;
 }) {
   const fullUrl = client.mediaUrl(attachment.url);
   const isImage = attachment.kind === "image" || attachment.mime_type?.startsWith("image/");
-  const displayName = attachment.file_name || attachment.caption || (isImage ? "Photo" : "Document");
+  const displayName = attachment.file_name || attachment.caption || (isImage ? photoLabel : documentLabel);
 
   if (isImage) {
     return (

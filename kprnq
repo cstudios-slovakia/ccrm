@@ -47,6 +47,9 @@ switch ($command) {
     case 'licence':
         ccrm_license_cli(isset($args[2]) ? $args[2] : 'status', isset($args[3]) ? $args[3] : null);
         break;
+    case 'user:password':
+        ccrm_user_password_cli(isset($args[2]) ? $args[2] : '');
+        break;
     case 'help':
     default:
         ccrm_help();
@@ -67,6 +70,8 @@ function ccrm_help() {
     echo "  php kprnq license status    - Shows this installation's licence and whether it allows updates\n";
     echo "  php kprnq license set <key> - Activates a licence key (or imports an offline licence token)\n";
     echo "  php kprnq license check     - Forces an immediate re-check with the licence server\n";
+    echo "  php kprnq user:password <email> - Sets a new password for a user and signs them out everywhere;\n";
+    echo "                             asks for the password (hidden), or reads KPRNQ_NEW_PASSWORD from the environment\n";
     echo "  php kprnq help              - Shows this help message\n";
 }
 
@@ -142,6 +147,105 @@ function ccrm_demo_seed_cli(array $args) {
         echo "ERROR: " . $e->getMessage() . "\n";
         exit(1);
     }
+}
+
+/**
+ * `php kprnq user:password <email>`: sets a new password for one user from the server shell.
+ * Does what the e-mail reset does (api/password_reset.php): same strength rules, a bcrypt
+ * hash, every session and remembered login of that user retired, the reset tokens burned,
+ * and an audit entry. The password is never an argument (it would sit in the shell history
+ * and in `ps`): it is typed at a hidden prompt, or taken from KPRNQ_NEW_PASSWORD.
+ * Deliberately does not load api/auth.php: that file starts sessions and sends headers.
+ */
+function ccrm_user_password_cli($email) {
+    $email = trim((string) $email);
+    if ($email === '') {
+        echo "Usage: php kprnq user:password <email>\n";
+        exit(1);
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        echo "Error: " . KOPERNIQ_PRODUCT_NAME . " is not installed here (no config.php), or the database is unreachable.\n";
+        exit(1);
+    }
+
+    $stmt = $pdo->prepare("SELECT `id`, `name`, `email` FROM `users` WHERE LOWER(`email`) = LOWER(?)");
+    $stmt->execute([$email]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (count($rows) === 0) {
+        echo "Error: no user with the e-mail address " . $email . ".\n";
+        exit(1);
+    }
+    if (count($rows) > 1) {
+        echo "Error: " . count($rows) . " users share the e-mail address " . $email . "; nothing was changed.\n";
+        exit(1);
+    }
+    $user = $rows[0];
+
+    $password = getenv('KPRNQ_NEW_PASSWORD');
+    if ($password === false || $password === '') {
+        $password = ccrm_cli_read_password("New password for " . $user['name'] . " <" . $user['email'] . ">: ");
+        if ($password !== ccrm_cli_read_password("Repeat the password: ")) {
+            echo "Error: the two passwords differ; nothing was changed.\n";
+            exit(1);
+        }
+    }
+    if (strlen($password) < 12 || !preg_match('/[a-z]/', $password) || !preg_match('/[A-Z]/', $password) || !preg_match('/[0-9]/', $password)) {
+        echo "Error: the password needs 12 or more characters with an upper case letter, a lower case letter and a digit; nothing was changed.\n";
+        exit(1);
+    }
+
+    try {
+        // DDL implicitly commits in MySQL, so the column is healed before the transaction opens.
+        $has = $pdo->query(
+            "SELECT COUNT(*) FROM `information_schema`.`COLUMNS`
+              WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'users' AND `COLUMN_NAME` = 'sessions_valid_from'"
+        )->fetchColumn();
+        if ((int) $has === 0) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `sessions_valid_from` DATETIME NULL AFTER `password_hash`");
+        }
+
+        $pdo->beginTransaction();
+        $pdo->prepare("UPDATE `users` SET `password_hash` = ?, `sessions_valid_from` = NOW() WHERE `id` = ?")
+            ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+        // Both tables can be missing on an install that never used the feature.
+        foreach (['user_remember_tokens', 'password_resets'] as $table) {
+            try {
+                $pdo->prepare("DELETE FROM `$table` WHERE `user_id` = ?")->execute([$user['id']]);
+            } catch (\Throwable $e) {
+            }
+        }
+        $pdo->commit();
+    } catch (\Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        echo "Error: " . $e->getMessage() . "\n";
+        exit(1);
+    }
+
+    try {
+        $pdo->prepare("INSERT INTO `audit_log` (`actor_id`, `actor_email`, `action`, `detail`) VALUES (?, ?, ?, ?)")
+            ->execute([null, null, 'password.reset', 'Password set from the command line (php ' . KOPERNIQ_PRODUCT_CLI . ' user:password) for ' . $user['email']]);
+    } catch (\Throwable $e) {
+        // Best effort, as in the app: a missing audit table must not undo the reset.
+    }
+    echo "Done. " . $user['name'] . " <" . $user['email'] . "> has the new password and is signed out everywhere.\n";
+}
+
+/** Reads one line from the terminal without echoing it (falls back to a visible line on Windows or a pipe). */
+function ccrm_cli_read_password($prompt) {
+    echo $prompt;
+    $hide = DIRECTORY_SEPARATOR === '/' && function_exists('posix_isatty') && @posix_isatty(STDIN);
+    if ($hide) {
+        shell_exec('stty -echo');
+    }
+    $line = fgets(STDIN);
+    if ($hide) {
+        shell_exec('stty echo');
+        echo "\n";
+    }
+    return $line === false ? '' : rtrim($line, "\r\n");
 }
 
 /**

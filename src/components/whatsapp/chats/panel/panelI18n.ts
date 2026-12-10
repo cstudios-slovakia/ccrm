@@ -57,6 +57,11 @@ export interface PanelTranslations {
     attachments: string;
     download: string;
     closePreview: string;
+    refresh: string;
+    close: string;
+    filterLabel: string;
+    photo: string;
+    document: string;
     loading: string;
     failed: string;
     crmBadge: string;
@@ -71,6 +76,10 @@ export interface PanelTranslations {
     title: string;
     subtitle: string;
     selectTasks: string;
+    selectAll: string;
+    clearSelection: string;
+    close: string;
+    noteFor: (title: string) => string;
     noCompletedTasks: string;
     notesLabel: string;
     notesPlaceholder: string;
@@ -163,6 +172,11 @@ const en: PanelTranslations = {
     attachments: "Attachments",
     download: "Download",
     closePreview: "Close preview",
+    refresh: "Refresh tasks",
+    close: "Close",
+    filterLabel: "Filter tasks",
+    photo: "Photo",
+    document: "Document",
     loading: "Loading tasks…",
     failed: "Tasks could not be loaded.",
     crmBadge: `${PRODUCT_NAME}`,
@@ -177,6 +191,10 @@ const en: PanelTranslations = {
     title: "Report completed tasks",
     subtitle: "Send a formatted task update directly to this WhatsApp conversation.",
     selectTasks: "Select completed tasks to include in the report",
+    selectAll: "Select all",
+    clearSelection: "Clear",
+    close: "Close",
+    noteFor: (title) => `Note for task ${title}`,
     noCompletedTasks: "No completed tasks available to report.",
     notesLabel: "Notes for this task (optional)",
     notesPlaceholder: "Add any context or remarks…",
@@ -269,6 +287,11 @@ const sk: PanelTranslations = {
     attachments: "Prílohy",
     download: "Stiahnuť",
     closePreview: "Zavrieť náhľad",
+    refresh: "Obnoviť úlohy",
+    close: "Zavrieť",
+    filterLabel: "Filter úloh",
+    photo: "Fotka",
+    document: "Dokument",
     loading: "Načítavam úlohy…",
     failed: "Úlohy sa nepodarilo načítať.",
     crmBadge: `${PRODUCT_NAME}`,
@@ -283,6 +306,10 @@ const sk: PanelTranslations = {
     title: "Nahlásiť hotové úlohy",
     subtitle: "Odoslať formátovanú správu o dokončení úloh priamo do tejto WhatsApp konverzácie.",
     selectTasks: "Vyberte hotové úlohy, ktoré chcete zahrnúť do správy",
+    selectAll: "Vybrať všetky",
+    clearSelection: "Zrušiť výber",
+    close: "Zavrieť",
+    noteFor: (title) => `Poznámka k úlohe ${title}`,
     noCompletedTasks: "Nie sú k dispozícii žiadne hotové úlohy na nahlásenie.",
     notesLabel: "Poznámka k úlohe (voliteľné)",
     notesPlaceholder: "Pridajte poznámku alebo podrobnosti…",
@@ -375,6 +402,11 @@ const hu: PanelTranslations = {
     attachments: "Mellékletek",
     download: "Letöltés",
     closePreview: "Előnézet bezárása",
+    refresh: "Feladatok frissítése",
+    close: "Bezárás",
+    filterLabel: "Feladatok szűrése",
+    photo: "Fotó",
+    document: "Dokumentum",
     loading: "Feladatok betöltése…",
     failed: "A feladatokat nem sikerült betölteni.",
     crmBadge: `${PRODUCT_NAME}`,
@@ -389,6 +421,10 @@ const hu: PanelTranslations = {
     title: "Kész feladatok jelentése",
     subtitle: "Formázott feladatfrissítés küldése közvetlenül ebbe a WhatsApp csevegésbe.",
     selectTasks: "Válassza ki a kész feladatokat",
+    selectAll: "Összes kijelölése",
+    clearSelection: "Kijelölés törlése",
+    close: "Bezárás",
+    noteFor: (title) => `Megjegyzés a feladathoz: ${title}`,
     noCompletedTasks: "Nincsenek jelenthető kész feladatok.",
     notesLabel: "Megjegyzés a feladathoz (opcionális)",
     notesPlaceholder: "Adjon hozzá megjegyzést…",

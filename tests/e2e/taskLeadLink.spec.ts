@@ -19,7 +19,7 @@ async function openTaskDay(page: Page) {
 
 // A task is a list row now; its checkbox is named for it.
 const taskCard = (page: Page) =>
-  page.locator('div.group').filter({ has: page.getByLabel(`Select ${TASK_TITLE}`) }).last();
+  page.locator('div.group').filter({ has: page.getByLabel(new RegExp(`^(Select|Vybrať|Kijelölés): ${TASK_TITLE}$`)) }).last();
 
 async function expectLeadOpened(page: Page) {
   await expect.poll(() => new URL(page.url()).hash).toBe(LEAD_HASH);
@@ -47,7 +47,7 @@ test.describe('Task → lead link', () => {
     await openTaskDay(page);
 
     await taskCard(page).getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése|View Task|Zobraziť úlohu|Feladat megtekintése)$/).filter({ visible: true }).click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     const link = drawer.getByTestId('task-drawer-lead-link');
     await expect(link).toBeVisible();
 

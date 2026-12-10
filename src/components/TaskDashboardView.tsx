@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
-import { createPortal } from "react-dom";
 import { useReadScope } from "../hooks/useReadScope";
 import { referenceLeadName, referenceProjectName } from "../utils/readScope";
 import {
@@ -11,7 +10,6 @@ import {
     Pause,
     ChevronLeft,
     ChevronRight,
-    Eye,
     Pencil,
 
     Lock,
@@ -28,8 +26,6 @@ import {
     FolderKanban,
     Trash2,
     Users,
-    Flame,
-    Minus,
     CheckCircle2,
     PlusCircle,
     History,
@@ -41,13 +37,13 @@ import {
     SlidersHorizontal,
 } from "lucide-react";
 import type { Task, UserProfile, Lead, Project, Ticket, Employee, RecurringTaskTemplate } from "../types";
-import { describeRecurrence, getPlannedOccurrencesInRange } from "../utils/recurringTasks";
-import { TaskRecurringMark } from "./TaskRecurringMark";
+import { convertTaskToRecurring, describeRecurrence, getPlannedOccurrencesInRange } from "../utils/recurringTasks";
 import { excludeClickUpTasks } from "../utils/clickupTasks";
 import { CalendarLensSwitcher } from "./tasks/CalendarLensSwitcher";
 import { CustomCalendarEventModal, CustomCalendarFormModal } from "./tasks/CustomCalendarModals";
 import { MultiCalendarPanel, type TaskHubData } from "./tasks/MultiCalendarPanel";
 import { useTaskCalendarHub } from "../hooks/useTaskCalendarHub";
+import { useRoomsCalendarAvailable } from "./rooms/useRoomsCalendarLayer";
 import { deleteRecurringOccurrenceWithUndo, deleteRecurringSeriesWithUndo } from "../utils/recurringTaskActions";
 import { RecurringOccurrenceDeleteDialog } from "./RecurringOccurrenceDeleteDialog";
 import type { Language } from "../utils/translations";
@@ -64,6 +60,7 @@ import { TaskComposerBar } from "./TaskComposerBar";
 import { TaskPillText, extractTagsFromText, type MentionEntity } from "./TaskPillText";
 import { projectDisplayName } from "../utils/projects";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
+import { Switch } from "./ui/Switch";
 import { taskPriorityLabel, taskStateLabel } from "../utils/taskLabels";
 import { archiveTasksWithUndo, deleteTasksWithUndo } from "../utils/taskActions";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -94,11 +91,17 @@ import { PageHeader } from "./layout";
 import { consumeLaunchIntent, parseLaunchIntent } from "../utils/launchIntent";
 import { isEmbedUrl } from "../utils/pwaInstallLogic";
 import { openTasksMiniWindow } from "../utils/popOut";
-import { clampDeadline, deadlineChange, taskCreatedDate, todayStr as todayDateStr } from "../utils/taskDeadline";
+import { deadlineChange, taskCreatedDate } from "../utils/taskDeadline";
 import { TaskDescriptionMark } from "./TaskDescriptionMark";
 import { TaskActivityMarks } from "./tasks/TaskActivityMarks";
+import { TaskListRow } from "./tasks/list/TaskListRow";
+import { TaskSelectCheckbox } from "./tasks/controls/TaskSelectCheckbox";
+import { TaskStatusSelect } from "./tasks/controls/TaskStatusSelect";
+import { TaskPriorityFlag } from "./tasks/controls/TaskPrioritySegment";
+import { UserAvatar } from "./tasks/controls/TaskAssigneeField";
+import { TaskBulkBar, type BulkMenu } from "./tasks/list/TaskBulkBar";
 import { ConclusionAiMark } from "./tasks/ConclusionAiMark";
-import { DeadlinePostponedBadge } from "./TaskDeadlineExtras";
+import { ConclusionChip } from "./tasks/ConclusionChip";
 import { useListFilter } from "../hooks/useListFilter";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
 import { PRODUCT_NAME } from "../utils/brand";
@@ -106,6 +109,7 @@ import { WeeklyPlanView } from "./WeeklyPlanView";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { blockNotesToPlainText } from "../utils/blockNotes";
+import { formatLateness, minutesLate } from "../utils/taskLateness";
 
 import { ResizableTh } from "./ui/ResizableTh";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
@@ -400,32 +404,6 @@ interface TaskDashboardViewProps {
     hubData?: TaskHubData;
 };
 
-/** A compact micro-switch used on task cards. */
-const TaskCardSwitch: React.FC<{
-    checked: boolean;
-    onChange: (next: boolean) => void;
-    disabled?: boolean;
-    label: string;
-}> = ({ checked, onChange, disabled, label }) => (
-    <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-all duration-150 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring focus-visible:ring-offset-1 ${
-            checked ? "bg-entity-solid" : "bg-gray-300"
-        } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer hover:opacity-90"}`}
-    >
-        <span
-            className={`inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-                checked ? "translate-x-3.5" : "translate-x-0.5"
-            }`}
-        />
-    </button>
-);
-
 /** Header bar with discreet toggle switch and configurable days number input to show closed tasks */
 const ClosedTasksToggleBar: React.FC<{
     showClosedTasks: boolean;
@@ -481,11 +459,11 @@ const ClosedTasksToggleBar: React.FC<{
                 ) : null}
                 {grouping}
                 </div>
-                <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 text-caption font-medium text-slate-400">
+                <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+                    <div className="flex shrink-0 items-center gap-1.5 text-caption font-medium text-slate-400 whitespace-nowrap">
                         <span
                             onClick={() => onToggleShowClosed(!showClosedTasks)}
-                            className="hover:text-slate-600 transition-colors cursor-pointer"
+                            className="shrink-0 whitespace-nowrap hover:text-slate-600 transition-colors cursor-pointer"
                         >
                             {t(
                                 "Show closed tasks (<",
@@ -520,16 +498,16 @@ const ClosedTasksToggleBar: React.FC<{
                                 "Počet dní pre zobrazenie dokončených úloh",
                                 "Napok száma lezárt feladatokhoz",
                             )}
-                            className="w-10 h-5 px-1 py-0 text-center font-bold text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs text-caption select-text"
+                            className="w-10 h-5 shrink-0 px-1 py-0 text-center font-bold text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs text-caption select-text"
                         />
                         <span
                             onClick={() => onToggleShowClosed(!showClosedTasks)}
-                            className="hover:text-slate-600 transition-colors cursor-pointer"
+                            className="shrink-0 whitespace-nowrap hover:text-slate-600 transition-colors cursor-pointer"
                         >
                             {daysLabel}
                         </span>
                     </div>
-                    <TaskCardSwitch
+                    <Switch
                         checked={showClosedTasks}
                         onChange={onToggleShowClosed}
                         label={t(
@@ -776,6 +754,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         "calendar",
     );
     const calendarHub = useTaskCalendarHub(viewMode === "calendar" || viewMode === "global");
+    const roomsLayerOn = useRoomsCalendarAvailable(viewMode === "calendar" || viewMode === "global");
     const [showPlannedRecurring, setShowPlannedRecurringState] = useState<boolean>(() => getShowPlannedRecurringCookie());
     const setShowPlannedRecurring = (show: boolean) => {
         setShowPlannedRecurringState(show);
@@ -978,7 +957,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
     // Multi-select & Bulk Actions State
     const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
-    const [activeBulkMenu, setActiveBulkMenu] = useState<"status" | "priority" | "assignee" | "reschedule" | null>(null);
+    const [activeBulkMenu, setActiveBulkMenu] = useState<BulkMenu | null>(null);
     const bulkToolbarRef = React.useRef<HTMLDivElement>(null);
 
     React.useEffect(() => {
@@ -1281,32 +1260,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             })
             .sort(byDeadlineTime);
 
-    const calculateOverdueDays = (
-        deadlineStr: string,
-        completedAtStr?: string,
-        deadlineTimeStr?: string,
-    ) => {
-        if (!completedAtStr) return null;
-        const compParts = completedAtStr.split(" ");
-        const compDateStr = compParts[0]; // YYYY-MM-DD
-        const compTimeStr = compParts[1] || "00:00"; // HH:MM
-
-        if (compDateStr < deadlineStr) return null;
-
-        const limitTime = deadlineTimeStr || "23:59";
-        if (compDateStr === deadlineStr) {
-            if (compTimeStr <= limitTime) return null;
-            return 1; // Completed late on the same day
-        }
-
-        const deadDate = new Date(`${deadlineStr}T${limitTime}:00`);
-        const compDate = new Date(`${compDateStr}T${compTimeStr}:00`);
-        const diffTime = compDate.getTime() - deadDate.getTime();
-        if (diffTime <= 0) return null;
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        return diffDays;
-    };
-
     const completedUsersList = useMemo(() => {
         const list = users.map((u) => u.name);
         listTasks.forEach((t) => {
@@ -1368,12 +1321,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             // Done tab's count reads 0 while it is on.
             if (archiveTimingFilter === "not_completed") return false;
             if (archiveTimingFilter !== "all") {
-                const overdueDays = calculateOverdueDays(
+                const lateMinutes = minutesLate(
                     task.deadline,
                     task.completedAt,
                     task.deadlineTime,
                 );
-                const isOverdue = overdueDays !== null && overdueDays > 0;
+                const isOverdue = lateMinutes !== null;
                 if (archiveTimingFilter === "overdue" && !isOverdue)
                     return false;
                 if (archiveTimingFilter === "on_time" && isOverdue)
@@ -1466,12 +1419,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 if (isDone) return false;
             } else if (archiveTimingFilter !== "all") {
                 if (!isDone) return false;
-                const overdueDays = calculateOverdueDays(
+                const lateMinutes = minutesLate(
                     task.deadline,
                     task.completedAt,
                     task.deadlineTime,
                 );
-                const isOverdue = overdueDays !== null && overdueDays > 0;
+                const isOverdue = lateMinutes !== null;
                 if (archiveTimingFilter === "overdue" && !isOverdue)
                     return false;
                 if (archiveTimingFilter === "on_time" && isOverdue)
@@ -1936,289 +1889,33 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         });
     };
 
-    const renderBulkActionToolbar = () => {
-        if (selectedTaskIds.size === 0) return null;
-        if (typeof document === "undefined") return null;
-
-        const selectedCount = selectedTaskIds.size;
-        const countLabel =
-            systemLanguage === "sk"
-                ? selectedCount === 1
-                    ? "1 vybraná"
-                    : selectedCount >= 2 && selectedCount <= 4
-                      ? `${selectedCount} vybrané`
-                      : `${selectedCount} vybraných`
-                : systemLanguage === "hu"
-                  ? `${selectedCount} kiválasztva`
-                  : `${selectedCount} selected`;
-
-        return createPortal(
-            <div
-                ref={bulkToolbarRef}
-                className="fixed bottom-20 ws-lg:bottom-6 left-1/2 -translate-x-1/2 z-[100000] w-[calc(100vw-1.5rem)] ws-sm:w-auto max-w-[95vw] sm:max-w-3xl lg:max-w-4xl bg-gray-900/95 text-white backdrop-blur-md px-4 py-2.5 rounded-lg shadow-xl border border-gray-700 flex flex-wrap items-center justify-between gap-2.5 animate-in fade-in slide-in-from-bottom-5 duration-200"
-            >
-                {/* Left: Count and selection management */}
-                <div className="flex items-center gap-2 flex-wrap">
-                    <span className="bg-entity-solid/25 text-white border border-entity-border text-ui font-semibold px-2.5 py-1 rounded-md whitespace-nowrap">
-                        {countLabel}
-                    </span>
-                    <button
-                        type="button"
-                        onClick={handleSelectAllVisible}
-                        className="text-caption font-semibold text-gray-300 hover:text-white px-2 py-1 rounded-md hover:bg-gray-800 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                        {areAllVisibleSelected
-                            ? t("Deselect visible", "Zrušiť výber zobrazených", "Láthatók kijelölésének törlése")
-                            : t(
-                                  `Select all visible (${visibleTasksInCurrentView.length})`,
-                                  `Vybrať všetky zobrazené (${visibleTasksInCurrentView.length})`,
-                                  `Összes látható kijelölése (${visibleTasksInCurrentView.length})`
-                              )}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleClearSelection}
-                        title={t("Clear selection", "Zrušiť výber", "Kijelölés törlése")}
-                        className="p-1 text-gray-400 hover:text-white hover:bg-gray-800 rounded-md transition-colors cursor-pointer"
-                    >
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-
-                <div className="h-5 w-px bg-gray-700 hidden sm:block" />
-
-                {/* Right: Actions */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* Status Dropdown */}
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setActiveBulkMenu(
-                                    activeBulkMenu === "status" ? null : "status"
-                                )
-                            }
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-gray-700 text-ui font-semibold transition-colors border border-gray-700 cursor-pointer"
-                        >
-                            <CheckSquare className="h-3.5 w-3.5 text-entity-text" />
-                            <span>{t("Status", "Stav", "Státusz")}</span>
-                            <ChevronDown className="h-3 w-3 text-gray-400" />
-                        </button>
-                        {activeBulkMenu === "status" && (
-                            <div className="absolute bottom-full mb-2 left-0 bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-1.5 min-w-40 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
-                                {taskStates.map((st) => (
-                                    <button
-                                        key={st}
-                                        type="button"
-                                        onClick={() => handleBulkStatusChange(st)}
-                                        className="w-full text-left px-2.5 py-1.5 rounded-md text-ui font-semibold text-gray-200 hover:bg-entity-solid hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
-                                    >
-                                        <span
-                                            className="h-2 w-2 rounded-full shrink-0"
-                                            style={{
-                                                backgroundColor:
-                                                    taskStateColors[st] || "#94a3b8",
-                                            }}
-                                        />
-                                        <span>{stateLabel(st)}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Priority Dropdown */}
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setActiveBulkMenu(
-                                    activeBulkMenu === "priority" ? null : "priority"
-                                )
-                            }
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-gray-700 text-ui font-semibold transition-colors border border-gray-700 cursor-pointer"
-                        >
-                            <Flame className="h-3.5 w-3.5 text-amber-400" />
-                            <span>{t("Priority", "Priorita", "Prioritás")}</span>
-                            <ChevronDown className="h-3 w-3 text-gray-400" />
-                        </button>
-                        {activeBulkMenu === "priority" && (
-                            <div className="absolute bottom-full mb-2 left-0 bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-1.5 min-w-35 space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
-                                {(["low", "medium", "high"] as const).map((prio) => (
-                                    <button
-                                        key={prio}
-                                        type="button"
-                                        onClick={() => handleBulkPriorityChange(prio)}
-                                        className="w-full text-left px-2.5 py-1.5 rounded-md text-ui font-semibold text-gray-200 hover:bg-entity-solid hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
-                                    >
-                                        <span
-                                            className={`h-2 w-2 rounded-full shrink-0 ${
-                                                prio === "high"
-                                                    ? "bg-rose-500"
-                                                    : prio === "medium"
-                                                      ? "bg-amber-500"
-                                                      : "bg-gray-400"
-                                            }`}
-                                        />
-                                        <span>{priorityLabel(prio)}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Assignee Dropdown */}
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setActiveBulkMenu(
-                                    activeBulkMenu === "assignee" ? null : "assignee"
-                                )
-                            }
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-gray-700 text-ui font-semibold transition-colors border border-gray-700 cursor-pointer"
-                        >
-                            <Users className="h-3.5 w-3.5 text-sky-400" />
-                            <span>{t("Assignee", "Riešiteľ", "Felelős")}</span>
-                            <ChevronDown className="h-3 w-3 text-gray-400" />
-                        </button>
-                        {activeBulkMenu === "assignee" && (
-                            <div className="absolute bottom-full mb-2 left-0 bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-1.5 min-w-42.5 max-h-56 overflow-y-auto space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
-                                {allUsersList.map((uName) => (
-                                    <button
-                                        key={uName}
-                                        type="button"
-                                        onClick={() => handleBulkAssigneeChange(uName)}
-                                        className="w-full text-left px-2.5 py-1.5 rounded-md text-ui font-semibold text-gray-200 hover:bg-entity-solid hover:text-white transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                                    >
-                                        <span className="truncate">{uName}</span>
-                                        {uName === myName && (
-                                            <span className="text-micro bg-gray-800 px-1 py-0.5 rounded text-entity-text">
-                                                {t("You", "Vy", "Ön")}
-                                            </span>
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Reschedule Popover */}
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setActiveBulkMenu(
-                                    activeBulkMenu === "reschedule" ? null : "reschedule"
-                                )
-                            }
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-gray-700 text-ui font-semibold transition-colors border border-gray-700 cursor-pointer"
-                        >
-                            <CalendarIcon className="h-3.5 w-3.5 text-entity-text" />
-                            <span>{t("Reschedule", "Termín", "Átütemezés")}</span>
-                            <ChevronDown className="h-3 w-3 text-slate-400" />
-                        </button>
-                        {activeBulkMenu === "reschedule" && (
-                            <div className="absolute bottom-full mb-2 left-0 sm:right-0 sm:left-auto bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-3 min-w-55 space-y-2 animate-in fade-in zoom-in-95 duration-100 z-50">
-                                <span className="type-overline text-gray-400 block">
-                                    {t("Set Due Date", "Nastaviť termín", "Határidő beállítása")}
-                                </span>
-                                <div className="grid grid-cols-3 gap-1">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            handleBulkReschedule(toLocalDateStr(new Date()))
-                                        }
-                                        className="px-2 py-1 rounded bg-gray-800 hover:bg-entity-solid text-micro font-bold text-center transition-colors cursor-pointer"
-                                    >
-                                        {t("Today", "Dnes", "Ma")}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            handleBulkReschedule(
-                                                toLocalDateStr(
-                                                    new Date(Date.now() + 86400000)
-                                                )
-                                            )
-                                        }
-                                        className="px-2 py-1 rounded bg-gray-800 hover:bg-entity-solid text-micro font-bold text-center transition-colors cursor-pointer"
-                                    >
-                                        {t("Tomorrow", "Zajtra", "Holnap")}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            handleBulkReschedule(
-                                                toLocalDateStr(
-                                                    new Date(Date.now() + 7 * 86400000)
-                                                )
-                                            )
-                                        }
-                                        className="px-2 py-1 rounded bg-gray-800 hover:bg-entity-solid text-micro font-bold text-center transition-colors cursor-pointer"
-                                    >
-                                        {t("+1 Week", "+1 týždeň", "+1 hét")}
-                                    </button>
-                                </div>
-                                <div className="pt-1 border-t border-gray-800">
-                                    <input
-                                        type="date"
-                                        min={todayDateStr()}
-                                        onChange={(e) => {
-                                            if (e.target.value) {
-                                                handleBulkReschedule(clampDeadline(e.target.value, todayDateStr()));
-                                            }
-                                        }}
-                                        className="w-full bg-gray-800 border border-gray-700 rounded-md px-2.5 py-1.5 text-ui text-white focus:outline-none focus:border-entity-solid cursor-pointer"
-                                    />
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Archive / Restore Button */}
-                    {hasActiveSelected && (
-                        <HoldToConfirmButton
-                            tone="archive"
-                            lang={systemLanguage}
-                            onConfirm={handleBulkArchive}
-                            what={t("selected tasks", "vybrané úlohy", "kiválasztott feladatok")}
-                            title={t("Archive selected tasks", "Archivovať vybrané úlohy", "Kiválasztott feladatok archiválása")}
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-amber-900/40 text-amber-300 hover:text-amber-100 text-ui font-semibold transition-colors border border-gray-700 hover:border-amber-700/50"
-                            icon={<ArchiveIcon className="h-3.5 w-3.5 text-amber-400" />}
-                        >
-                            {t("Archive", "Archivovať", "Archiválás")}
-                        </HoldToConfirmButton>
-                    )}
-                    {hasArchivedSelected && (
-                        <button
-                            type="button"
-                            onClick={handleBulkRestore}
-                            title={t("Restore selected tasks", "Obnoviť vybrané úlohy", "Kiválasztott feladatok visszaállítása")}
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gray-800 hover:bg-entity-solid text-white text-ui font-semibold transition-colors border border-gray-700 cursor-pointer"
-                        >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>{t("Restore", "Obnoviť", "Visszaállítás")}</span>
-                        </button>
-                    )}
-
-                    {/* Delete Button */}
-                    <HoldToConfirmButton
-                        tone="danger"
-                        lang={systemLanguage}
-                        onConfirm={handleBulkDelete}
-                        what={t("selected tasks", "vybrané úlohy", "kiválasztott feladatok")}
-                        title={t("Delete selected tasks", "Odstrániť vybrané úlohy", "Kiválasztott feladatok törlése")}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-rose-100 text-ui font-bold transition-colors border border-rose-800/60 ml-1"
-                        icon={<Trash2 className="h-3.5 w-3.5 text-rose-400" />}
-                    >
-                        <span className="hidden sm:inline">{t("Delete", "Vymazať", "Törlés")}</span>
-                    </HoldToConfirmButton>
-                </div>
-            </div>,
-            document.body
-        );
-    };
+    const renderBulkActionToolbar = () => (
+        <TaskBulkBar
+            selectedCount={selectedTaskIds.size}
+            systemLanguage={systemLanguage}
+            t={t}
+            bulkToolbarRef={bulkToolbarRef}
+            activeBulkMenu={activeBulkMenu}
+            setActiveBulkMenu={setActiveBulkMenu}
+            areAllVisibleSelected={areAllVisibleSelected}
+            visibleCount={visibleTasksInCurrentView.length}
+            taskStates={taskStates}
+            taskStateColors={taskStateColors}
+            allUsersList={allUsersList}
+            myName={myName}
+            hasActiveSelected={hasActiveSelected}
+            hasArchivedSelected={hasArchivedSelected}
+            onSelectAllVisible={handleSelectAllVisible}
+            onClearSelection={handleClearSelection}
+            onStatusChange={handleBulkStatusChange}
+            onPriorityChange={handleBulkPriorityChange}
+            onAssigneeChange={handleBulkAssigneeChange}
+            onReschedule={handleBulkReschedule}
+            onArchive={handleBulkArchive}
+            onRestore={handleBulkRestore}
+            onDelete={handleBulkDelete}
+        />
+    );
 
     // --- RENDERING ---
 
@@ -2370,9 +2067,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                         >
                                             <Repeat className="h-2 w-2 shrink-0 text-entity-text" />
                                             <span className="truncate">{tpl.title}</span>
-                                            <span className="text-micro uppercase tracking-wider font-semibold text-entity-text/80 shrink-0">
-                                                {t("Planned", "Plánované", "Tervezett")}
-                                            </span>
                                         </div>
                                     ))}
 
@@ -2630,7 +2324,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         favorites={calendarHub.favorites}
                         onToggleFavorite={calendarHub.toggleFavorite}
                         customCalendars={calendarHub.customCalendars}
-                        rbac={effectiveHubData.rbac}
+                        rbac={{ ...effectiveHubData.rbac, rooms: roomsLayerOn }}
                         canEditCustom={taskAccess.edit}
                         onNewCustomCalendar={() => calendarHub.setCalendarModal({ open: true, calendar: null })}
                         onEditCustomCalendar={(cal) => calendarHub.setCalendarModal({ open: true, calendar: cal })}
@@ -2922,9 +2616,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     };
 
     // One chip per assignee, so a task with several can be narrowed to any one.
-    const renderAssigneeChips = (task: Task, className: string) =>
-        (task.assignedUsers || []).filter(Boolean).map((name) => {
+    // `avatar` swaps the colour dot for the shared initials badge; `compactRest` shows only the first
+    // person's name and the others as bare badges (the name stays in the tooltip).
+    const renderAssigneeChips = (
+        task: Task,
+        className: string,
+        opts: { avatar?: boolean; compactRest?: boolean } = {},
+    ) =>
+        (task.assignedUsers || []).filter(Boolean).map((name, index) => {
             const active = assigneeSel.includes(name);
+            const nameHidden = Boolean(opts.compactRest) && index > 0;
             return (
                 <button
                     key={name}
@@ -2938,8 +2639,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     title={filterByTitle(name, active)}
                     className={`${className} ${filterChipClass(active)}`}
                 >
-                    <span className="h-1.5 w-1.5 rounded-full bg-entity-solid shrink-0" />
-                    <span className="truncate">{name}</span>
+                    {opts.avatar ? (
+                        <UserAvatar name={name} className="size-5.5 shrink-0" />
+                    ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-entity-solid shrink-0" />
+                    )}
+                    {!nameHidden && <span className="truncate">{name}</span>}
                 </button>
             );
         });
@@ -3029,392 +2734,58 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         );
     };
 
-    const renderPriorityIcon = (priority: Task["priority"], className: string = "h-3.5 w-3.5") => {
-        if (priority === "high") {
-            return (
-                <span
-                    title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("high")}`}
-                    className="shrink-0 flex items-center text-rose-500"
-                >
-                    <Flame className={`${className} fill-rose-500/20`} />
-                </span>
-            );
-        }
-        if (priority === "medium") {
-            return (
-                <span
-                    title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("medium")}`}
-                    className="shrink-0 flex items-center text-amber-500"
-                >
-                    <ArrowUpDown className={`${className} stroke-[2.5]`} />
-                </span>
-            );
-        }
-        return (
-            <span
-                title={`${t("Priority", "Priorita", "Prioritás")}: ${priorityLabel("low")}`}
-                className="shrink-0 flex items-center text-slate-400"
-            >
-                <Minus className={`${className} stroke-[3]`} />
-            </span>
-        );
-    };
-
-    const renderTaskCard = (task: Task) => {
-        const isSelected = selectedTaskIds.has(task.id);
-        const isClosed = isDoneState(task.status);
-
-        return (
-            <div
-                key={task.id}
-                onClick={(e) => {
-                    // Portalled dropdowns bubble through React but sit outside this row.
-                    if (!e.currentTarget.contains(e.target as Node)) return;
-                    if ((e.target as HTMLElement).closest("button, a, input, select, label, textarea, [role='listbox'], [role='option']")) return;
-                    setEditingTask(task);
-                }}
-                data-task-card=""
-                data-testid="task-card"
-                className={`group px-3.5 py-2.5 transition-colors border-b border-gray-100 last:border-b-0 flex items-start justify-between gap-3 text-ui cursor-pointer ${
-                    isSelected
-                        ? "bg-entity-subtle/70"
-                        : freshTaskIds.has(task.id)
-                          ? "bg-entity-subtle hover:bg-entity-muted/60 shadow-[inset_3px_0_0_var(--entity-accent)]"
-                          : "bg-white hover:bg-gray-50"
-                } relative`}
-            >
-                {task.isLocking && (
-                    <div className="absolute top-0 right-0 w-1 h-full bg-rose-500" />
-                )}
-
-                {/* Left checkbox */}
-                <div className="pt-0.5 shrink-0">
-                    <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(task.id);
-                        }}
-                        className="h-3.5 w-3.5 rounded border-gray-300 text-entity-text focus:ring-entity-ring cursor-pointer accent-entity-solid shrink-0 block"
-                        aria-label={`Select ${task.title}`}
-                    />
-                </div>
-
-                {/* Main task body */}
-                <div className="flex-1 min-w-0 flex flex-col gap-1.5 ws-sm:gap-1">
-                    {/* Top Row:
-                        - On mobile (<sm): Status dropdown + Priority Icon on Left, Quick action buttons on Right
-                        - On desktop (sm+): Status dropdown + Priority Icon + Title inline
-                    */}
-                    <div className="flex items-center justify-between ws-sm:justify-start gap-2 min-w-0">
-                        <div className="flex items-center gap-2 min-w-0 flex-1 ws-sm:flex-initial">
-                            <div
-                                className="w-24 shrink-0"
-                                style={
-                                    {
-                                        "--task-status-bg": `${taskStateColors[task.status] || "#64748b"}15`,
-                                        "--task-status-color": taskStateColors[task.status] || "#64748b",
-                                        "--task-status-border": `${taskStateColors[task.status] || "#64748b"}35`,
-                                    } as React.CSSProperties
-                                }
-                            >
-                                <CustomSelect
-                                    value={task.status}
-                                    disabled={!mayEditTask(task)}
-                                    size="sm"
-                                    onChange={async (newStatus) => {
-                                        // A task that requires a conclusion is only
-                                        // completed once one is written.
-                                        let conclusion: string | undefined;
-                                        if (needsConclusionToFinish(task, newStatus, taskStates)) {
-                                            const written = await askConclusion(task);
-                                            if (written === null) return;
-                                            conclusion = written;
-                                        }
-
-                                        const now = new Date();
-                                        const completedAtStr = isDoneState(newStatus)
-                                            ? toLocalDateStr(now) +
-                                              " " +
-                                              now.toTimeString().split(" ")[0].substring(0, 5)
-                                            : undefined;
-                                        const completedByName = isDoneState(newStatus)
-                                            ? currentUser?.name || defaultUserName
-                                            : undefined;
-
-                                        setTasks((prev) =>
-                                            prev.map((t) =>
-                                                t.id === task.id
-                                                    ? {
-                                                          ...t,
-                                                          status: newStatus,
-                                                          completedBy: completedByName,
-                                                          completedAt: completedAtStr,
-                                                          ...(conclusion !== undefined ? { conclusion } : {}),
-                                                      }
-                                                    : t,
-                                            ),
-                                        );
-                                    }}
-                                    className="!bg-[var(--task-status-bg)] !text-[var(--task-status-color)] !border-[var(--task-status-border)] type-overline !py-0.5 !px-2 truncate"
-                                    options={taskStates.map((st) => ({ value: st, label: stateLabel(st), color: taskStateColors[st] || "#64748b" }))}
-                                />
-                            </div>
-
-                            {renderPriorityIcon(task.priority, "h-3.5 w-3.5 shrink-0")}
-
-                            {/* Desktop-only Title: inline with status dropdown */}
-                            <span
-                                onClick={() => setEditingTask(task)}
-                                className={`hidden ws-sm:inline font-semibold truncate cursor-pointer transition-colors ${
-                                    isClosed
-                                        ? "text-gray-400 line-through decoration-gray-400 hover:text-gray-600"
-                                        : "text-gray-900 hover:text-entity-text"
-                                }`}
-                                title={task.title}
-                            >
-                                <TaskPillText
-                                    text={task.title}
-                                    onTagClick={handleTagClick}
-                                    knownEntities={mentionEntities}
-                                />
-                            </span>
-                        </div>
-
-                        {/* Mobile-only Quick Action Buttons placed at top right next to status */}
-                        <div className="flex ws-sm:hidden items-center gap-0.5 shrink-0">
-                            <button
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditingTask(task);
-                                }}
-                                className="p-1 hover:bg-slate-100 active:scale-95 rounded-md text-slate-400 hover:text-slate-600 transition-all cursor-pointer"
-                                title={
-                                    mayEditTask(task)
-                                        ? t("Edit Task", "Upraviť úlohu", "Feladat szerkesztése")
-                                        : t("View Task", "Zobraziť úlohu", "Feladat megtekintése")
-                                }
-                            >
-                                {mayEditTask(task) ? <Pencil className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                            </button>
-                            <HoldToConfirmButton
-                                tone="archive"
-                                lang={systemLanguage}
-                                what={task.title}
-                                onConfirm={() => handleArchiveTask(task)}
-                                className="p-1 hover:bg-slate-100 active:scale-95 rounded-md text-slate-400 hover:text-slate-600 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
-                                disabled={!mayArchiveTask(task)}
-                                title={
-                                    mayArchiveTask(task)
-                                        ? t(
-                                              "Archive Task",
-                                              "Archivovať úlohu",
-                                              "Feladat archiválása",
-                                          )
-                                        : archiveDeniedHint()
-                                }
-                            >
-                                <ArchiveIcon className="h-3.5 w-3.5" />
-                            </HoldToConfirmButton>
-                        </div>
-                    </div>
-
-                    {/* Mobile-only Dedicated Title Row (Full width, maximum visibility, no truncation pressure) */}
-                    <div className="ws-sm:hidden w-full">
-                        <span
-                            onClick={() => setEditingTask(task)}
-                            className={`font-semibold text-ui leading-snug cursor-pointer transition-colors break-words line-clamp-3 block ${
-                                isClosed
-                                    ? "text-gray-400 line-through decoration-gray-400 hover:text-gray-600"
-                                    : "text-gray-900 hover:text-entity-text"
-                            }`}
-                            title={task.title}
-                        >
-                            <TaskPillText
-                                text={task.title}
-                                onTagClick={handleTagClick}
-                                knownEntities={mentionEntities}
-                            />
-                        </span>
-                    </div>
-
-                    {/* Line 2: Everything else (delegated badge, lead/client, project, due date/time, assignee) */}
-                    <div className="flex items-center gap-1.5 ws-sm:gap-2 flex-wrap min-w-0 text-micro">
-                        {isDelegatedByMe(task) && (
-                            <span
-                                title={t(
-                                    "You created this task for someone else. It stays on your calendar so you can follow it up.",
-                                    "Túto úlohu ste vytvorili pre niekoho iného. Vo vašom kalendári zostáva, aby ste ju mohli sledovať.",
-                                    "Ezt a feladatot másnak hozta létre. A naptárában marad, hogy nyomon követhesse.",
-                                )}
-                                className="font-bold uppercase px-1.5 py-0.5 rounded border bg-violet-50 text-violet-600 border-violet-200 cursor-help shrink-0"
-                            >
-                                {t("Delegated", "Delegované", "Delegálva")}
-                                {task.assignedUsers?.[0]
-                                    ? ` · ${task.assignedUsers[0]}`
-                                    : ""}
-                            </span>
-                        )}
-
-                        {task.createdBy && task.createdBy !== myName && (
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleAssignerClick(task.createdBy!);
-                                }}
-                                title={t(
-                                    `Assigned by ${task.createdBy}. Click to filter.`,
-                                    `Zadal ${task.createdBy}. Kliknutím filtrujte.`,
-                                    `Megbízó: ${task.createdBy}. Kattintson a szűréshez.`
-                                )}
-                                className={`font-bold text-micro px-1.5 py-0.5 rounded border cursor-pointer shrink-0 transition-colors flex items-center gap-1 ${
-                                    assignerSel.includes(task.createdBy || "")
-                                        ? "bg-amber-100 text-amber-800 border-amber-300 ring-1 ring-amber-400"
-                                        : "bg-amber-50/80 text-amber-700 border-amber-200/80 hover:bg-amber-100"
-                                }`}
-                            >
-                                <UserCheck className="w-2.5 h-2.5 text-amber-600" />
-                                <span>{t("From:", "Zadal:", "Megbízó:")} {task.createdBy}</span>
-                            </button>
-                        )}
-
-                        {renderTicketBadge(task, "max-w-45")}
-                        <TaskWhatsAppMarks task={task} userLanguage={systemLanguage} showNote={false} />
-
-                        {renderLeadBadge(task, "max-w-35")}
-
-                        <TaskRecurringMark task={task} templates={recurringTasks} language={systemLanguage} t={t} />
-
-                        {renderProjectBadge(
-                            task,
-                            "font-semibold flex items-center gap-1 px-1.5 py-0.5 rounded-md truncate max-w-35 shrink-0 border",
-                        )}
-
-                        {renderDayChip(
-                            task.deadline,
-                            "inline-flex items-center gap-1 bg-entity-subtle px-2 py-0.5 rounded-md border border-entity-border text-entity-text font-semibold tabular-nums",
-                            <>
-                                <Clock className="h-2.5 w-2.5 shrink-0 text-entity-text" />
-                                <span>
-                                    {formatTaskDate(task.deadline)} ·{" "}
-                                    {formatTimeDisplay(task.deadlineTime || "23:59")}
-                                </span>
-                            </>,
-                        )}
-                        <DeadlinePostponedBadge task={task} language={systemLanguage} t={t} compact />
-
-                        {renderAssigneeChips(
-                            task,
-                            "font-bold text-slate-600 flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded-md truncate max-w-30 border border-slate-200",
-                        )}
-
-                        <TaskDescriptionMark
-                            description={task.description}
-                            label={t("Has a description", "Má popis", "Van leírása")}
-                            onTagClick={handleTagClick}
-                            knownEntities={mentionEntities}
-                        />
-                        <TaskActivityMarks task={task} onClick={() => { setOpenChatWithTask(true); setEditingTask(task); }} />
-                        {task.conclusion && (
-                            <span
-                                className="inline-flex items-center gap-1 text-micro font-medium text-emerald-700 bg-emerald-50/80 border border-emerald-200/60 rounded-md px-1.5 py-0.5 truncate max-w-60 ws-sm:max-w-45"
-                                title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                            >
-                                <CheckSquare className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-emerald-800 shrink-0">
-                                    {t("Conclusion", "Záver", "Összegzés")}:
-                                </span>
-                                <ConclusionAiMark task={task} t={t} compact />
-                                <span className="truncate">
-                                    <TaskPillText
-                                        text={task.conclusion}
-                                        onTagClick={handleTagClick}
-                                        knownEntities={mentionEntities}
-                                    />
-                                </span>
-                            </span>
-                        )}
-                        {task.tags && task.tags.length > 0 && (() => {
-                            const textTags = new Set([
-                                ...extractTagsFromText(task.title || "").map((t) => t.toLowerCase()),
-                                ...extractTagsFromText(blockNotesToPlainText(task.description || "")).map((t) => t.toLowerCase()),
-                                ...extractTagsFromText(task.conclusion || "").map((t) => t.toLowerCase()),
-                            ]);
-                            const extraTags = task.tags.filter((t) => !textTags.has(t.toLowerCase()));
-                            if (extraTags.length === 0) return null;
-                            return extraTags.map((tag) => (
-                                <button
-                                    key={tag}
-                                    type="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleTagClick(tag);
-                                    }}
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-micro font-bold bg-[#ff5d00]/10 text-[#ff5d00] border border-[#ff5d00]/25 hover:bg-[#ff5d00]/20 transition-all cursor-pointer"
-                                >
-                                    <Hash className="w-2.5 h-2.5" />
-                                    <span>{tag}</span>
-                                </button>
-                            ));
-                        })()}
-                    </div>
-                </div>
-
-                {/* Desktop-only right side quick action buttons */}
-                <div className="hidden ws-sm:flex items-center gap-0.5 shrink-0 pt-0.5">
-                    <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingTask(task);
-                        }}
-                        className="p-1 hover:bg-slate-100 active:scale-95 rounded-md text-slate-400 hover:text-slate-600 transition-all cursor-pointer"
-                        title={
-                            mayEditTask(task)
-                                ? t("Edit Task", "Upraviť úlohu", "Feladat szerkesztése")
-                                : t("View Task", "Zobraziť úlohu", "Feladat megtekintése")
-                        }
-                    >
-                        {mayEditTask(task) ? <Pencil className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                    </button>
-                    <HoldToConfirmButton
-                        tone="archive"
-                        lang={systemLanguage}
-                        what={task.title}
-                        onConfirm={() => handleArchiveTask(task)}
-                        className="p-1 hover:bg-slate-100 active:scale-95 rounded-md text-slate-400 hover:text-slate-600 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-35"
-                        disabled={!mayArchiveTask(task)}
-                        title={
-                            mayArchiveTask(task)
-                                ? t(
-                                      "Archive Task",
-                                      "Archivovať úlohu",
-                                      "Feladat archiválása",
-                                  )
-                                : archiveDeniedHint()
-                        }
-                    >
-                        <ArchiveIcon className="h-3.5 w-3.5" />
-                    </HoldToConfirmButton>
-                </div>
-            </div>
-        );
-    };
+    // One row of the task list (global, my tasks, buckets, calendar day views).
+    const renderTaskCard = (task: Task) => (
+        <TaskListRow
+            key={task.id}
+            task={task}
+            selectedTaskIds={selectedTaskIds}
+            freshTaskIds={freshTaskIds}
+            isDoneState={isDoneState}
+            isTaskOverdue={isTaskOverdue}
+            taskStates={taskStates}
+            taskStateColors={taskStateColors}
+            systemLanguage={systemLanguage}
+            t={t}
+            currentUser={currentUser}
+            defaultUserName={defaultUserName}
+            myName={myName}
+            recurringTasks={recurringTasks}
+            mentionEntities={mentionEntities}
+            assignerSel={assignerSel}
+            setTasks={setTasks}
+            setEditingTask={setEditingTask}
+            setOpenChatWithTask={setOpenChatWithTask}
+            askConclusion={askConclusion}
+            handleToggleSelect={handleToggleSelect}
+            handleTagClick={handleTagClick}
+            handleAssignerClick={handleAssignerClick}
+            handleArchiveTask={handleArchiveTask}
+            mayEditTask={mayEditTask}
+            mayArchiveTask={mayArchiveTask}
+            archiveDeniedHint={archiveDeniedHint}
+            isDelegatedByMe={isDelegatedByMe}
+            formatTaskDate={formatTaskDate}
+            formatTimeDisplay={formatTimeDisplay}
+            renderTicketBadge={renderTicketBadge}
+            renderLeadBadge={renderLeadBadge}
+            renderProjectBadge={renderProjectBadge}
+            renderDayChip={renderDayChip}
+            renderAssigneeChips={renderAssigneeChips}
+        />
+    );
 
     // One row of the completed-task archive. Shared by the grouped archive
     // list and the archive calendar's day view, so a completed task reads the
     // same either way.
     const renderArchivedTaskRow = (task: Task) => {
-        const overdueDays =
-            calculateOverdueDays(
+        const lateMinutes =
+            minutesLate(
                 task.deadline,
                 task.completedAt,
                 task.deadlineTime,
             );
-        const isOverdue =
-            overdueDays !== null &&
-            overdueDays > 0;
+        const isOverdue = lateMinutes !== null;
         const isSelected = selectedTaskIds.has(task.id);
         return (
             <div
@@ -3426,18 +2797,18 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 } transition-all flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3 text-ui shadow-2xs hover:shadow-xs`}
             >
                 <div className="flex-1 min-w-0 flex items-center gap-3">
-                    <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(task.id);
-                        }}
-                        className="h-4 w-4 rounded border-gray-300 text-entity-text focus:ring-entity-ring cursor-pointer accent-entity-solid shrink-0"
-                        aria-label={`Select ${task.title}`}
+                    <TaskSelectCheckbox checked={isSelected} onChange={() => handleToggleSelect(task.id)} taskTitle={task.title} t={t} />
+                    <TaskStatusSelect
+                        variant="chip"
+                        value={task.status}
+                        disabled
+                        onChange={() => {}}
+                        taskStates={taskStates}
+                        taskStateColors={taskStateColors}
+                        t={t}
+                        className="shrink-0"
                     />
-                    {/* Priority indicator: distinct icon per level */}
-                    {renderPriorityIcon(task.priority, "h-3.5 w-3.5")}
+                    <TaskPriorityFlag priority={task.priority} t={t} />
 
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -3460,7 +2831,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             )}
                             {renderAssigneeChips(
                                 task,
-                                "text-micro font-semibold text-entity-text flex items-center gap-1 bg-entity-subtle border border-entity-border px-1.5 py-0.5 rounded-md truncate max-w-30",
+                                "inline-flex min-w-0 max-w-30 items-center gap-1.5 text-micro font-semibold text-gray-600",
+                                { avatar: true },
                             )}
                             <TaskDescriptionMark
                                 description={task.description}
@@ -3471,24 +2843,14 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <TaskActivityMarks task={task} onClick={() => { setOpenChatWithTask(true); setEditingTask(task); }} />
                         </div>
                         {task.conclusion && (
-                            <div
+                            <ConclusionChip
+                                task={task}
+                                t={t}
                                 onClick={() => setEditingTask(task)}
+                                onTagClick={handleTagClick}
+                                knownEntities={mentionEntities}
                                 className="text-micro font-medium text-emerald-800 bg-emerald-50/80 border border-emerald-200/70 hover:bg-emerald-100/80 hover:border-emerald-300 rounded-md px-2 py-0.5 mt-1 inline-flex items-center gap-1.5 max-w-full cursor-pointer transition-colors shadow-2xs"
-                                title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                            >
-                                <CheckSquare className="h-3 w-3 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-emerald-900 shrink-0">
-                                    {t("Conclusion", "Záver", "Összegzés")}:
-                                </span>
-                                <ConclusionAiMark task={task} t={t} compact />
-                                <span className="truncate">
-                                    <TaskPillText
-                                        text={task.conclusion}
-                                        onTagClick={handleTagClick}
-                                        knownEntities={mentionEntities}
-                                    />
-                                </span>
-                            </div>
+                            />
                         )}
                     </div>
                 </div>
@@ -3538,9 +2900,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 >
                                     ⚠️{" "}
                                     {t(
-                                        `Overdue by ${overdueDays}d`,
-                                        `Zmeškané o ${overdueDays}d`,
-                                        `${overdueDays}d késés`,
+                                        `Overdue by ${formatLateness(lateMinutes!)}`,
+                                        `Zmeškané o ${formatLateness(lateMinutes!)}`,
+                                        `${formatLateness(lateMinutes!)} késés`,
                                     )}
                                 </button>
                             ) : (
@@ -3618,25 +2980,18 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 } flex flex-col ws-sm:flex-row ws-sm:items-center justify-between gap-3 text-ui`}
             >
                 <div className="flex-1 min-w-0 flex items-center gap-3">
-                    <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(task.id);
-                        }}
-                        className="h-4 w-4 rounded border-gray-300 text-entity-text focus:ring-entity-ring cursor-pointer accent-entity-solid shrink-0"
-                        aria-label={`Select ${task.title}`}
+                    <TaskSelectCheckbox checked={isSelected} onChange={() => handleToggleSelect(task.id)} taskTitle={task.title} t={t} />
+                    <TaskStatusSelect
+                        variant="chip"
+                        value={task.status}
+                        disabled
+                        onChange={() => {}}
+                        taskStates={taskStates}
+                        taskStateColors={taskStateColors}
+                        t={t}
+                        className="shrink-0"
                     />
-                    <span
-                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                            task.priority === "high"
-                                ? "bg-rose-500"
-                                : task.priority === "medium"
-                                  ? "bg-amber-500"
-                                  : "bg-gray-400"
-                        }`}
-                    />
+                    <TaskPriorityFlag priority={task.priority} t={t} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                             <span
@@ -3659,7 +3014,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             )}
                             {renderAssigneeChips(
                                 task,
-                                "text-micro font-semibold text-entity-text flex items-center gap-1 bg-entity-subtle border border-entity-border px-1.5 py-0.5 rounded-md truncate max-w-30",
+                                "inline-flex min-w-0 max-w-30 items-center gap-1.5 text-micro font-semibold text-gray-600",
+                                { avatar: true },
                             )}
                             <TaskDescriptionMark
                                 description={task.description}
@@ -3670,24 +3026,14 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <TaskActivityMarks task={task} onClick={() => { setOpenChatWithTask(true); setEditingTask(task); }} />
                         </div>
                         {task.conclusion && (
-                            <div
+                            <ConclusionChip
+                                task={task}
+                                t={t}
                                 onClick={() => setEditingTask(task)}
+                                onTagClick={handleTagClick}
+                                knownEntities={mentionEntities}
                                 className="text-micro font-medium text-emerald-800 bg-emerald-50/80 border border-emerald-200/70 hover:bg-emerald-100/80 hover:border-emerald-300 rounded-md px-2 py-0.5 mt-1 inline-flex items-center gap-1.5 max-w-full cursor-pointer transition-colors shadow-2xs"
-                                title={`${t("Conclusion", "Záver", "Összegzés")}: ${task.conclusion}`}
-                            >
-                                <CheckSquare className="h-3 w-3 text-emerald-600 shrink-0" />
-                                <span className="font-bold text-emerald-900 shrink-0">
-                                    {t("Conclusion", "Záver", "Összegzés")}:
-                                </span>
-                                <ConclusionAiMark task={task} t={t} compact />
-                                <span className="truncate">
-                                    <TaskPillText
-                                        text={task.conclusion}
-                                        onTagClick={handleTagClick}
-                                        knownEntities={mentionEntities}
-                                    />
-                                </span>
-                            </div>
+                            />
                         )}
                         <div className="mt-0.5">
                             {renderDayChip(
@@ -3744,8 +3090,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // My Tasks, the team board and the archive (the choice is global).
     const groupingControls = (
         <div className="flex flex-wrap items-center gap-2" data-testid="task-grouping">
-            <div className="flex items-center gap-1.5 text-ui font-bold">
-                <span className="text-slate-500">
+            <div className="flex shrink-0 items-center gap-1.5 text-ui font-bold whitespace-nowrap">
+                <span className="shrink-0 text-slate-500 whitespace-nowrap">
                     {t("Group by:", "Zoskupiť podľa:", "Csoportosítás:")}
                 </span>
                 <CustomSelect
@@ -3763,7 +3109,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 />
             </div>
             {isFlatList && (
-                <div className="flex items-center gap-1.5 text-ui font-bold">
+                <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
                     <span className="text-slate-500">{t("Sort:", "Zoradiť:", "Rendezés:")}</span>
                     <CustomSelect
                         value={taskSort}
@@ -4054,8 +3400,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         {canSeeAllTasks && renderFacet("assignee", t("Project Manager:", "Projektový manažér:", "Projektmenedzser:"))}
 
                         {/* Date Filter (item 9) */}
-                        <div className="flex items-center gap-1.5 text-ui font-bold">
-                            <span className="text-slate-500">
+                        <div className="flex items-center gap-1.5 text-ui font-bold whitespace-nowrap">
+                            <span className="text-slate-500 whitespace-nowrap">
                                 {t("Date:", "Dátum:", "Dátum:")}
                             </span>
                             <DateRangeCalendarFilter
@@ -4095,8 +3441,11 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
                 {/* SPLIT VIEW — the same time buckets as My Calendar on the
                     left, the team's workload stacked one member per row on the
-                    right. Below lg the two stack into a single column. */}
-                <div className="flex-1 min-h-0 grid grid-cols-1 gap-6 ws-lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] ws-xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] ws-2xl:grid-cols-[minmax(0,480px)_minmax(0,1fr)]">
+                    right. Below lg the two stack into a single column; from lg
+                    on they are 50/50, exactly like My Tasks. A fixed 340-480px
+                    left column squeezed the task rows until titles, badges and
+                    tags collapsed. */}
+                <div data-testid="global-tasks-split" className="flex-1 min-h-0 grid grid-cols-1 gap-6 ws-lg:grid-cols-2 ws-lg:gap-8">
                     {/* LEFT: MISSED / TODAY / UPCOMING */}
                     <div className="flex flex-col min-w-0 min-h-0 h-auto ws-lg:pr-2 pb-2 ws-lg:pb-8">
                         <div className="bg-white rounded-lg border border-gray-200 shadow-xs overflow-hidden shrink-0">
@@ -4940,16 +4289,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 {/* Events List with vertical track */}
                                 <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
                                     {group.events.map((ev) => {
-                                        const overdueDays =
+                                        const lateMinutes =
                                             ev.type === "completed" && ev.task.completedAt
-                                                ? calculateOverdueDays(
+                                                ? minutesLate(
                                                       ev.task.deadline,
                                                       ev.task.completedAt,
                                                       ev.task.deadlineTime,
                                                   )
                                                 : null;
                                         const isLateCompleted =
-                                            overdueDays !== null && overdueDays > 0;
+                                            lateMinutes !== null;
 
                                         return (
                                             <div
@@ -5004,7 +4353,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                                                     }`}
                                                                 >
                                                                     {isLateCompleted
-                                                                        ? `${t("Late", "Omeškané", "Késve")} (+${overdueDays}d)`
+                                                                        ? `${t("Late", "Omeškané", "Késve")} (+${formatLateness(lateMinutes!)})`
                                                                         : t("On Time", "Načas", "Időben")}
                                                                 </span>
                                                             )}
@@ -5534,7 +4883,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                       "Kézzel archivált feladatok — elrejtve a naptárból és a feladatlistákból.",
                                   )}
               actions={<>
-                  <div className="flex flex-col ws-sm:flex-row ws-sm:items-center gap-3 ws-sm:gap-4 flex-wrap min-w-0 w-full ws-sm:w-auto max-w-full">
+                  <div className="flex flex-row items-center gap-x-3 gap-y-2 flex-wrap min-w-0 max-w-full">
                       <div className="flex items-center bg-gray-100 p-1 rounded-md border border-gray-200 gap-1 self-start ws-sm:self-auto overflow-x-auto max-w-full">
                           <button
                               onClick={() => setViewMode("calendar")}
@@ -6100,39 +5449,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         }
                     }}
                     onConvertToRecurring={(taskToConvert, recurrenceConfig) => {
-                        const templateId = `tpl_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-                        const effectiveDeadline = taskToConvert.deadline || toLocalDateStr(new Date());
-                        const newTemplate: RecurringTaskTemplate = {
-                            id: templateId,
-                            title: taskToConvert.title,
-                            description: taskToConvert.description,
-                            priority: taskToConvert.priority,
-                            deadline: effectiveDeadline,
-                            startDate: taskToConvert.startDate,
-                            deadlineTime: taskToConvert.deadlineTime,
-                            owner: taskToConvert.owner,
-                            createdBy: taskToConvert.createdBy,
-                            assignedUsers: taskToConvert.assignedUsers,
-                            relatedLeadId: taskToConvert.relatedLeadId,
-                            relatedProjectId: taskToConvert.relatedProjectId,
-                            relatedAgencyWorkerId: taskToConvert.relatedAgencyWorkerId ?? null,
-                            isLocking: taskToConvert.isLocking,
-                            emailReminders: taskToConvert.emailReminders,
-                            requiresConclusion: taskToConvert.requiresConclusion,
-                            category: taskToConvert.category ?? null,
-                            tags: taskToConvert.tags,
-                            recurrence: {
-                                ...recurrenceConfig,
-                                lastOccurrence: effectiveDeadline,
-                                lastOccurrenceId: taskToConvert.id,
-                            },
-                        };
-
-                        const updatedTask: Task = {
-                            ...taskToConvert,
-                            recurringSourceId: templateId,
-                            recurringOccurrenceDate: effectiveDeadline,
-                        };
+                        const { template: newTemplate, updatedTask } = convertTaskToRecurring(taskToConvert, recurrenceConfig);
 
                         if (setRecurringTasks) {
                             setRecurringTasks((prev) => [newTemplate, ...(prev || [])]);

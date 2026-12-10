@@ -3,6 +3,7 @@ import { AlertTriangle, Link2 } from "lucide-react";
 import type { Employee, RolePermission, UserProfile } from "../../types";
 import { formatTranslation, getTranslation } from "../../utils/translations";
 import { asLang } from "../../utils/undoMessages";
+import { CustomSelect } from "../ui/CustomSelect";
 import { loginsLinkedElsewhere, roleSeesEveryEmployee, suggestUserForEmployee } from "../../utils/employeeLink";
 
 interface LinkedUserPickerProps {
@@ -74,19 +75,19 @@ export const LinkedUserPicker: React.FC<LinkedUserPickerProps> = ({
     <div className="flex flex-col gap-2" data-testid="employee-link-picker">
       <div>
         {label}
-        <select
-          id="employee-linked-user"
+        <CustomSelect
           value={value ?? ""}
-          onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
-          className="w-full px-3 py-2 text-ui bg-white border border-gray-200 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#c29b62]"
-        >
-          <option value="">{tr("employees.link.none")}</option>
-          {selectable.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name} ({u.email})
-            </option>
-          ))}
-        </select>
+          onChange={(v) => onChange(v === "" ? null : v)}
+          searchable={selectable.length > 8}
+          className="bg-white border-gray-200"
+          options={[
+            { value: "", label: tr("employees.link.none") },
+            ...selectable.map((u) => ({
+              value: u.id as string,
+              label: `${u.name} (${u.email})`,
+            })),
+          ]}
+        />
         <p className="type-meta text-gray-500 mt-1">{tr("employees.link.hint")}</p>
       </div>
 

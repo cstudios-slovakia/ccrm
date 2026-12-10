@@ -707,7 +707,7 @@ export const TicketSettings: React.FC<TicketSettingsProps> = ({
       {/* 2. Support Email IMAP Polling & OpenAI Project Routing */}
       <SectionCard
         title={tr(
-                  "Support E-mail (IMAP Polling & SMTP) + OpenAI priradenie projektu",
+                  "Support e-mail (IMAP polling a SMTP) + priradenie projektu cez OpenAI",
                   "Support Email (IMAP Polling & SMTP) + OpenAI Project Routing",
                   "Támogatási E-mail (IMAP & SMTP) + OpenAI projekt-hozzárendelés",
                 )}
@@ -811,7 +811,7 @@ export const TicketSettings: React.FC<TicketSettingsProps> = ({
           </div>
           <div>
             <label className="block text-caption font-semibold text-gray-500 mb-1">
-              {tr("IMAP Prihlasovacie meno", "IMAP Username / Email", "IMAP Felhasználónév")}
+              {tr("Prihlasovacie meno IMAP", "IMAP Username / Email", "IMAP Felhasználónév")}
             </label>
             <input
               type="text"
@@ -826,7 +826,7 @@ export const TicketSettings: React.FC<TicketSettingsProps> = ({
           </div>
           <div>
             <label className="block text-caption font-semibold text-gray-500 mb-1">
-              {tr("IMAP Heslo", "IMAP Password", "IMAP Jelszó")}
+              {tr("Heslo IMAP", "IMAP Password", "IMAP Jelszó")}
             </label>
             <input
               type="password"
@@ -1017,7 +1017,7 @@ export const TicketSettings: React.FC<TicketSettingsProps> = ({
 
       {/* 3. SLA Targets per Priority */}
       <SectionCard
-        title={tr("SLA Limity podľa priority", "SLA Targets by Priority", "SLA célértékek prioritás szerint")}
+        title={tr("SLA limity podľa priority", "SLA Targets by Priority", "SLA célértékek prioritás szerint")}
         description={tr(
                 "Maximálny čas prvej odpovede a vyriešenia v minútach.",
                 "Maximum first response and resolution time in minutes.",

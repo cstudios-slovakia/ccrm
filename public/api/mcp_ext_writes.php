@@ -1021,7 +1021,7 @@ function mcp_do_update_invoice_status(\PDO $pdo, array $user, array $args): arra
             throw new \InvalidArgumentException("Unknown invoice status '{$status}'. Valid: " . implode(', ', $keys) . '.');
         }
         if (!in_array($group, ['draft', 'open', 'cancelled'], true)) {
-            throw new \InvalidArgumentException("Status '{$status}' can only be set in the app: approving, invoicing and settling money change the books. MCP may set a document to a draft, sent or cancelled status.");
+            throw new \InvalidArgumentException("Status '{$status}' can only be set in the app: approving, invoicing and settling money change the books. MCP may set a document to a draft, sent or cancelled status. To record a payment of an invoice use settle_financial_movement with invoice_id.");
         }
         if ($doc['status'] === $status) return ['success' => true, 'id' => $id, 'status' => $status, 'message' => 'No change.'];
         if (ccrm_invoice_status_group((string)$doc['status'], $pdo) === 'cancelled' || $doc['status'] === 'invoiced') {

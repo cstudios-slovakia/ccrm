@@ -17,6 +17,10 @@ export type NotificationKind =
   | "task_due_today"
   | "task_overdue"
   | "task_reminder"
+  | "room_reminder"
+  | "room_cancelled"
+  | "room_attendee"
+  | "room_disabled"
   | "app_update";
 
 export interface NotificationItem {
@@ -184,6 +188,14 @@ export function notificationKindLabel(
       return tr("Overdue", "Po termíne", "Lejárt");
     case "task_reminder":
       return tr("Reminder", "Pripomienka", "Emlékeztető");
+    case "room_reminder":
+      return tr("Meeting room reminder", "Pripomienka zasadačky", "Tárgyaló emlékeztető");
+    case "room_cancelled":
+      return tr("Meeting room booking cancelled", "Zrušená rezervácia zasadačky", "Lemondott tárgyalófoglalás");
+    case "room_attendee":
+      return tr("Added as attendee", "Pridaný ako účastník", "Hozzáadva résztvevőként");
+    case "room_disabled":
+      return tr("Meeting room switched off", "Vypnutá zasadačka", "Kikapcsolt tárgyaló");
     case "app_update":
       return tr("New version is ready", "Nová verzia je pripravená", "Új verzió érhető el");
     case "chat_mention":
@@ -209,6 +221,8 @@ export function notificationEntityLabel(entityType: string, lang: Language): str
       return tr("Ticket", "Tiket", "Jegy");
     case "meeting":
       return tr("Meeting", "Stretnutie", "Megbeszélés");
+    case "room_reservation":
+      return tr("Meeting room", "Zasadačka", "Tárgyaló");
     case "agency_worker":
       return tr("Worker", "Pracovník", "Dolgozó");
     case "updates":

@@ -51,7 +51,9 @@ export const NewsletterView = (props: NewsletterViewProps) => {
   const create = async () => {
     setCreating(true);
     try {
-      const c = await newsletterApi.create();
+      const c = await newsletterApi.create(
+        `${t("Campaign", "Kampaň", "Kampány")} ${new Date().toLocaleString("sv-SE").slice(0, 16)}`,
+      );
       onNavigate(`newsletter/${c.id}`);
     } catch (e) {
       window.showToast?.(newsletterErrorMessage(e, t), "error");

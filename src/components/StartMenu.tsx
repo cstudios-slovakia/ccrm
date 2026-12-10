@@ -23,6 +23,7 @@ import { isInsideMenuEditLayer } from "./menuEdit/primitives";
 import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { StartMenuEditDialog } from "./menuEdit/StartMenuEditDialog";
 import { DASHBOARD_SECTION_LABEL_KEY, LEGACY_WIDGET_DASHBOARD, isRetiredSectionId } from "../utils/dashboardSection";
+import { isNavItemActive } from "../utils/navActive";
 
 interface StartMenuProps {
   isOpen: boolean;
@@ -476,6 +477,16 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         defaultSection: "collaboration"
       },
       {
+        // Meeting rooms ("Zasadačky"), not the Meetings module above. Same wording as the module catalog.
+        id: "rooms",
+        label: t("Meeting rooms", "Zasadačky", "Tárgyalók"),
+        description: t("Book meeting rooms, see who has them and when", "Rezervácie zasadačiek a prehľad, kto ich má a kedy", "Tárgyalófoglalás és áttekintés, ki és mikor használja"),
+        icon: Icons.DoorOpen || PencilLine,
+        color: "#d9480f",
+        bgColor: "rgba(217, 72, 15, 0.12)",
+        defaultSection: "collaboration"
+      },
+      {
         id: "files",
         label: getTranslation(systemLanguage, "sidebar.files"),
         description: t("Central cloud document repository & attachments", "Centrálne úložisko dokumentov a príloh", "Központi dokumentumtár és csatolmányok"),
@@ -814,7 +825,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-6 lg:pl-72 lg:pr-8 select-none">
+    <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-6 lg:pl-80 lg:pr-8 select-none">
       {/* Backdrop overlay */}
       <div
         className={`fixed inset-0 bg-slate-950/40 backdrop-blur-md transition-opacity duration-250 ease-out ${
@@ -950,10 +961,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                   key={group.id}
                   className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-300 fill-mode-both flex flex-col p-3 rounded-3xl bg-slate-50 border border-slate-200/50"
                 >
-                  <div className={`flex items-center justify-between pb-2.5 border-b border-slate-200/70 type-overline ${group.color || "text-slate-700 "}`}>
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <IconComp className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate font-bold">{group.name}</span>
+                  <div className={`flex items-start justify-between pb-2.5 border-b border-slate-200/70 type-overline ${group.color || "text-slate-700 "}`}>
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <IconComp className="h-3.5 w-3.5 shrink-0 mt-px" />
+                      <span className="font-bold break-words leading-tight">{group.name}</span>
                     </div>
                     <span className="ml-2 shrink-0 text-micro px-1.5 py-0.2 rounded-full bg-slate-200/70 text-slate-600 font-bold">
                       {filteredItems.length}
@@ -965,7 +976,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                       <StartMenuItemTile
                         key={item.id}
                         item={item}
-                        isActive={activeTab === item.id || activeTab.startsWith(item.id + "/")}
+                        isActive={isNavItemActive(item.id, activeTab)}
                         isDefault={item.id === effectiveDefaultPage}
                         onClick={() => handleItemClick(item.id)}
                         systemLanguage={systemLanguage}
@@ -1098,7 +1109,7 @@ const StartMenuItemTile: React.FC<StartMenuItemTileProps> = ({
       {/* Content */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`text-ui font-bold truncate transition-colors ${isActive ? "text-indigo-600 " : "text-slate-800  group-hover:text-slate-950 "}`}>
+          <span className={`text-ui font-bold line-clamp-2 break-words leading-tight transition-colors ${isActive ? "text-indigo-600 " : "text-slate-800  group-hover:text-slate-950 "}`}>
             {item.label}
           </span>
           {isDefault && (

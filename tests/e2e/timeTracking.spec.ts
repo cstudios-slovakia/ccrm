@@ -16,6 +16,13 @@ const LEAD_ROLE = {
 };
 const LEAD_USER = { id: 'user-lead', name: 'Vedúci', email: 'lead@crm.com', role: 'Lead', color: '#0ea5e9', password: 'x', activityLog: [], metadata_json: '{}' };
 
+/** The sidebar's "Evidencia času" fold starts closed on a task with no estimate and no tracked time; open it if it is. */
+const openTimeFold = async (page: Page) => {
+  const fold = page.getByTestId('task-edit-time-section').locator('button[aria-expanded]').first();
+  await expect(fold).toBeVisible();
+  if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+};
+
 const rows = (page: Page) => page.getByTestId('time-entry-row');
 const row = (page: Page, text: string) => rows(page).filter({ hasText: text });
 
@@ -438,6 +445,7 @@ test.describe('Time tracking', () => {
     await expect(page.getByTestId('task-time-start')).toHaveCount(0);
 
     await card.getByText('Objednať krytinu').first().click();
+    await openTimeFold(page);
     await page.getByTestId('task-time-note').fill('Volal som dodávateľovi');
     await page.getByTestId('task-time-start').click();
     await expect(page.getByTestId('header-timer-running')).toContainText('Objednať krytinu');
@@ -582,6 +590,7 @@ test.describe('Time tracking', () => {
     await gotoView(page, '#tasks');
     await page.getByRole('button', { name: /Budúce|Future|Jövőbeli/ }).click();
     await page.getByTestId('task-card').filter({ hasText: 'Objednať krytinu' }).getByText('Objednať krytinu').first().click();
+    await openTimeFold(page);
     await page.getByTestId('task-add-time').click();
     await expect(page.getByTestId('entry-drawer')).toBeVisible();
     await expect(page.getByTestId('entry-delete')).toHaveCount(0);

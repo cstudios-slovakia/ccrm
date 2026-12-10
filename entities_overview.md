@@ -1344,3 +1344,78 @@ Explicit follow/mute overrides per task (`following = 1` subscribed, `following 
 * `task_id` VARCHAR(50) [PK]
 * `user_id` VARCHAR(64) [PK]
 * `following` TINYINT(1)
+
+---
+
+## 14. Meeting rooms ("Zasadačky")
+
+Room booking, served by `api/rooms.php` (never `sync.php`). Not the Meetings module (`meeting_notes`). Spec: `docs/MEETING-ROOMS.md`. All times are UTC.
+
+### `rooms`
+A bookable room.
+* `id` VARCHAR(50) [PK] (`rm-<16 hex>`)
+* `name` VARCHAR(150)
+* `description` TEXT [NULLable] (Location, seats, equipment, rules)
+* `capacity` INT UNSIGNED [NULLable] (Seats; NULL = not set, no capacity warning)
+* `max_minutes` INT UNSIGNED [NULLable] (Longest booking; NULL or 0 = no limit)
+* `icon` VARCHAR(40) (One of 16 lucide keys, `ccrm_rooms_icon_keys()`)
+* `color` VARCHAR(20) (`#rrggbb`)
+* `active` TINYINT(1) (0 = not offered for booking; existing bookings stay)
+* `sort_order` INT
+* `created_by` VARCHAR(100) [NULLable] (`users.id`)
+* `share_enabled` TINYINT(1) (Host: partner instances may use this room, `api/rooms_share.php`)
+* `share_secret_hash` VARCHAR(255) [NULLable] (Host: `password_hash` of the share key; the plain key is shown once)
+* `share_show_titles` TINYINT(1) (Host: partners see meeting titles of other people's bookings; default 0)
+* `external_url` VARCHAR(500) [NULLable] (Consumer: share URL; a non-empty value makes this an external room owned by another instance)
+* `external_secret` TEXT [NULLable] (Consumer: share key, `ccrm_encrypt_secret()`)
+* `external_owner_title` VARCHAR(190) [NULLable] (Consumer: the host's system title)
+* `external_status` VARCHAR(20) [NULLable] (Consumer: `ok` | `unreachable`)
+* `external_synced_at` DATETIME [NULLable] (Consumer: last successful call, UTC)
+* `external_rules_json` TEXT [NULLable] (Consumer: the host's booking rules, `{openMinute, closeMinute, stepMinutes, maxDaysAhead, allowWeekends}`)
+* `rules_json` TEXT [NULLable] (Own booking rules, same shape; NULL = the company rules in `MEETING_ROOMS_SETTINGS`. Set in the room editor)
+* `created_at` TIMESTAMP
+* `updated_at` TIMESTAMP
+
+### `room_reservations`
+One booking, or one occurrence of a recurring booking. Overlaps in the same room are refused on the server under a `FOR UPDATE` lock on the `rooms` row. Cancelling deletes the row and leaves a `deleted_records` tombstone.
+* `id` VARCHAR(50) [PK] (`rr-<16 hex>`)
+* `room_id` VARCHAR(50) (References `rooms.id`)
+* `title` VARCHAR(255) (Name of the meeting)
+* `user_id` VARCHAR(50) (Who booked it, `users.id`)
+* `starts_at` DATETIME (UTC)
+* `ends_at` DATETIME (UTC)
+* `note` TEXT [NULLable]
+* `meeting_id` VARCHAR(50) [NULLable] (References `meeting_notes.id`)
+* `series_id` VARCHAR(50) [NULLable] (`rrs-<16 hex>`, shared by the occurrences of one recurring booking)
+* `recurrence_json` TEXT [NULLable] (`{freq: daily|weekly|biweekly|monthly, weekdays?: [1..7], until?: YYYY-MM-DD, count?: n}`)
+* `reminded_at` DATETIME [NULLable] (UTC; the 15-minute reminder went out)
+* `partner_id` VARCHAR(64) [NULLable] (Host: instance that made the booking through `api/rooms_share.php`; `user_id` is then `ext:<partner_id>`)
+* `partner_name` VARCHAR(190) [NULLable] (Host: that instance's company title)
+* `external_user_name` VARCHAR(190) [NULLable] (Host: who booked at the partner)
+* `external_ref` VARCHAR(100) [NULLable] (Host: the partner's own reference)
+* `remote_id` VARCHAR(50) [NULLable] (Consumer: id of the booking at the host; the row is a local mirror of it, on an external room)
+* `created_at` DATETIME (UTC)
+* `updated_at` DATETIME (UTC)
+
+### `room_reservation_attendees`
+Colleagues invited to a booking (the booker is implied, not listed).
+* `reservation_id` VARCHAR(50) [PK] (References `room_reservations.id`)
+* `user_id` VARCHAR(50) [PK] (References `users.id`)
+
+### `meeting_room_partners`
+Host: partner instances that have connected to a shared room (emptied when a new key is generated).
+* `room_id` VARCHAR(50) [PK] (References `rooms.id`)
+* `partner_id` VARCHAR(64) [PK] (`X-Koperniq-Instance-Id` of the caller)
+* `partner_name` VARCHAR(190)
+* `last_seen_at` DATETIME [NULLable] (UTC)
+
+### `room_remote_cache`
+Consumer: the host's `busy` answer per external room and window, valid 20 seconds (a stale one is shown when the host is unreachable).
+* `room_id` VARCHAR(50) [PK]
+* `window_key` VARCHAR(64) [PK] (md5 of the rounded window)
+* `payload` MEDIUMTEXT (JSON)
+* `fetched_at` DATETIME (UTC)
+
+The shared columns are listed once in `public/api/rooms_schema.php` (migration + rollout healing; rooms never go through `sync.php`).
+
+Module settings live in `system_settings.MEETING_ROOMS_SETTINGS`: `{ openMinute (480), closeMinute (1080), stepMinutes 15|30|60 (30), maxDaysAhead 0..365 (30), allowWeekends (false) }`.

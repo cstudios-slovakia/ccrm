@@ -333,6 +333,12 @@ breakpoints move with the view size:
 | `ws-xl` | 1152 | 1344 | 1536 |
 | `ws-2xl` | 1440 | 1680 | 1920 |
 
+**A component that is shown in columns of different widths measures itself.** `ws-*` describes the
+whole workspace, so a row inside half of a two-column view still sees a wide workspace and lays out
+for it. The task list row is wrapped in `.task-row-box` (a container named `tasklist`) and uses
+`row-sm:` (`@container tasklist (width >= 40em)`), the same em thresholds as `ws-sm`, instead of
+`ws-sm:`. Do the same for any other row or card that is placed in a column.
+
 The same window therefore gets fewer columns when a user picks a bigger size,
 and the pinned aside, the Copilot side panel or a resized window are accounted
 for automatically. Typical workspace widths (window − 80px rail − 2 × gutter):

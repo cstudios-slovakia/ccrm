@@ -49,7 +49,7 @@ the `CCRMSESSID` cookie, `CCRM_*` environment variables, database and repository
 
 ### The command line
 
-`php kprnq <command>` (`update`, `migrate`, `license`, `demo:seed`, …). `php ccrm …` still works: the
+`php kprnq <command>` (`update`, `migrate`, `license`, `demo:seed`, `user:password <email>`, …). `php ccrm …` still works: the
 `ccrm` file only forwards to `kprnq`. A server that has not updated yet runs `php ccrm update` once;
 deploy tooling (`scripts/deploy.mjs`, `deploy/vps/update.sh`) keeps calling `php ccrm update` for that
 reason, until every installation has the new file.

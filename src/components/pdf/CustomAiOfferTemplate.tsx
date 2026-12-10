@@ -1,3 +1,4 @@
+import { OfferLogo } from "./OfferLogo";
 import React from "react";
 import type { InvoiceOffer, CompanyBillingSettings, AiCustomTemplate, UspCardItem } from "../../types";
 import type { Language } from "../../utils/translations";
@@ -196,20 +197,19 @@ export const CustomAiOfferTemplate: React.FC<CustomAiOfferTemplateProps> = ({
 
   const brandBlock = (
     <div className="flex items-center gap-3.5 min-w-0">
-      {logoUrl ? (
-        <img
-          src={logoUrl}
-          alt={companyName || "Logo"}
-          className={cn("h-12 w-auto max-w-[180px] object-contain", isBand && "bg-white rounded-lg p-1.5")}
-        />
-      ) : (
-        <div
-          className="p-3 rounded-2xl flex items-center justify-center font-black tracking-widest text-lg text-white shadow-md shrink-0"
-          style={isBand ? { backgroundColor: accentColor, color: readableTextOn(accentColor) } : { backgroundColor: primaryColor }}
-        >
-          {brandInitials}
-        </div>
-      )}
+      <OfferLogo
+        src={logoUrl}
+        alt={companyName}
+        className={cn("h-12 w-auto max-w-[180px] object-contain", isBand && "bg-white rounded-lg p-1.5")}
+        fallback={
+          <div
+            className="p-3 rounded-2xl flex items-center justify-center font-black tracking-widest text-lg text-white shadow-md shrink-0"
+            style={isBand ? { backgroundColor: accentColor, color: readableTextOn(accentColor) } : { backgroundColor: primaryColor }}
+          >
+            {brandInitials}
+          </div>
+        }
+      />
       <div className="min-w-0">
         <h1
           className="text-xl font-black tracking-tight uppercase truncate"

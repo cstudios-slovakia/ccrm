@@ -114,11 +114,11 @@ test.describe('Drafts survive their exits', () => {
     // Two pencils exist per row (a mobile and a desktop one), only one of them shown.
     await page.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).filter({ visible: true }).first().click();
 
-    const titleInput = page.getByText(/^(Task Title|Názov|Cím)$/).locator('xpath=following::input[1]');
-    await titleInput.fill('Zavolať klientke Silvii — upravené');
-    // The drawer's own full-width button, not the card's icon of the same name.
-    // Archiving is a hold now; the drawer's button is the last one named for this task.
-    await holdToConfirm(page.getByRole('button', { name: /^(Archivovať|Archive|Archiválás): .*(podržte pre potvrdenie|hold to confirm|tartsa lenyomva a megerősítéshez)$/ }).last());
+    const panel = page.getByTestId('task-side-panel');
+    await panel.getByLabel(/^(Task title|Názov úlohy|Feladat címe)$/).fill('Zavolať klientke Silvii — upravené');
+    // Archive lives in the panel's "…" menu, and archiving is a hold.
+    await panel.getByTestId('task-detail-more-btn').click();
+    await holdToConfirm(page.getByTestId('task-detail-archive'));
 
     await expect.poll(() => {
       const task = [...pushed.values()].find((tk) => String(tk.title).startsWith('Zavolať klientke Silvii'));

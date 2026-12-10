@@ -31,7 +31,7 @@ export const TaskRecurringMark: React.FC<TaskRecurringMarkProps> = ({ task, temp
       className={`inline-flex items-center gap-1 font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-md border border-indigo-100 text-micro shrink-0 ${className}`}
     >
       <Repeat className="h-2.5 w-2.5 text-indigo-600" aria-hidden="true" />
-      <span>{t("Recurring", "Opakované", "Ismétlődő")}</span>
+      <span>{t("Recurring", "Opakovaná", "Ismétlődő")}</span>
     </span>
   );
 };

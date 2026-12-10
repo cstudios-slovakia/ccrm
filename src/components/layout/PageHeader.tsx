@@ -17,9 +17,11 @@ export interface PageHeaderProps {
 
 export const PageHeader = ({ icon, title, subtitle, badge, actions, className = "" }: PageHeaderProps) => (
   <div
-    className={`flex flex-col ws-md:flex-row ws-md:items-center ws-md:justify-between gap-4 border-b border-gray-200 pb-4 select-none ${className}`}
+    className={`flex flex-col ws-md:flex-row ws-md:flex-wrap ws-md:items-center gap-x-6 gap-y-3 border-b border-gray-200 pb-4 select-none ${className}`}
   >
-    <div className="min-w-0 flex items-center gap-3">
+    {/* The title keeps at least 20rem. Actions that do not fit beside it move to their own row
+        as one group, instead of breaking into a ragged column next to a squeezed title. */}
+    <div className="min-w-0 flex flex-1 ws-md:basis-80 items-center gap-3">
       {icon && (
         <div className="size-10 shrink-0 rounded-lg border border-entity-border bg-entity-subtle text-entity-text flex items-center justify-center [&>svg]:size-5 shadow-2xs">
           {icon}
@@ -33,7 +35,7 @@ export const PageHeader = ({ icon, title, subtitle, badge, actions, className = 
         {badge}
       </div>
     </div>
-    {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full ws-md:ml-auto ws-md:justify-end">{actions}</div>}
+    {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full ws-md:ml-auto ws-md:justify-end ws-md:shrink-0">{actions}</div>}
   </div>
 );
 

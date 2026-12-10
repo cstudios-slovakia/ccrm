@@ -106,12 +106,12 @@ async function openEditDrawer(page: Page) {
   const card = taskCard(page);
   // The card renders a desktop and a mobile row; only one is visible.
   await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-  return page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+  return page.getByTestId('task-side-panel');
 }
 
 /** Picks a task state in the drawer's status dropdown. */
 async function chooseDrawerStatus(drawer: ReturnType<Page['locator']>, label: RegExp) {
-  await drawer.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
+  await drawer.getByRole('button', { name: /^(New|Nová|Új)$/ }).first().click();
   await drawer.page().getByRole('option', { name: label }).click();
 }
 
@@ -205,7 +205,7 @@ test.describe('Task: requires conclusion', () => {
     // The box appears only once the task is being finished.
     await expect(drawer.getByTestId('task-conclusion-input')).toHaveCount(0);
 
-    await chooseDrawerStatus(drawer, /^(Done|Hotovo|Kész)$/);
+    await chooseDrawerStatus(drawer, /^(Done|Hotová|Kész)$/);
     const input = drawer.getByTestId('task-conclusion-input');
     await expect(input).toBeVisible();
     await page.screenshot({ path: 'test-results/task-conclusion-drawer.png' });
@@ -237,8 +237,8 @@ test.describe('Task: requires conclusion', () => {
 
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
-    await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nová|Új)$/ }).first().click();
+    await page.getByRole('option', { name: /^(Done|Hotová|Kész)$/ }).click();
 
     const dialog = page.getByTestId('task-conclusion-dialog');
     await expect(dialog).toBeVisible();
@@ -253,8 +253,8 @@ test.describe('Task: requires conclusion', () => {
     expect(pushedByTitle(pushes.tasks, FLAGGED_TASK)?.status ?? 'New').not.toBe('Done');
 
     // Going through again, with a conclusion, completes it.
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
-    await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nová|Új)$/ }).first().click();
+    await page.getByRole('option', { name: /^(Done|Hotová|Kész)$/ }).click();
     await dialog.locator('textarea').fill(CONCLUSION);
     await expect(confirm).toBeEnabled();
     await confirm.click();
@@ -274,7 +274,7 @@ test.describe('Task: requires conclusion', () => {
     await detail.getByTestId('task-detail-complete-btn').click();
     const dialog = page.getByTestId('task-conclusion-dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId('task-conclusion-transition')).toContainText(/Done|Hotovo|Kész/);
+    await expect(dialog.getByTestId('task-conclusion-transition')).toContainText(/Done|Hotová|Kész/);
     await dialog.locator('textarea').fill(CONCLUSION);
     await expect(dialog).toContainText(`${CONCLUSION.length} / 5000`);
     await page.screenshot({ path: 'test-results/task-detail-conclusion-dialog.png' });
@@ -294,8 +294,8 @@ test.describe('Task: requires conclusion', () => {
 
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await card.getByRole('button', { name: /^(New|Nové|Új)$/ }).first().click();
-    await page.getByRole('option', { name: /^(Done|Hotovo|Kész)$/ }).click();
+    await card.getByRole('button', { name: /^(Task status|Stav úlohy|Feladat állapota): (New|Nová|Új)$/ }).first().click();
+    await page.getByRole('option', { name: /^(Done|Hotová|Kész)$/ }).click();
 
     await expect(page.getByTestId('task-conclusion-dialog')).toHaveCount(0);
     await expect.poll(() => pushedByTitle(pushes.tasks, FLAGGED_TASK)?.status).toBe('Done');
@@ -325,15 +325,18 @@ test.describe('Task: requires conclusion', () => {
     const pushes = recordPushes(page);
     await gotoView(page, '#tasks');
 
-    // On the board the conclusion chip carries the compact mark.
+    // On the board the conclusion chip is one plain line; the mark shows in the hover panel with the whole text.
     // (The Tomorrow list starts collapsed; openEditDrawer would click its heading a second time and fold it again.)
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await expect(card.getByTestId('conclusion-ai-mark')).toHaveCount(0);
+    await card.getByTestId('task-conclusion-chip').locator('visible=true').first().hover();
+    await expect(page.getByTestId('task-conclusion-popover').getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.mouse.move(0, 0);
 
     // In the drawer the mark sits next to the "Conclusion" label and says where the text came from.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     const mark = drawer.getByTestId('conclusion-ai-mark');
     await expect(mark).toBeVisible();
     await expect(mark).toHaveText(/via AI assistant|cez AI asistenta|MI asszisztensen keresztül/);
@@ -353,14 +356,16 @@ test.describe('Task: requires conclusion', () => {
     await serveSettings(page, { offer: true, aiConclusion: CONCLUSION });
     await gotoView(page, '#tasks');
 
-    // The board chip and its mark do not depend on the flag.
+    // The board chip and the mark in its hover panel do not depend on the flag.
     await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
     const card = taskCard(page);
-    await expect(card.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
+    await card.getByTestId('task-conclusion-chip').locator('visible=true').first().hover();
+    await expect(page.getByTestId('task-conclusion-popover').getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.mouse.move(0, 0);
 
     // The drawer shows the conclusion with the mark, although "Requires conclusion" is not ticked.
     await card.getByTitle(/^(Edit Task|Upraviť úlohu|Feladat szerkesztése)$/).locator('visible=true').first().click();
-    const drawer = page.locator('div.fixed.inset-0').filter({ hasText: /Edit Task|Upraviť úlohu|Feladat szerkesztése/ });
+    const drawer = page.getByTestId('task-side-panel');
     await expect(drawer.getByTestId('task-requires-conclusion')).not.toBeChecked();
     await expect(drawer.getByTestId('task-conclusion-input')).toHaveValue(CONCLUSION);
     await expect(drawer.getByTestId('conclusion-ai-mark')).toBeVisible();
@@ -370,6 +375,30 @@ test.describe('Task: requires conclusion', () => {
     await expect(page.getByTestId('task-detail-conclusion')).toHaveValue(CONCLUSION);
     await expect(page.getByTestId('conclusion-ai-mark').locator('visible=true').first()).toBeVisible();
     await page.screenshot({ path: 'test-results/task-detail-conclusion-ai-mark.png' });
+  });
+
+  test('a several-paragraph conclusion stays one line on the board; hover shows all of it', async ({ page }) => {
+    const LONG = 'Príčina: handler zapisoval stĺpec, ktorý tabuľka nemá.\n\nOprava: stĺpec sa už nezapisuje.\n\nOverenie: poznámka sa uložila celá.';
+    await startSession(page);
+    await serveSettings(page, { offer: true, aiConclusion: LONG });
+    await gotoView(page, '#tasks');
+
+    await page.getByRole('button', { name: /^(Tomorrow|Zajtra|Holnap) \(\d+\)/ }).first().click();
+    const chip = taskCard(page).getByTestId('task-conclusion-chip').locator('visible=true').first();
+    await expect(chip).toBeVisible();
+    expect((await chip.boundingBox())?.height ?? 99).toBeLessThan(34);
+    await expect(chip.locator('br')).toHaveCount(0);
+
+    await chip.hover();
+    const popover = page.getByTestId('task-conclusion-popover');
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText('Príčina: handler zapisoval');
+    await expect(popover).toContainText('Overenie: poznámka sa uložila celá.');
+    await expect(popover.getByTestId('conclusion-ai-mark')).toBeVisible();
+    await page.screenshot({ path: 'test-results/task-conclusion-hover.png' });
+
+    await page.mouse.move(0, 0);
+    await expect(popover).toHaveCount(0);
   });
 });
 

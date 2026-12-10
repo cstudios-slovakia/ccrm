@@ -325,7 +325,10 @@ async function main() {
 
     section('T7: validation');
     check('T7: end before start is refused', (await te(S.erik, { action: 'create', description: 'x', startAt: '2026-10-14T10:00:00Z', endAt: '2026-10-14T09:00:00Z' })).data?.code === 'end_before_start');
-    check('T7: more than 24 h is refused', (await te(S.erik, { action: 'create', description: 'x', entryDate: '2026-10-14', durationSec: 90000 })).data?.code === 'duration_out_of_range');
+    check('T7: more than 48 h is refused (the cap since auto-stop waits 24 h)', (await te(S.erik, { action: 'create', description: 'x', entryDate: '2026-10-14', durationSec: 172801 })).data?.code === 'duration_out_of_range');
+    const longOk = await te(S.erik, { action: 'create', description: 'T7 30h', entryDate: '2026-10-14', durationSec: 108000 });
+    check('T7: a 30 h entry is accepted', longOk.status === 201 && longOk.data?.entry?.durationSec === 108000, longOk.raw);
+    if (longOk.data?.entry?.id) await te(S.erik, { action: 'delete', id: longOk.data.entry.id });
     check('T7: a timed entry needs an end or a duration', (await te(S.erik, { action: 'create', description: 'x', startAt: '2026-10-14T10:00:00Z' })).data?.code === 'duration_required');
     const timed = await te(S.erik, { action: 'create', description: 'Timed', startAt: '2026-10-14T10:00:00Z', endAt: '2026-10-14T11:30:00Z' });
     check('T7: start+end gives the duration and the company-timezone date', timed.data?.entry?.durationSec === 5400 && timed.data.entry.entryDate === '2026-10-14', timed.raw);
@@ -1179,22 +1182,32 @@ async function main() {
       const again = settleByCron('tt-erik');
       check('T20: ...a cron pass after the lazy one changes nothing', again?.changed === false && shape(dbEntry(e.data?.entry?.id)) === shape(eRow), JSON.stringify(again));
 
-      // autoStopAt (A4.2): a running item past the company-time auto-stop instant ends exactly there.
+      // autoStopAt (A4.2): a running item is stopped only after 24 h, at the first company-time
+      // auto-stop instant after that; the midnight (or stop time) of its own day never cuts it.
+      // Presence is off here, or its automatic pause would end the item long before.
       const T2 = T0 + 360 * MIN;
+      const DAY = 1440 * MIN;
       const stopLocal = php(`echo (new DateTimeImmutable(${q(utc(T2 + 10 * MIN))}, new DateTimeZone('UTC')))->setTimezone(ccrm_tt_company_tz())->format('H:i');`).trim();
-      sql(`UPDATE system_settings SET value = JSON_SET(value, '$.autoStopAt', ${q(stopLocal)}) WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`);
+      const savedSettings = rows(`SELECT value FROM system_settings WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`)[0]?.value ?? null;
+      sql(`UPDATE system_settings SET value = JSON_SET(value, '$.autoStopAt', ${q(stopLocal)}, '$.presence', JSON_OBJECT('enabled', false)) WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`);
       await te(S.erik, { action: 'stop', all: true }); // the T20 lazy pause
       setNow(T2);
       const s = await te(S.erik, { action: 'start', description: 'T20 auto stop' });
       setNow(T2 + 20 * MIN);
+      const gStill = await runningNow(S.erik);
+      check(`T20: autoStopAt ${stopLocal}: the same day's stop time passed, the entry still runs (under 24 h)`,
+        s.status === 201 && gStill.data?.running?.length === 1 && dbEntry(s.data?.entry?.id)?.end_at === null,
+        gStill.raw);
+      setNow(T2 + DAY + 20 * MIN);
       const g5 = await runningNow(S.erik);
       const sRow = dbEntry(s.data?.entry?.id);
-      check(`T20: autoStopAt ${stopLocal}: the entry ends exactly at it (T2+10), end_reason auto_stop, not paused`,
-        s.status === 201 && sRow?.end_at === utc(T2 + 10 * MIN) && sRow?.end_reason === 'auto_stop' && sRow?.paused_at === null && g5.data?.running?.length === 0 && presenceRow('tt-erik').anchor_at === null,
+      check(`T20: ...after 24 h it ends exactly at the next ${stopLocal} (T2+24h+10), end_reason auto_stop, not paused`,
+        sRow?.end_at === utc(T2 + DAY + 10 * MIN) && sRow?.end_reason === 'auto_stop' && sRow?.paused_at === null && g5.data?.running?.length === 0 && presenceRow('tt-erik').anchor_at === null,
         `${JSON.stringify(sRow)} / ${g5.raw}`);
 
-      // Cleanup: real clock and default auto-stop again; nothing running or paused.
-      sql(`UPDATE system_settings SET value = JSON_REMOVE(value, '$.autoStopAt') WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`);
+      // Cleanup: real clock and the saved settings again; nothing running or paused.
+      if (savedSettings) sql(`UPDATE system_settings SET value = ${q(savedSettings)} WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`);
+      else sql(`UPDATE system_settings SET value = JSON_REMOVE(value, '$.autoStopAt', '$.presence') WHERE \`key\` = 'TIME_TRACKING_SETTINGS'`);
       await te(S.erik, { action: 'stop', all: true });
       await te(S.free, { action: 'stop', all: true });
       sql(`DELETE FROM system_settings WHERE \`key\` = 'TT_TEST_NOW'`);

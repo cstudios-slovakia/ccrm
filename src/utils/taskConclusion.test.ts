@@ -7,6 +7,7 @@ import {
   conclusionSourceAfterEdit,
   conclusionTextViaAi,
   conclusionViaAi,
+  flattenConclusion,
   hasConclusion,
   needsConclusionToFinish,
   normalizeTaskSettings,
@@ -154,4 +155,10 @@ test("conclusionSourceAfterEdit: a rewritten conclusion loses the AI mark", () =
   assert.equal(conclusionSourceAfterEdit(byAi, "Rewritten by a person."), undefined);
   assert.equal(conclusionSourceAfterEdit(byAi, undefined), undefined);
   assert.equal(conclusionSourceAfterEdit(task({ conclusion: "By hand." }), "By hand."), undefined);
+});
+
+test("flattenConclusion puts paragraphs on one line and trims", () => {
+  assert.equal(flattenConclusion("Príčina: a.\n\nOprava: b.\r\n  Overenie: c.\n"), "Príčina: a. Oprava: b. Overenie: c.");
+  assert.equal(flattenConclusion("one line"), "one line");
+  assert.equal(flattenConclusion(" \n "), "");
 });
