@@ -411,6 +411,7 @@ if (!function_exists('ccrm_notif_push_title')) {
             'task_due_today' => $t('Due today', 'Termín dnes', 'Ma esedékes'),
             'task_overdue' => $t('Overdue', 'Po termíne', 'Lejárt határidő'),
             'task_reminder' => $t('Reminder', 'Pripomienka', 'Emlékeztető'),
+            'lead_quiet' => $t('Lead without movement', 'Lead bez pohybu', 'Mozgás nélküli lead'),
             default => $t('You were mentioned', 'Spomenuli vás', 'Megemlítettek'),
         };
         return trim($entityTitle) !== '' ? ($prefix . ': ' . trim($entityTitle)) : $prefix;

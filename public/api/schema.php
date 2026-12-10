@@ -108,6 +108,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `ticket_allowed_emails` TEXT NULL COMMENT 'JSON array of whitelisted sender emails/domains for support tickets',
               `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id',
               `archived` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Archived from the client register',
+              `stale_snooze_until` DATE NULL COMMENT 'Quiet-lead reminder snoozed until this day (shared per lead); not a timeline entry', `stale_notified_sig` VARCHAR(64) NULL COMMENT 'What the last quiet-lead bell was sent for: newest movement | snooze end',
               `created_at` DATE NOT NULL,
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
@@ -2597,9 +2598,9 @@ if (!function_exists('ccrm_schema_statements')) {
         require_once __DIR__ . '/project_breakdown_migrations.php';
         ccrm_heal_project_breakdown_columns($pdo);
         ccrm_backfill_project_breakdown_metrics($pdo);
-        // Meeting rooms shared between instances (rooms_schema.php, listed in the fingerprint).
-        require_once __DIR__ . '/rooms_schema.php';
+        require_once __DIR__ . '/rooms_schema.php'; // meeting rooms shared between instances; listed in the fingerprint
         ccrm_rooms_migrate_shared($pdo);
+        require_once __DIR__ . '/lead_quiet_lib.php'; ccrm_lead_quiet_heal($pdo); // quiet-lead columns on leads; listed in the fingerprint
         if (ccrm_table_exists($pdo, 'leads') && !ccrm_column_exists($pdo, 'leads', 'custom_fields_json')) {
             $pdo->exec("ALTER TABLE `leads` ADD COLUMN `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id' AFTER `ticket_allowed_emails`");
         }
@@ -3736,7 +3737,6 @@ if (!function_exists('ccrm_schema_statements')) {
         return $byLanguage[$language];
     }
 
-
     /**
      * Migrates ticket system tables and columns on leads, project_types, and projects.
      */
@@ -3914,7 +3914,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

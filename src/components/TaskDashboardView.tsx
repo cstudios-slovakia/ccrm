@@ -112,6 +112,7 @@ import { blockNotesToPlainText } from "../utils/blockNotes";
 import { formatLateness, minutesLate } from "../utils/taskLateness";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { QuietLeadsSection } from "./leads/QuietLeadsSection";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
 // as plain local date strings, so we must NOT go through toISOString() (which
@@ -3938,6 +3939,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     showDay: true,
                     className: "px-4 py-2 border-b border-slate-100",
                 })}
+
+                {/* Open leads nobody has touched for N days (Settings -> Leads); renders nothing when off or empty. */}
+                <QuietLeadsSection
+                    leads={leads}
+                    userName={myName}
+                    systemLanguage={systemLanguage}
+                    t={t}
+                    leadStageGroups={leadStageGroups}
+                    leadStateParents={leadStateParents}
+                />
 
                 {isFlatList ? (
                     renderFlatTaskList([

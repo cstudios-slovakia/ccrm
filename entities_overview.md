@@ -101,6 +101,8 @@ Main table representing potential deals, customers, and client accounts.
 * `owner` VARCHAR(100) (assigned project manager)
 * `assigned_employees` TEXT [NULLable] (JSON array of user names working on the lead or client besides its project manager; the 1.14.21 one-time migration `ASSIGNED_EMPLOYEES_MIGRATION` that moved owners here no longer runs; restore its moves with `docs/ops/restore-pm-assignments.md`)
 * `division` VARCHAR(100) (assigned business division, e.g. Cstudios, Cstudios Budapest)
+* `stale_snooze_until` DATE [NULLable] (leads without movement: the reminder is snoozed until this day, shared by everyone; set only by `api/lead_quiet.php`, never written by `sync.php`, never a timeline entry because that would count as movement. Healed by `ccrm_lead_quiet_heal()`)
+* `stale_notified_sig` VARCHAR(64) [NULLable] (leads without movement: what the last bell was sent for, "newest movement|snooze end", so the bell fires once per quiet period; written only by the cron in `api/lead_quiet_lib.php` without moving `updated_at`. The reminder threshold itself is the `system_settings` key `LEAD_QUIET_DAYS`, days, 0 = off)
 * `rating` INT (1-5 star score)
 * `value` DECIMAL(15, 2) (financial deal value)
 * `notes` TEXT

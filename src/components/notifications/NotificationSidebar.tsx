@@ -41,6 +41,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   task_due_today: AlarmClock,
   task_overdue: BellRing,
   task_reminder: Bell,
+  lead_quiet: BellRing,
   room_reminder: AlarmClock,
   room_cancelled: BellRing,
   room_attendee: UserPlus,

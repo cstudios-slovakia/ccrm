@@ -290,6 +290,14 @@ export interface Lead {
   // Whitelist of e-mail addresses (or @domain patterns) allowed to submit tickets
   // for this client. Empty or absent means any sender is accepted verbatim.
   ticketAllowedEmails?: string[];
+
+  // "Leads without movement" (utils/quietLeads.ts). Both are server-owned: the sync
+  // never writes them back, they change through api/lead_quiet.php.
+  // First day the lead may show up as quiet again, "YYYY-MM-DD"; shared per lead.
+  quietSnoozeUntil?: string | null;
+  // The newest note (`notes` table) or task created/completed for the lead, which the
+  // browser does not otherwise hold for every lead. Counts as movement.
+  linkedActivity?: { at: string; kind: "note" | "task" } | null;
 }
 
 /**

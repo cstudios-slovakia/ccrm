@@ -24,6 +24,7 @@ require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
 require_once __DIR__ . '/api/record_delete_lib.php';
 require_once __DIR__ . '/api/lead_save_guards.php';
+require_once __DIR__ . '/api/lead_quiet_lib.php';
 require_once __DIR__ . '/api/project_scope.php';
 require_once __DIR__ . '/api/github_pushes.php';
 require_once __DIR__ . '/api/clickup_lib.php';
@@ -872,6 +873,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $timelineByLead[$te['lead_id']][] = $event;
         }
 
+        $quietLinked = ccrm_lead_quiet_linked_activity($pdo); // newest note / task per lead (counts as movement)
         $leadsStmt = $pdo->query("SELECT * FROM `leads` ORDER BY `created_at` DESC");
         while ($row = $leadsStmt->fetch()) {
             $isClient = ccrm_is_client_record($row);
@@ -947,6 +949,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'ticketAllowedEmails' => (ccrm_can($scope, 'tickets') && !empty($row['ticket_allowed_emails'])) ? (json_decode($row['ticket_allowed_emails'], true) ?: []) : [],
                 'data' => (!empty($row['custom_fields_json']) && is_array($cf = json_decode($row['custom_fields_json'], true))) ? (object)$cf : (object)[],
                 'archived' => intval($row['archived'] ?? 0) === 1,
+                // Quiet leads: server-owned, deliberately absent from the upsert (api/lead_quiet.php writes the snooze).
+                'quietSnoozeUntil' => !empty($row['stale_snooze_until']) ? substr((string)$row['stale_snooze_until'], 0, 10) : null, 'linkedActivity' => $quietLinked[$row['id']] ?? null,
                 'followUps' => (isset($row['follow_ups']) && $row['follow_ups'] !== '' && $row['follow_ups'] !== null) ? json_decode($row['follow_ups'], true) : (object)[]
             ];
         }
@@ -3190,6 +3194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // A newer event type (e.g. 'attachment') must be in the ENUM before the INSERT below, even when a
             // stale worker stamped the schema fingerprint without running the migration.
             ccrm_migrate_timeline_event_types($pdo);
+            ccrm_lead_quiet_heal($pdo); // leads.stale_snooze_until / stale_notified_sig: server-owned, never written here, but a lead row must carry them
             if (!ccrm_column_exists($pdo, 'timeline_events', 'external_url')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)'");
             }
