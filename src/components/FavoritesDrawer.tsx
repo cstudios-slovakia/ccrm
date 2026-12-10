@@ -10,6 +10,8 @@ import {
   Building2,
   UserCheck,
   FileBox,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 import * as Icons from "lucide-react";
 import type { FavoriteEntityType } from "../types";
@@ -18,8 +20,17 @@ import {
   getFavoriteTypeLabel,
   DEFAULT_ENTITY_COLORS,
 } from "../utils/favorites";
+import { sortFavorites } from "../utils/favoritesSort";
+import { useUserPref } from "../utils/userPrefs";
+import { localeCodeFor } from "../utils/localTime";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { EntityBadge } from "./tremor/EntityBadge";
+
+/** Segmented-control button: one option of a small two-way switch. */
+const segmentClass = (active: boolean) =>
+  `h-7 px-2 rounded-[5px] text-caption font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+    active ? "bg-gray-900 text-white shadow-2xs" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+  }`;
 
 interface FavoritesDrawerProps {
   isOpen: boolean;
@@ -36,6 +47,10 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
   const [selectedFilter, setSelectedFilter] = useState<"all" | FavoriteEntityType>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [storedViewMode, setViewMode] = useUserPref("favoritesViewMode");
+  const [storedSort, setSort] = useUserPref("favoritesSort");
+  const viewMode = storedViewMode === "list" ? "list" : "grid";
+  const sort = storedSort === "oldest" ? "oldest" : "newest";
 
   const t = (en: string, sk: string, hu: string) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -64,7 +79,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
 
   // Filtered favorites
   const filteredFavorites = useMemo(() => {
-    return favorites.filter((fav) => {
+    const matching = favorites.filter((fav) => {
       if (selectedFilter !== "all" && fav.type !== selectedFilter) {
         return false;
       }
@@ -76,7 +91,19 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
       }
       return true;
     });
-  }, [favorites, selectedFilter, searchQuery]);
+    return sortFavorites(matching, sort);
+  }, [favorites, selectedFilter, searchQuery, sort]);
+
+  const formatAdded = (iso: string) => {
+    const ms = iso ? Date.parse(iso) : NaN;
+    return Number.isNaN(ms)
+      ? ""
+      : new Date(ms).toLocaleDateString(localeCodeFor(systemLanguage), {
+          day: "numeric",
+          month: "numeric",
+          year: "numeric",
+        });
+  };
 
   // Counts by type
   const counts = useMemo(() => {
@@ -285,6 +312,61 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
           </div>
         </div>
 
+        {/* Sort & View toolbar */}
+        {favorites.length > 0 && (
+          <div className="px-4 sm:px-6 py-2 border-b border-gray-100 flex items-center justify-end gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label={t("Sort", "Zoradenie", "Rendezés")}
+              className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={sort === "newest"}
+                onClick={() => setSort("newest")}
+                className={segmentClass(sort === "newest")}
+              >
+                {t("Newest", "Najnovšie", "Legújabb")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={sort === "oldest"}
+                onClick={() => setSort("oldest")}
+                className={segmentClass(sort === "oldest")}
+              >
+                {t("Oldest", "Najstaršie", "Legrégebbi")}
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label={t("View", "Zobrazenie", "Nézet")}
+              className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "grid"}
+                onClick={() => setViewMode("grid")}
+                className={segmentClass(viewMode === "grid")}
+                title={t("Grid", "Mriežka", "Rács")}
+                aria-label={t("Grid", "Mriežka", "Rács")}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+                className={segmentClass(viewMode === "list")}
+                title={t("List", "Zoznam", "Lista")}
+                aria-label={t("List", "Zoznam", "Lista")}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Content Body / Cards Grid */}
         <div className="p-3.5 sm:p-5 overflow-y-auto max-h-[65vh]">
           {filteredFavorites.length === 0 ? (
@@ -321,78 +403,125 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-2.5">
+            <div
+              className={
+                viewMode === "list"
+                  ? "rounded-lg border border-gray-200 bg-white divide-y divide-gray-100 overflow-hidden"
+                  : "grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2"
+              }
+            >
               {filteredFavorites.map((item) => {
                 const entityColor = item.color || DEFAULT_ENTITY_COLORS[item.type] || "#4f46e5";
                 const entityRefKey = item.type === "entry" ? "unified_entry" : item.type;
                 const DefaultIcon = getEntityDefaultIcon(item.type);
                 const CustomIcon = item.icon ? (Icons as any)[item.icon] : null;
                 const IconComponent = CustomIcon || DefaultIcon;
+                const typeLabel = getFavoriteTypeLabel(item.type, systemLanguage);
+                const accent = entityAccentStyle(entityRefKey, item.color || entityColor) as React.CSSProperties;
+                const open = () => handleCardClick(item.url);
+                const onKeyDown = (e: React.KeyboardEvent) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    open();
+                  }
+                };
 
-                return (
-                  <div
-                    key={`${item.type}-${item.id}`}
-                    onClick={() => handleCardClick(item.url)}
-                    style={{
-                      ...(entityAccentStyle(entityRefKey, item.color || entityColor) as React.CSSProperties),
-                      borderTopColor: "var(--entity-accent-solid)",
+                const iconChip = (
+                  <div className="h-7 w-7 rounded-md bg-entity-subtle text-entity-text border border-entity-border flex items-center justify-center shrink-0">
+                    <IconComponent className="h-3.5 w-3.5" />
+                  </div>
+                );
+
+                const removeButton = (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeFavorite(item.id);
                     }}
-                    className="group relative rounded-lg p-3 transition-all duration-150 cursor-pointer flex flex-col justify-between bg-white border border-gray-200 border-t-2 shadow-xs hover:shadow-md hover:border-entity-border active:scale-[0.98] select-none overflow-hidden"
+                    className="p-1 rounded-md text-rose-500 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer shrink-0"
+                    title={t("Remove from favorites", "Odstrániť z obľúbených", "Eltávolítás a kedvencek közül")}
+                    aria-label={t("Remove from favorites", "Odstrániť z obľúbených", "Eltávolítás a kedvencek közül")}
                   >
-                    {/* Card Header: Type Badge + Icon + Remove Button */}
-                    <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <div className="p-1.5 rounded-md bg-entity-subtle text-entity-text border border-entity-border flex items-center justify-center shrink-0">
-                          <IconComponent className="h-3.5 w-3.5" />
+                    <Heart className="h-3 w-3 fill-current" />
+                  </button>
+                );
+
+                if (viewMode === "list") {
+                  const added = formatAdded(item.addedAt);
+                  return (
+                    <div
+                      key={`${item.type}-${item.id}`}
+                      data-favorite-item="list"
+                      role="button"
+                      tabIndex={0}
+                      onClick={open}
+                      onKeyDown={onKeyDown}
+                      style={accent}
+                      className="group flex items-center gap-3 px-3 py-2 cursor-pointer select-none transition-colors hover:bg-entity-subtle focus-visible:outline-none focus-visible:bg-entity-subtle"
+                    >
+                      {iconChip}
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="font-heading font-bold text-ui text-gray-900 truncate" title={item.title}>
+                          {item.title}
                         </div>
+                        {item.subtitle && (
+                          <div className="text-micro text-gray-500 font-medium truncate" title={item.subtitle}>
+                            {item.subtitle}
+                          </div>
+                        )}
+                      </div>
+                      <div className="hidden sm:block shrink-0">
                         <EntityBadge
                           entity={entityRefKey}
                           color={item.color}
-                          label={getFavoriteTypeLabel(item.type, systemLanguage)}
+                          label={typeLabel}
                           showIcon={false}
                           size="sm"
                         />
                       </div>
-
-                      {/* Remove Favorite Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeFavorite(item.id);
-                        }}
-                        className="p-1 rounded-md bg-gray-100 text-rose-500 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer shrink-0 opacity-80 group-hover:opacity-100"
-                        title={t("Remove from favorites", "Odstrániť z obľúbených", "Eltávolítás a kedvencek közül")}
-                      >
-                        <Heart className="h-3 w-3 fill-current" />
-                      </button>
-                    </div>
-
-                    {/* Card Body: Title & Subtitle */}
-                    <div className="mb-2.5 text-left">
-                      <h4
-                        className="font-heading font-bold text-ui text-gray-900 leading-snug line-clamp-2"
-                        title={item.title}
-                      >
-                        {item.title}
-                      </h4>
-                      {item.subtitle && (
-                        <p
-                          className="text-micro text-gray-500 font-medium mt-0.5 line-clamp-1"
-                          title={item.subtitle}
+                      {added && (
+                        <span
+                          className="hidden md:block w-24 shrink-0 text-right text-caption text-gray-500 tabular-nums"
+                          title={t("Added", "Pridané", "Hozzáadva")}
                         >
-                          {item.subtitle}
-                        </p>
+                          {added}
+                        </span>
                       )}
+                      {removeButton}
+                      <ChevronRight className="h-3.5 w-3.5 text-gray-400 shrink-0 group-hover:text-entity-text group-hover:translate-x-0.5 transition-transform" />
                     </div>
+                  );
+                }
 
-                    {/* Card Footer: Open link prompt */}
-                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between type-overline text-entity-text">
-                      <span className="flex items-center gap-1 group-hover:underline">
-                        {t("Open", "Otvoriť", "Megnyitás")}
-                      </span>
-                      <ChevronRight className="h-3 w-3 transform group-hover:translate-x-0.5 transition-transform" />
+                return (
+                  <div
+                    key={`${item.type}-${item.id}`}
+                    data-favorite-item="grid"
+                    role="button"
+                    tabIndex={0}
+                    onClick={open}
+                    onKeyDown={onKeyDown}
+                    style={{ ...accent, borderLeftColor: "var(--entity-accent-solid)" }}
+                    className="group flex items-center gap-2 rounded-md px-2.5 py-2 cursor-pointer select-none bg-white border border-gray-200 border-l-2 shadow-xs transition-all duration-150 hover:shadow-md hover:border-entity-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-border active:scale-[0.98]"
+                  >
+                    {iconChip}
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="font-heading font-bold text-ui text-gray-900 leading-snug truncate" title={item.title}>
+                        {item.title}
+                      </div>
+                      <div className="text-micro font-medium truncate">
+                        <span className="text-entity-text">{typeLabel}</span>
+                        {item.subtitle && (
+                          <span className="text-gray-500" title={item.subtitle}>
+                            {" · "}
+                            {item.subtitle}
+                          </span>
+                        )}
+                      </div>
                     </div>
+                    {removeButton}
                   </div>
                 );
               })}
