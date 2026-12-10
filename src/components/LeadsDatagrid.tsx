@@ -3096,11 +3096,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             <div className="mt-3.5 pt-3 border-t border-slate-100 space-y-1.5 animate-in slide-in-from-top-1">
                 {attachments.length > 1 && (
                     <span className="block type-overline text-slate-400">
-                        {t(
-                            "Attached documents",
-                            "Priložené dokumenty",
-                            "Csatolt dokumentumok",
-                        )}{" "}
+                        {isDocumentTimelineEvent(event)
+                            ? t("Attached documents", "Priložené dokumenty", "Csatolt dokumentumok")
+                            : t("Attached files", "Priložené súbory", "Csatolt fájlok")}{" "}
                         ({attachments.length})
                     </span>
                 )}

@@ -176,7 +176,7 @@ export const TimelineAttachmentList: React.FC<ListProps> = ({ files, t }) => {
           <div key={`${path}-${idx}`} className="p-3 rounded-xl bg-amber-500/5 border border-amber-200 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 type-overline text-amber-900 min-w-0">
               <FileText className="h-4 w-4 text-amber-700 shrink-0" />
-              <span className="truncate max-w-37.5">{file.name}</span>
+              <span className="truncate" title={file.name}>{file.name}</span>
               {file.size && <span className="text-micro font-extrabold text-slate-400">({file.size})</span>}
             </div>
             <a
