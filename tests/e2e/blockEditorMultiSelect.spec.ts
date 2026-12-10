@@ -63,6 +63,17 @@ test('dragging from one paragraph into another selects every block in between', 
   await expect(rows.nth(2)).toHaveAttribute('data-block-selected', 'true');
   await expect(rows.nth(3)).not.toHaveAttribute('data-block-selected', 'true');
 
+  // The highlight is one band: it also fills the gap between two selected paragraphs, and stops at the last.
+  const gapFill = await rows.nth(0).evaluate((el) => {
+    const after = getComputedStyle(el, '::after');
+    const next = el.nextElementSibling!.getBoundingClientRect();
+    return { fill: parseFloat(after.height), space: next.top - el.getBoundingClientRect().bottom, bg: after.backgroundColor };
+  });
+  expect(gapFill.space).toBeGreaterThan(0);
+  expect(Math.abs(gapFill.fill - gapFill.space)).toBeLessThanOrEqual(1);
+  expect(gapFill.bg).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(rows.nth(2)).not.toHaveAttribute('data-block-joined-next', 'true');
+
   await page.keyboard.press('Control+C');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LINES.slice(0, 3).join('\n'));
 

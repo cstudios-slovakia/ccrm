@@ -1090,16 +1090,29 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         {blocks.map((block, idx) => {
           const isMenuOpen = !readOnly && activeMenuBlockId === block.id;
           const bannerInfo = block.type === "banner" ? getBannerStyles(block) : null;
+          // Selected blocks read as one band: the highlight also fills the gap down to a selected
+          // neighbour (the rows are spaced by a margin, which a background cannot paint).
+          const isBlockSelected = selectedBlockIds.includes(block.id);
+          const joinsPrev = isBlockSelected && idx > 0 && selectedBlockIds.includes(blocks[idx - 1].id);
+          const joinsNext = isBlockSelected && idx < blocks.length - 1 && selectedBlockIds.includes(blocks[idx + 1].id);
 
           return (
             <div
               key={block.id}
               ref={(el) => { blockRowRefs.current[block.id] = el; }}
               {...{ [BLOCK_ROW_ATTR]: block.id }}
-              data-block-selected={selectedBlockIds.includes(block.id) ? "true" : undefined}
+              data-block-selected={isBlockSelected ? "true" : undefined}
+              data-block-joined-next={joinsNext ? "true" : undefined}
               className={cn(
                 "group relative flex items-start gap-2 w-full",
-                selectedBlockIds.includes(block.id) && "bg-entity-subtle/70 rounded-md",
+                isBlockSelected && "bg-entity-subtle/70",
+                isBlockSelected && !joinsPrev && "rounded-t-md",
+                isBlockSelected && !joinsNext && "rounded-b-md",
+                joinsNext &&
+                  cn(
+                    "after:absolute after:inset-x-0 after:top-full after:bg-entity-subtle/70 after:pointer-events-none",
+                    compact ? "after:h-1" : "after:h-4",
+                  ),
               )}
             >
               {/* LEFT HOVER / FOCUS MENUS CONTAINER */}
