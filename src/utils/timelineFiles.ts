@@ -75,13 +75,33 @@ export const detachTimelineFile = <E extends TimelineFileCarrier>(
   };
 };
 
+/**
+ * The registry's coarse grouping of a timeline file. A price offer keeps the
+ * category it was filed under; an invoice or advance receipt is an invoice;
+ * every other entry (a "Príloha", a meeting, a call, an order, a delivery note)
+ * is an attachment.
+ */
+export type TimelineRegistryFileType = "offer" | "contract" | "invoice" | "attachment";
+
+export const timelineRegistryFileType = (
+  event: { type: string; fileType?: string },
+): TimelineRegistryFileType => {
+  if (event.type === "offer") {
+    return event.fileType === "contract" || event.fileType === "invoice" ? event.fileType : "offer";
+  }
+  if (event.type === "invoice" || event.type === "advance_receipt" || event.type === "proforma_invoice") return "invoice";
+  return "attachment";
+};
+
 export interface LeadOfferRegistryFile {
   id: string;
   /** The timeline event this file belongs to. Deleting the file must not delete it. */
   eventId: string;
+  /** The entry's own type ("offer", "attachment", "appointment", "order", ...), for its label. */
+  eventType: string;
   fileName: string;
   fileSize: string;
-  fileType: "offer" | "contract" | "invoice";
+  fileType: TimelineRegistryFileType;
   filePath: string;
   clientName: string;
   uploadedAt: string;
@@ -89,11 +109,17 @@ export interface LeadOfferRegistryFile {
   summary: string;
 }
 
-type OfferTimelineEvent = TimelineFileCarrier & Pick<TimelineEvent, "type" | "fileType" | "timestamp" | "amount" | "content">;
+type OfferTimelineEvent = TimelineFileCarrier & Pick<TimelineEvent, "timestamp" | "amount" | "content" | "hidden"> & {
+  type: string;
+  fileType?: string;
+};
 
 /**
- * One documents-registry row per file on an offer event, images included.
- * An offer with no files is absent here and still lives on the timeline.
+ * One documents-registry row per file on any timeline entry, images included.
+ * It used to read price offers only, so a file filed as a "Príloha", on a
+ * meeting or a call, or as an order / invoice / delivery note never reached the
+ * registry. An entry with no files is absent here and still lives on the
+ * timeline; a mail entry the user removed from the timeline stays out too.
  */
 export const collectLeadOfferFiles = (
   leads: { name: string; timeline?: OfferTimelineEvent[] }[],
@@ -102,20 +128,23 @@ export const collectLeadOfferFiles = (
   const rows: LeadOfferRegistryFile[] = [];
   for (const lead of leads) {
     for (const event of lead.timeline ?? []) {
-      if (event.type !== "offer") continue;
-      const fileType = event.fileType === "contract" || event.fileType === "invoice" ? event.fileType : "offer";
-      timelineEventFiles(event).forEach((file, index) => {
+      if (event.hidden) continue;
+      const files = timelineEventFiles(event);
+      if (files.length === 0) continue;
+      const fileType = timelineRegistryFileType(event);
+      files.forEach((file, index) => {
         const filePath = String(file.path ?? "").trim() || `/uploads/${event.id}_${file.name}`;
         rows.push({
           id: `${event.id}::${index}::${filePath}`,
           eventId: event.id,
+          eventType: event.type,
           fileName: file.name,
           fileSize: String(file.size ?? "").trim() || unknownSize,
           fileType,
           filePath,
           clientName: lead.name,
           uploadedAt: event.timestamp,
-          offerValue: Number(event.amount) || 0,
+          offerValue: event.type === "offer" ? Number(event.amount) || 0 : 0,
           summary: event.content || "",
         });
       });

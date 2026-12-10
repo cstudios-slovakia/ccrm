@@ -4,7 +4,7 @@ import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { 
   FolderOpen, FileText, Search, Clock, Euro, 
-  ArrowRight, Download, Handshake, Receipt, Plus, X, UploadCloud, File, Trash, Loader2, Eye, Lock, Briefcase
+  ArrowRight, Download, Handshake, Receipt, Plus, X, UploadCloud, File, Trash, Loader2, Eye, Lock, Briefcase, Paperclip
 } from "lucide-react";
 import type { AiCustomTemplate, CompanyBillingSettings, InvoiceOffer, InvoiceOfferStatus, Lead, Project, ProjectType, TimelineEvent } from "../types";
 import { CustomSelect } from "./ui/CustomSelect";
@@ -87,6 +87,8 @@ type RegistryRow = {
   source: "lead" | "project" | "document";
   /** The timeline event a lead file belongs to. The row is one file, not the event. */
   eventId?: string;
+  /** That event's own type ("attachment", "appointment", "order", ...), which names an attachment row. */
+  eventType?: string;
   /** Set for `source: "document"` rows — the invoice or proforma itself. */
   document?: InvoiceOffer;
   slotId?: string;
@@ -586,8 +588,26 @@ export const FilesView: React.FC<FilesViewProps> = ({
     });
   }, [filesList, searchQuery, selectedTypeFilter, selectedClientFilter]);
 
+  // A file on a non-offer timeline entry is labelled by that entry, so the
+  // registry tells a delivery note from a meeting handout.
+  const timelineEntryLabel = (eventType?: string): string => {
+    switch (eventType) {
+      case "order": return t("Order", "Objednávka", "Megrendelés");
+      case "advance_receipt": return t("Advance receipt", "Doklad o preddavku", "Előlegbizonylat");
+      case "invoice": return t("Invoice", "Faktúra", "Számla");
+      case "proforma_invoice": return t("Proforma", "Zálohová faktúra", "Előlegszámla");
+      case "delivery_note": return t("Delivery note", "Dodací list", "Szállítólevél");
+      case "appointment": return t("Meeting", "Stretnutie", "Megbeszélés");
+      case "phone": return t("Call", "Hovor", "Hívás");
+      case "email": return t("E-mail", "E-mail", "E-mail");
+      case "whatsapp": return "WhatsApp";
+      case "note": return t("Note", "Poznámka", "Jegyzet");
+      default: return t("Attachment", "Príloha", "Melléklet");
+    }
+  };
+
   // Helper to color-code files based on type
-  const getFileTypeProps = (type: RegistryFileType, document?: InvoiceOffer) => {
+  const getFileTypeProps = (type: RegistryFileType, document?: InvoiceOffer, eventType?: string) => {
     switch (type) {
       case "offer":
         return {
@@ -610,7 +630,16 @@ export const FilesView: React.FC<FilesViewProps> = ({
           iconContainer: "bg-rose-600 border-rose-700",
           textLabel: document?.type === "proforma"
             ? t("Proforma", "Zálohová faktúra", "Előlegszámla")
-            : t("Invoice", "Faktúra", "Számla")
+            : eventType && eventType !== "offer"
+              ? timelineEntryLabel(eventType)
+              : t("Invoice", "Faktúra", "Számla")
+        };
+      case "attachment":
+        return {
+          icon: <Paperclip className="h-3.5 w-3.5" />,
+          badgeClass: "bg-gray-50 text-gray-700 border-gray-200",
+          iconContainer: "bg-gray-600 border-gray-700",
+          textLabel: timelineEntryLabel(eventType)
         };
       case "project":
         return {
@@ -666,7 +695,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
         <div className="space-y-1.5">
           <label className="type-overline text-gray-500">{getTranslation(systemLanguage, "files.filter_label")}</label>
           <div className="flex flex-wrap gap-1.5 bg-gray-100 p-1 rounded-md border border-gray-200">
-            {(["all", "offer", "contract", "invoice", "project"] as const).map(type => (
+            {(["all", "offer", "contract", "invoice", "attachment", "project"] as const).map(type => (
               <button
                 key={type}
                 type="button"
@@ -689,6 +718,9 @@ export const FilesView: React.FC<FilesViewProps> = ({
                 {type === "invoice" && (
                   <Receipt className={`h-3.5 w-3.5 ${selectedTypeFilter === type ? "text-white" : "text-rose-600"}`} />
                 )}
+                {type === "attachment" && (
+                  <Paperclip className={`h-3.5 w-3.5 ${selectedTypeFilter === type ? "text-white" : "text-gray-500"}`} />
+                )}
                 {type === "project" && (
                   <Briefcase className={`h-3.5 w-3.5 ${selectedTypeFilter === type ? "text-white" : "text-purple-700"}`} />
                 )}
@@ -697,6 +729,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                   {type === "offer" && getTranslation(systemLanguage, "files.offers")}
                   {type === "contract" && getTranslation(systemLanguage, "files.contracts")}
                   {type === "invoice" && getTranslation(systemLanguage, "files.invoices")}
+                  {type === "attachment" && t("Attachments", "Prílohy", "Mellékletek")}
                   {type === "project" && getTranslation(systemLanguage, "files.project_docs")}
                 </span>
               </button>
@@ -762,7 +795,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                 </tr>
               ) : (
                 filteredFiles.map((file) => {
-                  const typeProps = getFileTypeProps(file.fileType, file.document);
+                  const typeProps = getFileTypeProps(file.fileType, file.document, file.eventType);
                   return (
                     <tr 
                       key={file.id}

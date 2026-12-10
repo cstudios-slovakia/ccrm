@@ -11,7 +11,7 @@
 
 import type { Lead, Project, ProjectType, ProjectUploadedFile } from "../types";
 
-export type RegistryFileType = "offer" | "contract" | "invoice" | "project";
+export type RegistryFileType = "offer" | "contract" | "invoice" | "attachment" | "project";
 
 export interface ProjectRegistryFile {
   id: string;
