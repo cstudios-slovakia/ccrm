@@ -4701,6 +4701,7 @@ ${log.payload || ''}
   );
   const pickerTypes = useMemo(() => (canSeeProjects ? projectTypes : pickerProjectTypes(readScope)), [canSeeProjects, projectTypes, readScope]);
   const pickerLeads = useMemo(() => (canSeeProjects ? leads : withPickerClients(readScope, leads)), [canSeeProjects, leads, readScope]);
+  const favoriteSources = useMemo(() => ({ leads, projects }), [leads, projects]);
 
   if (activeTab.startsWith("public-tickets/")) {
     const publicHash = decodeURIComponent(activeTab.slice("public-tickets/".length));
@@ -5022,17 +5023,13 @@ ${log.payload || ''}
               window.location.hash = "personal-settings";
             }}
             onNavigateMeetings={(action) => {
-              const targetHash =
-                action === "record"
-                  ? "meetings/new?record=true"
-                  : action === "new"
-                    ? "meetings/new"
-                    : "meetings";
+              const targetHash = action === "record" ? "meetings/new?record=true" : action === "new" ? "meetings/new" : "meetings";
               setMeetingsAction(action);
               setActiveTab(targetHash);
               window.location.hash = targetHash;
             }}
             onAddTask={(e, anchor) => openQuickTask(e, anchor)}
+            favoriteSources={favoriteSources}
             releaseNotifications={!isDemoMode && access.canOpenRoute("updates") && !(integrationsConfig?.disabledModules || []).includes("updates")}
             quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
             canOpenRoute={access.canOpenRoute}

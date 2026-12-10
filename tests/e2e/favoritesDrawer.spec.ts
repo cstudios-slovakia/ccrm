@@ -23,7 +23,7 @@ async function openPanel(page: Page) {
 }
 
 const titles = (page: Page, kind: 'grid' | 'list') =>
-  panel(page).locator(`[data-favorite-item="${kind}"] .font-heading`).allInnerTexts();
+  panel(page).locator(`[data-favorite-item="${kind}"] h4`).allInnerTexts();
 
 test('favorites panel sorts newest/oldest and switches between grid and list', async ({ page }) => {
   await startSession(page);
@@ -43,6 +43,10 @@ test('favorites panel sorts newest/oldest and switches between grid and list', a
   await expect(dialog.locator('[data-favorite-item="list"]')).toHaveCount(2);
   await expect(dialog.locator('[data-favorite-item="grid"]')).toHaveCount(0);
   expect(await titles(page, 'list')).toEqual([...newestFirst].reverse());
+  // The list shows when each record was created, not when it was pinned (today).
+  const created = await dialog.locator('[data-favorite-created]').allInnerTexts();
+  expect(created).toHaveLength(2);
+  expect(created).not.toContain(new Date().toLocaleDateString('sk-SK'));
   await page.screenshot({ path: 'test-results/favorites-list.png' });
 
   // Both choices are user preferences: they survive closing and reopening.

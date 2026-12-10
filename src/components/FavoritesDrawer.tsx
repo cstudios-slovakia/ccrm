@@ -22,7 +22,8 @@ import {
 } from "../utils/favorites";
 import { sortFavorites } from "../utils/favoritesSort";
 import { useUserPref } from "../utils/userPrefs";
-import { localeCodeFor } from "../utils/localTime";
+import { formatDateLocalized, localeCodeFor } from "../utils/localTime";
+import { favoriteCreatedAt, type FavoriteSources } from "../utils/favoriteCreatedAt";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
@@ -37,12 +38,15 @@ interface FavoritesDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   systemLanguage?: "en" | "sk" | "hu";
+  /** Loaded leads and projects, to show and sort by when each favorite's record was created. */
+  sources?: FavoriteSources | null;
 }
 
 export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
   isOpen,
   onClose,
   systemLanguage = "en",
+  sources,
 }) => {
   const { favorites, removeFavorite } = useFavorites();
   const [selectedFilter, setSelectedFilter] = useState<"all" | FavoriteEntityType>("all");
@@ -92,18 +96,18 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
       }
       return true;
     });
-    return sortFavorites(matching, sort);
-  }, [favorites, selectedFilter, searchQuery, sort]);
+    return sortFavorites(matching, sort, (fav) => favoriteCreatedAt(fav, sources));
+  }, [favorites, selectedFilter, searchQuery, sort, sources]);
 
-  const formatAdded = (iso: string) => {
-    const ms = iso ? Date.parse(iso) : NaN;
-    return Number.isNaN(ms)
-      ? ""
-      : new Date(ms).toLocaleDateString(localeCodeFor(systemLanguage), {
-          day: "numeric",
-          month: "numeric",
-          year: "numeric",
-        });
+  /** A UTC stamp (Z or offset) is shown as the local day; a bare date or a local
+   *  "YYYY-MM-DD HH:MM" by its calendar day, which new Date() could shift. */
+  const formatCreated = (raw: string | undefined) => {
+    if (!raw) return "";
+    if (/(Z|[+-]\d\d:?\d\d)$/.test(raw.trim())) {
+      const ms = Date.parse(raw);
+      return Number.isNaN(ms) ? "" : new Date(ms).toLocaleDateString(localeCodeFor(systemLanguage));
+    }
+    return /^\d{4}-\d{2}-\d{2}/.test(raw) ? formatDateLocalized(raw, systemLanguage) : "";
   };
 
   // Counts by type
@@ -407,8 +411,8 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
             <div
               className={
                 viewMode === "list"
-                  ? "rounded-lg border border-gray-200 bg-white divide-y divide-gray-100 overflow-hidden"
-                  : "grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2"
+                  ? "max-w-2xl mx-auto flex flex-col gap-2"
+                  : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-2.5"
               }
             >
               {filteredFavorites.map((item) => {
@@ -417,8 +421,6 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
                 const DefaultIcon = getEntityDefaultIcon(item.type);
                 const CustomIcon = item.icon ? (Icons as any)[item.icon] : null;
                 const IconComponent = CustomIcon || DefaultIcon;
-                const typeLabel = getFavoriteTypeLabel(item.type, systemLanguage);
-                const accent = entityAccentStyle(entityRefKey, item.color || entityColor) as React.CSSProperties;
                 const open = () => handleCardClick(item.url);
                 const onKeyDown = (e: React.KeyboardEvent) => {
                   if (e.target !== e.currentTarget) return;
@@ -427,13 +429,22 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
                     open();
                   }
                 };
+                const isList = viewMode === "list";
 
                 const iconChip = (
-                  <div className="h-7 w-7 rounded-md bg-entity-subtle text-entity-text border border-entity-border flex items-center justify-center shrink-0">
+                  <div className="p-1.5 rounded-md bg-entity-subtle text-entity-text border border-entity-border flex items-center justify-center shrink-0">
                     <IconComponent className="h-3.5 w-3.5" />
                   </div>
                 );
-
+                const typeBadge = (
+                  <EntityBadge
+                    entity={entityRefKey}
+                    color={item.color}
+                    label={getFavoriteTypeLabel(item.type, systemLanguage)}
+                    showIcon={false}
+                    size="sm"
+                  />
+                );
                 const removeButton = (
                   <button
                     type="button"
@@ -441,57 +452,72 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
                       e.stopPropagation();
                       removeFavorite(item.id);
                     }}
-                    className="p-1 rounded-md text-rose-500 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer shrink-0"
+                    className="p-1 rounded-md bg-gray-100 text-rose-500 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer shrink-0 opacity-80 group-hover:opacity-100"
                     title={t("Remove from favorites", "Odstrániť z obľúbených", "Eltávolítás a kedvencek közül")}
-                    aria-label={t("Remove from favorites", "Odstrániť z obľúbených", "Eltávolítás a kedvencek közül")}
                   >
                     <Heart className="h-3 w-3 fill-current" />
                   </button>
                 );
+                const titleBlock = (
+                  <div className="min-w-0 text-left">
+                    <h4
+                      className={`font-heading font-bold text-ui text-gray-900 leading-snug ${isList ? "truncate" : "line-clamp-2"}`}
+                      title={item.title}
+                    >
+                      {item.title}
+                    </h4>
+                    {item.subtitle && (
+                      <p
+                        className={`text-micro text-gray-500 font-medium mt-0.5 ${isList ? "truncate" : "line-clamp-1"}`}
+                        title={item.subtitle}
+                      >
+                        {item.subtitle}
+                      </p>
+                    )}
+                  </div>
+                );
+                const openPrompt = (
+                  <div className="flex items-center gap-1 type-overline text-entity-text shrink-0">
+                    <span className="group-hover:underline">{t("Open", "Otvoriť", "Megnyitás")}</span>
+                    <ChevronRight className="h-3 w-3 transform group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                );
+                const cardProps = {
+                  role: "button" as const,
+                  tabIndex: 0,
+                  onClick: open,
+                  onKeyDown,
+                  style: {
+                    ...(entityAccentStyle(entityRefKey, item.color || entityColor) as React.CSSProperties),
+                    borderTopColor: "var(--entity-accent-solid)",
+                  },
+                };
+                const cardClass =
+                  "group relative rounded-lg transition-all duration-150 cursor-pointer bg-white border border-gray-200 border-t-2 shadow-xs hover:shadow-md hover:border-entity-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-border select-none overflow-hidden";
 
-                if (viewMode === "list") {
-                  const added = formatAdded(item.addedAt);
+                if (isList) {
+                  const created = formatCreated(favoriteCreatedAt(item, sources));
                   return (
                     <div
                       key={`${item.type}-${item.id}`}
                       data-favorite-item="list"
-                      role="button"
-                      tabIndex={0}
-                      onClick={open}
-                      onKeyDown={onKeyDown}
-                      style={accent}
-                      className="group flex items-center gap-3 px-3 py-2 cursor-pointer select-none transition-colors hover:bg-entity-subtle focus-visible:outline-none focus-visible:bg-entity-subtle"
+                      {...cardProps}
+                      className={`${cardClass} px-3 py-2.5 flex items-center gap-3`}
                     >
                       {iconChip}
-                      <div className="min-w-0 flex-1 text-left">
-                        <div className="font-heading font-bold text-ui text-gray-900 truncate" title={item.title}>
-                          {item.title}
-                        </div>
-                        {item.subtitle && (
-                          <div className="text-micro text-gray-500 font-medium truncate" title={item.subtitle}>
-                            {item.subtitle}
-                          </div>
-                        )}
-                      </div>
-                      <div className="hidden sm:block shrink-0">
-                        <EntityBadge
-                          entity={entityRefKey}
-                          color={item.color}
-                          label={typeLabel}
-                          showIcon={false}
-                          size="sm"
-                        />
-                      </div>
-                      {added && (
+                      <div className="min-w-0 flex-1">{titleBlock}</div>
+                      <div className="hidden sm:block shrink-0">{typeBadge}</div>
+                      {created && (
                         <span
-                          className="hidden md:block w-24 shrink-0 text-right text-caption text-gray-500 tabular-nums"
-                          title={t("Added", "Pridané", "Hozzáadva")}
+                          data-favorite-created
+                          className="hidden sm:block shrink-0 text-caption text-gray-500 tabular-nums"
+                          title={t("Created", "Vytvorené", "Létrehozva")}
                         >
-                          {added}
+                          {created}
                         </span>
                       )}
                       {removeButton}
-                      <ChevronRight className="h-3.5 w-3.5 text-gray-400 shrink-0 group-hover:text-entity-text group-hover:translate-x-0.5 transition-transform" />
+                      <div className="pl-3 border-l border-gray-100 self-stretch flex items-center">{openPrompt}</div>
                     </div>
                   );
                 }
@@ -500,29 +526,28 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
                   <div
                     key={`${item.type}-${item.id}`}
                     data-favorite-item="grid"
-                    role="button"
-                    tabIndex={0}
-                    onClick={open}
-                    onKeyDown={onKeyDown}
-                    style={{ ...accent, borderLeftColor: "var(--entity-accent-solid)" }}
-                    className="group flex items-center gap-2 rounded-md px-2.5 py-2 cursor-pointer select-none bg-white border border-gray-200 border-l-2 shadow-xs transition-all duration-150 hover:shadow-md hover:border-entity-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-border active:scale-[0.98]"
+                    {...cardProps}
+                    className={`${cardClass} p-3 flex flex-col justify-between active:scale-[0.98]`}
                   >
-                    {iconChip}
-                    <div className="min-w-0 flex-1 text-left">
-                      <div className="font-heading font-bold text-ui text-gray-900 leading-snug truncate" title={item.title}>
-                        {item.title}
+                    {/* Card Header: Type Badge + Icon + Remove Button */}
+                    <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {iconChip}
+                        {typeBadge}
                       </div>
-                      <div className="text-micro font-medium truncate">
-                        <span className="text-entity-text">{typeLabel}</span>
-                        {item.subtitle && (
-                          <span className="text-gray-500" title={item.subtitle}>
-                            {" · "}
-                            {item.subtitle}
-                          </span>
-                        )}
-                      </div>
+                      {removeButton}
                     </div>
-                    {removeButton}
+
+                    {/* Card Body: Title & Subtitle */}
+                    <div className="mb-2.5">{titleBlock}</div>
+
+                    {/* Card Footer: Open link prompt */}
+                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between type-overline text-entity-text">
+                      <span className="flex items-center gap-1 group-hover:underline">
+                        {t("Open", "Otvoriť", "Megnyitás")}
+                      </span>
+                      <ChevronRight className="h-3 w-3 transform group-hover:translate-x-0.5 transition-transform" />
+                    </div>
                   </div>
                 );
               })}

@@ -35,6 +35,7 @@ import { HeaderQuickAdd, MobileQuickAddGrid } from "./header/HeaderQuickAdd";
 import { headerBadge, headerIconButton, headerMenuItem, headerMenuLabel, headerMenuPanel } from "./header/headerStyles";
 import { useFavorites } from "../utils/favorites";
 import { FavoritesDrawer } from "./FavoritesDrawer";
+import type { FavoriteSources } from "../utils/favoriteCreatedAt";
 import { HeaderTimerPill } from "./timeTracking/HeaderTimerPill";
 import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
@@ -73,6 +74,8 @@ interface HeaderProps {
     onToggleNotificationSidebar?: () => void;
     /** Meeting rooms module on and readable: occupancy chip, menu group and the "R" shortcut. */
     roomsEnabled?: boolean;
+    /** Leads and projects, so the favorites panel can show when each favorite was created. */
+    favoriteSources?: FavoriteSources | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -96,6 +99,7 @@ export const Header: React.FC<HeaderProps> = ({
     isNotificationSidebarOpen = false,
     onToggleNotificationSidebar,
     roomsEnabled = false,
+    favoriteSources,
 }) => {
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
@@ -1548,6 +1552,7 @@ export const Header: React.FC<HeaderProps> = ({
                 isOpen={isFavoritesOpen}
                 onClose={() => setIsFavoritesOpen(false)}
                 systemLanguage={systemLanguage}
+                sources={favoriteSources}
             />
         </header>
     );

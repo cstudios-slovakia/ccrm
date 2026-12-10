@@ -1,23 +1,29 @@
-import type { FavoriteItem } from "../types";
-
 export type FavoritesSort = "newest" | "oldest";
 
 /**
- * Orders favorites by the moment they were pinned (`addedAt`, an ISO string).
- * An item without a readable date (older stored rows) counts as the oldest, so
- * it never jumps above something pinned today. Ties keep their stored order.
+ * Orders favorites by a date `dateOf` reads from each one (the favorites panel
+ * uses the creation date of the record behind it). An item without a readable
+ * date sits last in both directions, so newest-first and oldest-first both
+ * open on dated items. Ties keep their stored order.
  */
-export function sortFavorites<T extends Pick<FavoriteItem, "addedAt">>(
+export function sortFavorites<T>(
   items: readonly T[],
-  sort: FavoritesSort
+  sort: FavoritesSort,
+  dateOf: (item: T) => string | null | undefined
 ): T[] {
   const time = (item: T) => {
-    const ms = item.addedAt ? Date.parse(item.addedAt) : NaN;
-    return Number.isNaN(ms) ? -Infinity : ms;
+    const raw = dateOf(item);
+    const ms = raw ? Date.parse(raw) : NaN;
+    return Number.isNaN(ms) ? null : ms;
   };
   const dir = sort === "oldest" ? 1 : -1;
   return items
     .map((item, index) => ({ item, index, t: time(item) }))
-    .sort((a, b) => (a.t === b.t ? a.index - b.index : a.t < b.t ? -dir : dir))
+    .sort((a, b) => {
+      if (a.t === b.t) return a.index - b.index;
+      if (a.t === null) return 1;
+      if (b.t === null) return -1;
+      return (a.t - b.t) * dir;
+    })
     .map((row) => row.item);
 }
