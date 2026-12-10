@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Play } from "lucide-react";
+import { AlarmClock, ArrowRight, Play } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { useRecentProjects } from "../../hooks/useRecentProjects";
 import { CycleRing } from "./CycleRing";
@@ -11,6 +11,7 @@ import type { TimeDeps } from "./shared";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import { elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
 import { extraItemsLabel, workedClockSeconds } from "../../utils/timeContainer.ts";
+import { claimLongRunningToast, longRunningStep, longWarnHours } from "../../utils/longRunningTimer.ts";
 
 /**
  * The global timer in the header: while a timer runs it shows what, how long, and a Stop button;
@@ -20,8 +21,13 @@ import { extraItemsLabel, workedClockSeconds } from "../../utils/timeContainer.t
  * billable, description), so the running entry can be edited from any page.
  */
 export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
-  const { enabled, ready, primaryRunning: running, running: runningAll, paused, nowMs, t, start, stop, resume, resumeAll } = useTimeTracking();
+  const { enabled, ready, primaryRunning: running, running: runningAll, paused, nowMs, t, start, stop, resume, resumeAll, settings, notify } = useTimeTracking();
   const several = runningAll.length > 1;
+  // Long-running reminder: the pill turns amber and a toast says so once per item and step.
+  const warnHours = longWarnHours(settings.longEntryWarnHours);
+  const steps = runningAll.map((r) => ({ id: r.id, title: r.title, step: longRunningStep(r.startAt, nowMs, warnHours) }));
+  const longStep = Math.max(0, ...steps.map((s) => s.step));
+  const stepKey = steps.filter((s) => s.step > 0).map((s) => `${s.id}:${s.step}`).join(",");
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
 
@@ -43,6 +49,21 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!enabled || !ready || !stepKey) return;
+    const store = typeof sessionStorage === "undefined" ? null : sessionStorage;
+    for (const s of steps) {
+      if (s.step > 0 && claimLongRunningToast(s.id, s.step, store)) {
+        const what = s.title ? `"${s.title}" ` : "";
+        notify(
+          t(`Timer ${what}has been running for ${s.step} h. Still on it?`, `Časovač ${what}beží už ${s.step} h. Stále na tom pracuješ?`, `Az időzítő ${what}már ${s.step} órája fut. Még dolgozol rajta?`),
+          "warning",
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepKey, enabled, ready]);
+
   if (!enabled || !ready) return null;
 
   const toggle = () => {
@@ -55,7 +76,8 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
     <div
       data-testid="header-timer-running"
       onClick={toggle}
-      className={`inline-flex h-8.5 min-w-0 max-w-[min(18rem,100%)] cursor-pointer items-center gap-2 rounded-md border pl-2.5 pr-0.5 shadow-2xs transition-colors xs:h-9 sm:h-10 ${open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
+      data-long-running={longStep > 0 ? longStep : undefined}
+      className={`inline-flex h-8.5 min-w-0 max-w-[min(18rem,100%)] cursor-pointer items-center gap-2 rounded-md border pl-2.5 pr-0.5 shadow-2xs transition-colors xs:h-9 sm:h-10 ${longStep > 0 ? (open ? "border-amber-400 bg-amber-100" : "border-amber-300 bg-amber-50 hover:border-amber-400") : open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
     >
       <button
         type="button"
@@ -80,6 +102,15 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
             </span>
           )}
         </span>
+        {longStep > 0 && (
+          <span
+            className="inline-flex shrink-0"
+            data-testid="header-timer-long"
+            title={t(`Running for over ${longStep} h. Still on it?`, `Beží viac ako ${longStep} h. Stále na tom pracuješ?`, `Több mint ${longStep} órája fut. Még dolgozol rajta?`)}
+          >
+            <AlarmClock className="size-4 text-amber-600" aria-hidden />
+          </span>
+        )}
         {several && (
           <span className="shrink-0 rounded-md bg-rose-100 px-1.5 type-meta font-bold text-rose-700" data-testid="header-timer-extra" title={t(`${runningAll.length} running`, `beží ${runningAll.length}`, `${runningAll.length} fut`)}>
             {extraItemsLabel(runningAll.length)}

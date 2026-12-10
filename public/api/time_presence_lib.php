@@ -53,9 +53,14 @@ if (!function_exists('ccrm_tt_presence_settle')) {
         return gmdate('Y-m-d H:i:s', (int)strtotime($utc . ' UTC') + $seconds);
     }
 
+    /** A timer is auto-stopped only once it has run at least this long (then at the next autoStopAt). */
+    if (!defined('CCRM_TT_AUTO_STOP_MIN_SECONDS')) { define('CCRM_TT_AUTO_STOP_MIN_SECONDS', 86400); }
+
     /**
-     * The first company-timezone autoStopAt instant strictly after $startUtc, as UTC; null when
-     * autoStopAt is off. An entry started after today's auto-stop time runs until tomorrow's.
+     * When a forgotten timer is stopped: the first company-timezone autoStopAt instant at or after
+     * $startUtc + 24 h, as UTC; null when autoStopAt is off. Work that runs past midnight is never
+     * cut at that midnight: a timer started at 22:00 with autoStopAt 23:59 runs until 23:59 the next
+     * day (25:59 h), one started at 09:00 until 23:59 the next day (38:59 h).
      */
     function ccrm_tt_auto_stop_after(string $startUtc, array $settings): ?string {
         $at = $settings['autoStopAt'] ?? null;
@@ -64,10 +69,11 @@ if (!function_exists('ccrm_tt_presence_settle')) {
         }
         $tz = ccrm_tt_company_tz();
         $utc = new \DateTimeZone('UTC');
-        $day = (new \DateTimeImmutable($startUtc, $utc))->setTimezone($tz)->format('Y-m-d');
+        $earliest = ccrm_tt_utc_add($startUtc, CCRM_TT_AUTO_STOP_MIN_SECONDS);
+        $day = (new \DateTimeImmutable($earliest, $utc))->setTimezone($tz)->format('Y-m-d');
         for ($i = 0; $i < 3; $i++) {
             $candidate = (new \DateTimeImmutable($day . ' ' . $at . ':00', $tz))->setTimezone($utc)->format('Y-m-d H:i:s');
-            if ($candidate > $startUtc) {
+            if ($candidate >= $earliest) {
                 return $candidate;
             }
             $day = (new \DateTimeImmutable($day . ' 12:00:00', $tz))->modify('+1 day')->format('Y-m-d');

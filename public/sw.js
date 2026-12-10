@@ -68,7 +68,8 @@ self.addEventListener("push", (event) => {
     badge: payload.badge || "/favicon.svg",
     tag: payload.tag || "ccrm-" + Date.now(),
     vibrate: [200, 100, 200],
-    renotify: true,
+    // A repeat of the same notice (renotify: false, e.g. the long-running timer reminder) stays quiet.
+    renotify: payload.renotify !== false,
     // The presence question stays on screen until answered (D7.5); other pushes keep the browser default.
     requireInteraction: payload.requireInteraction === true,
     data: Object.assign({ url: payload.url || "/#tasks" }, payload.data || {})

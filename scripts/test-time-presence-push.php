@@ -44,4 +44,14 @@ $check('stopped has no buttons and no feedback', !array_key_exists('actions', $s
 $c = ccrm_tt_push_build_cleared();
 $check('cleared is silent data message', $c['silent'] === true && $c['tag'] === 'tt-presence' && $c['data'] === ['kind' => 'tt-presence-cleared'] && !isset($c['title']));
 
+// Long-running reminder (longEntryWarnHours): own tag per item and step, quiet on a repeat, one Stop button.
+$l = ccrm_tt_push_build_long('en', 'te-1', 10, 'Website');
+$check('long title and body', $l['title'] === 'Timer running for 10 h' && $l['body'] === "Website\nStill on it? If not, stop it.", json_encode([$l['title'], $l['body']]));
+$check('long tag per item and step, no renotify', $l['tag'] === 'tt-long-te-1-10' && $l['renotify'] === false && $l['requireInteraction'] === true);
+$check('long has one Stop button answered by the service worker', array_column($l['actions'], 'action') === ['tt-stop'] && $l['data']['kind'] === 'tt-presence' && $l['data']['phase'] === 'long' && $l['data']['feedback'] === ['tt-stop' => 'Timers stopped'], json_encode($l));
+$l2 = ccrm_tt_push_build_long('sk', 'te-1', 20, '');
+$check('long sk, no title', $l2['title'] === 'Časovač beží už 20 h' && $l2['body'] === 'Stále na tom pracuješ? Ak nie, zastav ho.', json_encode([$l2['title'], $l2['body']]));
+$l3 = ccrm_tt_push_build_long('hu', 'te-1', 8, 'Audit');
+$check('long hu', $l3['title'] === 'Az időzítő már 8 órája fut', $l3['title']);
+
 exit($fails ? 1 : 0);

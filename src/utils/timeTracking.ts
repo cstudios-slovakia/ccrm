@@ -112,7 +112,7 @@ export interface TimeTrackingSettings {
   requireTask: boolean;
   billableByDefault: boolean;
   autoStopAt: string | null;
-  /** Retired from the UI (TT2 D8.5); kept optional for old data. */
+  /** Hours after which (and after every multiple of which) a running timer is flagged and pushed; null = off. */
   longEntryWarnHours?: number | null;
   idleReminderMinutes?: number | null;
   lockAfterDays: number | null;

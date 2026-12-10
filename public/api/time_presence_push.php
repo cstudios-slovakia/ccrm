@@ -40,6 +40,8 @@ if (!function_exists('ccrm_tt_push_text')) {
             'done_confirm' => ['en' => 'Check-in confirmed', 'sk' => 'Prítomnosť potvrdená', 'hu' => 'Munka megerősítve'],
             'done_stop' => ['en' => 'Timers stopped', 'sk' => 'Časovače zastavené', 'hu' => 'Időzítők leállítva'],
             'done_resume' => ['en' => 'Timers resumed', 'sk' => 'Časovače obnovené', 'hu' => 'Időzítők folytatva'],
+            'long' => ['en' => 'Timer running for {t} h', 'sk' => 'Časovač beží už {t} h', 'hu' => 'Az időzítő már {t} órája fut'],
+            'long_body' => ['en' => 'Still on it? If not, stop it.', 'sk' => 'Stále na tom pracuješ? Ak nie, zastav ho.', 'hu' => 'Még dolgozol rajta? Ha nem, állítsd le.'],
         ];
         $row = $texts[$key] ?? null;
         if ($row === null) {
@@ -107,6 +109,42 @@ if (!function_exists('ccrm_tt_push_build_notice')) {
             $notice['data']['feedback'] = ['tt-resume' => ccrm_tt_push_text('done_resume', $lang), 'tt-stop' => ccrm_tt_push_text('done_stop', $lang)];
         }
         return $notice;
+    }
+}
+
+if (!function_exists('ccrm_tt_push_build_long')) {
+    /**
+     * "Timer running for N h" (like Toggl's long-running reminder): sent when a running item crosses
+     * longEntryWarnHours and every multiple of it. Its own tag per item and step, so it never replaces the
+     * presence question; renotify off, so a repeated push of the same step stays quiet. The one button stops
+     * every timer (the same answer as "No, stop timers"); a click on the body opens the app.
+     */
+    function ccrm_tt_push_build_long(string $lang, string $entryId, int $hours, string $title): array {
+        $title = trim($title);
+        $line = ccrm_tt_push_text('long_body', $lang);
+        return [
+            'title' => ccrm_tt_push_text('long', $lang, (string)$hours),
+            'body' => $title !== '' ? $title . "\n" . $line : $line,
+            'tag' => 'tt-long-' . $entryId . '-' . $hours,
+            'renotify' => false,
+            'requireInteraction' => true,
+            'url' => '/#time-tracking',
+            'actions' => [
+                ['action' => 'tt-stop', 'title' => ccrm_tt_push_text('btn_no', $lang)],
+            ],
+            'data' => [
+                'url' => '/#time-tracking',
+                'kind' => 'tt-presence',
+                'phase' => 'long',
+                'feedback' => ['tt-stop' => ccrm_tt_push_text('done_stop', $lang)],
+            ],
+        ];
+    }
+}
+
+if (!function_exists('ccrm_tt_push_long')) {
+    function ccrm_tt_push_long(\PDO $pdo, string $userId, string $entryId, int $hours, string $title): int {
+        return ccrm_send_push_to_user_id($pdo, $userId, ccrm_tt_push_build_long(ccrm_tt_push_language($pdo), $entryId, $hours, $title));
     }
 }
 

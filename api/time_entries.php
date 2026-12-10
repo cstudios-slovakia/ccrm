@@ -231,8 +231,11 @@ function ccrm_te_stamp_paid_months(\PDO $pdo, array $entries): array {
 }
 /* PHASE6-LOCK-END */
 
-/** The longest stretch a single entry may span; a timer left running is stopped by the cron, not capped here. */
-const CCRM_TE_MAX_SECONDS = 86400;
+/**
+ * The longest stretch a single entry may span: 48 h, because a forgotten timer is auto-stopped only
+ * after 24 h, at the next autoStopAt (ccrm_tt_auto_stop_after), and must stay editable afterwards.
+ */
+const CCRM_TE_MAX_SECONDS = 172800;
 
 // ---------------------------------------------------------------------------------------
 // GET

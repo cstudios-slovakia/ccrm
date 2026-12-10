@@ -19,7 +19,11 @@
  *    overlapping cron runs never both send);
  *  - an automatic pause: `ccrm_tt_push_paused` once, at the time the items were ended;
  *  - expired presence markers (the pause ran out): `ccrm_tt_push_stopped` once, at their end time;
- *  - auto-stop (autoStopAt, A4.2): `ccrm_tt_push_stopped`, at the auto-stop instant.
+ *  - auto-stop (autoStopAt, A4.2): `ccrm_tt_push_stopped`, at the auto-stop instant;
+ *  - long-running items (`longEntryWarnHours`, null = off): `ccrm_tt_push_long` for every item whose
+ *    start + k × longEntryWarnHours (k ≥ 1) fell after the previous cron run and at or before now. The window
+ *    comes from TT_CRON_LAST_RUN read before this pass stamps it, so each step is sent once even when a minute
+ *    was skipped; a first run or one after a long gap looks back at most ten minutes.
  * One user's failure is logged and the pass goes on with the next.
  */
 
@@ -70,6 +74,41 @@ if (!function_exists('ccrm_tt_presence_cron_pass')) {
         return $titles;
     }
 
+    /** Hours between long-running notices, or null when they are off (`longEntryWarnHours`). */
+    function ccrm_tt_long_warn_hours(array $settings): ?int {
+        $h = $settings['longEntryWarnHours'] ?? null;
+        return is_numeric($h) && (int)$h >= 1 ? min(48, (int)$h) : null;
+    }
+
+    /**
+     * The long-running steps crossed in ($sinceUtc, $nowUtc]: [[entry id, hours, title], ...]. A step is
+     * start + k × hours, k ≥ 1. Only the newest crossed step of an item is returned.
+     */
+    function ccrm_tt_long_running_due(\PDO $pdo, string $userId, string $sinceUtc, string $nowUtc, int $hours): array {
+        $stmt = $pdo->prepare(ccrm_tt_entry_select() . " WHERE te.`running_guard` = ? ORDER BY te.`start_at` ASC, te.`id` ASC");
+        $stmt->execute([$userId]);
+        $now = (int)strtotime($nowUtc . ' UTC');
+        $since = (int)strtotime($sinceUtc . ' UTC');
+        $step = $hours * 3600;
+        $due = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $start = (int)strtotime((string)$r['start_at'] . ' UTC');
+            $k = intdiv(max(0, $now - $start), $step);
+            if ($k < 1 || $start + $k * $step <= $since) {
+                continue;
+            }
+            if (!empty($r['task_id'])) {
+                $title = !empty($r['task_exists']) ? (string)$r['task_title'] : (string)($r['title_snapshot'] ?? '');
+            } elseif (!empty($r['ticket_id'])) {
+                $title = !empty($r['ticket_exists']) ? (string)$r['ticket_title'] : (string)($r['title_snapshot'] ?? '');
+            } else {
+                $title = (string)($r['description'] ?? '');
+            }
+            $due[] = [(string)$r['id'], $k * $hours, $title];
+        }
+        return $due;
+    }
+
     /** Claim this calendar minute's question push for the user; true when this caller may send it. */
     function ccrm_tt_presence_claim_push(\PDO $pdo, string $userId, string $nowUtc): bool {
         $minute = substr($nowUtc, 0, 16) . ':00';
@@ -81,10 +120,11 @@ if (!function_exists('ccrm_tt_presence_cron_pass')) {
 
     /**
      * One user: settle at $nowUtc, then the pushes. Returns what was sent:
-     * {question: bool, paused: bool, stopped: bool}.
+     * {question: bool, paused: bool, stopped: bool, long: int}. $sinceUtc is the previous cron run (the
+     * long-running window); null sends no long-running notice.
      */
-    function ccrm_tt_presence_cron_user(\PDO $pdo, string $userId, string $nowUtc, array $settings): array {
-        $sent = ['question' => false, 'paused' => false, 'stopped' => false];
+    function ccrm_tt_presence_cron_user(\PDO $pdo, string $userId, string $nowUtc, array $settings, ?string $sinceUtc = null): array {
+        $sent = ['question' => false, 'paused' => false, 'stopped' => false, 'long' => 0];
         $res = ccrm_tt_presence_settle($pdo, $userId, $nowUtc, $settings);
         if ($res['autoPaused']) {
             ccrm_tt_push_paused($pdo, $userId, (string)($res['endedAt'] ?? $res['pausedAt']));
@@ -102,16 +142,33 @@ if (!function_exists('ccrm_tt_presence_cron_pass')) {
             ccrm_tt_push_question($pdo, $userId, (string)ccrm_tt_to_utc($state['deadlineAt']), ccrm_tt_presence_running_titles($pdo, $userId));
             $sent['question'] = true;
         }
+        $hours = ccrm_tt_long_warn_hours($settings);
+        if ($hours !== null && $sinceUtc !== null) {
+            foreach (ccrm_tt_long_running_due($pdo, $userId, $sinceUtc, $nowUtc, $hours) as [$entryId, $h, $title]) {
+                ccrm_tt_push_long($pdo, $userId, $entryId, $h, $title);
+                $sent['long']++;
+            }
+        }
         return $sent;
     }
 
     /**
      * The per-minute pass (D7.3 "from cron.php every minute", D7.5). Never throws for one user.
-     * Returns {users, questions, paused, stopped, errors}.
+     * Returns {users, questions, paused, stopped, long, errors}.
      */
     function ccrm_tt_presence_cron_pass(\PDO $pdo, ?string $nowUtc = null): array {
         $nowUtc = $nowUtc ?? ccrm_tt_now_utc();
-        $out = ['users' => 0, 'questions' => 0, 'paused' => 0, 'stopped' => 0, 'errors' => 0];
+        $out = ['users' => 0, 'questions' => 0, 'paused' => 0, 'stopped' => 0, 'long' => 0, 'errors' => 0];
+        // The previous run bounds the long-running window; never more than ten minutes back.
+        $floor = ccrm_tt_utc_add($nowUtc, -600);
+        $since = $floor;
+        try {
+            $prev = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'TT_CRON_LAST_RUN' LIMIT 1")->fetchColumn();
+            if (is_string($prev) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $prev) && $prev > $floor) {
+                $since = min($prev, $nowUtc);
+            }
+        } catch (\Throwable $e) {
+        }
         try {
             $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('TT_CRON_LAST_RUN', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
                 ->execute([$nowUtc]);
@@ -122,7 +179,8 @@ if (!function_exists('ccrm_tt_presence_cron_pass')) {
         foreach (ccrm_tt_presence_cron_users($pdo) as $userId) {
             $out['users']++;
             try {
-                $sent = ccrm_tt_presence_cron_user($pdo, $userId, $nowUtc, $settings);
+                $sent = ccrm_tt_presence_cron_user($pdo, $userId, $nowUtc, $settings, $since);
+                $out['long'] += (int)$sent['long'];
                 $out['questions'] += (int)$sent['question'];
                 $out['paused'] += (int)$sent['paused'];
                 $out['stopped'] += (int)$sent['stopped'];

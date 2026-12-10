@@ -510,7 +510,7 @@ export const timeErrorMessage = (
     case "duration_required":
       return t("Enter an end time or a duration.", "Zadajte koniec alebo trvanie.", "Adjon meg végidőt vagy időtartamot.");
     case "duration_out_of_range":
-      return t("An entry can be at most 24 hours.", "Záznam môže mať najviac 24 hodín.", "Egy bejegyzés legfeljebb 24 órás lehet.");
+      return t("An entry can be at most 48 hours.", "Záznam môže mať najviac 48 hodín.", "Egy bejegyzés legfeljebb 48 órás lehet.");
     case "bad_time":
       return t("That time is not valid.", "Tento čas nie je platný.", "Ez az időpont érvénytelen.");
     case "start_in_future":

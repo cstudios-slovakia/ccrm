@@ -650,8 +650,11 @@ New module `public/api/time_presence_lib.php`. Under the per-user lock (D5.1):
    `paused_at = deadlineAt`, `pause_reason = 'presence'`,
    `resume_until = deadlineAt + resumeWindow`; settle; `anchor_at = NULL`.
 2. Paused items with `resume_until < now`: clear the marker.
-3. `autoStopAt`: a running item past the company-timezone auto-stop time ends at that time,
-   `end_reason = 'auto_stop'` (this finally implements the old setting, A4.2).
+3. `autoStopAt`: a running item that has run at least 24 h ends at the first company-timezone
+   auto-stop time at or after start + 24 h, `end_reason = 'auto_stop'` (this finally implements the
+   old setting, A4.2). Changed 2026-12-10 at the owner's request: before, the first auto-stop time
+   after the start ended it, which cut work tracked across midnight. An entry may therefore be up to
+   48 h (`CCRM_TE_MAX_SECONDS`).
 
 **Lazy and exact.** It runs at the top of every time-tracking API call for the caller, and from
 `cron.php` every minute for every user with a timer item. Because the end time is computed from
@@ -735,8 +738,14 @@ notification and tells the open pages. The pass-through `fetch` handler stays as
 
 ### D8.5 Removed
 
-`IdleReminder.tsx`, `idleReminderMinutes` and `longEntryWarnHours` leave the UI. The server
-sanitizer still accepts the old keys.
+`IdleReminder.tsx` and `idleReminderMinutes` leave the UI. The server sanitizer still accepts the
+old keys.
+
+`longEntryWarnHours` came back on 2026-12-10 (owner's request, "like Toggl"): Settings → "Remind about
+long timers after (hours)", default 10, null = off. A running item that reaches it, and every further
+multiple, gets a push "Timer running for N h" with a Stop button (`ccrm_tt_push_long`, sent by the cron
+pass for steps that fell after its previous run), and the header pill turns amber with a one-time toast
+per item and step (`src/utils/longRunningTimer.ts`).
 
 ## D9. Which sum uses which measure
 
