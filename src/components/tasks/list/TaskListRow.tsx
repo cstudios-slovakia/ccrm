@@ -153,6 +153,10 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
     const archiveLabel = mayArchiveTask(task) ? t("Archive Task", "Archivovať úlohu", "Feladat archiválása") : archiveDeniedHint();
 
     return (
+        // The row lays itself out by its own width (`row-sm:`), not the workspace's: the same row sits in a
+        // full-width list, in half of a two-column view and in a narrow calendar day, and a workspace
+        // breakpoint cannot tell those apart. The wrapper is the size container and carries the divider.
+        <div className="task-row-box w-full min-w-0 border-b border-gray-100 last:border-b-0">
         <div
             onClick={(e) => {
                 // Portalled dropdowns bubble through React but sit outside this row.
@@ -162,7 +166,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
             }}
             data-task-card=""
             data-testid="task-card"
-            className={`group relative flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-100 px-4 py-2 text-ui transition-colors last:border-b-0 cursor-pointer ws-sm:flex-nowrap ${
+            className={`group relative flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 text-ui transition-colors cursor-pointer row-sm:flex-nowrap ${
                 isSelected
                     ? "bg-entity-subtle/70"
                     : freshTaskIds.has(task.id)
@@ -188,10 +192,10 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
             <TaskPriorityFlag priority={task.priority} t={t} />
 
             {/* Title and the line under it. On a narrow workspace this block drops to its own full-width line. */}
-            <div className="order-last flex min-w-0 basis-full flex-col gap-0.5 ws-sm:order-none ws-sm:flex-1 ws-sm:basis-0">
+            <div className="order-last flex min-w-0 basis-full flex-col gap-0.5 row-sm:order-none row-sm:flex-1 row-sm:basis-0">
                 <span
                     onClick={() => setEditingTask(task)}
-                    className={`block cursor-pointer break-words font-semibold leading-snug transition-colors line-clamp-2 ws-sm:line-clamp-1 ${
+                    className={`block cursor-pointer break-words font-semibold leading-snug transition-colors line-clamp-2 row-sm:line-clamp-1 ${
                         isClosed ? "text-gray-400 line-through decoration-gray-400 hover:text-gray-600" : "text-gray-900 hover:text-entity-text"
                     }`}
                     title={task.title}
@@ -288,7 +292,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
                             onTagClick={handleTagClick}
                             knownEntities={mentionEntities}
                             iconClassName="h-2.5 w-2.5"
-                            className="inline-flex items-center gap-1 text-micro font-medium text-emerald-700 bg-emerald-50/80 border border-emerald-200/60 rounded-md px-1.5 py-0.5 truncate max-w-60 ws-sm:max-w-45"
+                            className="inline-flex items-center gap-1 text-micro font-medium text-emerald-700 bg-emerald-50/80 border border-emerald-200/60 rounded-md px-1.5 py-0.5 truncate max-w-60 row-sm:max-w-45"
                         />
                     )}
 
@@ -311,15 +315,15 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
 
             {/* Assignee: a fixed column on a wide workspace, its own line under the title on a narrow one. */}
             {hasAssignees ? (
-                <div className="order-last flex w-full min-w-0 shrink-0 items-center gap-1.5 text-ui text-gray-600 ws-sm:order-none ws-sm:w-40">
+                <div className="order-last flex w-full min-w-0 shrink-0 items-center gap-1.5 text-ui text-gray-600 row-sm:order-none row-sm:w-40">
                     {renderAssigneeChips(task, "inline-flex min-w-0 items-center gap-1.5 rounded-md", { avatar: true, compactRest: true })}
                 </div>
             ) : (
-                <span aria-hidden="true" className="hidden w-40 shrink-0 ws-sm:block" />
+                <span aria-hidden="true" className="hidden w-40 shrink-0 row-sm:block" />
             )}
 
             {/* Hover and focus reveal the actions on a wide workspace; a narrow one (touch) always shows them. */}
-            <div className="ml-auto flex shrink-0 items-center gap-0.5 transition-opacity ws-sm:ml-0 ws-sm:[@media(hover:hover)]:opacity-0 ws-sm:[@media(hover:hover)]:group-focus-within:opacity-100 ws-sm:[@media(hover:hover)]:group-hover:opacity-100">
+            <div className="ml-auto flex shrink-0 items-center gap-0.5 transition-opacity row-sm:ml-0 row-sm:[@media(hover:hover)]:opacity-0 row-sm:[@media(hover:hover)]:group-focus-within:opacity-100 row-sm:[@media(hover:hover)]:group-hover:opacity-100">
                 <button
                     type="button"
                     onClick={(e) => {
@@ -343,6 +347,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
                     <ArchiveIcon className="size-3.5" />
                 </HoldToConfirmButton>
             </div>
+        </div>
         </div>
     );
 };

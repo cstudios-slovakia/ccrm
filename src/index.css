@@ -1900,6 +1900,12 @@ dialog[open]::backdrop {
 @custom-variant ws-xl  { @container workspace (width >= 96em)  { @slot; } }
 @custom-variant ws-2xl { @container workspace (width >= 120em) { @slot; } }
 
+/* A task list row is its own container: the same row sits in a full-width list, in half of a
+   two-column view (My Tasks with the calendar, Global Tasks) and in a narrow day view, so it must
+   switch between its one-line and two-line layout by its own width, not the workspace's. */
+.task-row-box { container: tasklist / inline-size; }
+@custom-variant row-sm { @container tasklist (width >= 40em) { @slot; } }
+
 /* The app header is its own container: a docked side panel (notifications) narrows
    it without changing the window width, so viewport breakpoints cannot see it. */
 .app-header { container: app-header / inline-size; }
