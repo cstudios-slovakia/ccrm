@@ -1,2 +1,0 @@
-- **Selected paragraphs are highlighted as one band** (`src/components/BlockEditor.tsx`): when several paragraphs are selected, the highlight now also fills the gap between them instead of leaving a white stripe between every two paragraphs; the outer corners stay rounded.
-- **Tests**: `tests/e2e/blockEditorMultiSelect.spec.ts` (the gap between two selected paragraphs is filled, the last one is not extended).
