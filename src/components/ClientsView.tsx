@@ -14,9 +14,9 @@ import {
   X, FolderOpen, Download, Trash2, SlidersHorizontal,
   CornerDownLeft, CornerLeftDown, Loader2, Brain,
   ChevronLeft, ChevronRight, Milestone, MessageCircle, Coins, Archive, ArchiveRestore, Settings,
-  AlertTriangle, CheckSquare, FileCheck, ExternalLink, Ticket as TicketIcon, Tag, Building2
+  AlertTriangle, CheckSquare, FileCheck, ExternalLink, Ticket as TicketIcon, Tag, Building2, Paperclip
 } from "lucide-react";
-import type { Lead, TimelineEvent, Task, FinancialRecord, FinancialCategory, FinancialStatus, ClientCategory, ClientContact, UserProfile, Project, Order, WarehouseItem, Warehouse, WarehouseMovement, InvoiceOffer, InvoiceOfferItem, CompanyBillingSettings, Ticket, TicketStatusDefinition } from "../types";
+import type { Lead, TimelineEvent, TimelineAttachment, Task, FinancialRecord, FinancialCategory, FinancialStatus, ClientCategory, ClientContact, UserProfile, Project, Order, WarehouseItem, Warehouse, WarehouseMovement, InvoiceOffer, InvoiceOfferItem, CompanyBillingSettings, Ticket, TicketStatusDefinition } from "../types";
 import { DEFAULT_TICKET_STATUSES, ticketStatusColor, ticketStatusLabel, ticketTypeColor, ticketTypeLabel, PRIORITY_COLORS } from "../utils/tickets";
 import { useOrderStatuses } from "../hooks/useOrderStatuses";
 import { orderStatusColor, orderStatusLabel, calculateOrderTotals } from "../utils/orders";
@@ -94,6 +94,8 @@ import { deleteRecordsWithUndo } from "../utils/recordActions";
 import { runUndoable } from "../utils/undoable";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
 import { detachTimelineFile, timelineEventFiles } from "../utils/timelineFiles";
+import { uploadTimelineFiles } from "../utils/timelineUpload";
+import { TimelineAttachmentList, TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
 import { FinancialReportView } from "./clients/FinancialReportView";
 export { FinancialReportView };
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
@@ -1446,12 +1448,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   };
 
   // --- EVENT TIMELINE LOGGING STATES ---
-  const [logType, setLogType] = useState<"phone" | "email" | "note" | "offer" | "appointment" | null>(null);
+  const [logType, setLogType] = useState<"phone" | "email" | "note" | "offer" | "appointment" | "attachment" | null>(null);
   const [logContent, setLogContent] = useState("");
   const [logAmount, setLogAmount] = useState("");
   const [logTime, setLogTime] = useState("");
-  const [logFileName, setLogFileName] = useState("");
-  const [logFileSize, setLogFileSize] = useState("");
+  // Files on the entry being logged: any type can carry several, a Príloha needs at least one.
+  const [logFiles, setLogFiles] = useState<File[]>([]);
   const [logFileType, setLogFileType] = useState<"offer" | "contract" | "invoice">("offer");
   
   // Explicit Event Date/Time
@@ -2528,7 +2530,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [isLoadingEmailDetail, setIsLoadingEmailDetail] = useState(false);
   const [timelineEmailDetailBody, setTimelineEmailDetailBody] = useState<any | null>(null);
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
-  const [selectedLogFile, setSelectedLogFile] = useState<File | null>(null);
 
   const handleTimelineEmailClick = async (event: any) => {
     if (event.type !== "email") return;
@@ -2651,15 +2652,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     }
   }, [activeClient, isEditingProfile]);
 
+  // Files dropped on the timeline go onto the entry being written; with no type
+  // chosen yet the form becomes a Príloha. Nothing is saved until Log is pressed.
+  const handleTimelineFilesDropped = (dropped: File[]) => {
+    setLogFiles(prev => addTimelineFiles(prev, dropped, t));
+    if (!logType) setLogType("attachment");
+  };
+
   /** Empties the "log an activity" form, including a recorded note. */
   const resetLogForm = () => {
     setLogContent("");
     setLogAmount("");
     setLogTime("");
-    setLogFileName("");
-    setLogFileSize("");
+    setLogFiles([]);
     setLogFileType("offer");
-    setSelectedLogFile(null);
     setLogType(null); // Reset selector so fields close smoothly
 
     // Reset audio and note editor states
@@ -2795,32 +2801,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       }
       titleString = `Commercial Proposal Sent (${money(amt)})`;
       if (!contentString) contentString = `Submitted commercial proposal of ${money(amt)} to client.`;
+    } else if (logType === "attachment") {
+      // "Príloha": the files are the point of the entry, the text is optional.
+      if (logFiles.length === 0) {
+        (window as any).showToast(t("Please attach at least one file!", "Priložte aspoň jeden súbor!", "Csatoljon legalább egy fájlt!"));
+        return;
+      }
+      titleString = t("Attachment added", "Pridaná príloha", "Melléklet hozzáadva");
+      if (!contentString) contentString = logFiles.map(f => f.name).join(", ");
     }
 
     const eventId = `ev-${Date.now()}`;
-    let uploadedFilePath: string | undefined;
-
-    // Upload file if selected
-    if (logType === "offer" && selectedLogFile) {
-      const formData = new FormData();
-      formData.append("file", selectedLogFile);
-      formData.append("eventId", eventId);
-
+    let uploaded: TimelineAttachment[] = [];
+    if (logFiles.length > 0) {
       try {
-        const uploadRes = await fetch("/upload.php", {
-          method: "POST",
-          body: formData
-        });
-        const uploadData = await uploadRes.json();
-        if (!uploadData.success) {
-          (window as any).showToast(t("File upload failed:", "Nahrávanie súboru zlyhalo:", "A fájl feltöltése sikertelen:") + " " + (uploadData.error || ""));
-          return;
-        }
-        // Store the actual server path so the timeline link never depends on the event id
-        uploadedFilePath = uploadData.filePath;
-      } catch (err) {
+        uploaded = (await uploadTimelineFiles(logFiles, eventId, t("File upload failed", "Nahrávanie súboru zlyhalo", "A fájl feltöltése sikertelen"))).attachments;
+      } catch (err: any) {
         console.error("Error uploading file", err);
-        (window as any).showToast(t("Error uploading file to server.", "Chyba pri nahrávaní súboru na server.", "Hiba a fájl szerverre való feltöltése közben."));
+        (window as any).showToast(err?.message || t("Error uploading file to server.", "Chyba pri nahrávaní súboru na server.", "Hiba a fájl szerverre való feltöltése közben."));
         return;
       }
     }
@@ -2837,28 +2835,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       // The only e-mail this form can log is one we sent, but the flag was never
       // set, so a hand-logged mail rendered with the Incoming badge under an
       // outgoing title.
-      ...(logType === "email" ? { isOutgoing: true } : {})
+      ...(logType === "email" ? { isOutgoing: true } : {}),
+      // `filePath` has no column of its own: only attachments_json survives a sync
+      // round trip. The legacy single-file fields mirror the first file for old readers.
+      ...(uploaded.length > 0 ? {
+        attachments: uploaded,
+        fileName: uploaded[0].name,
+        fileSize: uploaded[0].size,
+        filePath: uploaded[0].path,
+        ...(logType === "offer" ? { fileType: logFileType } : {}),
+      } : {}),
     };
 
     const offerAmt = parseFloat(logAmount);
 
     if (logType === "offer") {
       if (!isNaN(offerAmt)) newEvent.amount = offerAmt;
-      if (logFileName) {
-        newEvent.fileName = logFileName;
-        newEvent.fileSize = logFileSize;
-        newEvent.fileType = logFileType;
-        if (uploadedFilePath) {
-          newEvent.filePath = uploadedFilePath;
-          // `filePath` has no column of its own — only attachments_json
-          // survives a sync round trip. Without this the stored path is
-          // lost on the next reload and the preview has to guess the URL
-          // back from the event id and the file name.
-          newEvent.attachments = [
-            { name: logFileName, size: logFileSize, path: uploadedFilePath }
-          ];
-        }
-      }
     } else if (logType === "appointment") {
       newEvent.extraTime = logTime;
     } else if (logType === "note") {
@@ -3189,6 +3181,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           cardBorder: "border-l-4 border-l-rose-500 border-y-slate-200 border-r-slate-200",
           badgeBg: "bg-rose-50 text-rose-700 border-rose-200"
         };
+      // "Príloha": neutral grey — the files it carries are the content.
+      case "attachment":
+        return {
+          dotBg: "bg-gray-500 border-gray-600 text-white shadow-md shadow-gray-500/20",
+          cardBorder: "border-l-4 border-l-gray-400 border-y-slate-200 border-r-slate-200",
+          badgeBg: "bg-gray-100 text-gray-700 border-gray-300"
+        };
       default:
         return {
           dotBg: "bg-slate-600 border-slate-700 text-white shadow-md",
@@ -3206,6 +3205,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       case "note": return <FileText className="h-3 w-3 stroke-[2.5]" />;
       case "offer": return <Euro className="h-3 w-3 stroke-[2.5]" />;
       case "appointment": return <Calendar className="h-3 w-3 stroke-[2.5]" />;
+      case "attachment": return <Paperclip className="h-3 w-3 stroke-[2.5]" />;
       // Automatic pipeline-state entry. It keeps the neutral slate default from
       // getEventColors — written by the system, not logged by a person.
       case "status_change": return <Milestone className="h-3 w-3 stroke-[2.5]" />;
@@ -4217,7 +4217,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               />
 
               {activeDetailTab === "timeline" && (
-                <>
+                <TimelineDropZone enabled={canEdit} onFiles={handleTimelineFilesDropped} t={t}>
                   {/* Log event Form (New Event Bar) */}
                   <div>
                     <h3 className="text-ui font-semibold text-entity-text mb-4 flex items-center gap-1.5 border-b border-gray-200 pb-2">
@@ -4229,8 +4229,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       {/* Event Category Switcher */}
                       <div className="space-y-1">
                         <label className="type-overline text-slate-400">{getTranslation(systemLanguage, "common.event_type")}</label>
-                        <div className="grid grid-cols-3 ws-sm:grid-cols-5 gap-1.5 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
-                          {(["phone", "email", "note", "offer", "appointment"] as const).map(type => {
+                        <div className="grid grid-cols-3 ws-sm:grid-cols-6 gap-1.5 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
+                          {(["phone", "email", "note", "offer", "appointment", "attachment"] as const).map(type => {
                             const colors = getEventColors(type);
                             return (
                               <button
@@ -4250,6 +4250,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   {type === "note" && (systemLanguage === "sk" ? "Poznámka" : systemLanguage === "hu" ? "Jegyzet" : "Note")}
                                   {type === "offer" && (systemLanguage === "sk" ? "Ponuka" : systemLanguage === "hu" ? "Ajánlat" : "Offer")}
                                   {type === "appointment" && (systemLanguage === "sk" ? "Stretnutie" : systemLanguage === "hu" ? "Megbeszélés" : "Meeting")}
+                                  {type === "attachment" && t("Attachment", "Príloha", "Melléklet")}
                                 </span>
                               </button>
                             );
@@ -4300,56 +4301,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:bg-white focus:outline-none font-bold text-ui"
                                   />
                                 </div>
-                                <div className="space-y-1 animate-in slide-in-from-left duration-200">
-                                  <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.attach_doc")}</label>
-                                  <div className="flex items-center gap-2">
-                                    <label className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 text-amber-800 border-2 border-amber-300 transition-all cursor-pointer type-overline shadow-sm select-none shrink-0">
-                                      <FolderOpen className="h-4 w-4" />
-                                      <span>{getTranslation(systemLanguage, "logger.choose_file")}</span>
-                                      <input 
-                                        type="file" 
-                                        className="hidden" 
-                                        onChange={(e) => {
-                                          const file = e.target.files?.[0];
-                                          if (file) {
-                                            const MAX_MB = 64;
-                                            if (file.size > MAX_MB * 1024 * 1024) {
-                                              (window as any).showToast?.(t(
-                                                `File is too large (max ${MAX_MB} MB).`,
-                                                `Súbor je príliš veľký (max ${MAX_MB} MB).`,
-                                                `A fájl túl nagy (max ${MAX_MB} MB).`,
-                                              ));
-                                              e.target.value = "";
-                                              return;
-                                            }
-                                            setSelectedLogFile(file);
-                                            setLogFileName(file.name);
-                                            setLogFileSize((file.size / 1024 / 1024).toFixed(2) + " MB");
-                                          }
-                                        }}
-                                      />
-                                    </label>
-                                    <input
-                                      type="text"
-                                      placeholder={getTranslation(systemLanguage, "logger.no_file")}
-                                      value={logFileName ? `${logFileName} (${logFileSize})` : ""}
-                                      readOnly
-                                      className="flex-1 px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:outline-none text-micro text-slate-500 font-bold"
-                                    />
-                                    {logFileName && (
-                                      <button 
-                                        type="button" 
-                                        onClick={() => { setLogFileName(""); setLogFileSize(""); }} 
-                                        className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl animate-in fade-in"
-                                      >
-                                        <X className="h-4 w-4" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                                
                                 {/* Always-visible file type selection when a file is selected */}
-                                {logFileName && (
+                                {logFiles.length > 0 && (
                                   <div className="ws-md:col-span-2 space-y-1.5 animate-in slide-in-from-top-2 duration-200 border-t border-slate-100 pt-3">
                                     <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.specify_type")}</label>
                                     <div className="grid grid-cols-3 gap-2 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
@@ -4390,6 +4343,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                 />
                               </div>
                             )}
+
+                            {/* Every entry type can carry several files; for a Príloha they are the point. */}
+                            {logType && (
+                              <div className="ws-md:col-span-2">
+                                <TimelineFilePicker
+                                  files={logFiles}
+                                  onChange={setLogFiles}
+                                  label={logType === "attachment"
+                                    ? t("Attach files (several allowed, ZIP too)", "Priložiť súbory (viacero naraz, aj ZIP)", "Fájlok csatolása (több is, ZIP is)")
+                                    : t("Attach files (optional)", "Priložiť súbory (nepovinné)", "Fájlok csatolása (nem kötelező)")}
+                                  chooseLabel={getTranslation(systemLanguage, "logger.choose_file")}
+                                  emptyLabel={getTranslation(systemLanguage, "logger.no_file")}
+                                  t={t}
+                                />
+                              </div>
+                            )}
                           </div>
  
                           {/* Description details */}
@@ -4418,7 +4387,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               </div>
                             ) : (
                               <textarea
-                                required={!!logType}
+                                required={!!logType && logType !== "attachment"}
                                 rows={3}
                                 placeholder={logType ? getTranslation(systemLanguage, "logger.details_placeholder_log") : getTranslation(systemLanguage, "logger.details_placeholder_generic")}
                                 value={logContent}
@@ -4611,25 +4580,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </div>
                                   )}
 
-                                  {/* File Attachment details */}
-                                  {event.fileName && (
-                                    <div className="mt-3 p-3 rounded-xl bg-amber-500/5 border border-amber-200 flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 type-overline text-amber-900">
-                                        <FileText className="h-4 w-4 text-amber-700 shrink-0" />
-                                        <span className="truncate max-w-37.5">{event.fileName}</span>
-                                        <span className="text-micro font-extrabold text-slate-400">({event.fileSize})</span>
-                                      </div>
-                                      <a 
-                                        href={event.attachments?.[0]?.path || event.filePath || `/uploads/${event.id}_${event.fileName}`}
-                                        download={event.fileName}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-2.5 py-1 rounded bg-amber-100 border border-amber-300 hover:bg-amber-200 transition-all type-overline text-amber-800 shadow-sm cursor-pointer"
-                                      >
-                                        {t("View File", "Zobraziť súbor", "Fájl megtekintése")}
-                                      </a>
-                                    </div>
-                                  )}
+                                  {/* Every attached file (a legacy entry has only fileName, folded in by timelineEventFiles) */}
+                                  <TimelineAttachmentList files={timelineEventFiles(event)} t={t} />
                                 </div>
                               </div>
                             </div>
@@ -4805,25 +4757,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </div>
                                   )}
 
-                                  {/* File Attachment details */}
-                                  {event.fileName && (
-                                    <div className="mt-3 p-3 rounded-xl bg-amber-500/5 border border-amber-200 flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 type-overline text-amber-900">
-                                        <FileText className="h-4 w-4 text-amber-700 shrink-0" />
-                                        <span className="truncate max-w-37.5">{event.fileName}</span>
-                                        <span className="text-micro font-extrabold text-slate-400">({event.fileSize})</span>
-                                      </div>
-                                      <a 
-                                        href={event.attachments?.[0]?.path || event.filePath || `/uploads/${event.id}_${event.fileName}`}
-                                        download={event.fileName}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-2.5 py-1 rounded bg-amber-100 border border-amber-300 hover:bg-amber-200 transition-all type-overline text-amber-800 shadow-sm cursor-pointer"
-                                      >
-                                        {t("View File", "Zobraziť súbor", "Fájl megtekintése")}
-                                      </a>
-                                    </div>
-                                  )}
+                                  {/* Every attached file (a legacy entry has only fileName, folded in by timelineEventFiles) */}
+                                  <TimelineAttachmentList files={timelineEventFiles(event)} t={t} />
                                 </div>
                               </div>
                             </div>
@@ -4833,7 +4768,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       </div>
                     )}
                   </div>
-                </>
+                </TimelineDropZone>
               )}
 
               {activeDetailTab === "tasks" && (

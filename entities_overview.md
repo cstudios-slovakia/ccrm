@@ -172,7 +172,9 @@ Junction table mapping leads to business categories.
 Interaction history logged against leads (emails, call logs, meetings).
 * `id` VARCHAR(50) [PK]
 * `lead_id` VARCHAR(50)
-* `type` ENUM (e.g., note, phone, email, offer, appointment, status_change, whatsapp, note_activity). Hand-written lead notes are no longer entries of this table: they live in `notes`, and each one left a `note_activity` entry behind (title "Note added / edited / deleted", content = a one-line snippet; written by the browser through the lead's normal save, read-only on the timeline). `note` is still used by system entries (public-form inquiries, WhatsApp, MCP).
+* `type` ENUM (e.g., note, phone, email, offer, appointment, status_change, whatsapp, note_activity). Hand-written lead notes are no longer entries of this table: they live in `notes`, and each one left a `note_activity` entry behind (title "Note added / edited / deleted", content = a one-line snippet; written by the browser through the lead's normal save, read-only on the timeline). `note` is still used by system entries (public-form inquiries, WhatsApp, MCP). The business-document types (`order`, `proforma_invoice`, `advance_receipt`, `invoice`, `delivery_note`) belong to the Business documents tab. `attachment` ("Príloha") is a general-purpose entry whose point is the files it carries (any number, ZIP included; the text is optional); it stays on the history timeline and out of the Business documents tab. Added to the ENUM by `ccrm_migrate_timeline_event_types()`, which `sync.php` also runs as pre-transaction healing before it writes a lead's timeline.
+* `file_name`, `file_size`, `file_type` [NULLable] (the first attached file, mirrored for old readers; `attachments_json` is the full list)
+* `attachments_json` TEXT [NULLable] (JSON list `[{ name, size, path }]` of every file on the entry; any entry type may carry files)
 * `timestamp` DATETIME
 * `title` VARCHAR(255)
 * `content` TEXT

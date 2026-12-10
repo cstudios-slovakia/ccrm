@@ -91,7 +91,6 @@ import {
     Mail,
     Globe,
     Calendar,
-    FolderOpen,
     FileText,
     Minimize2,
     Lock,
@@ -105,6 +104,7 @@ import {
     ReceiptText,
     Wallet,
     Truck,
+    Paperclip,
     Flag,
     Star,
     Link2,
@@ -130,6 +130,8 @@ import type {
     LeadAssignmentSettings,
 } from "../types";
 import { DOCUMENT_EVENT_TYPES } from "../types";
+import { TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
+import { uploadTimelineFiles } from "../utils/timelineUpload";
 import { DEFAULT_LEAD_ASSIGNMENT, isAutoAssignActive, leadAssignableUserNames } from "../utils/leadAssignment";
 import { pairableProjects, projectsForLead } from "../utils/projectAutoCreate";
 import {
@@ -2865,6 +2867,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     dotBg: "bg-orange-600 border-orange-700 text-white shadow-md shadow-orange-500/20",
                     badgeBg: "bg-orange-50 text-orange-700 border-orange-200",
                 };
+            // "Príloha": neutral grey — the files it carries are the content.
+            case "attachment":
+                return {
+                    dotBg: "bg-gray-500 border-gray-600 text-white shadow-md shadow-gray-500/20",
+                    badgeBg: "bg-gray-100 text-gray-700 border-gray-300",
+                };
             // Written by the system rather than logged by a person, so it stays
             // neutral: the two pipeline chips inside the card carry the colour.
             case "status_change":
@@ -2902,6 +2910,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 return <Receipt className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "delivery_note":
                 return <Truck className="h-3.5 w-3.5 stroke-[2.5]" />;
+            case "attachment":
+                return <Paperclip className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "status_change":
                 return <Milestone className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "whatsapp":
@@ -2938,6 +2948,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 return t("Invoice", "Faktúra", "Számla");
             case "delivery_note":
                 return t("Delivery note", "Dodací list", "Szállítólevél");
+            case "attachment":
+                return t("Attachment", "Príloha", "Melléklet");
             case "status_change":
                 return t("State change", "Zmena stavu", "Állapotváltozás");
             case "whatsapp":
@@ -3121,12 +3133,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             <div className="flex flex-col min-w-0">
                                 <span className="type-overline text-amber-800">
                                     {event.type === "offer"
-                                        ? event.fileType || "offer"
-                                        : eventTypeLabel(event.type)}{" "}
-                                    {getTranslation(
-                                        systemLanguage,
-                                        "timeline.doc_suffix",
-                                    )}{" "}
+                                        ? `${event.fileType || "offer"} ${getTranslation(systemLanguage, "timeline.doc_suffix")}`
+                                        : isDocumentTimelineEvent(event)
+                                          ? `${eventTypeLabel(event.type)} ${getTranslation(systemLanguage, "timeline.doc_suffix")}`
+                                          : t("File", "Súbor", "Fájl")}{" "}
                                     {t(
                                         "(Click to View)",
                                         "(Kliknite pre zobrazenie)",
@@ -3341,6 +3351,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             if (!contentString) {
                 contentString = `${eventTypeLabel(logType)}: ${logDocumentFiles.map((f) => f.name).join(", ")}`;
             }
+        } else if (logType === "attachment") {
+            // "Príloha": the files are the point of the entry, the text is optional.
+            if (logDocumentFiles.length === 0) {
+                (window as any).showToast(
+                    t(
+                        "Please attach at least one file!",
+                        "Priložte aspoň jeden súbor!",
+                        "Csatoljon legalább egy fájlt!",
+                    ),
+                );
+                return;
+            }
+            titleString = t("Attachment added", "Pridaná príloha", "Melléklet hozzáadva");
+            if (!contentString) {
+                contentString = logDocumentFiles.map((f) => f.name).join(", ");
+            }
         }
 
         const eventId = "evt_" + Math.random().toString(36).substr(2, 9);
@@ -3349,59 +3375,25 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         let finalFilePath: string | undefined;
         let finalAttachments: TimelineAttachment[] | undefined;
 
-        // Business-document events can carry several files. They are uploaded one by
-        // one under a per-file id prefix so two documents with the same name cannot
-        // overwrite each other on disk.
-        if (
-            (isDocumentEventType(logType) || logType === "offer") &&
-            logDocumentFiles.length > 0
-        ) {
+        // Any entry can carry several files (uploadTimelineFiles: one per-file id
+        // prefix each, so two files with the same name never overwrite each other).
+        if (logDocumentFiles.length > 0) {
             setIsUploadingDocuments(true);
             try {
-                const uploaded: TimelineAttachment[] = [];
-                for (let i = 0; i < logDocumentFiles.length; i++) {
-                    const file = logDocumentFiles[i];
-                    const formData = new FormData();
-                    formData.append("file", file);
-                    formData.append("eventId", `${eventId}-${i + 1}`);
-
-                    const uploadRes = await fetch("/upload.php", {
-                        method: "POST",
-                        body: formData,
-                    });
-
-                    if (!uploadRes.ok) {
-                        const errData = await uploadRes
-                            .json()
-                            .catch(() => ({}));
-                        throw new Error(
-                            `${file.name}: ${errData.error || t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen")}`,
-                        );
-                    }
-
-                    const uploadData = await uploadRes.json();
-                    if (!uploadData.success) {
-                        throw new Error(
-                            `${file.name}: ${uploadData.error || t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen")}`,
-                        );
-                    }
-
-                    uploaded.push({
-                        name: uploadData.fileName || file.name,
-                        size: (file.size / 1024 / 1024).toFixed(2) + " MB",
-                        path: uploadData.filePath,
-                    });
-
-                    if (uploadData.extractedText) {
-                        contentString = `${contentString}\n\n--- ${uploadData.fileName || file.name} ---\n${uploadData.extractedText}`;
-                    }
+                const { attachments, extracted } = await uploadTimelineFiles(
+                    logDocumentFiles,
+                    eventId,
+                    t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen"),
+                );
+                for (const doc of extracted) {
+                    contentString = `${contentString}\n\n--- ${doc.name} ---\n${doc.text}`;
                 }
-                finalAttachments = uploaded;
-                // Mirror the first document onto the legacy single-file fields so older
+                finalAttachments = attachments;
+                // Mirror the first file onto the legacy single-file fields so older
                 // readers (and the existing file_name/file_size DB columns) still work.
-                finalFileName = uploaded[0]?.name;
-                finalFileSize = uploaded[0]?.size;
-                finalFilePath = uploaded[0]?.path;
+                finalFileName = attachments[0]?.name;
+                finalFileSize = attachments[0]?.size;
+                finalFilePath = attachments[0]?.path;
             } catch (err: any) {
                 console.error(err);
                 (window as any).showToast(
@@ -3523,6 +3515,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         }
 
         resetLogForm();
+    };
+
+    // Files dropped on the timeline go onto the entry being written; with no type
+    // chosen yet the form becomes a Príloha. Nothing is saved until Log is pressed.
+    const handleTimelineFilesDropped = (dropped: File[]) => {
+        setLogDocumentFiles((prev) => addTimelineFiles(prev, dropped, t));
+        if (!logType) selectLogType("attachment");
     };
 
     /** Empties the "log an activity" form, including a recorded note. */
@@ -6120,7 +6119,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             />
 
                             {(activeDetailTab === "timeline" || activeDetailTab === "documents") && (
-                                <>
+                                <TimelineDropZone
+                                    enabled={canEdit && activeDetailTab === "timeline"}
+                                    onFiles={handleTimelineFilesDropped}
+                                    t={t}
+                                >
                                     {/* Logger form */}
                             <div>
                                 <h3 className="text-ui font-semibold text-entity-text mb-4 flex items-center gap-1.5 border-b border-gray-200 pb-2">
@@ -6152,13 +6155,14 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         <div className="space-y-1.5 bg-gray-100 p-1 rounded-md border border-gray-200">
                                             {/* Communication events */}
                                             {activeDetailTab === "timeline" && (
-                                            <div className="grid grid-cols-2 ws-sm:grid-cols-4 gap-1.5">
+                                            <div className="grid grid-cols-3 ws-sm:grid-cols-5 gap-1.5">
                                                 {(
                                                     [
                                                         "phone",
                                                         "email",
                                                         "offer",
                                                         "appointment",
+                                                        "attachment",
                                                     ] as const
                                                 ).map((type) => {
                                                     const colors =
@@ -6349,174 +6353,29 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     </>
                                                 )}
 
-                                                {/* Business documents: several files per event. */}
-                                                {(isDocumentEventType(logType) ||
-                                                    logType === "offer") && (
-                                                    <div className="ws-md:col-span-2 space-y-2 animate-in slide-in-from-left duration-200">
-                                                        <label className="type-overline text-slate-500">
-                                                            {t(
-                                                                "Attach documents (PDF, several allowed)",
-                                                                "Priložiť dokumenty (PDF, viacero naraz)",
-                                                                "Dokumentumok csatolása (PDF, több is)",
-                                                            )}
-                                                        </label>
-                                                        <label className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 text-amber-800 border-2 border-amber-300 transition-all cursor-pointer type-overline shadow-sm select-none w-fit">
-                                                            <FolderOpen className="h-4 w-4" />
-                                                            <span>
-                                                                {getTranslation(
-                                                                    systemLanguage,
-                                                                    "logger.choose_file",
-                                                                )}
-                                                            </span>
-                                                            <input
-                                                                type="file"
-                                                                multiple
-                                                                accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.heic,.heif"
-                                                                className="hidden"
-                                                                onChange={(
-                                                                    e,
-                                                                ) => {
-                                                                    const picked =
-                                                                        Array.from(
-                                                                            e
-                                                                                .target
-                                                                                .files ||
-                                                                                [],
-                                                                        );
-                                                                    if (
-                                                                        picked.length ===
-                                                                        0
-                                                                    )
-                                                                        return;
-                                                                    const MAX_MB = 64;
-                                                                    const tooBig =
-                                                                        picked.filter(
-                                                                            (
-                                                                                f,
-                                                                            ) =>
-                                                                                f.size >
-                                                                                MAX_MB *
-                                                                                    1024 *
-                                                                                    1024,
-                                                                        );
-                                                                    if (
-                                                                        tooBig.length >
-                                                                        0
-                                                                    ) {
-                                                                        (
-                                                                            window as any
-                                                                        ).showToast?.(
-                                                                            t(
-                                                                                `File is too large (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                                `Súbor je príliš veľký (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                                `A fájl túl nagy (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                            ),
-                                                                        );
-                                                                    }
-                                                                    const accepted =
-                                                                        picked.filter(
-                                                                            (
-                                                                                f,
-                                                                            ) =>
-                                                                                f.size <=
-                                                                                MAX_MB *
-                                                                                    1024 *
-                                                                                    1024,
-                                                                        );
-                                                                    // Appending (rather than replacing) lets documents be
-                                                                    // picked in several passes from different folders.
-                                                                    setLogDocumentFiles(
-                                                                        (
-                                                                            prev,
-                                                                        ) => [
-                                                                            ...prev,
-                                                                            ...accepted.filter(
-                                                                                (
-                                                                                    f,
-                                                                                ) =>
-                                                                                    !prev.some(
-                                                                                        (
-                                                                                            p,
-                                                                                        ) =>
-                                                                                            p.name ===
-                                                                                                f.name &&
-                                                                                            p.size ===
-                                                                                                f.size,
-                                                                                    ),
-                                                                            ),
-                                                                        ],
-                                                                    );
-                                                                    e.target.value =
-                                                                        "";
-                                                                }}
-                                                            />
-                                                        </label>
-
-                                                        {logDocumentFiles.length ===
-                                                        0 ? (
-                                                            <p className="text-micro font-bold text-slate-400 italic">
-                                                                {getTranslation(
-                                                                    systemLanguage,
-                                                                    "logger.no_file",
-                                                                )}
-                                                            </p>
-                                                        ) : (
-                                                            <ul className="space-y-1.5">
-                                                                {logDocumentFiles.map(
-                                                                    (
-                                                                        file,
-                                                                        idx,
-                                                                    ) => (
-                                                                        <li
-                                                                            key={`${file.name}-${file.size}-${idx}`}
-                                                                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 animate-in fade-in"
-                                                                        >
-                                                                            <span className="flex items-center gap-2 min-w-0">
-                                                                                <FileText className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                                                                <span className="text-micro font-extrabold text-slate-700 truncate">
-                                                                                    {
-                                                                                        file.name
-                                                                                    }
-                                                                                </span>
-                                                                            </span>
-                                                                            <span className="flex items-center gap-1.5 shrink-0">
-                                                                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-micro border border-slate-200 font-bold">
-                                                                                    {(
-                                                                                        file.size /
-                                                                                        1024 /
-                                                                                        1024
-                                                                                    ).toFixed(
-                                                                                        2,
-                                                                                    )}{" "}
-                                                                                    MB
-                                                                                </span>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() =>
-                                                                                        setLogDocumentFiles(
-                                                                                            (
-                                                                                                prev,
-                                                                                            ) =>
-                                                                                                prev.filter(
-                                                                                                    (
-                                                                                                        _,
-                                                                                                        i,
-                                                                                                    ) =>
-                                                                                                        i !==
-                                                                                                        idx,
-                                                                                                ),
-                                                                                        )
-                                                                                    }
-                                                                                    className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
-                                                                                >
-                                                                                    <X className="h-3.5 w-3.5" />
-                                                                                </button>
-                                                                            </span>
-                                                                        </li>
-                                                                    ),
-                                                                )}
-                                                            </ul>
-                                                        )}
+                                                {/* Every entry type can carry several files; for a Príloha they are the point. */}
+                                                {logType && (
+                                                    <div className="ws-md:col-span-2 space-y-2">
+                                                        <TimelineFilePicker
+                                                            files={logDocumentFiles}
+                                                            onChange={setLogDocumentFiles}
+                                                            label={
+                                                                isDocumentEventType(logType) || logType === "attachment"
+                                                                    ? t(
+                                                                          "Attach files (several allowed, ZIP too)",
+                                                                          "Priložiť súbory (viacero naraz, aj ZIP)",
+                                                                          "Fájlok csatolása (több is, ZIP is)",
+                                                                      )
+                                                                    : t(
+                                                                          "Attach files (optional)",
+                                                                          "Priložiť súbory (nepovinné)",
+                                                                          "Fájlok csatolása (nem kötelező)",
+                                                                      )
+                                                            }
+                                                            chooseLabel={getTranslation(systemLanguage, "logger.choose_file")}
+                                                            emptyLabel={getTranslation(systemLanguage, "logger.no_file")}
+                                                            t={t}
+                                                        />
                                                         {logType === "offer" &&
                                                             logDocumentFiles.length >
                                                                 0 && (
@@ -6673,13 +6532,14 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     </div>
                                                 ) : (
                                                     <textarea
-                                                        // Document events describe themselves from the attached
-                                                        // file names, so a written note is optional there.
+                                                        // Document events and a Príloha describe themselves from the
+                                                        // attached file names, so a written note is optional there.
                                                         required={
                                                             !!logType &&
                                                             !isDocumentEventType(
                                                                 logType,
-                                                            )
+                                                            ) &&
+                                                            logType !== "attachment"
                                                         }
                                                         rows={3}
                                                         placeholder={
@@ -7685,7 +7545,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     </div>
                                 )}
                             </div>
-                                </>
+                                </TimelineDropZone>
                             )}
 
                             {activeDetailTab === "notes" && (

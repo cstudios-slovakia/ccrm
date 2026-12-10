@@ -413,10 +413,10 @@ function ccrm_date_only($val) {
 /**
  * Timeline event types that can carry attached documents: the original `offer`
  * plus the business-document types (order, proforma invoice, advance receipt,
- * invoice, delivery note).
+ * invoice, delivery note) and the general-purpose `attachment` (Príloha).
  */
 function ccrm_document_event_types() {
-    return ['offer', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note'];
+    return ['offer', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'attachment'];
 }
 
 /**
@@ -3187,6 +3187,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
             ccrm_ensure_timeline_written_at($pdo); // rows another writer added survive a stale lead save
+            // A newer event type (e.g. 'attachment') must be in the ENUM before the INSERT below, even when a
+            // stale worker stamped the schema fingerprint without running the migration.
+            ccrm_migrate_timeline_event_types($pdo);
             if (!ccrm_column_exists($pdo, 'timeline_events', 'external_url')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)'");
             }
@@ -4951,7 +4954,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // client sends it flagged `hidden`, and the row stays behind as
                     // a tombstone — deleting it would let the next mailbox read
                     // file the message again.
-                    $allowedEventTypes = ['phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity'];
+                    $allowedEventTypes = ['phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment'];
                     foreach ($l['timeline'] as $te) {
                         $teId = $te['id'] ?? ('ev-' . uniqid());
                         if (strpos($teId, 'email-') === 0) {

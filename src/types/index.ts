@@ -38,6 +38,10 @@ export type LeadEventType =
   // Written when a proforma is issued from Invoicing. It is not a hand-loggable
   // document type, so it is not in DOCUMENT_EVENT_TYPES.
   | "proforma_invoice"
+  // "Príloha": a general-purpose entry whose point is the files it carries (photos, a ZIP, a
+  // signed scan). Not business paperwork, so it is not in DOCUMENT_EVENT_TYPES and stays out
+  // of the Business documents tab.
+  | "attachment"
   | DocumentEventType;
 
 /** The kinds of record a note can be attached to. A new module adds its kind here and in api/notes.php. */
