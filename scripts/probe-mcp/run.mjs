@@ -33,6 +33,7 @@ import { oauthChecks } from './oauth.mjs';
 import { deleteChecks } from './deletes.mjs';
 import { deleteChecksTasks } from './deletes_tasks.mjs';
 import { deleteChecksModules } from './deletes_modules.mjs';
+import { settleChecks } from './settle.mjs';
 
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || 'crm';
 const DB = process.env.CCRM_PROBE_DB_CONTAINER || 'ccrm-db-1';
@@ -2019,6 +2020,7 @@ const GROUPS = {
   deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_tasks: () => deleteChecksTasks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_modules: () => deleteChecksModules({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
+  settle: () => settleChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden }),
   oauth: () => oauthChecks({ base: `${BASE}/${SCRATCH_NAME}`, tokens: TOKENS, check, section, sql, cell, listTools,
     hashPassword: (pw) => docker('exec', WEB, 'php', '-r', 'echo password_hash($argv[1], PASSWORD_DEFAULT);', pw).trim() }),
 };

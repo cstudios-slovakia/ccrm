@@ -17,8 +17,12 @@
  * - Custom Registries & Workflows: create_unified_entry_row, update_unified_entry_row,
  *   set_workflow_active, start_workflow_manual
  *
+ * - Settling movements and invoices: settle_financial_movement (mcp_ext_settle.php)
+ *
  * Loaded via require_once from public/api/mcp.php. Contains zero destructive SQL.
  */
+
+require_once __DIR__ . '/mcp_ext_settle.php';
 
 function mcp_ext_commercial_permissions(): array {
     $v = fn(string ...$k) => ['view' => $k];
@@ -52,7 +56,7 @@ function mcp_ext_commercial_permissions(): array {
         'update_unified_entry_row' => $e('unified_entries'),
         'set_workflow_active' => $e('automation'),
         'start_workflow_manual' => $e('automation'),
-    ];
+    ] + mcp_ext_settle_permissions();
 }
 
 function mcp_ext_commercial_tool_definitions(): array {
@@ -176,7 +180,7 @@ function mcp_ext_commercial_tool_definitions(): array {
         ],
         [
             'name' => 'update_financial_movement',
-            'description' => 'Update an unsettled planned/pending financial movement or cancel it (status=cancelled). Settled (paid) movements and cash settlement stay in the app.',
+            'description' => 'Update an unsettled planned/pending financial movement or cancel it (status=cancelled). To mark it paid or partially paid use settle_financial_movement. Changing money already settled stays in the app.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -556,10 +560,12 @@ function mcp_ext_commercial_tool_definitions(): array {
                 'required' => ['workflow_id'],
             ],
         ],
+        ...mcp_ext_settle_tool_definitions(),
     ];
 }
 
 function mcp_ext_commercial_execute(\PDO $pdo, array $user, string $tool, array $args) {
+    if ($tool === 'settle_financial_movement') return mcp_ext_settle_execute($pdo, $user, $tool, $args);
     switch ($tool) {
         case 'update_price_offer': return mcp_comm_update_price_offer($pdo, $user, $args);
         case 'update_invoice': return mcp_comm_update_invoice($pdo, $user, $args);
@@ -957,7 +963,7 @@ function mcp_comm_update_fin_movement(\PDO $pdo, array $user, array $args): arra
     $row = $st->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \InvalidArgumentException("Financial movement not found: {$id}");
     if ($row['status'] === 'paid' || $row['status'] === 'partially_paid' || (float)$row['amount_real'] > 0) {
-        throw new \InvalidArgumentException("Settled movements (paid or with amount_real > 0) cannot be altered through MCP.");
+        throw new \InvalidArgumentException("Settled movements (paid or with amount_real > 0) cannot be altered through MCP. To record a further payment use settle_financial_movement.");
     }
     $sets = []; $params = [];
     if (array_key_exists('title', $args)) { $sets[] = 'title = ?'; $params[] = mcp_require_string($args, 'title'); }

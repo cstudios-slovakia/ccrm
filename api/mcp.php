@@ -1003,7 +1003,7 @@ function mcp_core_tool_definitions(): array {
         ],
         [
             'name' => 'update_invoice_status',
-            'description' => 'Set a document to draft, sent or cancelled. Statuses are configurable (Price offers → Settings): "sent" means any configured status of the open group, and "draft"/"cancelled" the draft/cancelled groups, given by its key. Proformas and invoices use their own list, offers theirs. Approving, invoicing and settling money cannot be done through MCP (they change the books). Cancelling an invoice cancels its unsettled ledger movement; money already recorded stays.',
+            'description' => 'Set a document to draft, sent or cancelled. Statuses are configurable (Price offers → Settings): "sent" means any configured status of the open group, and "draft"/"cancelled" the draft/cancelled groups, given by its key. Proformas and invoices use their own list, offers theirs. Approving and invoicing cannot be done through MCP (they change the books); to record a payment of an invoice use settle_financial_movement with invoice_id. Cancelling an invoice cancels its unsettled ledger movement; money already recorded stays.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
