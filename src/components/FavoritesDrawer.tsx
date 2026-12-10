@@ -55,6 +55,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
   const [storedViewMode, setViewMode] = useUserPref("favoritesViewMode");
   const [storedSort, setSort] = useUserPref("favoritesSort");
   const viewMode = storedViewMode === "list" ? "list" : "grid";
+  const isListView = viewMode === "list";
   const sort = storedSort === "oldest" ? "oldest" : "newest";
 
   const t = (en: string, sk: string, hu: string) =>
@@ -188,10 +189,17 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
               stiffness: 300,
               mass: 0.8,
             }}
-            className="fixed top-15.5 sm:top-18 inset-x-3 sm:inset-x-6 lg:left-80 lg:right-8 max-w-(--drawer-xl) mx-auto z-50 rounded-lg bg-white border border-gray-200 shadow-2xl flex flex-col overflow-hidden max-h-[calc(100vh-85px)] sm:max-h-[calc(100vh-100px)] pointer-events-auto"
+            className={`fixed top-15.5 sm:top-18 inset-x-3 sm:inset-x-6 lg:left-80 lg:right-8 mx-auto z-50 rounded-lg bg-white border border-gray-200 shadow-2xl flex flex-col overflow-hidden max-h-[calc(100vh-85px)] sm:max-h-[calc(100vh-100px)] pointer-events-auto ${
+              // List view: one narrow, full-height column with everything stacked.
+              isListView ? "max-w-xl h-[calc(100vh-85px)] sm:h-[calc(100vh-100px)]" : "max-w-(--drawer-xl)"
+            }`}
           >
         {/* Top Control Bar */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-3.5 shrink-0 bg-gray-50/90">
+        <div
+          className={`px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-200 flex flex-col justify-between gap-3.5 shrink-0 bg-gray-50/90 ${
+            isListView ? "" : "md:flex-row md:items-center"
+          }`}
+        >
           {/* Title & Count */}
           <div className="flex items-center gap-3 shrink-0">
             <div className="h-9 w-9 rounded-md bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shadow-2xs">
@@ -217,7 +225,11 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
           </div>
 
           {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none select-none">
+          <div
+            className={`flex items-center gap-1.5 select-none ${
+              isListView ? "flex-wrap" : "overflow-x-auto pb-1 md:pb-0 scrollbar-none"
+            }`}
+          >
             <button
               type="button"
               onClick={() => setSelectedFilter("all")}
@@ -284,8 +296,8 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
           </div>
 
           {/* Search & Close */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="relative w-full sm:w-56">
+          <div className={`flex items-center gap-2 shrink-0 ${isListView ? "w-full" : ""}`}>
+            <div className={`relative ${isListView ? "flex-1" : "w-full sm:w-56"}`}>
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 ref={searchInputRef}
@@ -373,7 +385,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
         )}
 
         {/* Content Body / Cards Grid */}
-        <div className="p-3.5 sm:p-5 overflow-y-auto max-h-[65vh]">
+        <div className={`p-3.5 sm:p-5 overflow-y-auto ${isListView ? "flex-1 min-h-0" : "max-h-[65vh]"}`}>
           {filteredFavorites.length === 0 ? (
             <div className="py-12 px-4 text-center flex flex-col items-center justify-center">
               <div className="h-16 w-16 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-500 mb-3 animate-pulse">
@@ -411,7 +423,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
             <div
               className={
                 viewMode === "list"
-                  ? "max-w-2xl mx-auto flex flex-col gap-2"
+                  ? "flex flex-col gap-2"
                   : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-2.5"
               }
             >
