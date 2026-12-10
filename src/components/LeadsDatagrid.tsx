@@ -52,6 +52,9 @@ import { isLeadAttributeMissing } from "../utils/leadAttributes";
 import { EntityNotes } from "./notes/EntityNotes";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isNoteActivity } from "../utils/noteActivity";
+import { NoteBlocksEditor } from "./notes/NoteBlocksEditor";
+import { useEntityNotes } from "../utils/useEntityNotes";
+import { isRichNoteEvent, mergeNotesIntoTimeline, noteFieldsFromBlocks } from "../utils/noteTimeline";
 import { buildProjectFromLead, fillEmptyFromLead } from "../utils/leadToProject";
 import { CustomAttributesGrid, renderCustomAttributeCell } from "./common/CustomAttributeControls";
 import {
@@ -156,7 +159,7 @@ import { TimelineCollapsible } from "./TimelineCollapsible";
 import { BlockEditor } from "./BlockEditor";
 import type { EditorBlock } from "./BlockEditor";
 import { TimelineNoteContent } from "./TimelineNoteContent";
-import { serializeBlocksToPlainText } from "../utils/blockNotes";
+import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -2480,6 +2483,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     // Inline edit/delete of an already-logged timeline event
     const [editingEventId, setEditingEventId] = useState<string | null>(null);
     const [editingEventDraft, setEditingEventDraft] = useState("");
+    // The blocks of a rich note being edited; null while the entry is plain text.
+    const [editingEventBlocks, setEditingEventBlocks] = useState<EditorBlock[] | null>(null);
     // YYYY-MM-DD and HH:MM halves of the edited entry's timestamp
     const [editingEventDate, setEditingEventDate] = useState("");
     const [editingEventTime, setEditingEventTime] = useState("");
@@ -2774,11 +2779,28 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         fetchLeadMails();
     }, [activeLead, userEmailSettings, currentUser]);
 
+    // The lead's notes, held once for the timeline and the Notes tab: a note written in
+    // either place is the same record, and both show it.
+    const leadNotes = useEntityNotes({
+        entityType: "lead",
+        entityId: activeLead?.id ?? "",
+        language: systemLanguage,
+        author: currentUser?.name,
+        canEdit,
+        canDelete,
+        onActivity: (trace, leadId) =>
+            setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
+    });
+
     const activeLeadTimeline = useMemo(() => {
         if (!activeLead) return [];
-        const merged = mergeLeadTimeline(activeLead.timeline || [], leadEmails);
+        const merged = mergeNotesIntoTimeline(
+            mergeLeadTimeline(activeLead.timeline || [], leadEmails),
+            leadNotes.status === "ready" ? leadNotes.notes : null,
+            systemLanguage,
+        );
         return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    }, [activeLead, leadEmails]);
+    }, [activeLead, leadEmails, leadNotes.status, leadNotes.notes, systemLanguage]);
 
     const { futureEvents, pastEvents } = useMemo(() => {
         if (!activeLead) return { futureEvents: [], pastEvents: [] };
@@ -3293,7 +3315,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 );
                 return;
             }
-            contentString = JSON.stringify(noteBlocks);
+            // A note is its own record: saved through the notes endpoint, shown here
+            // and in the Notes tab. The timeline entry below is not stored for it.
+            const fields = noteFieldsFromBlocks(noteBlocks, systemLanguage, !!uploadedAudioFile);
+            const saved = await leadNotes.add(fields.content, { blocks: fields.blocks, audioFile: uploadedAudioFile, at: timestampStr });
+            if (!saved) return;
+            contentString = fields.content;
         } else if (logType === "appointment") {
             titleString = t(
                 "Meeting Pinned",
@@ -3442,7 +3469,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     const currentTimeline = l.timeline || [];
                     const updatedLead = {
                         ...l,
-                        timeline: [newEvent, ...currentTimeline],
+                        timeline: logType === "note" ? currentTimeline : [newEvent, ...currentTimeline],
                     };
                     if (logType === "offer") {
                         const amt = parseFloat(logAmount);
@@ -3570,22 +3597,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     }, [initialSelectedLeadId]);
 
     // Begin editing an already-logged event: prefill the draft with its text and
-    // its moment. Rich "note" events are stored as JSON blocks — flatten them to
-    // plain text so they can be edited in a simple textarea (they re-render fine
-    // as plain text).
+    // its moment. A rich note (JSON blocks) is edited in the rich editor it was
+    // written in, so its formatting survives the edit.
     const handleStartEditEvent = (event: TimelineEvent) => {
         if (!canEdit) return;
-        let text = event.content || "";
-        if (event.type === "note" && text.trim().startsWith("[")) {
-            try {
-                const blocks: EditorBlock[] = JSON.parse(text);
-                text = serializeBlocksToPlainText(blocks);
-            } catch {
-                /* keep raw content if it is not valid block JSON */
-            }
-        }
+        setEditingEventBlocks(isRichNoteEvent(event) ? parseNotesToBlocks(event.content) : null);
         setEditingEventId(event.id);
-        setEditingEventDraft(text);
+        setEditingEventDraft(event.content || "");
         setEditingEventDate((event.timestamp || "").substring(0, 10));
         setEditingEventTime((event.timestamp || "").substring(11, 16));
         setEditingEventOutgoing(
@@ -3597,6 +3615,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleCancelEditEvent = () => {
         setEditingEventId(null);
+        setEditingEventBlocks(null);
         setEditingEventDraft("");
         setEditingEventDate("");
         setEditingEventTime("");
@@ -3605,7 +3624,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleSaveEditEvent = (eventId: string) => {
         if (!canEdit || !activeLead) return;
-        const nextContent = editingEventDraft;
+        const nextContent = editingEventBlocks ? JSON.stringify(editingEventBlocks) : editingEventDraft;
         // Timestamps drive the whole timeline (ordering, the future/past split and
         // the "today" divider), so a half-filled date/time is dropped rather than
         // written as a broken stamp — the entry simply keeps the one it had.
@@ -3617,6 +3636,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         // yet; withTimelineEvent adds it so the edit has something to land on.
         const edited = activeLeadTimeline.find((e) => e.id === eventId);
         if (!edited) return;
+        // A note is saved through the notes endpoint, not with the lead.
+        const note = leadNotes.notes.find((n) => n.id === eventId);
+        if (note) {
+            const fields = noteFieldsFromBlocks(editingEventBlocks ?? [], systemLanguage, !!note.audioFile);
+            if (!fields.content) return;
+            const moved = nextTimestamp && nextTimestamp !== edited.timestamp ? { createdAt: nextTimestamp } : {};
+            void leadNotes.update(note, fields.content, { blocks: fields.blocks, ...moved }).then((saved) => saved && handleCancelEditEvent());
+            return;
+        }
         setLeads((prev) =>
             prev.map((l) =>
                 l.id === activeLead.id
@@ -3724,6 +3752,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (!canDelete || !activeLead) return;
         const target = activeLeadTimeline.find((e) => e.id === eventId);
         if (!target) return;
+        const note = leadNotes.notes.find((n) => n.id === eventId);
+        if (note) {
+            if (editingEventId === eventId) handleCancelEditEvent();
+            leadNotes.remove(note);
+            return;
+        }
         const leadId = activeLead.id;
         // An imported mail cannot just be dropped: sync.php never deletes mail
         // rows by omission, and the next mailbox read would file it again. It is
@@ -6149,11 +6183,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         <div className="space-y-1.5 bg-gray-100 p-1 rounded-md border border-gray-200">
                                             {/* Communication events */}
                                             {activeDetailTab === "timeline" && (
-                                            <div className="grid grid-cols-3 ws-sm:grid-cols-5 gap-1.5">
+                                            <div className="grid grid-cols-3 ws-sm:grid-cols-6 gap-1.5">
                                                 {(
                                                     [
                                                         "phone",
                                                         "email",
+                                                        "note",
                                                         "offer",
                                                         "appointment",
                                                         "attachment",
@@ -6741,6 +6776,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         event.id ? (
                                                             <div className="space-y-2 animate-in fade-in duration-150">
                                                                 {renderEventTimestampFields()}
+                                                                {editingEventBlocks ? (
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                ) : (
                                                                 <textarea
                                                                     autoFocus
                                                                     rows={4}
@@ -6780,6 +6818,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                     }}
                                                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-indigo-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-400 text-caption text-slate-700 font-bold resize-y whitespace-pre-wrap"
                                                                 />
+                                                                )}
                                                                 <div className="flex items-center justify-end gap-1.5">
                                                                     <button
                                                                         type="button"
@@ -7133,6 +7172,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         editingEventOutgoing,
                                                                         setEditingEventOutgoing,
                                                                     )}
+                                                                {editingEventBlocks ? (
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                ) : (
                                                                 <textarea
                                                                     autoFocus
                                                                     rows={4}
@@ -7172,6 +7214,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                     }}
                                                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-indigo-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-400 text-caption text-slate-700 font-bold resize-y whitespace-pre-wrap"
                                                                 />
+                                                                )}
                                                                 <div className="flex items-center justify-end gap-1.5">
                                                                     <button
                                                                         type="button"
@@ -7286,8 +7329,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             )}
 
                             {activeDetailTab === "notes" && (
-                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} author={currentUser?.name} users={_users} canEdit={canEdit} canDelete={canDelete}
-                                    onActivity={(trace) => setLeads((prev) => prev.map((l) => (l.id === activeLead.id ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l)))} />
+                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} users={_users} canEdit={canEdit} canDelete={canDelete} store={leadNotes} />
                             )}
 
                             {activeDetailTab === "tasks" && (

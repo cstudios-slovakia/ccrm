@@ -189,11 +189,14 @@ Free-text notes attached to one record of any module. Generic by design: a new m
 * `id` VARCHAR(64) [PK] (`note-<random>`; a migrated note is `note-<id of the timeline entry it came from>`)
 * `entity_type` VARCHAR(32) (`lead` or `project`; a client is a `lead` row)
 * `entity_id` VARCHAR(100)
-* `content` TEXT (plain text, line breaks kept)
+* `content` TEXT (plain text, line breaks kept; always filled, also for a rich note)
+* `blocks` MEDIUMTEXT [NULLable] (the same note as rich editor blocks, JSON `EditorBlock[]`, when it was written in the rich editor of a timeline log form; NULL for a plain note. An update that does not send blocks sets it to NULL, so it never disagrees with `content`. Healed by `ccrm_notes_ensure_table()`, which `api/notes.php` and the schema migration both call)
 * `author` VARCHAR(100) [NULLable] (the session user; NULL for a migrated note nobody signed)
-* `audio_file` VARCHAR(255) [NULLable] (voice recording of a note migrated from the old lead timeline; no new note gets one)
+* `audio_file` VARCHAR(255) [NULLable] (voice recording of a note written in a timeline log form: an `/uploads/...` path from `api/upload_audio.php`)
 * `created_at`, `updated_at` DATETIME (the browser's local wall-clock time, like timeline timestamps)
 * Index `idx_note_entity` (`entity_type`, `entity_id`, `created_at`)
+
+The lead timeline shows a lead's notes as full entries next to its stored events: a note is written (the "Note" event type), opened, edited and deleted there through `api/notes.php`, and is the same record the Notes tab shows. The "Note added" trace of a note that is shown this way is left out of the display; it is still stored.
 
 Every note create, edit and delete leaves a `note_activity` entry on the record's timeline (lead: `timeline_events`, project: `proj_timeline_<typeId>` with `type = 'note_activity'`), added by the browser through the record's normal save. Migration (`api/notes_migration.php`, idempotent): lead entries of type `note` whose title is the log form's ("Internal Note Added" and translations, no `task_id`) and every project timeline entry of type `note` without a custom event type are copied into `notes` and converted to `note_activity` entries.
 

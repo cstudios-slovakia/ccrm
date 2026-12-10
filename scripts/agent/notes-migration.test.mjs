@@ -62,3 +62,11 @@ test("trace titles follow the language of the entry they came from", { skip: !ha
   assert.equal(php(`ccrm_notes_activity_title("deleted", "hu")`), "Jegyzet törölve");
   assert.equal(php(`ccrm_notes_activity_title("edited", "xx")`), "Note edited");
 });
+
+test("rich blocks are kept only when they are a list of editor blocks", { skip: !hasPhp }, () => {
+  assert.equal(php(`ccrm_notes_valid_blocks(${JSON.stringify(blocks)})`), blocks);
+  assert.equal(php(`ccrm_notes_valid_blocks("[urgent] ring me")`), null);
+  assert.equal(php(`ccrm_notes_valid_blocks("[]")`), null);
+  assert.equal(php(`ccrm_notes_valid_blocks('[{"content":"no type"}]')`), null);
+  assert.equal(php(`ccrm_notes_valid_blocks(null)`), null);
+});

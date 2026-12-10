@@ -52,10 +52,13 @@ export interface Note {
   id: string;
   entityType: NoteEntityType;
   entityId: string;
+  /** The note's plain text, always. */
   content: string;
+  /** The same note as rich editor blocks (JSON `EditorBlock[]`) when it was written in the rich editor. */
+  blocks?: string | null;
   /** The user who wrote it; null for a note migrated from an entry nobody signed. */
   author: string | null;
-  /** Voice recording of a note migrated from the old lead timeline; new notes never have one. */
+  /** Voice recording of a note written in a timeline log form. */
   audioFile: string | null;
   /** Local wall-clock "YYYY-MM-DD HH:MM:SS", like timeline timestamps. */
   createdAt: string;

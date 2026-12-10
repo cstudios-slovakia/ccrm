@@ -154,16 +154,16 @@ if (!function_exists('ccrm_schema_statements')) {
               INDEX idx_event_task (`task_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
-            // Notes: free-text notes attached to one record of any module (leads, projects, later orders).
-            // No foreign key on purpose: `entity_type` + `entity_id` name the record, and a deleted record's
-            // notes stay behind so a restore brings them back. Written by api/notes.php, never by sync.php.
+            // Notes: free-text notes attached to one record of any module (leads, projects, later orders). No foreign key on purpose:
+            // a deleted record's notes stay behind so a restore brings them back. Written by api/notes.php, never by sync.php.
             "CREATE TABLE IF NOT EXISTS `notes` (
               `id` VARCHAR(64) NOT NULL,
               `entity_type` VARCHAR(32) NOT NULL COMMENT 'lead | project (more modules later)',
               `entity_id` VARCHAR(100) NOT NULL,
               `content` TEXT NOT NULL,
+              `blocks` MEDIUMTEXT NULL COMMENT 'The same note as rich editor blocks (JSON) when it was written in the rich editor; NULL for a plain note. content always holds its plain text',
               `author` VARCHAR(100) NULL COMMENT 'CRM user who wrote the note; NULL for a note migrated from an entry nobody signed',
-              `audio_file` VARCHAR(255) NULL COMMENT 'Voice recording of a note migrated from the old lead timeline; no new note gets one',
+              `audio_file` VARCHAR(255) NULL COMMENT 'Voice recording of a note written in a timeline log form',
               `created_at` DATETIME NOT NULL COMMENT 'Local wall-clock time, like timeline timestamps',
               `updated_at` DATETIME NOT NULL,
               PRIMARY KEY (`id`),
