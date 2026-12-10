@@ -16,6 +16,7 @@ import { cn } from "../utils/cn";
 import type { Language } from "../utils/translations";
 import { BigNumber, SegmentBar, SegmentedToggle, WidgetCard } from "./dashboard/widgetKit";
 import { PRODUCT_NAME } from "../utils/brand";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 export interface StatusStatDetailRow {
   id: string;
@@ -570,7 +571,7 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  value={drawerSearch}
+                  value={drawerSearch} {...NO_AUTOCORRECT}
                   onChange={(e) => setDrawerSearch(e.target.value)}
                   placeholder={t(
                     "Filter by name, client, manager, division...",

@@ -123,6 +123,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 /** Single time input in H:MM format (e.g. 1:30 for 90 minutes) with a permanent preset ":" */
 const ColonTimeInput: React.FC<{
@@ -4481,7 +4482,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            value={searchQuery}
+            value={searchQuery} {...NO_AUTOCORRECT}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t(
               "Search tickets...",

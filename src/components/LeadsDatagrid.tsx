@@ -155,6 +155,8 @@ import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import { BlockEditor } from "./BlockEditor";
 import type { EditorBlock } from "./BlockEditor";
+import { TimelineNoteContent } from "./TimelineNoteContent";
+import { serializeBlocksToPlainText } from "../utils/blockNotes";
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -174,6 +176,7 @@ import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge, ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
 import { ReferralPicker } from "./referrals/ReferralField";
 import { displayContactPerson } from "../utils/nameOrder";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // "1 deň / 2-4 dni / 5+ dní" — Slovak counts differently above four, and a badge
 // reading "3 dní" is the kind of thing an operator never stops noticing.
 const slaDays = (n: number, lang: Language): string =>
@@ -1512,11 +1515,6 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleTranscribeMeeting = async () => {
         setIsTranscribing(true);
-        const serializeBlocksToPlainText = (blocks: EditorBlock[]): string => {
-            return blocks
-                .map((b) => b.content.replace(/<[^>]*>/g, ""))
-                .join("\n");
-        };
         const manualNotesText = serializeBlocksToPlainText(noteBlocks);
 
         const activeMeetingId =
@@ -3581,9 +3579,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (event.type === "note" && text.trim().startsWith("[")) {
             try {
                 const blocks: EditorBlock[] = JSON.parse(text);
-                text = blocks
-                    .map((b) => (b.content || "").replace(/<[^>]*>/g, ""))
-                    .join("\n");
+                text = serializeBlocksToPlainText(blocks);
             } catch {
                 /* keep raw content if it is not valid block JSON */
             }
@@ -6498,24 +6494,6 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         blocks,
                                                                     );
                                                                     // Auto-sync text content to logContent for fallback or compatibility
-                                                                    const serializeBlocksToPlainText =
-                                                                        (
-                                                                            blks: EditorBlock[],
-                                                                        ): string => {
-                                                                            return blks
-                                                                                .map(
-                                                                                    (
-                                                                                        b,
-                                                                                    ) =>
-                                                                                        b.content.replace(
-                                                                                            /<[^>]*>/g,
-                                                                                            "",
-                                                                                        ),
-                                                                                )
-                                                                                .join(
-                                                                                    "\n",
-                                                                                );
-                                                                        };
                                                                     setLogContent(
                                                                         serializeBlocksToPlainText(
                                                                             blocks,
@@ -6871,132 +6849,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left mt-2">
-                                                                                {/* Audio file section */}
-                                                                                {event.audioFile && (
-                                                                                    <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                                                        <audio
-                                                                                            src={
-                                                                                                event.audioFile
-                                                                                            }
-                                                                                            controls
-                                                                                            className="h-6 max-w-45 text-micro"
-                                                                                        />
-                                                                                        {event.transcription && (
-                                                                                            <details className="cursor-pointer">
-                                                                                                <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                                                                    {t(
-                                                                                                        "Transcript",
-                                                                                                        "Prepis",
-                                                                                                        "Átirat",
-                                                                                                    )}
-                                                                                                </summary>
-                                                                                                <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                                                                    {
-                                                                                                        event.transcription
-                                                                                                    }
-                                                                                                </div>
-                                                                                            </details>
-                                                                                        )}
-                                                                                    </div>
-                                                                                )}
-
-                                                                                {/* Parse blocks */}
-                                                                                <div className="space-y-1.5">
-                                                                                    {blocks.map(
-                                                                                        (
-                                                                                            b,
-                                                                                        ) => {
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "todo"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="flex items-center gap-1.5"
-                                                                                                    >
-                                                                                                        <input
-                                                                                                            type="checkbox"
-                                                                                                            checked={
-                                                                                                                !!b.checked
-                                                                                                            }
-                                                                                                            readOnly
-                                                                                                            className="rounded border-slate-300"
-                                                                                                        />
-                                                                                                        <span
-                                                                                                            className={
-                                                                                                                b.checked
-                                                                                                                    ? "line-through text-slate-400"
-                                                                                                                    : ""
-                                                                                                            }
-                                                                                                        >
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </span>
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "bullet"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <ul
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="list-disc pl-4 space-y-0.5"
-                                                                                                    >
-                                                                                                        <li>
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </li>
-                                                                                                    </ul>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type.startsWith(
-                                                                                                    "h",
-                                                                                                )
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="type-overline mt-1 text-slate-900"
-                                                                                                    >
-                                                                                                        {b.content.replace(
-                                                                                                            /<[^>]*>/g,
-                                                                                                            "",
-                                                                                                        )}
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            return (
-                                                                                                <p
-                                                                                                    key={
-                                                                                                        b.id
-                                                                                                    }
-                                                                                                    className="leading-normal"
-                                                                                                >
-                                                                                                    {b.content.replace(
-                                                                                                        /<[^>]*>/g,
-                                                                                                        "",
-                                                                                                    )}
-                                                                                                </p>
-                                                                                            );
-                                                                                        },
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
+                                                                            <TimelineNoteContent
+                                                                                blocks={blocks}
+                                                                                audioFile={event.audioFile}
+                                                                                transcription={event.transcription}
+                                                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                                                className="mt-2"
+                                                                            />
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -7382,132 +7241,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left">
-                                                                                {/* Audio file section */}
-                                                                                {event.audioFile && (
-                                                                                    <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                                                        <audio
-                                                                                            src={
-                                                                                                event.audioFile
-                                                                                            }
-                                                                                            controls
-                                                                                            className="h-6 max-w-45 text-micro"
-                                                                                        />
-                                                                                        {event.transcription && (
-                                                                                            <details className="cursor-pointer">
-                                                                                                <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                                                                    {t(
-                                                                                                        "Transcript",
-                                                                                                        "Prepis",
-                                                                                                        "Átirat",
-                                                                                                    )}
-                                                                                                </summary>
-                                                                                                <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                                                                    {
-                                                                                                        event.transcription
-                                                                                                    }
-                                                                                                </div>
-                                                                                            </details>
-                                                                                        )}
-                                                                                    </div>
-                                                                                )}
-
-                                                                                {/* Parse blocks */}
-                                                                                <div className="space-y-1.5">
-                                                                                    {blocks.map(
-                                                                                        (
-                                                                                            b,
-                                                                                        ) => {
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "todo"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="flex items-center gap-1.5"
-                                                                                                    >
-                                                                                                        <input
-                                                                                                            type="checkbox"
-                                                                                                            checked={
-                                                                                                                !!b.checked
-                                                                                                            }
-                                                                                                            readOnly
-                                                                                                            className="rounded border-slate-300"
-                                                                                                        />
-                                                                                                        <span
-                                                                                                            className={
-                                                                                                                b.checked
-                                                                                                                    ? "line-through text-slate-400"
-                                                                                                                    : ""
-                                                                                                            }
-                                                                                                        >
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </span>
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "bullet"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <ul
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="list-disc pl-4 space-y-0.5"
-                                                                                                    >
-                                                                                                        <li>
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </li>
-                                                                                                    </ul>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type.startsWith(
-                                                                                                    "h",
-                                                                                                )
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="type-overline mt-1 text-slate-900"
-                                                                                                    >
-                                                                                                        {b.content.replace(
-                                                                                                            /<[^>]*>/g,
-                                                                                                            "",
-                                                                                                        )}
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            return (
-                                                                                                <p
-                                                                                                    key={
-                                                                                                        b.id
-                                                                                                    }
-                                                                                                    className="leading-normal"
-                                                                                                >
-                                                                                                    {b.content.replace(
-                                                                                                        /<[^>]*>/g,
-                                                                                                        "",
-                                                                                                    )}
-                                                                                                </p>
-                                                                                            );
-                                                                                        },
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
+                                                                            <TimelineNoteContent
+                                                                                blocks={blocks}
+                                                                                audioFile={event.audioFile}
+                                                                                transcription={event.transcription}
+                                                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                                            />
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -9059,7 +8798,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                             <input
                                 type="text"
-                                value={searchQuery}
+                                value={searchQuery} {...NO_AUTOCORRECT}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder={getTranslation(systemLanguage, "leads.filter.search")}
                                 className="w-full h-10 pl-9 pr-3 rounded-md border border-gray-300 shadow-2xs focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid text-ui font-medium text-gray-900 bg-white placeholder:text-gray-400"

@@ -81,6 +81,7 @@ import { useListFilter } from "../hooks/useListFilter";
 import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge } from "./referrals/ReferralsCard";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 /*
   The summary strip's chips. Each tone is written out in full because Tailwind
   only ships the class names it can literally see — a class assembled at runtime
@@ -1839,7 +1840,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <input
-                  value={searchQuery}
+                  value={searchQuery} {...NO_AUTOCORRECT}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder={t("Search projects...", "Vyhľadať projekty...", "Projekt keresése...")}
                   className="w-full h-10 pl-9 pr-3 rounded-md border border-gray-300 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid text-ui font-medium text-gray-900 bg-white"

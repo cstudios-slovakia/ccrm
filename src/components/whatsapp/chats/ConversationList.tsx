@@ -14,6 +14,7 @@ import { Avatar } from "./Avatar";
 import { filterChats, previewLine } from "./chatState.ts";
 import type { ChatsMessages } from "./chatsI18n.ts";
 import { rowBullets, standingCount } from "./summaryBullets.ts";
+import { NO_AUTOCORRECT } from "../../../utils/noAutocorrect";
 
 interface Props {
   client: WaaiClient;
@@ -244,7 +245,7 @@ export const ConversationList = ({
             <input
               type="search"
               autoFocus
-              value={query}
+              value={query} {...NO_AUTOCORRECT}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.toggleSearch}
               data-testid="wa-chat-search"

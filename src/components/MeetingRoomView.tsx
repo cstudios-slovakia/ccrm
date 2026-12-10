@@ -33,6 +33,7 @@ import { withSpeakerName } from "../utils/focusPanel";
 import { useUserPref } from "../utils/userPrefs";
 import { openAiSettings } from "../utils/aiConfig";
 import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 export interface MeetingTask {
   id: string;
@@ -1902,7 +1903,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                 <input
                   type="text"
                   placeholder={systemLanguage === "sk" ? "Hľadať v zápisoch..." : systemLanguage === "hu" ? "Keresés a jegyzetekben..." : "Search title or text..."}
-                  value={searchQuery}
+                  value={searchQuery} {...NO_AUTOCORRECT}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 rounded-md bg-white border border-gray-200 text-ui text-gray-700 focus:outline-none focus:border-indigo-500"
                 />

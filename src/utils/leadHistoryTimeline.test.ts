@@ -23,6 +23,8 @@ test("mergeLeadHistory weaves by time without reordering the project's own entri
 
 test("leadEventText reads old rich notes and leaves plain text alone", () => {
   assert.equal(leadEventText('[{"content":"<b>Call</b> back"},{"content":"Send offer"}]'), "Call back · Send offer");
+  // Pasted text: entities are decoded and a line break does not glue two words together.
+  assert.equal(leadEventText('[{"content":"Novák &amp; syn<br>volať&nbsp;zajtra"}]'), "Novák & syn volať zajtra");
   assert.equal(leadEventText("  Plain text "), "Plain text");
   assert.equal(leadEventText("[not json"), "[not json");
   assert.equal(leadEventText(null), "");

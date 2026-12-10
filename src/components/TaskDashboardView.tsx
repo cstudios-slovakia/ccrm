@@ -112,6 +112,7 @@ import { blockNotesToPlainText } from "../utils/blockNotes";
 import { formatLateness, minutesLate } from "../utils/taskLateness";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
 // as plain local date strings, so we must NOT go through toISOString() (which
 // converts to UTC and, in timezones ahead of UTC, shifts the day back by one —
@@ -4226,7 +4227,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                             <input
                                 type="text"
-                                value={timelineSearch}
+                                value={timelineSearch} {...NO_AUTOCORRECT}
                                 onChange={(e) => setTimelineSearch(e.target.value)}
                                 placeholder={t("Search timeline activity, users...", "Hľadať v záznamoch aktivity, používateľoch...", "Keresés a naplóban, felhasználók között...")}
                                 className="w-full pl-8.5 pr-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-medium text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-entity-solid transition-all"
@@ -4525,7 +4526,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                         <input
                             type="text"
-                            value={recurringSearch}
+                            value={recurringSearch} {...NO_AUTOCORRECT}
                             onChange={(e) => setRecurringSearch(e.target.value)}
                             placeholder={t("Search recurring tasks...", "Hľadať opakované úlohy...", "Ismétlődő feladatok keresése...")}
                             className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-md text-ui font-medium placeholder:text-gray-400 focus:outline-none focus:border-entity-solid focus:bg-white transition-all"
@@ -5146,7 +5147,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                     "Filtrovať podľa názvu...",
                                     "Szűrés cím alapján...",
                                 )}
-                                value={archiveSearchQuery}
+                                value={archiveSearchQuery} {...NO_AUTOCORRECT}
                                 onChange={(e) =>
                                     setArchiveSearchQuery(e.target.value)
                                 }

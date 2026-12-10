@@ -5,6 +5,7 @@ import type { Language } from "../../utils/translations";
 import { cn } from "../../utils/cn";
 import { appliedPriceLevel, matchesItemQuery, packHint, resolveSellPrice, type PriceLevel } from "../../utils/priceLevels";
 import { entityAccentStyle } from "../../utils/entityAccent";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface WarehouseProductPickerProps {
   lang: Language;
@@ -68,7 +69,7 @@ export const WarehouseProductPicker: React.FC<WarehouseProductPickerProps> = ({
         <Search className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
         <input
           type="text"
-          value={query}
+          value={query} {...NO_AUTOCORRECT}
           onChange={e => onQueryChange(e.target.value)}
           placeholder={t("Add a product from the warehouse…", "Pridať tovar zo skladu…", "Termék hozzáadása a raktárból…")}
           aria-label={t("Search warehouse product or SKU", "Hľadať tovar alebo SKU", "Termék vagy SKU keresése")}

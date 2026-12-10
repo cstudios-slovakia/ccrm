@@ -38,6 +38,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 interface QueuedFile {
   id: string;
   file: File;
@@ -709,7 +710,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input
               type="text"
-              value={searchQuery}
+              value={searchQuery} {...NO_AUTOCORRECT}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={getTranslation(systemLanguage, "files.search_placeholder")}
               className="w-full pl-10 pr-4 py-2 rounded-md bg-white border border-gray-200 text-ui text-gray-900 placeholder:text-gray-400 font-medium shadow-2xs focus:outline-none focus:border-entity focus:ring-2 focus:ring-entity-ring"

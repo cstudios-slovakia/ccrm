@@ -3,6 +3,7 @@ import { PROVIDERS, ProviderLogo } from "../CompanyMailboxSettings";
 import { RefreshCw, QrCode, Search, Users, Loader2, Bot, UserPlus, Send, FileText, Download } from "lucide-react";
 import type { Lead } from "../../types";
 import React from "react";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface EmailMessagingLayoutProps {
   waState: WhatsAppConnectorState | null;
@@ -495,7 +496,7 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                       <input
                         type="text"
-                        value={waSearchQuery}
+                        value={waSearchQuery} {...NO_AUTOCORRECT}
                         onChange={(e) => setWaSearchQuery(e.target.value)}
                         placeholder={t(
                           `Search ${channelDisplayName} chats & groups...`,

@@ -4,6 +4,7 @@ import { HoldToConfirmButton } from "../ui/HoldToConfirm";
 import { EmailTicketLinker } from "./EmailTicketLinker";
 import React from "react";
 import type { Lead, Ticket, TicketStatusDef } from "../../types";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface EmailMailLayoutProps {
   mailboxNeedsReconnect: boolean;
@@ -108,7 +109,7 @@ export const EmailMailLayout: React.FC<EmailMailLayoutProps> = ({
             <input
               type="text"
               placeholder={t("Search conversations...", "Hľadať konverzácie...", "Beszélgetések keresése...")}
-              value={searchQuery}
+              value={searchQuery} {...NO_AUTOCORRECT}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 rounded-md bg-gray-50 border border-gray-200 text-body text-gray-700 focus:outline-none focus:bg-white focus:border-entity-border transition-colors"
             />

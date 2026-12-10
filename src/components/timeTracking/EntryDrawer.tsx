@@ -35,6 +35,7 @@ import { TaskOpenLink } from "./TaskOpenLink";
 import { canRenameTitle, renameHint, useMoney, useTimeLookups, type TimeDeps } from "./shared";
 import { entityAccentStyle } from "../../utils/entityAccent";
 import { projectColor } from "../../utils/timeTracking.ts";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface Props {
   entry: TimeEntry;
@@ -348,7 +349,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
             ) : (
               !readOnly && (
                 <div className="relative">
-                  <input value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)} placeholder={t("Link an open task…", "Prepojiť otvorenú úlohu…", "Nyitott feladat kapcsolása…")} data-testid="entry-task-search" className="h-10 w-full rounded-md border border-gray-200 px-3 text-ui outline-none focus:border-entity" />
+                  <input value={taskQuery} {...NO_AUTOCORRECT} onChange={(e) => setTaskQuery(e.target.value)} placeholder={t("Link an open task…", "Prepojiť otvorenú úlohu…", "Nyitott feladat kapcsolása…")} data-testid="entry-task-search" className="h-10 w-full rounded-md border border-gray-200 px-3 text-ui outline-none focus:border-entity" />
                   {suggestions.length > 0 && (
                     <div className="absolute left-0 right-0 z-10 mt-1 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
                       {suggestions.map((s) => (
@@ -432,7 +433,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
               ) : (
                 !readOnly && (
                   <div className="relative">
-                    <input value={ticketQuery} onChange={(e) => setTicketQuery(e.target.value)} placeholder={t("Link an open ticket…", "Prepojiť otvorený tiket…", "Nyitott jegy kapcsolása…")} data-testid="entry-ticket-search" className="h-10 w-full rounded-md border border-gray-200 px-3 text-ui outline-none focus:border-entity" />
+                    <input value={ticketQuery} {...NO_AUTOCORRECT} onChange={(e) => setTicketQuery(e.target.value)} placeholder={t("Link an open ticket…", "Prepojiť otvorený tiket…", "Nyitott jegy kapcsolása…")} data-testid="entry-ticket-search" className="h-10 w-full rounded-md border border-gray-200 px-3 text-ui outline-none focus:border-entity" />
                     {ticketSuggestions.length > 0 && (
                       <div className="absolute left-0 right-0 z-10 mt-1 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
                         {ticketSuggestions.map((s) => (

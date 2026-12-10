@@ -25,6 +25,7 @@ import { useUserPref } from "../utils/userPrefs";
 import { localeCodeFor } from "../utils/localTime";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { EntityBadge } from "./tremor/EntityBadge";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 /** Segmented-control button: one option of a small two-way switch. */
 const segmentClass = (active: boolean) =>
@@ -285,7 +286,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
               <input
                 ref={searchInputRef}
                 type="text"
-                value={searchQuery}
+                value={searchQuery} {...NO_AUTOCORRECT}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t("Filter favorites...", "Filtrovať...", "Keresés...")}
                 className="w-full pl-8 pr-7 py-1.5 text-ui font-semibold rounded-xl bg-white border border-slate-200 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-rose-500 focus:ring-1 focus:ring-rose-500 transition-all"

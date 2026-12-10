@@ -67,6 +67,7 @@ import { DEFAULT_OFFER_SORT, normalizeOfferSort, sortOffers, type OfferSort, typ
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 interface PriceOffersViewProps {
   /**
    * The whole shared document list. Invoices and proformas live in the same
@@ -879,7 +880,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           <input
             type="text"
             placeholder={t("Search offer, client or number…", "Hľadať ponuku, klienta alebo číslo…", "Ajánlat, ügyfél vagy szám keresése…")}
-            value={searchQuery}
+            value={searchQuery} {...NO_AUTOCORRECT}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2 bg-white border border-gray-300 rounded-md text-ui text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid transition-all"
           />

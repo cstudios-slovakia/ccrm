@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { getStoredLanguage } from "../../utils/translations";
 import { viewSizeScale } from "../../utils/viewSize";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 export interface DropdownOption {
   value: string;
@@ -156,6 +157,7 @@ export const DropdownSearchRow: React.FC<{
             type="text"
             autoFocus={autoFocus}
             value={value}
+            {...NO_AUTOCORRECT}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
             onClick={(e) => e.stopPropagation()}

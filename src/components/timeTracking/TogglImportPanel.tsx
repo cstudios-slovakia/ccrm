@@ -7,6 +7,7 @@ import { TimeApiError, timeErrorMessage } from "../../utils/timeTrackingApi.ts";
 import { parseTogglProblem, splitImportRange, togglProblemMessage, type TogglProblem } from "../../utils/togglImport.ts";
 import type { Language } from "../../utils/translations";
 import { PRODUCT_NAME } from "../../utils/brand";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface Named {
   id: string;
@@ -612,7 +613,7 @@ function MappingList({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
           <input
             type="search"
-            value={query}
+            value={query} {...NO_AUTOCORRECT}
             onChange={(e) => {
               setQuery(e.target.value);
               setPage(0);

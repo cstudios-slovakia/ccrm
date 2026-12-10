@@ -43,6 +43,8 @@ import { registryCountryOf, EUROPEAN_COUNTRIES, canonicalCountry, countryLabel }
 import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import type { EditorBlock } from "./BlockEditor";
+import { TimelineNoteContent } from "./TimelineNoteContent";
+import { serializeBlocksToPlainText } from "../utils/blockNotes";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
 import { AiKeyBanner } from "./ui/AiKeyBanner";
@@ -97,6 +99,7 @@ import { detachTimelineFile, timelineEventFiles } from "../utils/timelineFiles";
 import { uploadTimelineFiles } from "../utils/timelineUpload";
 import { TimelineAttachmentList, TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
 import { FinancialReportView } from "./clients/FinancialReportView";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 export { FinancialReportView };
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
@@ -2366,9 +2369,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
   const handleTranscribeMeeting = async () => {
     setIsTranscribing(true);
-    const serializeBlocksToPlainText = (blocks: EditorBlock[]): string => {
-      return blocks.map(b => b.content.replace(/<[^>]*>/g, "")).join("\n");
-    };
     const manualNotesText = serializeBlocksToPlainText(noteBlocks);
 
     const activeMeetingId = recordingMeetingId || `note_event_${Date.now()}`;
@@ -4376,9 +4376,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     initialBlocks={noteBlocks}
                                     onChange={(blocks) => {
                                       setNoteBlocks(blocks);
-                                      const serializeBlocksToPlainText = (blks: EditorBlock[]): string => {
-                                        return blks.map(b => b.content.replace(/<[^>]*>/g, "")).join("\n");
-                                      };
                                       setLogContent(serializeBlocksToPlainText(blocks));
                                     }}
                                     systemLanguage={systemLanguage}
@@ -4509,49 +4506,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       try {
                                         const blocks: EditorBlock[] = JSON.parse(event.content);
                                         return (
-                                          <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left mt-2">
-                                            {/* Audio file section */}
-                                            {event.audioFile && (
-                                              <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                <audio src={event.audioFile} controls className="h-6 max-w-45 text-micro" />
-                                                {event.transcription && (
-                                                  <details className="cursor-pointer">
-                                                    <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                      {t("Transcript", "Prepis", "Átirat")}
-                                                    </summary>
-                                                    <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                      {event.transcription}
-                                                    </div>
-                                                  </details>
-                                                )}
-                                              </div>
-                                            )}
-                                            
-                                            {/* Parse blocks */}
-                                            <div className="space-y-1.5">
-                                              {blocks.map((b) => {
-                                                if (b.type === "todo") {
-                                                  return (
-                                                    <div key={b.id} className="flex items-center gap-1.5">
-                                                      <input type="checkbox" checked={!!b.checked} readOnly className="rounded border-slate-300" />
-                                                      <span className={b.checked ? "line-through text-slate-400" : ""}>{b.content.replace(/<[^>]*>/g, "")}</span>
-                                                    </div>
-                                                  );
-                                                }
-                                                if (b.type === "bullet") {
-                                                  return (
-                                                    <ul key={b.id} className="list-disc pl-4 space-y-0.5 text-left">
-                                                      <li>{b.content.replace(/<[^>]*>/g, "")}</li>
-                                                    </ul>
-                                                  );
-                                                }
-                                                if (b.type.startsWith("h")) {
-                                                  return <div key={b.id} className="type-overline mt-1 text-slate-900 text-left">{b.content.replace(/<[^>]*>/g, "")}</div>;
-                                                }
-                                                return <p key={b.id} className="leading-normal text-left">{b.content.replace(/<[^>]*>/g, "")}</p>;
-                                              })}
-                                            </div>
-                                          </div>
+                                            <TimelineNoteContent
+                                                blocks={blocks}
+                                                audioFile={event.audioFile}
+                                                transcription={event.transcription}
+                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                className="mt-2"
+                                            />
                                         );
                                       } catch (e) {
                                         console.error("Failed to parse JSON note blocks in future event", e);
@@ -4685,49 +4646,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       try {
                                         const blocks: EditorBlock[] = JSON.parse(event.content);
                                         return (
-                                          <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left">
-                                            {/* Audio file section */}
-                                            {event.audioFile && (
-                                              <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                <audio src={event.audioFile} controls className="h-6 max-w-45 text-micro" />
-                                                {event.transcription && (
-                                                  <details className="cursor-pointer">
-                                                    <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                      {t("Transcript", "Prepis", "Átirat")}
-                                                    </summary>
-                                                    <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                      {event.transcription}
-                                                    </div>
-                                                  </details>
-                                                )}
-                                              </div>
-                                            )}
-                                            
-                                            {/* Parse blocks */}
-                                            <div className="space-y-1.5">
-                                              {blocks.map((b) => {
-                                                if (b.type === "todo") {
-                                                  return (
-                                                    <div key={b.id} className="flex items-center gap-1.5">
-                                                      <input type="checkbox" checked={!!b.checked} readOnly className="rounded border-slate-300" />
-                                                      <span className={b.checked ? "line-through text-slate-400" : ""}>{b.content.replace(/<[^>]*>/g, "")}</span>
-                                                    </div>
-                                                  );
-                                                }
-                                                if (b.type === "bullet") {
-                                                  return (
-                                                    <ul key={b.id} className="list-disc pl-4 space-y-0.5 text-left">
-                                                      <li>{b.content.replace(/<[^>]*>/g, "")}</li>
-                                                    </ul>
-                                                  );
-                                                }
-                                                if (b.type.startsWith("h")) {
-                                                  return <div key={b.id} className="type-overline mt-1 text-slate-900 text-left">{b.content.replace(/<[^>]*>/g, "")}</div>;
-                                                }
-                                                return <p key={b.id} className="leading-normal text-left">{b.content.replace(/<[^>]*>/g, "")}</p>;
-                                              })}
-                                            </div>
-                                          </div>
+                                            <TimelineNoteContent
+                                                blocks={blocks}
+                                                audioFile={event.audioFile}
+                                                transcription={event.transcription}
+                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                            />
                                         );
                                       } catch (e) {
                                         console.error("Failed to parse JSON note blocks in past event", e);
@@ -5991,7 +5915,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input
               type="text"
-              value={searchQuery}
+              value={searchQuery} {...NO_AUTOCORRECT}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={getTranslation(systemLanguage, "clients.filter.search")}
               className="w-full h-10 pl-9 pr-3 rounded-md bg-white border border-gray-300 text-ui text-gray-900 placeholder:text-gray-400 font-medium focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring transition-all"

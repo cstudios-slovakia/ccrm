@@ -44,6 +44,7 @@ import type { Language } from "../utils/translations";
 import { EntityHeader } from "./layout";
 import { CustomSelect } from "./ui/CustomSelect";
 import { canonicalCountry, countryLabel } from "../utils/companyRegistry";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 // Delivery country is stored as an ISO code; the English name feeds countryLabel for the localized display.
 const ORDER_COUNTRY_OPTIONS = [
@@ -716,7 +717,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                     <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
                     <input
                       type="text"
-                      value={clientSearchQuery}
+                      value={clientSearchQuery} {...NO_AUTOCORRECT}
                       onChange={e => {
                         setClientSearchQuery(e.target.value);
                         setIsClientSearchOpen(true);
@@ -1592,7 +1593,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 <input
                   ref={itemInputRef}
                   type="text"
-                  value={itemSearchQuery}
+                  value={itemSearchQuery} {...NO_AUTOCORRECT}
                   onChange={e => {
                     setItemSearchQuery(e.target.value);
                     if (!isItemSearchOpen) setIsItemSearchOpen(true);

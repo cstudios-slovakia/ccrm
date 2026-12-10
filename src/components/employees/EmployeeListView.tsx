@@ -50,6 +50,7 @@ import { useStickyTableHead } from "../../hooks/useStickyTableHead";
 import { useListFilter } from "../../hooks/useListFilter";
 
 import { ResizableTh } from "../ui/ResizableTh";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 interface EmployeeListViewProps {
   employees: Employee[];
   salaries: EmployeeSalary[];
@@ -516,7 +517,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
-              value={searchQuery}
+              value={searchQuery} {...NO_AUTOCORRECT}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("Search by name, PIN, email or phone...", "Hľadať podľa mena, RČ, emailu...", "Keresés név, személyi szám szerint...")}
               className="w-full pl-9 pr-3.5 py-2 text-ui bg-gray-100/70 border border-gray-200/60 rounded-md text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:bg-white transition"

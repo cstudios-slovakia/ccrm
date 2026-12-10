@@ -8,6 +8,7 @@ import {
   type TaskFollowersState,
   type TaskFollowersUnavailable,
 } from "../../utils/taskFollowersApi";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 type Unavailable = TaskFollowersUnavailable["unavailable"];
 import { initials } from "../timeTracking/shared";
@@ -261,7 +262,7 @@ export const TaskFollowersMenu: React.FC<{
               <Search className="size-3.5 shrink-0" />
               <input
                 type="text"
-                value={query}
+                value={query} {...NO_AUTOCORRECT}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && matches[0]) {

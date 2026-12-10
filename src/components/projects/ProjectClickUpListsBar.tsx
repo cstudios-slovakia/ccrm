@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Folder, Layers, ListChecks, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
 import type { ClickUpProjectList } from "../../types";
 import type { Language } from "../../utils/translations";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface HierarchyList {
   id: string;
@@ -186,7 +187,7 @@ export const ProjectClickUpListsBar: React.FC<{
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
-            value={search}
+            value={search} {...NO_AUTOCORRECT}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("Search ClickUp lists…", "Hľadať zoznamy…", "Listák keresése…")}
             className="w-full rounded-md border border-gray-200 bg-gray-50 py-1.5 pl-8 pr-2 text-ui text-gray-800 focus:border-violet-400 focus:bg-white focus:outline-none"

@@ -15,6 +15,7 @@ import { ticketTypeColor, ticketTypeLabel } from "../utils/tickets";
 import type { Language } from "../utils/translations";
 import { formatTimestampLocalized } from "../utils/localTime";
 import { EntityScope } from "./tremor/EntityScope";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 interface PublicTicketMessage {
   id: string;
@@ -267,7 +268,7 @@ export const PublicProjectTicketsView: React.FC<{ hash: string; language?: strin
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
               type="text"
-              value={search}
+              value={search} {...NO_AUTOCORRECT}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t(
                 "Search by ticket number or subject...",

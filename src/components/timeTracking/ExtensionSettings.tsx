@@ -12,6 +12,7 @@ import { PairedBrowsers } from "./PairedBrowsers";
 import { ProjectLabel } from "./ProjectLabel";
 import { projectDisplayName } from "../../utils/projects.ts";
 import type { Lead, Project } from "../../types";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface Props {
   language: Language;
@@ -196,7 +197,7 @@ export function ExtensionSettings({ language, t, canEdit, isAdmin, extension, on
         </div>
         <div className="grid gap-2 ws-sm:grid-cols-2">
           <input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder={t("github.com", "github.com", "github.com")} aria-label={t("Site", "Stránka", "Oldal")} className={field} />
-          <input value={projectQuery} onChange={(e) => setProjectQuery(e.target.value)} placeholder={t("Suggested project", "Navrhovaný projekt", "Javasolt projekt")} aria-label={t("Suggested project", "Navrhovaný projekt", "Javasolt projekt")} className={field} />
+          <input value={projectQuery} {...NO_AUTOCORRECT} onChange={(e) => setProjectQuery(e.target.value)} placeholder={t("Suggested project", "Navrhovaný projekt", "Javasolt projekt")} aria-label={t("Suggested project", "Navrhovaný projekt", "Javasolt projekt")} className={field} />
         </div>
         {projects.length > 0 && (
           <div className="overflow-hidden rounded-md border border-gray-200 bg-white">

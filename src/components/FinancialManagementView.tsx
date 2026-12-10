@@ -120,6 +120,7 @@ import { useListFilter } from "../hooks/useListFilter";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // Trend graph forecast horizons. `futureWeeks` is the number of whole weeks the
 // projection runs past the current one — 13 weeks is the usual "3 months".
 // `0` is "off": no future periods at all, only history and the current one.
@@ -427,7 +428,7 @@ const SearchableCategorySelect: React.FC<SearchableCategorySelectProps> = ({
             <input
               ref={inputRef}
               type="text"
-              value={search}
+              value={search} {...NO_AUTOCORRECT}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("Search categories...", "Hľadať kategórie...", "Keresés a kategóriákban...")}
               className="w-full bg-transparent text-ui text-gray-900 placeholder:text-gray-400 focus:outline-none"
@@ -6681,7 +6682,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                 <input
                   type="text"
-                  value={tableSearchQuery}
+                  value={tableSearchQuery} {...NO_AUTOCORRECT}
                   onChange={(e) => setTableSearchQuery(e.target.value)}
                   placeholder={t("Filter categories...", "Filtrovať kategórie...", "Kategóriák szűrése...")}
                   className="w-full pl-8 pr-3 py-1 bg-white border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity shadow-2xs"
@@ -7228,7 +7229,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                 <input
                   type="text"
-                  value={movementsSearch}
+                  value={movementsSearch} {...NO_AUTOCORRECT}
                   onChange={(e) => setMovementsSearch(e.target.value)}
                   placeholder={t("Filter by title, client, project, category, #FA...", "Hľadať podľa názvu, klienta, projektu, kategórie...", "Keresés név, ügyfél, projekt vagy kategória alapján...")}
                   className="w-full pl-8 pr-7 py-1.5 bg-white border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity shadow-2xs"
@@ -8193,7 +8194,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                       <div className="absolute bottom-full mb-2 left-0 bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-1.5 min-w-56 max-h-72 overflow-y-auto space-y-0.5 animate-in fade-in zoom-in-95 duration-100 z-50">
                         <input
                           type="text"
-                          value={movementCategoryQuery}
+                          value={movementCategoryQuery} {...NO_AUTOCORRECT}
                           onChange={(e) => setMovementCategoryQuery(e.target.value)}
                           placeholder={t("Search categories…", "Hľadať kategóriu…", "Kategória keresése…")}
                           className="w-full mb-1 px-2.5 py-1.5 rounded-md bg-gray-800 border border-gray-700 text-ui text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity"
@@ -8455,7 +8456,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                 <input
                   type="text"
-                  value={recurringSearch}
+                  value={recurringSearch} {...NO_AUTOCORRECT}
                   onChange={(e) => setRecurringSearch(e.target.value)}
                   placeholder={t("Search by expense title, vendor, category...", "Hľadať podľa názvu, kategórie...", "Keresés név, kategória alapján...")}
                   className="w-full pl-8 pr-7 py-1.5 bg-white border border-gray-200 rounded-md text-ui text-gray-900 shadow-2xs focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity"

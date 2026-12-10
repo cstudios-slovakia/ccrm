@@ -17,6 +17,7 @@ import { entityAccentStyle } from "../utils/entityAccent";
 import { postsCountLabel, socialStatusLabel } from "../utils/socialLabels";
 import { useListFilter } from "../hooks/useListFilter";
 import { PRODUCT_NAME } from "../utils/brand";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 interface SocialMediaViewProps {
   systemLanguage: Language;
@@ -1176,7 +1177,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
                 <input
                   type="text"
-                  value={searchQuery}
+                  value={searchQuery} {...NO_AUTOCORRECT}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t("Filter by text or handle...", "Filtrovať podľa textu...", "Szűrés szöveg alapján...")}
                   className="w-full pl-9 pr-3 py-2 rounded-md bg-gray-50 border border-gray-200 text-ui font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20"

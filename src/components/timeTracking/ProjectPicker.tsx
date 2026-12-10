@@ -13,6 +13,7 @@ import { ProjectLabel } from "./ProjectLabel";
 import { clientOfProject, groupProjects, optionMeta, RECENT_LIMIT } from "./projectPickerModel";
 import { ClientSelect } from "../ui/ClientSelect";
 import { CustomSelect } from "../ui/CustomSelect";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 export interface NewProjectInput {
   name: string;
@@ -189,7 +190,7 @@ export function ProjectPicker({
         <Search className="size-4 shrink-0 text-gray-400" />
         <input
           autoFocus
-          value={query}
+          value={query} {...NO_AUTOCORRECT}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("Search project or client…", "Hľadať projekt alebo klienta…", "Projekt vagy ügyfél keresése…")}
           className="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-gray-400"

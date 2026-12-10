@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ExternalLink, Link2, Loader2, Search, X } from "lucide-react";
 import type { ChatCrmEntity, ChatCrmLinks } from "../../api/contract.ts";
 import { getPanelI18n } from "./panelI18n.ts";
+import { NO_AUTOCORRECT } from "../../../../utils/noAutocorrect";
 
 interface Props {
   conversationId: string;
@@ -175,7 +176,7 @@ export const CrmLinkPicker = ({
           <Search className="pointer-events-none absolute left-3 size-4 text-slate-400" />
           <input
             type="text"
-            value={query}
+            value={query} {...NO_AUTOCORRECT}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.search}
             className="type-body w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-slate-800 placeholder:text-slate-400 focus:border-green-600 focus:outline-none"

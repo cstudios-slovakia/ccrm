@@ -42,6 +42,7 @@ import { RoomsHeaderWidget, RoomsMenuGroup, RoomsMobileCard, useRoomsShortcut } 
 import { openRoomBooking } from "./rooms/RoomsDialogHost";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 interface HeaderProps {
     systemName: string;
@@ -463,7 +464,7 @@ export const Header: React.FC<HeaderProps> = ({
                             ref={searchInputRef}
                             type="text"
                             autoFocus
-                            value={searchQuery}
+                            value={searchQuery} {...NO_AUTOCORRECT}
                             onChange={handleSearchChange}
                             onKeyDown={handleSearchKeyDown}
                             onFocus={() => {
@@ -597,7 +598,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <input
                                 ref={searchInputRef}
                                 type="text"
-                                value={searchQuery}
+                                value={searchQuery} {...NO_AUTOCORRECT}
                                 onChange={handleSearchChange}
                                 onKeyDown={handleSearchKeyDown}
                                 onFocus={() => {
