@@ -3441,8 +3441,11 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
                 {/* SPLIT VIEW — the same time buckets as My Calendar on the
                     left, the team's workload stacked one member per row on the
-                    right. Below lg the two stack into a single column. */}
-                <div className="flex-1 min-h-0 grid grid-cols-1 gap-6 ws-lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] ws-xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] ws-2xl:grid-cols-[minmax(0,480px)_minmax(0,1fr)]">
+                    right. Below lg the two stack into a single column; from lg
+                    on they are 50/50, exactly like My Tasks. A fixed 340-480px
+                    left column squeezed the task rows until titles, badges and
+                    tags collapsed. */}
+                <div data-testid="global-tasks-split" className="flex-1 min-h-0 grid grid-cols-1 gap-6 ws-lg:grid-cols-2 ws-lg:gap-8">
                     {/* LEFT: MISSED / TODAY / UPCOMING */}
                     <div className="flex flex-col min-w-0 min-h-0 h-auto ws-lg:pr-2 pb-2 ws-lg:pb-8">
                         <div className="bg-white rounded-lg border border-gray-200 shadow-xs overflow-hidden shrink-0">
