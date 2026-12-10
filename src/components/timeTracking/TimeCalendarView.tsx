@@ -33,6 +33,7 @@ import {
   spanForDrop,
   spanFromEntry,
   spanFromUntimedDrop,
+  timingKeepingLength,
   visibleDays,
   visibleScrollFraction,
   type CalendarZoom,
@@ -81,6 +82,8 @@ type Drag = {
   stepPx: number;
   running: boolean;
   moved: boolean;
+  /** A moved entry keeps this tracked time to the second. */
+  durationSec?: number;
   preview?: MinuteSpan;
   previewDay?: string;
 };
@@ -237,7 +240,8 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
     }
   };
 
-  const saveSpan = async (id: string, day: string, span: MinuteSpan) => {
+  /** `keepSec`: a move, which saves the new start and keeps the tracked time; without it the span is saved (resize). */
+  const saveSpan = async (id: string, day: string, span: MinuteSpan, keepSec?: number) => {
     const entry = byId.get(id);
     if (!entry) return;
     const movedIntoLock = day !== entry.entryDate && dayIsLocked(day, entry.userId);
@@ -260,7 +264,7 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
         }
         await updateEntry(entry.id, { entryDate: localIsoDate(start), startAt: start.toISOString() });
       } else {
-        await updateEntry(entry.id, instantsForSpan(day, span));
+        await updateEntry(entry.id, keepSec !== undefined ? timingKeepingLength(day, span.startMin, keepSec) : instantsForSpan(day, span));
       }
       tt.bump();
     } catch (e) {
@@ -341,7 +345,7 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
         if (current.id) setPopover({ kind: "entry", id: current.id, ...pos });
         return;
       }
-      if (current.id && current.preview) void api.current.saveSpan(current.id, current.previewDay ?? current.day, current.preview);
+      if (current.id && current.preview) void api.current.saveSpan(current.id, current.previewDay ?? current.day, current.preview, current.kind === "move" ? current.durationSec : undefined);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -410,7 +414,7 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
       if (locked(entry)) tt.notify(lockNotice(entry, entry.userId, entry.employeeId), "warning");
       return;
     }
-    begin({ kind: "move", id: entry.id, day, anchorMin: span.startMin, startMin: span.startMin, endMin: span.endMin, originX: e.clientX, originY: e.clientY, height, stepPx: 16, running: entry.running, moved: false });
+    begin({ kind: "move", id: entry.id, day, anchorMin: span.startMin, startMin: span.startMin, endMin: span.endMin, originX: e.clientX, originY: e.clientY, height, stepPx: 16, running: entry.running, moved: false, durationSec: entryDurationSec(entry, nowMs) });
   };
 
   const onResizeDown = (e: PointerEvent<HTMLElement>, entry: TimeEntry, day: string, month = false) => {
@@ -470,10 +474,10 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
       } else if (isUntimed(entry)) {
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
         const span = spanFromUntimedDrop(minuteFromFraction((e.clientY - rect.top) / Math.max(1, rect.height)), entry.durationSec ?? 3600);
-        await updateEntry(entry.id, instantsForSpan(day, span));
+        await updateEntry(entry.id, timingKeepingLength(day, span.startMin, entry.durationSec ?? 3600));
       } else if (grid === "month") {
         const span = spanFromEntry(entry, nowMs);
-        await updateEntry(entry.id, span ? instantsForSpan(day, span) : { entryDate: day });
+        await updateEntry(entry.id, span ? timingKeepingLength(day, span.startMin, entryDurationSec(entry, nowMs)) : { entryDate: day });
       }
       tt.bump();
     } catch (err) {
@@ -672,7 +676,7 @@ export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProje
                             data-testid="calendar-block"
                             data-entry-id={entry.id}
                             onPointerDown={(e) => onBlockDown(e, entry, day)}
-                            className={`absolute z-10 overflow-hidden rounded-md border-l-4 px-1 py-0.5 ${entry.running ? "border-rose-600 bg-rose-50" : ""} ${entry.titleDeleted ? "text-gray-400" : "text-gray-800"}`}
+                            className={`absolute z-10 overflow-hidden rounded-md border-l-4 px-1 py-0.5 ${mayChange(entry) ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${entry.running ? "border-rose-600 bg-rose-50" : ""} ${entry.titleDeleted ? "text-gray-400" : "text-gray-800"}`}
                             style={entry.running ? box({ startMin: block.startMin, endMin: block.endMin }, block.column, block.columns) : { ...box({ startMin: block.startMin, endMin: block.endMin }, block.column, block.columns), borderLeftColor: color, backgroundColor: `${color}22` }}
                           >
                             <div className="truncate text-micro font-semibold">{entry.title || t("Untitled", "Bez názvu", "Névtelen")}</div>
