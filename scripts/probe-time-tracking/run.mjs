@@ -325,7 +325,10 @@ async function main() {
 
     section('T7: validation');
     check('T7: end before start is refused', (await te(S.erik, { action: 'create', description: 'x', startAt: '2026-10-14T10:00:00Z', endAt: '2026-10-14T09:00:00Z' })).data?.code === 'end_before_start');
-    check('T7: more than 24 h is refused', (await te(S.erik, { action: 'create', description: 'x', entryDate: '2026-10-14', durationSec: 90000 })).data?.code === 'duration_out_of_range');
+    check('T7: more than 48 h is refused (the cap since auto-stop waits 24 h)', (await te(S.erik, { action: 'create', description: 'x', entryDate: '2026-10-14', durationSec: 172801 })).data?.code === 'duration_out_of_range');
+    const longOk = await te(S.erik, { action: 'create', description: 'T7 30h', entryDate: '2026-10-14', durationSec: 108000 });
+    check('T7: a 30 h entry is accepted', longOk.status === 201 && longOk.data?.entry?.durationSec === 108000, longOk.raw);
+    if (longOk.data?.entry?.id) await te(S.erik, { action: 'delete', id: longOk.data.entry.id });
     check('T7: a timed entry needs an end or a duration', (await te(S.erik, { action: 'create', description: 'x', startAt: '2026-10-14T10:00:00Z' })).data?.code === 'duration_required');
     const timed = await te(S.erik, { action: 'create', description: 'Timed', startAt: '2026-10-14T10:00:00Z', endAt: '2026-10-14T11:30:00Z' });
     check('T7: start+end gives the duration and the company-timezone date', timed.data?.entry?.durationSec === 5400 && timed.data.entry.entryDate === '2026-10-14', timed.raw);
