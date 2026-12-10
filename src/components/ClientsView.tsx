@@ -4392,7 +4392,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
  
                           {/* Description details */}
                           <div className="space-y-1">
-                            <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.event_details")}</label>
+                            <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.event_details")}{logType !== "attachment" && " *"}</label>
                             {logType === "note" ? (
                               <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50 text-left">
                                 {renderCompactAudioRecorder()}

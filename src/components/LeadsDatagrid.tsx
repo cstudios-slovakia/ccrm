@@ -6507,10 +6507,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             {/* Details */}
                                             <div className="space-y-1">
                                                 <label className="type-overline text-slate-500">
-                                                    {getTranslation(
-                                                        systemLanguage,
-                                                        "logger.event_details",
-                                                    )}
+                                                    {getTranslation(systemLanguage, "logger.event_details")}
+                                                    {logType !== "attachment" && " *"}
                                                 </label>
                                                 {logType === "note" ? (
                                                     <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50">

@@ -49,6 +49,7 @@ require_once __DIR__ . '/mcp_ext_agency.php';
 require_once __DIR__ . '/mcp_ext_rooms.php';
 require_once __DIR__ . '/mcp_ext_catalog.php';
 require_once __DIR__ . '/mcp_ext_crm_plus.php';
+require_once __DIR__ . '/mcp_timeline_files.php';
 require_once __DIR__ . '/mcp_ext_commercial.php';
 require_once __DIR__ . '/mcp_ext_self.php';
 require_once __DIR__ . '/mcp_ext_newsletter.php';
@@ -1147,18 +1148,31 @@ function mcp_core_tool_definitions(): array {
         mcp_crm_defs()['list_communications'],
         [
             'name' => 'log_communication',
-            'description' => 'Log a client or lead phone call, interaction note, or email summary to the timeline.',
+            'description' => 'Log a client or lead phone call, interaction note, email summary or file attachment to the timeline. Files go on any type; type attachment (shown as "Príloha") is an entry for files alone and needs at least one.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'lead_id' => ['type' => 'string', 'description' => 'Lead or client ID'],
-                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, offer, appointment (default note); other values are refused'],
-                    'title' => ['type' => 'string', 'description' => 'Short summary or subject'],
+                    'type' => ['type' => 'string', 'description' => 'Type: phone, email, note, offer, appointment, attachment (default note); other values are refused'],
+                    'title' => ['type' => 'string', 'description' => 'Short summary or subject. Required, except for type attachment (default "Pridaná príloha")'],
                     'content' => ['type' => 'string', 'description' => 'Detailed conversation content or note'],
                     'is_outgoing' => ['type' => 'boolean', 'description' => 'True if initiated by team, false if received (default true)'],
-                    'timestamp' => ['type' => 'string', 'description' => 'Optional local/ISO timestamp (default: now)']
+                    'timestamp' => ['type' => 'string', 'description' => 'Optional local/ISO timestamp (default: now)'],
+                    'files' => [
+                        'type' => 'array',
+                        'description' => 'Optional files to attach, each { name, base64 } (or a base64 data_url). Up to 10 files, 10 MB each, 25 MB together; pdf, office and OpenDocument files, txt, csv, images (jpg, png, gif, webp, heic), dwg, dxf, zip. A refused file refuses the whole call.',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'name' => ['type' => 'string', 'description' => 'File name with its extension, e.g. zmluva.pdf'],
+                                'base64' => ['type' => 'string', 'description' => 'The file bytes, base64-encoded'],
+                                'data_url' => ['type' => 'string', 'description' => 'Alternative to base64: data:<mime>;base64,<bytes>'],
+                            ],
+                            'required' => ['name'],
+                        ],
+                    ],
                 ],
-                'required' => ['lead_id', 'title']
+                'required' => ['lead_id']
             ]
         ],
 
