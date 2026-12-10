@@ -72,7 +72,7 @@ const mockNotes = async (page: Page) => {
       const note = notes.find((n) => n.id === body.id)!;
       note.content = String(body.content);
       note.blocks = body.blocks ?? null;
-      note.updatedAt = `${body.at}`;
+      note.updatedAt = `${String(body.at).slice(0, 16)}:00`;
       return reply({ note });
     }
     created.push(body);
@@ -171,5 +171,9 @@ test.describe('Lead timeline — notes', () => {
     await expect.poll(() => requests.updated.length).toBe(1);
     expect(requests.updated[0]).toMatchObject({ id: 'note-seed', content: `${SEED_TEXT} DOPLNENÉ` });
     await expect(page.getByText(`${SEED_TEXT} DOPLNENÉ`, { exact: true })).toBeVisible();
+    // No "Poznámka upravená" row at today's date (it read as if it belonged to the entry next to it):
+    // the note itself says that it was edited.
+    await expect(page.getByTestId('note-edited-mark')).toBeVisible();
+    await expect(page.getByText('Poznámka upravená')).toHaveCount(0);
   });
 });

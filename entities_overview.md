@@ -196,7 +196,7 @@ Free-text notes attached to one record of any module. Generic by design: a new m
 * `created_at`, `updated_at` DATETIME (the browser's local wall-clock time, like timeline timestamps)
 * Index `idx_note_entity` (`entity_type`, `entity_id`, `created_at`)
 
-The lead timeline shows a lead's notes as full entries next to its stored events: a note is written (the "Note" event type), opened, edited and deleted there through `api/notes.php`, and is the same record the Notes tab shows. The "Note added" trace of a note that is shown this way is left out of the display; it is still stored.
+The lead, client and project timelines show the record's notes as full entries next to its stored events: a note is written (the "Note" event type on leads and clients, "Add note" on a project), opened, edited and deleted there through `api/notes.php`, and is the same record the Notes tab shows. The "Note added" and "Note edited" traces are left out of the display while the notes are shown this way (the note carries its own "edited" mark); they are still stored. A client's note belongs to the client's own row (`client-*`); the client timeline also shows the notes of the client's deals.
 
 Every note create, edit and delete leaves a `note_activity` entry on the record's timeline (lead: `timeline_events`, project: `proj_timeline_<typeId>` with `type = 'note_activity'`), added by the browser through the record's normal save. Migration (`api/notes_migration.php`, idempotent): lead entries of type `note` whose title is the log form's ("Internal Note Added" and translations, no `task_id`) and every project timeline entry of type `note` without a custom event type are copied into `notes` and converted to `note_activity` entries.
 

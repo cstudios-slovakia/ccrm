@@ -77,6 +77,9 @@ import { fillEmptyFromLead } from "../utils/leadToProject";
 import { ProjectNotesSection } from "./notes/ProjectNotesSection";
 import { isNoteActivity } from "../utils/noteActivity";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
+import { useEntityNotes } from "../utils/useEntityNotes";
+import { projectTimelineWithNotes } from "../utils/noteTimeline";
+import { TimelineNoteCard, TimelineNoteComposer } from "./notes/TimelineNote";
 import { isLeadHistoryItem, leadHistoryItems, mergeLeadHistory } from "../utils/leadHistoryTimeline";
 import { LeadHistoryTimelineItem, LeadHistoryToggle } from "./projects/LeadHistoryTimeline";
 import { ProjectClickUpListsBar } from "./projects/ProjectClickUpListsBar";
@@ -456,7 +459,10 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   // The paired lead's history, read-only and live (never copied into the project); a switch hides it.
   const [showLeadHistory, setShowLeadHistory] = useState(true);
   const leadHistory = useMemo(() => leadHistoryItems(leads.find(l => l.id === associatedLeadId)?.timeline), [leads, associatedLeadId]);
-  const timelineEntries = useMemo(() => mergeLeadHistory(mergePushesIntoTimeline(timeline, projectPushes.pushes), showLeadHistory ? leadHistory : []), [timeline, projectPushes.pushes, showLeadHistory, leadHistory]);
+  // The project's notes, one list for the Notes tab and the timeline; each change leaves its trace on the timeline.
+  const projectNotes = useEntityNotes({ entityType: "project", entityId: isNew ? "" : (project?.id ?? ""), language: userLanguage, author: currentUser?.name, canEdit, canDelete, onActivity: trace => setTimeline(prev => [trace, ...prev]) });
+  const timelineEntries = useMemo(() => mergeLeadHistory(mergePushesIntoTimeline(projectTimelineWithNotes(timeline, projectNotes.status === "ready" ? projectNotes.notes : null, userLanguage), projectPushes.pushes), showLeadHistory ? leadHistory : []), [timeline, projectNotes.status, projectNotes.notes, userLanguage, projectPushes.pushes, showLeadHistory, leadHistory]);
+  const noteOnTimeline = (id: string) => projectNotes.notes.find(n => n.id === id);
 
   const handleRightTabChange = (tab: RightTab) => {
     setActiveRightTab(tab);
@@ -3664,13 +3670,14 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
 
               {/* Timeline Events List */}
               <div className="flex-1 ws-lg:overflow-y-auto space-y-3.5 ws-lg:pr-1 scrollbar-thin">
+                {canEdit && !isNew && projectNotes.status === "ready" && <TimelineNoteComposer store={projectNotes} language={userLanguage} users={users} />}
                 {leadHistory.length > 0 && <LeadHistoryToggle count={leadHistory.length} shown={showLeadHistory} onChange={setShowLeadHistory} language={userLanguage} />}
                 {timelineEntries.length === 0 ? (
                   <div className="h-full min-h-50 flex items-center justify-center border border-dashed border-gray-200 rounded-lg p-6 text-gray-400 text-ui">
                     {t("No events logged for this project yet.", "Zatiaľ neboli zaznamenané žiadne udalosti.", "Még nincsenek események rögzítve.")}
                   </div>
                 ) : (
-                  timelineEntries.map(event => isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : (
+                  timelineEntries.map(event => isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : noteOnTimeline(event.id) ? <TimelineNoteCard key={event.id} note={noteOnTimeline(event.id)!} store={projectNotes} language={userLanguage} users={users} canEdit={canEdit} canDelete={canDelete} /> : (
                     <div key={event.id} className="p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-2xs text-ui font-medium relative group flex gap-3.5 animate-fade-in">
                       <div className="p-2 rounded-md bg-white border border-gray-200 shrink-0 self-start shadow-2xs">
                         {getTimelineIcon(event.type, event.eventType)}
@@ -4218,7 +4225,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
           )}
 
           {(isSidebar || activeRightTab === "notes") && !isNew && wrapSection("notes", <Icons.NotebookPen className="h-4 w-4 text-yellow-600" />, t("Notes", "Poznámky", "Jegyzetek"), null,
-            <ProjectNotesSection projectId={project.id} language={userLanguage} author={currentUser?.name} users={users} canEdit={canEdit} canDelete={canDelete} onActivity={trace => setTimeline(prev => [trace, ...prev])} />)}
+            <ProjectNotesSection projectId={project.id} language={userLanguage} author={currentUser?.name} users={users} canEdit={canEdit} canDelete={canDelete} store={projectNotes} />)}
 
           {/* TAB CONTENT: Files — the type's default files, then this project's own */}
           {(isSidebar || activeRightTab === "files") && wrapSection(

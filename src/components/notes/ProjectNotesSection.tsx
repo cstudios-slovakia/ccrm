@@ -1,6 +1,6 @@
 import type { Language } from "../../utils/translations";
-import type { NoteActivity } from "../../utils/noteActivity";
 import type { UserProfile } from "../../types";
+import type { EntityNotesStore } from "../../utils/useEntityNotes";
 import { EntityNotes } from "./EntityNotes";
 
 /** The project card's Notes tab (or, in the drawer, its Notes section): the project's notes, scrolling on their own. */
@@ -11,7 +11,7 @@ export const ProjectNotesSection = ({
   users = [],
   canEdit,
   canDelete,
-  onActivity,
+  store,
 }: {
   projectId: string;
   language: Language;
@@ -19,8 +19,8 @@ export const ProjectNotesSection = ({
   users?: UserProfile[];
   canEdit: boolean;
   canDelete: boolean;
-  /** Puts the note's trace on the project timeline (saved with the project). */
-  onActivity: (trace: NoteActivity) => void;
+  /** The project's notes, held by the project view so its timeline shows the same list. */
+  store: EntityNotesStore;
 }) => (
   <div className="flex-1 ws-lg:overflow-y-auto ws-lg:pr-1 animate-in fade-in duration-150">
     <EntityNotes
@@ -31,7 +31,7 @@ export const ProjectNotesSection = ({
       users={users}
       canEdit={canEdit}
       canDelete={canDelete}
-      onActivity={onActivity}
+      store={store}
     />
   </div>
 );

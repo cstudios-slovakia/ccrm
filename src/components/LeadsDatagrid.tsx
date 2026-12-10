@@ -53,8 +53,10 @@ import { EntityNotes } from "./notes/EntityNotes";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isNoteActivity } from "../utils/noteActivity";
 import { NoteBlocksEditor } from "./notes/NoteBlocksEditor";
+import { EditorMentions } from "./notes/EditorMentions";
+import { NoteEditedMark } from "./notes/TimelineNote";
 import { useEntityNotes } from "../utils/useEntityNotes";
-import { isRichNoteEvent, mergeNotesIntoTimeline, noteFieldsFromBlocks } from "../utils/noteTimeline";
+import { isRichNoteEvent, mergeNotesIntoTimeline, noteFieldsFromBlocks, noteFilesEvent } from "../utils/noteTimeline";
 import { buildProjectFromLead, fillEmptyFromLead } from "../utils/leadToProject";
 import { CustomAttributesGrid, renderCustomAttributeCell } from "./common/CustomAttributeControls";
 import {
@@ -3463,13 +3465,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             isOutgoing: logType === "email" ? logEmailOutgoing : undefined,
         };
 
+        // The note itself is already saved as a note; only files picked with it still need an entry.
+        const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
         setLeads((prev) =>
             prev.map((l) => {
                 if (l.id === activeLead.id) {
                     const currentTimeline = l.timeline || [];
                     const updatedLead = {
                         ...l,
-                        timeline: logType === "note" ? currentTimeline : [newEvent, ...currentTimeline],
+                        timeline: stored ? [stored, ...currentTimeline] : currentTimeline,
                     };
                     if (logType === "offer") {
                         const amt = parseFloat(logAmount);
@@ -6512,16 +6516,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50">
                                                         {renderCompactAudioRecorder()}
                                                         <div className="flex flex-col border border-slate-200 rounded-xl bg-white p-3 min-h-45 max-h-80 overflow-y-auto outline-none text-ui cursor-text">
-                                                            <BlockEditor
+                                                            <EditorMentions users={_users} language={systemLanguage}><BlockEditor
                                                                 key={editorKey}
                                                                 compact
                                                                 fillHeight
-                                                                exportTitle={
-                                                                    activeLead?.name
-                                                                }
-                                                                initialBlocks={
-                                                                    noteBlocks
-                                                                }
+                                                                exportTitle={activeLead?.name}
+                                                                initialBlocks={noteBlocks}
                                                                 onChange={(
                                                                     blocks,
                                                                 ) => {
@@ -6535,10 +6535,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         ),
                                                                     );
                                                                 }}
-                                                                systemLanguage={
-                                                                    systemLanguage
-                                                                }
-                                                            />
+                                                                systemLanguage={systemLanguage}
+                                                            /></EditorMentions>
                                                         </div>
                                                     </div>
                                                 ) : (
@@ -6777,7 +6775,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                             <div className="space-y-2 animate-in fade-in duration-150">
                                                                 {renderEventTimestampFields()}
                                                                 {editingEventBlocks ? (
-                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} users={_users} onSubmit={() => handleSaveEditEvent(event.id)} />
                                                                 ) : (
                                                                 <textarea
                                                                     autoFocus
@@ -6888,13 +6886,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <TimelineNoteContent
+                                                                            <><TimelineNoteContent
                                                                                 blocks={blocks}
                                                                                 audioFile={event.audioFile}
                                                                                 transcription={event.transcription}
                                                                                 transcriptLabel={t("Transcript", "Prepis", "Átirat")}
                                                                                 className="mt-2"
-                                                                            />
+                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -7173,7 +7171,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         setEditingEventOutgoing,
                                                                     )}
                                                                 {editingEventBlocks ? (
-                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} users={_users} onSubmit={() => handleSaveEditEvent(event.id)} />
                                                                 ) : (
                                                                 <textarea
                                                                     autoFocus
@@ -7284,12 +7282,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <TimelineNoteContent
+                                                                            <><TimelineNoteContent
                                                                                 blocks={blocks}
                                                                                 audioFile={event.audioFile}
                                                                                 transcription={event.transcription}
                                                                                 transcriptLabel={t("Transcript", "Prepis", "Átirat")}
-                                                                            />
+                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(

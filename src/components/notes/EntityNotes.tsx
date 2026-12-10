@@ -7,12 +7,13 @@ import { TaskTagMentionInput } from "../TaskTagMentionInput";
 import type { MentionEntity } from "../TaskPillText";
 import type { NoteActivity } from "../../utils/noteActivity";
 import { useEntityNotes, type EntityNotesStore } from "../../utils/useEntityNotes";
-import { noteBlocks, noteFieldsFromBlocks } from "../../utils/noteTimeline";
+import { noteBlocks, noteFieldsFromBlocks, noteWasEdited } from "../../utils/noteTimeline";
 import { isSerializedBlockArray, type EditorBlock } from "../../utils/blockNotes";
 import { formatTimestampLocalized } from "../../utils/localTime";
 import { trimTitle } from "../../utils/undoMessages";
 import { BlockNotesPreview } from "../BlockNotesPreview";
 import { NoteBlocksEditor } from "./NoteBlocksEditor";
+import { userMentionEntities } from "./EditorMentions";
 import { EmptyState } from "../layout";
 import { HoldToConfirmButton } from "../ui/HoldToConfirm";
 
@@ -90,18 +91,7 @@ export const EntityNotes = ({
   const [editBlocks, setEditBlocks] = useState<EditorBlock[] | null>(null);
   const [view, setView] = useUserPref("notesView");
   const [sort, setSort] = useUserPref("notesSort");
-  const mentionEntities = useMemo<MentionEntity[]>(
-    () =>
-      users
-        .filter((u) => Boolean(u.name || u.email))
-        .map((u) => ({
-          id: String(u.id || u.email || u.name),
-          name: String(u.name || u.email),
-          type: "user" as const,
-          detail: u.role || u.email,
-        })),
-    [users],
-  );
+  const mentionEntities = useMemo<MentionEntity[]>(() => userMentionEntities(users), [users]);
   const shown = useMemo(
     () => [...notes].sort((a, b) => (sort === "newest" ? -1 : 1) * a.createdAt.localeCompare(b.createdAt)),
     [notes, sort],
@@ -221,13 +211,13 @@ export const EntityNotes = ({
       <ul className={view === "list" ? "flex flex-col gap-3" : "grid grid-cols-1 items-start gap-3 ws-md:grid-cols-2 ws-xl:grid-cols-3"}>
         {shown.map((note) => {
           const editing = editingId === note.id;
-          const wasEdited = note.updatedAt !== note.createdAt;
+          const wasEdited = noteWasEdited(note);
           return (
             <li key={note.id} className="group relative rounded-lg border border-yellow-200 bg-yellow-50 p-3.5 shadow-2xs">
               {editing ? (
                 <div className="flex flex-col gap-2">
                   {editBlocks ? (
-                    <NoteBlocksEditor initialBlocks={editBlocks} onChange={setEditBlocks} language={language} onSubmit={() => saveEdit(note)} />
+                    <NoteBlocksEditor initialBlocks={editBlocks} onChange={setEditBlocks} language={language} users={users} onSubmit={() => saveEdit(note)} />
                   ) : (
                     <TaskTagMentionInput
                       multiline

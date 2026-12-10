@@ -8,7 +8,7 @@ import { ContactNameFields } from "./ui/ContactNameFields";
 import { contactNameFieldsOf, contactNameFromRegistry, contactNamePatch, contactNameShown, type ContactNameParts } from "../utils/contactName";
 import { createPortal } from "react-dom";
 import { 
-  Users, MapPin, Search, Clock, User, Briefcase, Handshake, 
+  Users, MapPin, Search, Clock, NotebookPen, User, Briefcase, Handshake, 
   Euro, UserCheck, Check, Layers, Phone, Mail, Globe, 
   Calendar, ArrowUp, ArrowDown, ArrowUpDown, Plus, TrendingUp, PencilLine, FileText,
   X, FolderOpen, Download, Trash2, SlidersHorizontal,
@@ -44,6 +44,11 @@ import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import type { EditorBlock } from "./BlockEditor";
 import { TimelineNoteContent } from "./TimelineNoteContent";
+import { useEntityNotes } from "../utils/useEntityNotes";
+import { mergeNotesIntoTimeline, noteFieldsFromBlocks, noteFilesEvent } from "../utils/noteTimeline";
+import { EntityNotes } from "./notes/EntityNotes";
+import { EditorMentions } from "./notes/EditorMentions";
+import { TimelineNoteBody } from "./notes/TimelineNote";
 import { serializeBlocksToPlainText } from "../utils/blockNotes";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -1299,16 +1304,29 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     fetchClientMails();
   }, [activeClient, userEmailSettings, currentUser]);
 
+  // The client's notes: the client record's own and those of its deals, one list for the timeline and the
+  // Notes tab. A new note belongs to the client record; a change is traced on the row the note belongs to.
+  const clientNotes = useEntityNotes({
+    entityType: "lead",
+    entityId: activeClient?.primaryId ?? "",
+    alsoEntityIds: activeClient?.associatedLeads.map((l: Lead) => l.id),
+    language: systemLanguage,
+    author: currentUser?.name,
+    canEdit,
+    canDelete,
+    onActivity: (trace, rowId) => setLeads(prev => prev.map(l => (l.id === rowId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
+  });
+
   const activeClientTimeline = useMemo(() => {
     if (!activeClient) return [];
     const standardEvents = activeClient.timeline || [];
     const emailIds = new Set(clientEmails.map(e => e.id));
     const merged = [
-      ...standardEvents.filter(e => !emailIds.has(e.id)),
+      ...mergeNotesIntoTimeline(standardEvents.filter(e => !emailIds.has(e.id)), clientNotes.status === "ready" ? clientNotes.notes : null, systemLanguage),
       ...clientEmails
     ];
     return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [activeClient, clientEmails]);
+  }, [activeClient, clientEmails, clientNotes.status, clientNotes.notes, systemLanguage]);
 
   // Group events into future and past relative to current timestamp
   const { futureEvents, pastEvents } = useMemo(() => {
@@ -1470,7 +1488,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   });
 
   // --- DETAIL TABS & DOCUMENT UPLOADER STATE WITH URL SYNC ---
-  type DetailTabKey = "timeline" | "tasks" | "time" | "orders" | "invoices" | "leads" | "contacts" | "agency_workers" | "financial_status" | "files" | "tickets";
+  type DetailTabKey = "timeline" | "notes" | "tasks" | "time" | "orders" | "invoices" | "leads" | "contacts" | "agency_workers" | "financial_status" | "files" | "tickets";
 
   const getInitialDetailTab = (): DetailTabKey => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
@@ -1484,6 +1502,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       tabParam === "agency_workers" ||
       tabParam === "financial_status" ||
       tabParam === "timeline" ||
+      tabParam === "notes" ||
       tabParam === "tasks" ||
       tabParam === "time" ||
       tabParam === "tickets"
@@ -2784,7 +2803,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         (window as any).showToast(t("Please write down some details or record audio for the note!", "Napíšte prosím nejaké detaily alebo nahrajte zvuk k poznámke!", "Kérjük, írjon le néhány részletet, vagy rögzítsen hangot a jegyzethez!"));
         return;
       }
-      contentString = JSON.stringify(noteBlocks);
+      // A note is its own record: saved through the notes endpoint, shown here and in the Notes tab.
+      const fields = noteFieldsFromBlocks(noteBlocks, systemLanguage, !!uploadedAudioFile);
+      if (!(await clientNotes.add(fields.content, { blocks: fields.blocks, audioFile: uploadedAudioFile, at: timestampStr }))) return;
+      contentString = fields.content;
     } else if (logType === "appointment") {
       titleString = t("Meeting Scheduled", "Naplánované stretnutie", "Találkozó ütemezve");
       if (!logTime.trim()) {
@@ -2860,13 +2882,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       }
     }
 
+    // The note itself is already saved as a note; only files picked with it still need an entry.
+    const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
     setLeads(prev => prev.map(lead => {
-      if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (stored && lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         const updatedLead = {
           ...lead,
-          timeline: [{ ...newEvent, id: uniqueEventId }, ...currentTimeline]
+          timeline: [{ ...stored, id: uniqueEventId }, ...currentTimeline]
         };
         if (logType === "offer" && !isNaN(offerAmt)) {
           updatedLead.value = offerAmt;
@@ -4181,6 +4205,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onChange={handleDetailTabChange}
                 items={[
                   { key: "timeline", icon: <Clock className="h-4.5 w-4.5" />, label: getTranslation(systemLanguage, "common.history_timeline") },
+                  { key: "notes", icon: <NotebookPen className="h-4.5 w-4.5" />, label: t("Notes", "Poznámky", "Jegyzetek"), count: clientNotes.notes.length || undefined },
                   { key: "tasks", entity: "tasks", icon: <CheckSquare className="h-4.5 w-4.5" />, label: t("Tasks", "Úlohy", "Feladatok"), count: clientOpenTasksCount },
                   { key: "time", entity: "time-tracking", hidden: !timeTracking.enabled, icon: <Clock className="h-4.5 w-4.5" />, label: t("Time", "Čas", "Idő"), badge: clientTrackedSeconds > 0 ? <span className="px-1.5 rounded-full text-micro font-semibold tabular-nums bg-teal-500/15 text-teal-700">{formatDuration(clientTrackedSeconds)}</span> : undefined },
                   { key: "orders", entity: "orders", icon: <SectionIcon id="orders" className="h-4.5 w-4.5" />, label: t("Orders", "Objednávky", "Rendelések"), count: clientOrders.length },
@@ -4215,6 +4240,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   { key: "tickets", entity: "tickets", icon: <TicketIcon className="h-4.5 w-4.5" />, label: t("Tickets", "Tikety", "Jegyek"), count: clientTickets.length || undefined },
                 ]}
               />
+
+              {activeDetailTab === "notes" && (
+                <EntityNotes entityType="lead" entityId={activeClient.primaryId} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} store={clientNotes} />
+              )}
 
               {activeDetailTab === "timeline" && (
                 <TimelineDropZone enabled={canEdit} onFiles={handleTimelineFilesDropped} t={t}>
@@ -4368,7 +4397,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50 text-left">
                                 {renderCompactAudioRecorder()}
                                 <div className="flex flex-col border border-slate-200 rounded-xl bg-white p-3 min-h-45 max-h-80 overflow-y-auto outline-none text-ui cursor-text">
-                                  <BlockEditor
+                                  <EditorMentions users={users} language={systemLanguage}><BlockEditor
                                     key={editorKey}
                                     compact
                                     fillHeight
@@ -4379,7 +4408,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       setLogContent(serializeBlocksToPlainText(blocks));
                                     }}
                                     systemLanguage={systemLanguage}
-                                  />
+                                  /></EditorMentions>
                                 </div>
                               </div>
                             ) : (
@@ -4495,6 +4524,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </span>
                                   </div>
 
+                                  {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
+                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-white via-white/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4525,7 +4556,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>
+                                  </TimelineCollapsible>)}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
 
                                   {/* Extra values */}
@@ -4635,6 +4666,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </span>
                                   </div>
 
+                                  {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
+                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-slate-50 via-slate-50/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4664,7 +4697,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>
+                                  </TimelineCollapsible>)}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
                                   <FiledMailBody event={event} language={systemLanguage} />
 

@@ -42,6 +42,7 @@ export const useEntityNotes = ({
   canDelete,
   onActivity,
   disabled = false,
+  alsoEntityIds,
 }: {
   entityType: NoteEntityType;
   /** Empty while no record is open. */
@@ -55,6 +56,11 @@ export const useEntityNotes = ({
   onActivity?: (trace: NoteActivity, forEntityId: string) => void;
   /** No loading and no writes: the record cannot hold notes yet, or another store already serves it. */
   disabled?: boolean;
+  /**
+   * Other records whose notes are shown in the same list (a client's deals next to the client itself).
+   * New notes still go to `entityId`; a change to a note is traced on the record that note belongs to.
+   */
+  alsoEntityIds?: string[];
 }): EntityNotesStore => {
   const [notes, setNotes] = useState<Note[]>([]);
   const [status, setStatus] = useState<EntityNotesStore["status"]>("loading");
@@ -63,18 +69,24 @@ export const useEntityNotes = ({
   const current = useRef({ entityId, onActivity });
   current.current = { entityId, onActivity };
 
+  const alsoKey = (alsoEntityIds ?? []).filter((id) => id && id !== entityId).join("\n");
+
   const load = useCallback(() => {
     if (off) return;
     setStatus("loading");
-    listNotes(entityType, entityId)
-      .then((rows) => {
+    const others = alsoKey ? alsoKey.split("\n") : [];
+    // A record the user may not read (a deal of a client, for someone without the leads module) is left out.
+    const more = Promise.all(others.map((id) => listNotes(entityType, id).catch(() => [] as Note[])));
+    Promise.all([listNotes(entityType, entityId), more])
+      .then(([rows, extra]) => {
         // The answer of a record the user has already left must not land on the next one.
         if (current.current.entityId !== entityId) return;
-        setNotes(rows);
+        const all = [...rows, ...extra.flat()];
+        setNotes(others.length ? all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : all);
         setStatus("ready");
       })
       .catch(() => current.current.entityId === entityId && setStatus("failed"));
-  }, [entityType, entityId, off]);
+  }, [entityType, entityId, off, alsoKey]);
 
   useEffect(() => {
     setNotes([]);
@@ -86,8 +98,8 @@ export const useEntityNotes = ({
     window.showToast?.(`${MESSAGES[key][language] ?? MESSAGES[key].en}${reason}`, "error");
   };
 
-  const report = (action: NoteAction, text: string) =>
-    current.current.onActivity?.(buildNoteActivity({ action, text, language, now: nowLocalDateTime(), suffix: traceSuffix(), author }), entityId);
+  const report = (action: NoteAction, text: string, forEntityId: string = entityId) =>
+    current.current.onActivity?.(buildNoteActivity({ action, text, language, now: nowLocalDateTime(), suffix: traceSuffix(), author }), forEntityId);
 
   const add: EntityNotesStore["add"] = async (content, extra = {}) => {
     const text = content.trim();
@@ -114,7 +126,7 @@ export const useEntityNotes = ({
     try {
       const saved = await updateNote(note.id, text, nowLocalDateTime(), extra);
       setNotes((prev) => prev.map((n) => (n.id === saved.id ? saved : n)));
-      report("edited", saved.content);
+      report("edited", saved.content, saved.entityId || entityId);
       return saved;
     } catch (err) {
       fail("saveFailed", err);
@@ -141,7 +153,7 @@ export const useEntityNotes = ({
       // The server delete runs only when the undo window closes; a failure puts the note back.
       onCommit: async () => {
         await deleteNote(note.id);
-        report("deleted", note.content);
+        report("deleted", note.content, note.entityId || entityId);
       },
       failureMessage: MESSAGES.deleteFailed[language] ?? MESSAGES.deleteFailed.en,
     });
