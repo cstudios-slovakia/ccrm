@@ -190,8 +190,8 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
               mass: 0.8,
             }}
             className={`fixed top-15.5 sm:top-18 inset-x-3 sm:inset-x-6 lg:left-80 lg:right-8 mx-auto z-50 rounded-lg bg-white border border-gray-200 shadow-2xl flex flex-col overflow-hidden max-h-[calc(100vh-85px)] sm:max-h-[calc(100vh-100px)] pointer-events-auto ${
-              // List view: one narrow, full-height column with everything stacked.
-              isListView ? "max-w-xl h-[calc(100vh-85px)] sm:h-[calc(100vh-100px)]" : "max-w-(--drawer-xl)"
+              // List view: one narrow column with everything stacked; it grows with the list up to the screen height.
+              isListView ? "max-w-xl" : "max-w-(--drawer-xl)"
             }`}
           >
         {/* Top Control Bar */}
@@ -385,7 +385,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
         )}
 
         {/* Content Body / Cards Grid */}
-        <div className={`p-3.5 sm:p-5 overflow-y-auto ${isListView ? "flex-1 min-h-0" : "max-h-[65vh]"}`}>
+        <div className={`p-3.5 sm:p-5 overflow-y-auto ${isListView ? "min-h-0" : "max-h-[65vh]"}`}>
           {filteredFavorites.length === 0 ? (
             <div className="py-12 px-4 text-center flex flex-col items-center justify-center">
               <div className="h-16 w-16 rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-500 mb-3 animate-pulse">
