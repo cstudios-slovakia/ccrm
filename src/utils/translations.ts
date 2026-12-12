@@ -716,7 +716,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Dashboard
     "dashboard.tab_overview": "Executive Overview",
     "dashboard.tab_campaigns": "Marketing ROI",
-    "dashboard.tab_crm": `${PRODUCT_NAME} Company Performance`,
+    "dashboard.tab_crm": "Company Performance",
     "dashboard.tab_clients": "Client Statistics",
     "dashboard.quick_intervals": "Quick Intervals",
     "dashboard.picker.today": "Today",
@@ -2484,7 +2484,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Dashboard
     "dashboard.tab_overview": "Vezetői áttekintés",
     "dashboard.tab_campaigns": "Marketing ROI",
-    "dashboard.tab_crm": `${PRODUCT_NAME} vállalati teljesítmény`,
+    "dashboard.tab_crm": "Vállalati teljesítmény",
     "dashboard.tab_clients": "Ügyfél statisztikák",
     "dashboard.quick_intervals": "Gyors intervallumok",
     "dashboard.picker.today": "Ma",
