@@ -119,6 +119,12 @@ disagree. When asked to "make tt2 phase N", follow its Part A: the session orche
 phase with parallel subagents on its own model or a lower one (A1b). Bill project time
 (`duration_sec`), pay and measure worked time (`worked_ms`); only `ccrm_tt_settle()` writes cost.
 
+## Documents registry rework
+
+Planned in phases in ONE file, [`docs/DOCUMENTS-REGISTRY.md`](docs/DOCUMENTS-REGISTRY.md): the registry
+(`#files`) rebuilt as an index of every document in every module, from the approved Design canvas, with
+proposals 1, 3, 5, 6, 7 and 8. When asked to "make docs-registry phase N", follow its Part A.
+
 ## Demo mode rebuild
 
 Planned in phases in ONE file, [`docs/DEMO-MODE.md`](docs/DEMO-MODE.md): analysis, decisions,
