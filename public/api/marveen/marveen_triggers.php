@@ -400,7 +400,7 @@ if (!function_exists('ccrm_marveen_execute_single_trigger_event')) {
             if ($effectiveChatMode === 'sentry') {
                 $promptLines[] = "\nIMPORTANT: SILENT SENTRY MODE is active. You have NO reply tool. Only call `create_caller_task` if there is an emergency or operational problem requiring coordinator action; otherwise reply `[NO_ESCALATION]`.";
             } else {
-                $promptLines[] = "\nIMPORTANT: Caller-Isolated Active Mode is active. Send any reply exclusively using `reply_to_current_chat`. Do not send duplicate replies.";
+                $promptLines[] = "\nIMPORTANT: Caller-Isolated Active Mode is active. You MUST call `reply_to_current_chat` with your reply text to send your response to this chat. Do not send duplicate replies.";
             }
         } elseif ($autoReply) {
             if ($sourceType === 'whatsapp' && !empty($eventContext['chatId'])) {
@@ -415,6 +415,47 @@ if (!function_exists('ccrm_marveen_execute_single_trigger_event')) {
 
         $fullPrompt = implode("\n", $promptLines);
         $res = ccrm_marveen_run_agent($pdo, $aiConnector, $runAsUser, $fullPrompt, '', $subIdForRun, $harnessScope);
+
+        // Fallback delivery guard: if the LLM produced a valid plain-text answer in Caller-Isolated
+        // Active mode without invoking `reply_to_current_chat`, dispatch it automatically.
+        if (
+            $harnessScope !== null &&
+            ($harnessScope['chatMode'] ?? '') === 'active' &&
+            !empty($trigger['autoReply']) &&
+            empty($harnessScope['isSandbox']) &&
+            !empty($res['ok']) &&
+            function_exists('ccrm_marveen_execute_harness_tool')
+        ) {
+            $alreadyRepliedViaTool = false;
+            foreach ((is_array($res['steps'] ?? null) ? $res['steps'] : []) as $stepItem) {
+                if (($stepItem['tool'] ?? '') === 'reply_to_current_chat') {
+                    $alreadyRepliedViaTool = true;
+                    break;
+                }
+            }
+            $replyText = trim((string)($res['text'] ?? ''));
+            if (
+                !$alreadyRepliedViaTool &&
+                $replyText !== '' &&
+                !in_array($replyText, ['[IDLE]', '[NO_ESCALATION]', '[SKIP_FOLLOWUP]'], true)
+            ) {
+                $fallbackSteps = [];
+                $fallbackSent = [];
+                ccrm_marveen_execute_harness_tool(
+                    $pdo,
+                    $harnessScope,
+                    $aiConnector,
+                    $runAsUser,
+                    'reply_to_current_chat',
+                    ['message' => $replyText],
+                    $fallbackSteps,
+                    $fallbackSent
+                );
+                if (!empty($fallbackSteps)) {
+                    $res['steps'] = array_merge(is_array($res['steps'] ?? null) ? $res['steps'] : [], $fallbackSteps);
+                }
+            }
+        }
 
         if (
             !empty($res['harnessScope']['switchToSentryAfterTurn']) &&

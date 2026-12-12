@@ -1,0 +1,1 @@
+- **Messaging Agent — Active-Mode Fallback Delivery Guard** (`api/marveen/marveen_triggers.php`): Added an automatic fallback delivery check when a caller-isolated agent in `active` mode outputs a valid plain-text reply without invoking `reply_to_current_chat`, ensuring responses are always delivered to Messenger/WhatsApp rather than only logged in `chat_history.json`.
