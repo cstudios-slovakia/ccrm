@@ -153,3 +153,6 @@ scripts/import/villatesta/out/
 /update-screenshots/
 
 New Task Modal Redesign.html
+
+# Local downloaded server exports / instance-specific skill packs (never commit)
+/exports/

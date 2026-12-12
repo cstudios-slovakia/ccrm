@@ -771,6 +771,8 @@ if (!function_exists('ccrm_marveen_get_connector_state')) {
         $allTriggers = function_exists('ccrm_marveen_list_all_triggers') ? ccrm_marveen_list_all_triggers($pdo) : $triggers;
         $followups = function_exists('ccrm_marveen_list_followups') ? ccrm_marveen_list_followups($pdo, $connector) : [];
         $allFollowups = function_exists('ccrm_marveen_list_all_followups') ? ccrm_marveen_list_all_followups($pdo) : $followups;
+        $skills = function_exists('ccrm_marveen_list_skills') ? ccrm_marveen_list_skills($pdo) : [];
+        $starterTemplates = function_exists('ccrm_marveen_skill_starter_templates') ? ccrm_marveen_skill_starter_templates() : [];
 
         $state = [
             'connectorId' => $connectorId,
@@ -786,6 +788,8 @@ if (!function_exists('ccrm_marveen_get_connector_state')) {
             'allTriggers' => $allTriggers,
             'followups' => $followups,
             'allFollowups' => $allFollowups,
+            'skills' => $skills,
+            'starterTemplates' => $starterTemplates,
             'autonomousMode' => $autonomousMode,
             'chatHistory' => $chatHistory,
         ];

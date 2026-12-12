@@ -1,0 +1,358 @@
+<?php
+/**
+ * Unit & Security Verification Suite for Universal Marveen Skills & Caller-Isolated Harness.
+ * Run directly (`php scripts/test-marveen-harness.php`) or via `src/utils/marveenHarness.test.ts`.
+ */
+
+declare(strict_types=1);
+
+$root = dirname(__DIR__);
+require_once $root . '/public/api/marveen/marveen_lib.php';
+
+// Build an isolated temporary uploads root so we never touch repo files
+$tmpUploads = sys_get_temp_dir() . '/ccrm_harness_test_' . bin2hex(random_bytes(4));
+@mkdir($tmpUploads . '/.waai/accounts/wa-testacc/media', 0755, true);
+@mkdir($tmpUploads . '/private/agency', 0755, true);
+
+// Override ccrm_uploads_dir via constant or symlink? Let's check how ccrm_uploads_dir works.
+if (!defined('CCRM_UPLOADS_DIR')) {
+    define('CCRM_UPLOADS_DIR', $tmpUploads . '/');
+}
+
+// In-memory SQLite PDO with real CCRM schemas needed by the harness & skills
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->exec("
+    CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+    CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, email TEXT, role TEXT);
+    CREATE TABLE leads (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT, client_type TEXT, status TEXT,
+        source TEXT, owner TEXT, phone TEXT, email TEXT, contact_person TEXT,
+        country TEXT, interest_note TEXT, updated_at TEXT
+    );
+    CREATE TABLE agency_workers (
+        id TEXT PRIMARY KEY, worker_code TEXT, full_name TEXT NOT NULL, preferred_name TEXT,
+        email TEXT, phone TEXT, stage_id TEXT NOT NULL, worker_status TEXT NOT NULL,
+        nationality TEXT, date_of_birth TEXT, profile_json TEXT, skills_json TEXT,
+        notes TEXT, default_pay_rate REAL DEFAULT 0, default_bill_rate REAL DEFAULT 0,
+        currency TEXT DEFAULT 'EUR', assigned_recruiter TEXT, created_by TEXT,
+        created_at TEXT, updated_at TEXT
+    );
+    CREATE TABLE agency_worker_checklists (
+        id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, item_key TEXT NOT NULL,
+        label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+        expires_at TEXT, note TEXT, file_id TEXT, sort_order INTEGER DEFAULT 0
+    );
+    CREATE TABLE agency_worker_files (
+        id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, category TEXT NOT NULL,
+        checklist_item_id TEXT, file_name TEXT NOT NULL, mime_type TEXT,
+        size_bytes INTEGER DEFAULT 0, storage_name TEXT NOT NULL, uploaded_by TEXT, created_at TEXT
+    );
+    CREATE TABLE agency_timeline_events (
+        id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, event_type TEXT NOT NULL,
+        title TEXT NOT NULL, description TEXT, meta_json TEXT, occurred_at TEXT,
+        created_by TEXT, created_at TEXT
+    );
+    CREATE TABLE tasks (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, priority TEXT NOT NULL,
+        start_date TEXT, deadline TEXT NOT NULL, status TEXT NOT NULL, owner TEXT NOT NULL,
+        created_by TEXT, related_lead_id TEXT, related_project_id TEXT,
+        related_agency_worker_id TEXT, external_source TEXT, category TEXT,
+        completed_at TEXT, archived INTEGER DEFAULT 0, comment_count INTEGER DEFAULT 0,
+        created_at TEXT, updated_at TEXT
+    );
+    CREATE TABLE task_assignees (task_id TEXT NOT NULL, user_name TEXT NOT NULL, PRIMARY KEY (task_id, user_name));
+    CREATE TABLE task_tags (task_id TEXT NOT NULL, tag_name TEXT NOT NULL, PRIMARY KEY (task_id, tag_name));
+    CREATE TABLE task_activities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL,
+        event_type TEXT, author_name TEXT NOT NULL, body TEXT, meta_json TEXT,
+        created_at TEXT, updated_at TEXT
+    );
+");
+
+// Seed other unrelated CRM data (must NEVER leak into harnessed prompts/tools)
+$pdo->exec("INSERT INTO users (id, name, role) VALUES ('u-1', 'Coordinator Anna', 'Admin')");
+$pdo->exec("INSERT INTO system_settings (key, value) VALUES ('TASK_STATES', '[\"todo\",\"in_progress\",\"done\"]')");
+$pdo->exec("INSERT INTO leads (id, name, client_type, status, owner) VALUES
+    ('cli-secret-1', 'CONFIDENTIAL_CLIENT_ACME_CORP', 'business', 'Client', 'Coordinator Anna'),
+    ('cli-secret-2', 'CONFIDENTIAL_CLIENT_BETA_SRO', 'business', 'Client', 'Coordinator Anna')");
+$pdo->exec("INSERT INTO agency_workers (id, worker_code, full_name, phone, stage_id, worker_status, nationality, profile_json, default_pay_rate, default_bill_rate) VALUES
+    ('agw-worker-a', 'AGW-0001', 'CONFIDENTIAL_WORKER_ALICE', '+421905123456', 'placed', 'rented', 'Filipino', '{\"passport\":{\"number\":\"SECRET_PASS_998877\"}}', 8.50, 16.00),
+    ('agw-worker-b', 'AGW-0002', 'CONFIDENTIAL_WORKER_BOB', '+639151375249', 'sourced', 'candidate', 'Nepali', '{\"passport\":{\"number\":\"SECRET_PASS_112233\"}}', 7.20, 14.50)");
+$pdo->exec("INSERT INTO agency_worker_checklists (id, worker_id, item_key, label, status) VALUES
+    ('chk-a-1', 'agw-worker-a', 'passport', 'Valid Passport', 'pending'),
+    ('chk-a-2', 'agw-worker-a', 'permit', 'Work / Residence Permit', 'pending')");
+
+function assertTrue(bool $cond, string $msg): void {
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$msg}\n");
+        exit(1);
+    }
+}
+
+$aiConnector = [
+    'id' => 'ai-test-1',
+    'name' => 'Test Agent',
+    'owner_user_id' => 'u-1',
+    'settings' => ['connectorType' => 'gemini_api', 'apiKey' => 'dummy'],
+];
+
+// 1. Save a generic Workforce Agency Skill Pack and verify import/list/get
+$agencySkill = ccrm_marveen_save_skill($pdo, [
+    'id' => 'test-workforce-skill',
+    'name' => 'Generic Workforce Skill',
+    'description' => 'Test skill',
+    'harness' => [
+        'mode' => 'caller_isolated',
+        'defaultDirectMode' => 'active',
+        'defaultGroupMode' => 'sentry',
+        'capabilities' => ['reply', 'caller_agency_worker', 'caller_lead', 'caller_task'],
+        'zeroPiiOutChannels' => ['messenger'],
+        'autoVaultAttachments' => 'agency_worker',
+        'autoSentryOnEscalation' => true,
+        'autoSentryOnHumanReply' => true,
+        'taskDedupeHours' => 6,
+        'allowedTaskCategories' => ['medical_emergency', 'legal_police_trc', 'attendance_accommodation_pay', 'b2b_or_employer'],
+    ],
+    'skillMd' => "# Generic Workforce Instructions\nCollect candidate fields and escalate emergencies.",
+]);
+assertTrue(ccrm_marveen_get_skill($pdo, 'test-workforce-skill') !== null, 'Skill should persist in system_settings');
+
+// 2. Test 1-on-1 WhatsApp caller isolation + zero cross-user leakage
+$triggerWa = [
+    'id' => 'trig-wa',
+    'name' => 'WA Intake',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'conn-wa-1',
+    'skillId' => 'test-workforce-skill',
+    'harnessMode' => 'caller_isolated',
+    'defaultDirectMode' => 'active',
+    'defaultGroupMode' => 'sentry',
+    'autoReply' => true,
+    'escalationAssignee' => 'Coordinator Anna',
+];
+// Caller is a brand new WhatsApp user (+421900111222) — must NOT see Alice, Bob, or Acme Corp
+$scopeNewWa = ccrm_marveen_build_harness_scope($pdo, $triggerWa, [
+    'sourceConnectorId' => 'conn-wa-1',
+    'sourceConnectorType' => 'whatsapp',
+    'waAccountId' => 'wa-testacc',
+    'chatId' => '421900111222@s.whatsapp.net',
+    'chatName' => 'New Applicant',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $agencySkill);
+assertTrue($scopeNewWa !== null, 'Harness scope should build for caller_isolated');
+assertTrue($scopeNewWa['boundEntityId'] === null, 'Unknown WA number should start unbound');
+
+$promptNewWa = ccrm_marveen_build_agent_system_prompt($pdo, $aiConnector, '', null, $scopeNewWa);
+foreach (['CONFIDENTIAL_CLIENT_ACME_CORP', 'CONFIDENTIAL_CLIENT_BETA_SRO', 'CONFIDENTIAL_WORKER_ALICE', 'CONFIDENTIAL_WORKER_BOB', 'SECRET_PASS_998877', 'SECRET_PASS_112233', '8.50', '16.00'] as $secret) {
+    assertTrue(!str_contains($promptNewWa, $secret), "Prompt leaked confidential string: {$secret}");
+}
+
+// Tool declarations must ONLY contain caller-bound tools
+$tools = ccrm_marveen_collect_agent_tools(static fn() => [], false, false, $scopeNewWa);
+$toolNames = array_map(static fn($t) => $t['name'], $tools);
+assertTrue($toolNames === ['reply_to_current_chat', 'get_caller_record', 'upsert_caller_agency_worker', 'upsert_caller_lead', 'create_caller_task'], 'Exact 5 allowed tools on 1-on-1 WhatsApp');
+
+// Hard deny global MCP tools
+$steps = [];
+$sent = [];
+foreach (['list_clients', 'list_agency_workers', 'get_agency_worker', 'whatsapp_list_chats', 'whatsapp_read_messages', 'email_list_messages', 'memory_read'] as $blockedTool) {
+    $res = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeNewWa, $aiConnector, 'u-1', $blockedTool, [], $steps, $sent), true);
+    assertTrue(empty($res['ok']) && str_contains((string)$res['error'], 'HARNESS_DENIED'), "Blocked tool {$blockedTool} must return HARNESS_DENIED");
+}
+
+// 3. Test Facebook Messenger zeroPiiOutChannels + Anti-Hijack (phone belonging to Alice must NOT attach!)
+$triggerFb = [
+    'id' => 'trig-fb',
+    'name' => 'Messenger Intake',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'conn-fb-1',
+    'skillId' => 'test-workforce-skill',
+    'harnessMode' => 'caller_isolated',
+    'defaultDirectMode' => 'active',
+    'autoReply' => true,
+];
+$scopeFb = ccrm_marveen_build_harness_scope($pdo, $triggerFb, [
+    'sourceConnectorId' => 'conn-fb-1',
+    'sourceConnectorType' => 'messenger',
+    'chatId' => '29303348739315774',
+    'chatName' => 'FB User',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $agencySkill);
+assertTrue($scopeFb['zeroPiiOut'] === true, 'Messenger must enable zeroPiiOut');
+assertTrue(!in_array('get_caller_record', $scopeFb['allowedTools'], true), 'get_caller_record must be stripped on Messenger');
+
+// Attempt get_caller_record directly -> HARNESS_DENIED
+$fbGetRes = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeFb, $aiConnector, 'u-1', 'get_caller_record', [], $steps, $sent), true);
+assertTrue(empty($fbGetRes['ok']) && str_contains((string)$fbGetRes['error'], 'HARNESS_DENIED'), 'get_caller_record denied on Messenger');
+
+// Write 14 Q2 fields on Messenger including Alice's phone (+639151375249) -> creates NEW PSID worker, returns 0 PII values
+$fbWriteRaw = ccrm_marveen_execute_harness_tool($pdo, $scopeFb, $aiConnector, 'u-1', 'upsert_caller_agency_worker', [
+    'full_name' => 'Maria Clara Santos',
+    'email' => 'maria.santos@example.com',
+    'phone' => '+639151375249',
+    'nationality' => 'Filipino',
+    'date_of_birth' => '1996-05-14',
+    'profile' => [
+        'applicant' => ['surname' => 'Santos', 'givenNames' => 'Maria', 'middleName' => 'Clara', 'heightCm' => '162', 'sex' => 'F', 'maritalStatus' => 'Single', 'placeOfBirth' => 'Manila'],
+        'passport' => ['number' => 'FB_PASS_777', 'issuedDate' => '2023-01-10', 'validUntil' => '2033-01-10', 'issuedAtPlace' => 'DFA Manila'],
+        'addresses' => ['homeStreet' => '123 Mabini St, Manila 1000'],
+    ],
+], $steps, $sent);
+$fbWriteRes = json_decode($fbWriteRaw, true);
+assertTrue(!empty($fbWriteRes['ok']) && !empty($fbWriteRes['writeOnly']), 'Messenger upsert must be writeOnly');
+assertTrue(!str_contains($fbWriteRaw, 'FB_PASS_777') && !str_contains($fbWriteRaw, 'Maria Clara') && !str_contains($fbWriteRaw, '+639151375249'), 'Messenger tool response must contain ZERO PII values');
+assertTrue($scopeFb['boundEntityId'] !== 'agw-worker-a', 'Messenger user typing Alice phone must NOT hijack agw-worker-a');
+
+// Verify next turn prompt on Messenger still contains ZERO stored PII values
+$promptFb2 = ccrm_marveen_build_agent_system_prompt($pdo, $aiConnector, '', null, $scopeFb);
+assertTrue(!str_contains($promptFb2, 'FB_PASS_777') && !str_contains($promptFb2, 'Maria Clara') && !str_contains($promptFb2, 'maria.santos@example.com'), 'Messenger prompt must NEVER leak stored PII');
+
+// 4. Test ineligible applicant saved under stage_id = 'rejected'
+$scopeInelig = ccrm_marveen_build_harness_scope($pdo, $triggerWa, [
+    'sourceConnectorId' => 'conn-wa-1',
+    'sourceConnectorType' => 'whatsapp',
+    'chatId' => '93702066068@s.whatsapp.net',
+    'chatName' => 'Applicant Ineligible',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $agencySkill);
+$rejRes = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeInelig, $aiConnector, 'u-1', 'upsert_caller_agency_worker', [
+    'full_name' => 'Rahimi Test',
+    'nationality' => 'Afghan',
+    'stage_id' => 'rejected',
+    'notes' => 'Nationality outside supported quota.',
+], $steps, $sent), true);
+assertTrue(!empty($rejRes['ok']) && $rejRes['stageId'] === 'rejected', 'Ineligible candidate must be logged under stage_id=rejected');
+
+// 5. Test automatic private attachment vaulting & path traversal block for Alice (+639151375249)
+$mediaDir = $tmpUploads . '/.waai/accounts/wa-testacc/media';
+if (!is_dir($mediaDir)) @mkdir($mediaDir, 0755, true);
+file_put_contents($mediaDir . '/passport_scan.pdf', '%PDF-1.4 dummy passport');
+// Note: ccrm_waai_storage_root() points to public/uploads/.waai unless uploads dir exists; test vaulting only if storage root writable or verify path traversal safety directly
+$scopeAlice = ccrm_marveen_build_harness_scope($pdo, $triggerWa, [
+    'sourceConnectorId' => 'conn-wa-1',
+    'sourceConnectorType' => 'whatsapp',
+    'waAccountId' => 'wa-testacc',
+    'chatId' => '421905123456@s.whatsapp.net',
+    'chatName' => 'Alice',
+    'isGroup' => false,
+    'chatMode' => 'active',
+    'incomingAttachments' => [
+        ['messageId' => 'msg-trav', 'mediaUrl' => '/uploads/.waai/accounts/wa-testacc/media/../../etc/passwd', 'fileName' => 'passwd'],
+    ],
+], $agencySkill);
+assertTrue($scopeAlice['boundEntityId'] === 'agw-worker-a', '1-on-1 WhatsApp JID with unique phone should bind to Alice');
+// Also verify duplicate phone across Bob & FB-worker refuses auto-binding (fail-closed)
+assertTrue(ccrm_marveen_harness_match_unique_worker_by_phone($pdo, '639151375249') === null, 'Duplicate phone numbers must fail closed and refuse auto-binding');
+$travFiles = (int)$pdo->query("SELECT COUNT(*) FROM agency_worker_files WHERE worker_id = 'agw-worker-a'")->fetchColumn();
+assertTrue($travFiles === 0, 'Path traversal attachment must be rejected');
+
+// Verify real vaulting when file is inside ccrm_waai_storage_root()
+$waMediaDir = ccrm_waai_storage_root() . '/accounts/wa-testacc/media';
+@mkdir($waMediaDir, 0755, true);
+$testPdfPath = $waMediaDir . '/trc_document_test.pdf';
+file_put_contents($testPdfPath, '%PDF-1.4 dummy trc');
+$scopeAlice['incomingAttachments'] = [
+    ['messageId' => 'msg-trc-1', 'mediaUrl' => '/uploads/.waai/accounts/wa-testacc/media/trc_document_test.pdf', 'fileName' => 'trc_document_test.pdf', 'mimeType' => 'application/pdf'],
+];
+$vaultedCnt = ccrm_marveen_harness_vault_attachments($pdo, $scopeAlice);
+assertTrue($vaultedCnt === 1, 'Valid attachment inside WAAI media dir should vault to agency_worker_files');
+$permitChk = (string)$pdo->query("SELECT status FROM agency_worker_checklists WHERE worker_id = 'agw-worker-a' AND item_key = 'permit'")->fetchColumn();
+assertTrue($permitChk === 'submitted', 'TRC attachment should mark permit checklist item submitted');
+// Cleanup vaulted file + temp media file
+$storedName = (string)$pdo->query("SELECT storage_name FROM agency_worker_files WHERE worker_id = 'agw-worker-a' LIMIT 1")->fetchColumn();
+if ($storedName !== '') {
+    @unlink(dirname(__DIR__) . '/public/uploads/' . $storedName);
+}
+@unlink($testPdfPath);
+@rmdir($waMediaDir);
+@rmdir(dirname($waMediaDir));
+
+// 6. Test Sentry mode on WhatsApp Group + 6-hour deduplication + 1-on-1 Auto-Sentry handoff
+$scopeGrp = ccrm_marveen_build_harness_scope($pdo, $triggerWa, [
+    'sourceConnectorId' => 'conn-wa-1',
+    'sourceConnectorType' => 'whatsapp',
+    'chatId' => '120363405141343318@g.us',
+    'chatName' => 'GRAFOBAL CLEANING',
+    'isGroup' => true,
+    'chatMode' => 'sentry',
+], $agencySkill);
+assertTrue($scopeGrp['allowedTools'] === ['create_caller_task'], 'Group Sentry must allow ONLY create_caller_task');
+$grpReplyDeny = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeGrp, $aiConnector, 'u-1', 'reply_to_current_chat', ['message' => 'hi'], $steps, $sent), true);
+assertTrue(empty($grpReplyDeny['ok']) && str_contains((string)$grpReplyDeny['error'], 'HARNESS_DENIED'), 'Sentry mode must block reply_to_current_chat');
+
+$t1 = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeGrp, $aiConnector, 'u-1', 'create_caller_task', [
+    'category' => 'attendance_accommodation_pay',
+    'priority' => 'high',
+    'title' => 'Train delay to Bratislava office',
+    'summary' => 'Pareno reported train delay at 07:10.',
+    'sender_name' => 'Pareno',
+], $steps, $sent), true);
+assertTrue(!empty($t1['ok']) && empty($t1['deduplicated']), 'First group emergency creates task');
+
+$t2 = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeGrp, $aiConnector, 'u-1', 'create_caller_task', [
+    'category' => 'attendance_accommodation_pay',
+    'priority' => 'high',
+    'title' => 'Train delay update',
+    'summary' => 'Pareno arrived in Bratislava at 09:08.',
+    'sender_name' => 'Pareno',
+], $steps, $sent), true);
+assertTrue(!empty($t2['ok']) && !empty($t2['deduplicated']) && $t2['taskId'] === $t1['taskId'], 'Second emergency within 6h deduplicates');
+$actCount = (int)$pdo->query("SELECT COUNT(*) FROM task_activities WHERE task_id = '" . $t1['taskId'] . "'")->fetchColumn();
+assertTrue($actCount === 1, 'Deduplicated emergency appends 1 comment to task_activities');
+
+// 1-on-1 emergency escalation sets switchToSentryAfterTurn = true
+$t1on1 = json_decode(ccrm_marveen_execute_harness_tool($pdo, $scopeAlice, $aiConnector, 'u-1', 'create_caller_task', [
+    'category' => 'medical_emergency',
+    'priority' => 'high',
+    'title' => 'Alice fever / hospital',
+    'summary' => 'Alice has 39C fever.',
+    'sender_name' => 'Alice',
+], $steps, $sent), true);
+assertTrue(!empty($t1on1['ok']) && $scopeAlice['switchToSentryAfterTurn'] === true, '1-on-1 escalation must flag switchToSentryAfterTurn');
+
+// 7. Multi-use-case universality: different Skill Pack (Helpdesk Lead + Ticket)
+$helpdeskSkill = ccrm_marveen_save_skill($pdo, [
+    'id' => 'test-helpdesk-skill',
+    'name' => 'Helpdesk Lead & Ticket Skill',
+    'harness' => [
+        'mode' => 'caller_isolated',
+        'capabilities' => ['reply', 'caller_lead', 'caller_ticket'],
+        'zeroPiiOutChannels' => [],
+    ],
+    'skillMd' => '# Helpdesk Bot',
+]);
+$scopeHd = ccrm_marveen_build_harness_scope($pdo, [
+    'sourceConnectorId' => 'conn-wa-2',
+    'sourceType' => 'whatsapp',
+    'skillId' => 'test-helpdesk-skill',
+    'harnessMode' => 'caller_isolated',
+    'autoReply' => true,
+], [
+    'sourceConnectorId' => 'conn-wa-2',
+    'sourceConnectorType' => 'whatsapp',
+    'chatId' => '421999888777@s.whatsapp.net',
+    'chatName' => 'Support Caller',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $helpdeskSkill);
+assertTrue(in_array('upsert_caller_lead', $scopeHd['allowedTools'], true), 'Helpdesk skill enables upsert_caller_lead');
+assertTrue(!in_array('upsert_caller_agency_worker', $scopeHd['allowedTools'], true), 'Helpdesk skill must NOT enable agency worker tool');
+
+// 8. Fail-closed guard when no HTTPS API key is configured for caller_isolated run
+$noKeyConnector = [
+    'id' => 'ai-nokey',
+    'name' => 'Local CLI Only',
+    'owner_user_id' => 'u-1',
+    'settings' => ['connectorType' => 'claude', 'subscriptionToken' => 'cli-only-token'],
+];
+$failRes = ccrm_marveen_run_agent($pdo, $noKeyConnector, 'u-1', 'Hello', '', null, $scopeNewWa);
+assertTrue(empty($failRes['ok']) && str_contains((string)$failRes['error'], 'HARNESS_FAIL_CLOSED'), 'caller_isolated must fail closed instead of falling back to unscoped CLI');
+
+// Cleanup temp directory
+@exec('rm -rf ' . escapeshellarg($tmpUploads));
+
+echo "ALL_HARNESS_TESTS_PASSED\n";

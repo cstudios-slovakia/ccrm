@@ -58,8 +58,12 @@ if (!function_exists('ccrm_marveen_build_agent_system_prompt')) {
         PDO $pdo,
         array $connector,
         string $customSystemPrompt = '',
-        ?string $subagentId = null
+        ?string $subagentId = null,
+        ?array $harnessScope = null
     ): string {
+        if ($harnessScope !== null && function_exists('ccrm_marveen_build_harness_system_prompt')) {
+            return ccrm_marveen_build_harness_system_prompt($pdo, $harnessScope);
+        }
         $name = (string)($connector['name'] ?? 'CCRM Agent');
         $mem = ccrm_marveen_get_memory($pdo, $connector, $subagentId);
         $subs = ccrm_marveen_list_subagents($pdo, $connector);
@@ -257,7 +261,15 @@ if (!function_exists('ccrm_marveen_collect_agent_tools')) {
     /**
      * Collects built-in Marveen meta-tools + CCRM MCP tools normalized for the requested schema casing.
      */
-    function ccrm_marveen_collect_agent_tools(callable $mcpCall, bool $isSubagent, bool $uppercaseSchema = true): array {
+    function ccrm_marveen_collect_agent_tools(
+        callable $mcpCall,
+        bool $isSubagent,
+        bool $uppercaseSchema = true,
+        ?array $harnessScope = null
+    ): array {
+        if ($harnessScope !== null && function_exists('ccrm_marveen_harness_tool_declarations')) {
+            return ccrm_marveen_harness_tool_declarations($harnessScope, $uppercaseSchema);
+        }
         $decls = [];
         $seen = [];
         foreach (ccrm_marveen_meta_tool_declarations($isSubagent) as $fd) {

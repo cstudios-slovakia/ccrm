@@ -1419,3 +1419,22 @@ Consumer: the host's `busy` answer per external room and window, valid 20 second
 The shared columns are listed once in `public/api/rooms_schema.php` (migration + rollout healing; rooms never go through `sync.php`).
 
 Module settings live in `system_settings.MEETING_ROOMS_SETTINGS`: `{ openMinute (480), closeMinute (1080), stepMinutes 15|30|60 (30), maxDaysAhead 0..365 (30), allowWeekends (false) }`.
+
+### `agent_chat_bindings`
+Backend-only Marveen security harness table pinning an external messaging conversation (`connector_id`, `chat_id`) to at most one CRM record (`agency_worker`, `lead`, `ticket`, or `group_watchdog`), preventing cross-user data leakage or phone/email hijacking. Never synced via `sync.php`.
+* `connector_id` VARCHAR(64) [PK]
+* `chat_id` VARCHAR(190) [PK]
+* `channel_type` VARCHAR(32) (`whatsapp`, `messenger`, etc.)
+* `is_group` TINYINT(1)
+* `verified_phone_digits` VARCHAR(24) [NULLable] (populated ONLY from channel-authenticated 1-on-1 WhatsApp JIDs)
+* `entity_type` ENUM('agency_worker','lead','ticket','group_watchdog')
+* `entity_id` VARCHAR(100)
+* `intake_state_json` TEXT [NULLable] (boolean presence of collected field keys for zero-PII-out channels)
+* `synced_media_ids_json` TEXT [NULLable] (message/attachment IDs already copied into private storage)
+* `last_escalation_task_id` VARCHAR(100) [NULLable]
+* `last_escalation_category` VARCHAR(64) [NULLable]
+* `last_escalation_at` DATETIME [NULLable]
+* `created_at` DATETIME
+* `updated_at` DATETIME
+
+Portable Marveen Skill Packs are stored per instance in `system_settings.MARVEEN_SKILL_PACKS` (and mirrored to `uploads/.marveen/skills/<id>/`).

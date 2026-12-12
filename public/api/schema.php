@@ -18,7 +18,7 @@ require_once __DIR__ . '/payroll_lib.php';
 require_once __DIR__ . '/task_activity_lib.php';
 require_once __DIR__ . '/task_files_lib.php';
 require_once __DIR__ . '/clickup_lib.php';
-require_once __DIR__ . '/oauth_schema.php'; // listed in ccrm_schema_fingerprint()
+require_once __DIR__ . '/oauth_schema.php'; require_once __DIR__ . '/marveen/marveen_schema.php'; // listed in ccrm_schema_fingerprint()
 
 if (!function_exists('ccrm_schema_statements')) {
 
@@ -1886,7 +1886,7 @@ if (!function_exists('ccrm_schema_statements')) {
               PRIMARY KEY (`project_id`, `user_id`, `month`),
               INDEX `idx_ple_project` (`project_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
-        ], ccrm_oauth_schema_statements());
+        ], ccrm_oauth_schema_statements(), ccrm_marveen_schema_statements());
     }
 
     /**
@@ -2520,7 +2520,7 @@ if (!function_exists('ccrm_schema_statements')) {
         if (ccrm_table_exists($pdo, 'employee_salaries') && !ccrm_column_exists($pdo, 'employee_salaries', 'closed_by')) {
             $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `closed_by` VARCHAR(255) NULL COMMENT 'Who saved the record that closed the month' AFTER `closed_at`");
         }
-        // Period keys without a year (`M05`) collided across years on uk_emp_period: rekey and merge.
+        ccrm_marveen_migrate_schema($pdo); // Period keys without a year (`M05`) collided across years on uk_emp_period: rekey and merge.
         // Before the closed_at backfill, so the merged survivor is the row that gets stamped.
         ccrm_migrate_salary_period_keys($pdo);
         ccrm_backfill_salary_closed_at($pdo);
@@ -3914,7 +3914,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/marveen/marveen_schema.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

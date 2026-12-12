@@ -530,6 +530,38 @@ export interface AgentEventTriggerFilter {
   eventType?: string;
 }
 
+export type ChatAiMode = "auto" | "active" | "sentry" | "off";
+
+export type AgentSkillCapability =
+  | "reply"
+  | "caller_agency_worker"
+  | "caller_lead"
+  | "caller_task"
+  | "caller_ticket";
+
+export interface AgentSkillHarnessConfig {
+  mode: "caller_isolated" | "full_crm";
+  defaultDirectMode: "active" | "sentry" | "off";
+  defaultGroupMode: "sentry" | "off" | "active";
+  capabilities: AgentSkillCapability[];
+  zeroPiiOutChannels: string[];
+  autoVaultAttachments: "agency_worker" | "none";
+  autoSentryOnEscalation: boolean;
+  autoSentryOnHumanReply: boolean;
+  taskDedupeHours: number;
+  allowedTaskCategories: string[];
+}
+
+export interface AgentSkillPack {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  harness: AgentSkillHarnessConfig;
+  skillMd: string;
+  updatedAt?: string;
+}
+
 export interface AgentEventTrigger {
   id: string;
   name: string;
@@ -537,6 +569,11 @@ export interface AgentEventTrigger {
   sourceConnectorId: string;
   targetConnectorId: string;
   targetSubagentId?: string | null;
+  skillId?: string;
+  harnessMode?: "caller_isolated" | "full_crm";
+  defaultDirectMode?: "active" | "sentry" | "off";
+  defaultGroupMode?: "sentry" | "off" | "active";
+  escalationAssignee?: string;
   filter: AgentEventTriggerFilter;
   instructions: string;
   autoReply: boolean;
@@ -631,6 +668,8 @@ export interface AgentConnectorState {
   allTriggers?: AgentEventTrigger[];
   followups?: AgentProactiveFollowup[];
   allFollowups?: AgentProactiveFollowup[];
+  skills?: AgentSkillPack[];
+  starterTemplates?: AgentSkillPack[];
   autonomousMode?: AgentAutonomousConfig;
   chatHistory: AgentChatMessage[];
 }
@@ -735,6 +774,11 @@ export const saveAgentTrigger = (params: {
   sourceType: "whatsapp" | "email" | "crm_event";
   sourceConnectorId: string;
   targetSubagentId?: string | null;
+  skillId?: string;
+  harnessMode?: "caller_isolated" | "full_crm";
+  defaultDirectMode?: "active" | "sentry" | "off";
+  defaultGroupMode?: "sentry" | "off" | "active";
+  escalationAssignee?: string;
   filter?: AgentEventTriggerFilter;
   instructions?: string;
   autoReply?: boolean;
@@ -751,6 +795,11 @@ export const saveAgentTrigger = (params: {
     sourceType: params.sourceType,
     sourceConnectorId: params.sourceConnectorId,
     targetSubagentId: params.targetSubagentId,
+    skillId: params.skillId,
+    harnessMode: params.harnessMode,
+    defaultDirectMode: params.defaultDirectMode,
+    defaultGroupMode: params.defaultGroupMode,
+    escalationAssignee: params.escalationAssignee,
     filter: params.filter,
     instructions: params.instructions,
     autoReply: params.autoReply,
@@ -832,7 +881,8 @@ export interface WhatsAppMessageItem {
 export interface WhatsAppChatTakeoverState {
   chatId: string;
   chatName?: string;
-  mode: "active" | "paused";
+  mode: "active" | "sentry" | "off" | "paused";
+  reason?: string;
   agentConnectorId?: string;
   subagentId?: string | null;
   updatedAt?: string;
@@ -868,11 +918,34 @@ export const setWhatsAppChatAgentTakeover = (params: {
   id: string;
   chatId: string;
   chatName?: string;
-  mode: "active" | "paused" | "auto";
+  mode: "active" | "sentry" | "off" | "paused" | "auto";
   agentConnectorId?: string;
   subagentId?: string | null;
 }) =>
   call<WhatsAppConnectorState & { takeover?: WhatsAppChatTakeoverState | null }>("wa_agent_takeover", params);
+
+export const listAgentSkills = (connectorId: string) =>
+  call<{ success: boolean; skills: AgentSkillPack[]; starterTemplates: AgentSkillPack[] }>("agent_skills_list", {
+    id: connectorId,
+  });
+
+export const saveAgentSkill = (connectorId: string, skill: AgentSkillPack) =>
+  call<AgentConnectorState & { skill: AgentSkillPack }>("agent_skill_save", {
+    id: connectorId,
+    skill,
+  });
+
+export const deleteAgentSkill = (connectorId: string, skillId: string) =>
+  call<AgentConnectorState>("agent_skill_delete", {
+    id: connectorId,
+    skillId,
+  });
+
+export const importAgentSkill = (connectorId: string, content: string) =>
+  call<AgentConnectorState & { skill: AgentSkillPack }>("agent_skill_import", {
+    id: connectorId,
+    content,
+  });
 
 // -----------------------------------------------------------------------------
 // Declarative BotMan Driver Registry (`botman/botman`) & Step-by-Step Setup Guides

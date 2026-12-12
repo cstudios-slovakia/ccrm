@@ -531,6 +531,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [triggerDraftEventType, setTriggerDraftEventType] = useState<string>("lead_created");
   const [triggerDraftInstructions, setTriggerDraftInstructions] = useState<string>("");
   const [triggerDraftAutoReply, setTriggerDraftAutoReply] = useState<boolean>(true);
+  const [triggerDraftSkillId, setTriggerDraftSkillId] = useState<string>("");
+  const [triggerDraftHarnessMode, setTriggerDraftHarnessMode] = useState<"caller_isolated" | "full_crm">("caller_isolated");
+  const [triggerDraftDefaultDirectMode, setTriggerDraftDefaultDirectMode] = useState<"active" | "sentry" | "off">("active");
+  const [triggerDraftDefaultGroupMode, setTriggerDraftDefaultGroupMode] = useState<"sentry" | "off" | "active">("sentry");
+  const [triggerDraftEscalationAssignee, setTriggerDraftEscalationAssignee] = useState<string>("");
   const [triggerDraftProactiveEnabled, setTriggerDraftProactiveEnabled] = useState<boolean>(false);
   const [triggerDraftProactiveAfterMinutes, setTriggerDraftProactiveAfterMinutes] = useState<number>(120);
   const [triggerDraftProactiveMaxAttempts, setTriggerDraftProactiveMaxAttempts] = useState<number>(1);
@@ -1263,6 +1268,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
     setTriggerDraftEventType("lead_created");
     setTriggerDraftInstructions("");
     setTriggerDraftAutoReply(true);
+    setTriggerDraftSkillId("");
+    setTriggerDraftHarnessMode("caller_isolated");
+    setTriggerDraftDefaultDirectMode("active");
+    setTriggerDraftDefaultGroupMode("sentry");
+    setTriggerDraftEscalationAssignee("");
     setTriggerDraftProactiveEnabled(false);
     setTriggerDraftProactiveAfterMinutes(120);
     setTriggerDraftProactiveMaxAttempts(1);
@@ -1286,6 +1296,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
     setTriggerDraftEventType(trig.filter?.eventType || "lead_created");
     setTriggerDraftInstructions(trig.instructions || "");
     setTriggerDraftAutoReply(trig.autoReply ?? true);
+    setTriggerDraftSkillId(trig.skillId || "");
+    setTriggerDraftHarnessMode(trig.harnessMode || (trig.skillId ? "caller_isolated" : "full_crm"));
+    setTriggerDraftDefaultDirectMode(trig.defaultDirectMode || "active");
+    setTriggerDraftDefaultGroupMode(trig.defaultGroupMode || "sentry");
+    setTriggerDraftEscalationAssignee(trig.escalationAssignee || "");
     setTriggerDraftProactiveEnabled(Boolean(trig.proactiveEnabled));
     setTriggerDraftProactiveAfterMinutes(trig.proactiveAfterMinutes ?? 120);
     setTriggerDraftProactiveMaxAttempts(trig.proactiveMaxAttempts ?? 1);
@@ -1326,6 +1341,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
         },
         instructions: triggerDraftInstructions.trim(),
         autoReply: triggerDraftAutoReply,
+        skillId: triggerDraftSkillId,
+        harnessMode: triggerDraftHarnessMode,
+        defaultDirectMode: triggerDraftDefaultDirectMode,
+        defaultGroupMode: triggerDraftDefaultGroupMode,
+        escalationAssignee: triggerDraftEscalationAssignee,
         proactiveEnabled: triggerDraftProactiveEnabled,
         proactiveAfterMinutes: triggerDraftProactiveAfterMinutes,
         proactiveMaxAttempts: triggerDraftProactiveMaxAttempts,
@@ -1359,6 +1379,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
         filter: trig.filter,
         instructions: trig.instructions,
         autoReply: trig.autoReply,
+        skillId: trig.skillId,
+        harnessMode: trig.harnessMode,
+        defaultDirectMode: trig.defaultDirectMode,
+        defaultGroupMode: trig.defaultGroupMode,
+        escalationAssignee: trig.escalationAssignee,
         proactiveEnabled: trig.proactiveEnabled,
         proactiveAfterMinutes: trig.proactiveAfterMinutes,
         proactiveMaxAttempts: trig.proactiveMaxAttempts,
@@ -1641,7 +1666,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
 
   const handleToggleWaChatAgentTakeover = async (
     chat: WhatsAppChatSummary,
-    nextMode: "active" | "paused" | "auto",
+    nextMode: "active" | "sentry" | "off" | "paused" | "auto",
     preferredAgentId?: string,
     preferredSubagentId?: string | null,
   ) => {
@@ -1668,17 +1693,25 @@ export const EmailView: React.FC<EmailViewProps> = ({
       } else if (nextMode === "active") {
         notify(
           t(
-            `AI Agent took over "${chat.name}" for this session.`,
-            `AI Agent prevzal konverzáciu „${chat.name}“ pre túto reláciu.`,
-            `Az AI ügynök átvette a(z) „${chat.name}” beszélgetést erre a munkamenetre.`,
+            `AI Agent set to Active for "${chat.name}".`,
+            `AI Agent nastavený na Active pre „${chat.name}“.`,
+            `Az AI ügynök Aktív módba állítva: „${chat.name}”.`,
+          ),
+        );
+      } else if (nextMode === "sentry") {
+        notify(
+          t(
+            `Sentry mode enabled for "${chat.name}" (silent emergency task watchdog).`,
+            `Režim Sentry zapnutý pre „${chat.name}“ (tichý strážca úloh).`,
+            `Sentry mód bekapcsolva: „${chat.name}” (csendes feladatfigyelő).`,
           ),
         );
       } else {
         notify(
           t(
-            `AI Agent turned off for "${chat.name}" in this session.`,
-            `AI Agent bol pre konverzáciu „${chat.name}“ v tejto relácii vypnutý.`,
-            `Az AI ügynök kikapcsolva a(z) „${chat.name}” beszélgetésben erre a munkamenetre.`,
+            `AI Agent turned off for "${chat.name}".`,
+            `AI Agent vypnutý pre „${chat.name}“.`,
+            `Az AI ügynök kikapcsolva: „${chat.name}”.`,
           ),
         );
       }
@@ -2336,6 +2369,15 @@ export const EmailView: React.FC<EmailViewProps> = ({
         triggerDraftInstructions={triggerDraftInstructions}
         setTriggerDraftInstructions={setTriggerDraftInstructions}
         triggerDraftAutoReply={triggerDraftAutoReply} setTriggerDraftAutoReply={setTriggerDraftAutoReply}
+        triggerDraftSkillId={triggerDraftSkillId} setTriggerDraftSkillId={setTriggerDraftSkillId}
+        triggerDraftHarnessMode={triggerDraftHarnessMode} setTriggerDraftHarnessMode={setTriggerDraftHarnessMode}
+        triggerDraftDefaultDirectMode={triggerDraftDefaultDirectMode}
+        setTriggerDraftDefaultDirectMode={setTriggerDraftDefaultDirectMode}
+        triggerDraftDefaultGroupMode={triggerDraftDefaultGroupMode}
+        setTriggerDraftDefaultGroupMode={setTriggerDraftDefaultGroupMode}
+        triggerDraftEscalationAssignee={triggerDraftEscalationAssignee}
+        setTriggerDraftEscalationAssignee={setTriggerDraftEscalationAssignee}
+        users={users} applyAgentState={applyAgentState} notify={notify}
         triggerDraftProactiveEnabled={triggerDraftProactiveEnabled}
         setTriggerDraftProactiveEnabled={setTriggerDraftProactiveEnabled}
         triggerDraftProactiveAfterMinutes={triggerDraftProactiveAfterMinutes}

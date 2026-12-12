@@ -36,6 +36,14 @@ if (!function_exists('ccrm_marveen_normalize_trigger_record')) {
         $t['proactiveAfterMinutes'] = max(1, (int)($t['proactiveAfterMinutes'] ?? 120));
         $t['proactiveMaxAttempts'] = max(1, min(5, (int)($t['proactiveMaxAttempts'] ?? 1)));
         $t['proactiveInstructions'] = trim((string)($t['proactiveInstructions'] ?? 'Follow up politely on our last message if the conversation is still open. If the conversation ended naturally (e.g. thanks/goodbye/resolved), reply with [SKIP_FOLLOWUP] and do not send a message.'));
+        $t['skillId'] = trim((string)($t['skillId'] ?? ''));
+        $hMode = strtolower(trim((string)($t['harnessMode'] ?? ($t['skillId'] !== '' ? 'caller_isolated' : 'full_crm'))));
+        $t['harnessMode'] = in_array($hMode, ['caller_isolated', 'full_crm'], true) ? $hMode : 'full_crm';
+        $dMode = strtolower(trim((string)($t['defaultDirectMode'] ?? 'active')));
+        $t['defaultDirectMode'] = in_array($dMode, ['active', 'sentry', 'off'], true) ? $dMode : 'active';
+        $gMode = strtolower(trim((string)($t['defaultGroupMode'] ?? 'sentry')));
+        $t['defaultGroupMode'] = in_array($gMode, ['active', 'sentry', 'off'], true) ? $gMode : 'sentry';
+        $t['escalationAssignee'] = trim((string)($t['escalationAssignee'] ?? ''));
         return $t;
     }
 }
@@ -147,6 +155,25 @@ if (!function_exists('ccrm_marveen_save_trigger')) {
         $onlyGroup = array_key_exists('onlyGroup', $inFilter) ? (bool)$inFilter['onlyGroup'] : (bool)($prev['filter']['onlyGroup'] ?? false);
         $onlyDirect = array_key_exists('onlyDirect', $inFilter) ? (bool)$inFilter['onlyDirect'] : (bool)($prev['filter']['onlyDirect'] ?? false);
 
+        $skillId = array_key_exists('skillId', $input)
+            ? trim((string)($input['skillId'] ?? ''))
+            : trim((string)($prev['skillId'] ?? ''));
+        $harnessModeRaw = array_key_exists('harnessMode', $input)
+            ? strtolower(trim((string)($input['harnessMode'] ?? 'full_crm')))
+            : strtolower(trim((string)($prev['harnessMode'] ?? ($skillId !== '' ? 'caller_isolated' : 'full_crm'))));
+        $harnessMode = in_array($harnessModeRaw, ['caller_isolated', 'full_crm'], true) ? $harnessModeRaw : 'full_crm';
+        $defaultDirectRaw = array_key_exists('defaultDirectMode', $input)
+            ? strtolower(trim((string)($input['defaultDirectMode'] ?? 'active')))
+            : strtolower(trim((string)($prev['defaultDirectMode'] ?? 'active')));
+        $defaultDirectMode = in_array($defaultDirectRaw, ['active', 'sentry', 'off'], true) ? $defaultDirectRaw : 'active';
+        $defaultGroupRaw = array_key_exists('defaultGroupMode', $input)
+            ? strtolower(trim((string)($input['defaultGroupMode'] ?? 'sentry')))
+            : strtolower(trim((string)($prev['defaultGroupMode'] ?? 'sentry')));
+        $defaultGroupMode = in_array($defaultGroupRaw, ['active', 'sentry', 'off'], true) ? $defaultGroupRaw : 'sentry';
+        $escalationAssignee = array_key_exists('escalationAssignee', $input)
+            ? trim((string)($input['escalationAssignee'] ?? ''))
+            : trim((string)($prev['escalationAssignee'] ?? ''));
+
         $record = [
             'id' => $id,
             'name' => $name,
@@ -171,6 +198,11 @@ if (!function_exists('ccrm_marveen_save_trigger')) {
             'targetConnectorId' => $targetConnectorId,
             'targetAgentId' => $targetAgentId,
             'targetSubagentId' => $targetSubagentId,
+            'skillId' => $skillId,
+            'harnessMode' => $harnessMode,
+            'defaultDirectMode' => $defaultDirectMode,
+            'defaultGroupMode' => $defaultGroupMode,
+            'escalationAssignee' => $escalationAssignee,
             'instructions' => trim((string)($input['instructions'] ?? ($prev['instructions'] ?? 'Read the full conversation context and reply helpfully.'))),
             'autoReply' => array_key_exists('autoReply', $input)
                 ? (bool)$input['autoReply']
@@ -219,6 +251,7 @@ if (!function_exists('ccrm_marveen_save_trigger')) {
                         }
                         $record['watermarkTsMs'] = $maxStoreTs;
                     }
+                    // Preserve explicit per-chat 'off', 'sentry', and 'active' overrides; only clear legacy 8h 'paused' entries.
                     if (!empty($record['enabled'])) {
                         $tkMap = ccrm_waai_get_takeover_map($waAccId);
                         $tkChanged = false;
@@ -325,7 +358,25 @@ if (!function_exists('ccrm_marveen_execute_single_trigger_event')) {
         }
         $promptLines[] = "\n## Your Trigger Instructions\n" . ($instructions !== '' ? $instructions : 'Respond appropriately to the incoming message based on your memory.md and the conversation context.');
 
-        if ($autoReply) {
+        $skillId = trim((string)($trigger['skillId'] ?? ''));
+        $skill = ($skillId !== '' && function_exists('ccrm_marveen_get_skill'))
+            ? ccrm_marveen_get_skill($pdo, $skillId)
+            : null;
+        $harnessScope = function_exists('ccrm_marveen_build_harness_scope')
+            ? ccrm_marveen_build_harness_scope($pdo, $trigger, $eventContext, $skill)
+            : null;
+
+        $effectiveChatMode = $harnessScope !== null
+            ? (string)($harnessScope['chatMode'] ?? 'active')
+            : (!empty($trigger['autoReply']) ? 'active' : 'sentry');
+
+        if ($harnessScope !== null) {
+            if ($effectiveChatMode === 'sentry') {
+                $promptLines[] = "\nIMPORTANT: SILENT SENTRY MODE is active. You have NO reply tool. Only call `create_caller_task` if there is an emergency or operational problem requiring coordinator action; otherwise reply `[NO_ESCALATION]`.";
+            } else {
+                $promptLines[] = "\nIMPORTANT: Caller-Isolated Active Mode is active. Send any reply exclusively using `reply_to_current_chat`. Do not send duplicate replies.";
+            }
+        } elseif ($autoReply) {
             if ($sourceType === 'whatsapp' && !empty($eventContext['chatId'])) {
                 $promptLines[] = "\nIMPORTANT: Auto-Reply is ENABLED for this trigger. You MUST send your reply directly to this WhatsApp chat using `whatsapp_send_message` with `chat: \"{$eventContext['chatId']}\"` (and `connector_id: \"{$trigger['sourceConnectorId']}\"`). Do not reply to your own messages or repeat an already-sent answer.";
             } elseif ($sourceType === 'email' && !empty($eventContext['replyToAddress'])) {
@@ -337,7 +388,30 @@ if (!function_exists('ccrm_marveen_execute_single_trigger_event')) {
         }
 
         $fullPrompt = implode("\n", $promptLines);
-        $res = ccrm_marveen_run_agent($pdo, $aiConnector, $runAsUser, $fullPrompt, '', $subIdForRun);
+        $res = ccrm_marveen_run_agent($pdo, $aiConnector, $runAsUser, $fullPrompt, '', $subIdForRun, $harnessScope);
+
+        if (
+            !empty($res['harnessScope']['switchToSentryAfterTurn']) &&
+            !empty($eventContext['waAccountId']) &&
+            !empty($eventContext['chatId']) &&
+            function_exists('ccrm_waai_get_takeover_map')
+        ) {
+            $tkAccId = (string)$eventContext['waAccountId'];
+            $tkCid = (string)$eventContext['chatId'];
+            $tkMap = ccrm_waai_get_takeover_map($tkAccId);
+            $prevTk = is_array($tkMap[$tkCid] ?? null) ? $tkMap[$tkCid] : [];
+            $tkMap[$tkCid] = array_merge($prevTk, [
+                'chatId' => $tkCid,
+                'chatName' => (string)($eventContext['chatName'] ?? ($prevTk['chatName'] ?? $tkCid)),
+                'mode' => 'sentry',
+                'reason' => 'emergency_escalated',
+                'agentConnectorId' => $cid,
+                'subagentId' => $subIdForRun,
+                'updatedAt' => gmdate('c'),
+                'updatedBy' => 'System Escalation Handoff',
+            ]);
+            ccrm_waai_save_takeover_map($tkAccId, $tkMap);
+        }
 
         $trigger['lastTriggeredAt'] = gmdate('c');
         $trigger['triggerCount'] = ((int)($trigger['triggerCount'] ?? 0)) + 1;
@@ -479,6 +553,14 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                         $chats = is_array($store['chats'] ?? null) ? $store['chats'] : [];
                         $messagesMap = is_array($store['messages'] ?? null) ? $store['messages'] : [];
                         $takeoverMap = ccrm_waai_get_takeover_map($waAccountId);
+                        $tkMapDirty = false;
+                        $trigSkillId = trim((string)($trig['skillId'] ?? ''));
+                        $trigSkill = ($trigSkillId !== '' && function_exists('ccrm_marveen_get_skill'))
+                            ? ccrm_marveen_get_skill($pdo, $trigSkillId)
+                            : null;
+                        $autoSentryOnHuman = array_key_exists('autoSentryOnHumanReply', $trigSkill['harness'] ?? [])
+                            ? !empty($trigSkill['harness']['autoSentryOnHumanReply'])
+                            : true;
                         $chatFilter = trim((string)($trig['whatsappChatJid'] ?? '*'));
                         $chatFilterLower = mb_strtolower($chatFilter, 'UTF-8');
                         $watermarkMs = (int)($trig['watermarkTsMs'] ?? 0);
@@ -490,21 +572,32 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                             if ($chatId === '' || $chatId === 'status@broadcast') {
                                 continue;
                             }
-                            // Skip if Agent Takeover was explicitly overridden (paused or assigned to a specific agent/subagent) for this session
-                            if (in_array((string)($takeoverMap[$chatId]['mode'] ?? ''), ['paused', 'active'], true)) {
+                            $isGroup = !empty($chatMeta['isGroup']) || str_ends_with(strtolower($chatId), '@g.us');
+                            $tkMode = strtolower((string)($takeoverMap[$chatId]['mode'] ?? ''));
+                            if (in_array($tkMode, ['off', 'paused'], true)) {
                                 continue;
                             }
-                            if (!empty($trig['filter']['onlyGroup']) && empty($chatMeta['isGroup'])) {
+                            // Explicit per-chat 'active' or 'sentry' overrides with a dedicated agentConnectorId are handled by the per-chat loop below;
+                            // if they share or don't pin another connector, resolve effective mode cleanly here.
+                            $effectiveMode = in_array($tkMode, ['active', 'sentry'], true)
+                                ? $tkMode
+                                : ($isGroup
+                                    ? (string)($trig['defaultGroupMode'] ?? ($trigSkill['harness']['defaultGroupMode'] ?? 'sentry'))
+                                    : (string)($trig['defaultDirectMode'] ?? ($trigSkill['harness']['defaultDirectMode'] ?? (!empty($trig['autoReply']) ? 'active' : 'sentry'))));
+                            if ($effectiveMode === 'off') {
                                 continue;
                             }
-                            if (!empty($trig['filter']['onlyDirect']) && !empty($chatMeta['isGroup'])) {
+                            if (!empty($trig['filter']['onlyGroup']) && !$isGroup) {
+                                continue;
+                            }
+                            if (!empty($trig['filter']['onlyDirect']) && $isGroup) {
                                 continue;
                             }
                             // Check chat filter
                             if ($chatFilter !== '' && $chatFilter !== '*') {
-                                if ($chatFilter === '@g.us' && empty($chatMeta['isGroup'])) {
+                                if ($chatFilter === '@g.us' && !$isGroup) {
                                     continue;
-                                } elseif ($chatFilter === '@s.whatsapp.net' && !empty($chatMeta['isGroup'])) {
+                                } elseif ($chatFilter === '@s.whatsapp.net' && $isGroup) {
                                     continue;
                                 } elseif ($chatFilter !== '@g.us' && $chatFilter !== '@s.whatsapp.net') {
                                     $matchId = strtolower($chatId) === strtolower($chatFilter);
@@ -522,6 +615,33 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                                 continue;
                             }
 
+                            // Detect manual human coordinator reply (!agentSent) on 1-on-1 active chats -> auto-switch to sentry
+                            if (!$isGroup && $effectiveMode === 'active' && $autoSentryOnHuman) {
+                                foreach ($thread as $hm) {
+                                    $hmTs = (int)($hm['tsMs'] ?? 0);
+                                    $hmText = (string)($hm['text'] ?? '');
+                                    if ($hmTs > $watermarkMs && !empty($hm['fromMe'])) {
+                                        $isAgentSent = function_exists('ccrm_waai_is_agent_sent_message')
+                                            && ccrm_waai_is_agent_sent_message($waAccountId, $chatId, $hmText, $hmTs);
+                                        if (!$isAgentSent) {
+                                            $takeoverMap[$chatId] = [
+                                                'chatId' => $chatId,
+                                                'chatName' => $chatName,
+                                                'mode' => 'sentry',
+                                                'reason' => 'human_reply',
+                                                'agentConnectorId' => $aiId,
+                                                'subagentId' => $trig['targetSubagentId'] ?? null,
+                                                'updatedAt' => gmdate('c'),
+                                                'updatedBy' => 'Auto-Sentry (Human Reply)',
+                                            ];
+                                            $tkMapDirty = true;
+                                            $effectiveMode = 'sentry';
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+
                             // If the very latest message in the thread is from us (fromMe), we already replied!
                             $lastThreadMsg = $thread[count($thread) - 1];
                             if (!empty($lastThreadMsg['fromMe'])) {
@@ -536,6 +656,7 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
 
                             // Find new incoming (!fromMe) messages after watermarkMs not yet in processedIds
                             $newIncoming = [];
+                            $incomingAttachments = [];
                             foreach ($thread as $m) {
                                 $mId = (string)($m['id'] ?? '');
                                 $mTs = (int)($m['tsMs'] ?? 0);
@@ -553,13 +674,30 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                                     continue;
                                 }
                                 $mText = trim((string)($m['text'] ?? ''));
-                                if ($mText === '') {
+                                $mFile = trim((string)($m['fileName'] ?? ''));
+                                $mMediaUrl = trim((string)($m['mediaUrl'] ?? ''));
+                                $mMediaType = trim((string)($m['mediaType'] ?? ''));
+                                if ($mText === '' && $mFile === '' && $mMediaUrl === '') {
                                     continue;
                                 }
-                                if ($kwFilter !== '' && mb_strpos(mb_strtolower($mText, 'UTF-8'), $kwFilter) === false) {
+                                $effectiveText = $mText !== '' ? $mText : ("[Attachment: " . ($mFile ?: $mMediaType ?: 'file') . "]");
+                                if ($mFile !== '' && $mText !== '' && !str_contains($mText, $mFile)) {
+                                    $effectiveText .= " [Attachment: {$mFile}]";
+                                }
+                                if ($kwFilter !== '' && mb_strpos(mb_strtolower($effectiveText, 'UTF-8'), $kwFilter) === false) {
                                     continue;
                                 }
+                                $m['_effectiveText'] = $effectiveText;
                                 $newIncoming[] = $m;
+                                if ($mMediaUrl !== '' || $mFile !== '') {
+                                    $incomingAttachments[] = [
+                                        'messageId' => $mId,
+                                        'mediaUrl' => $mMediaUrl,
+                                        'mediaType' => $mMediaType,
+                                        'fileName' => $mFile,
+                                        'caption' => $mText,
+                                    ];
+                                }
                                 if ($mTs > $newMaxWatermarkMs) {
                                     $newMaxWatermarkMs = $mTs;
                                 }
@@ -578,25 +716,40 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
 
                                 $ctxWindow = ccrm_marveen_build_conversation_context($thread, $minMsgs, $minDays, $maxChars);
                                 $latestTexts = array_map(
-                                    static fn(array $nm) => ($nm['senderName'] ?? 'Sender') . ': ' . ($nm['text'] ?? ''),
+                                    static fn(array $nm) => ($nm['senderName'] ?? 'Sender') . ': ' . ($nm['_effectiveText'] ?? ($nm['text'] ?? '')),
                                     $newIncoming
                                 );
                                 $lastSender = (string)($newIncoming[count($newIncoming) - 1]['senderName'] ?? $chatName);
+                                $srcTypeStr = strtolower((string)($waRow['settings']['connectorType'] ?? 'whatsapp'));
 
                                 $eventCtx = [
                                     'sourceLabel' => ($waRow['name'] ?? 'WhatsApp') . ' · ' . $chatName,
+                                    'sourceConnectorId' => (string)$waRow['id'],
+                                    'sourceConnectorType' => $srcTypeStr,
+                                    'waAccountId' => $waAccountId,
                                     'summary' => "WhatsApp ({$chatName}) from {$lastSender}",
                                     'sender' => $lastSender,
                                     'chatId' => $chatId,
                                     'chatName' => $chatName,
+                                    'isGroup' => $isGroup,
+                                    'chatMode' => $effectiveMode,
+                                    'incomingAttachments' => $incomingAttachments,
                                     'latestMessageText' => implode("\n", $latestTexts),
                                     'conversationTranscript' => $ctxWindow['transcript'],
                                 ];
+
+                                if ($tkMapDirty) {
+                                    ccrm_waai_save_takeover_map($waAccountId, $takeoverMap);
+                                    $tkMapDirty = false;
+                                }
 
                                 $execRes = ccrm_marveen_execute_single_trigger_event($pdo, $aiRow, $trig, $eventCtx);
                                 $fired[] = $execRes;
                                 break; // One trigger run per tick per rule
                             }
+                        }
+                        if ($tkMapDirty) {
+                            ccrm_waai_save_takeover_map($waAccountId, $takeoverMap);
                         }
                     } elseif ($sType === 'email') {
                         $emRow = ($sConnId !== '' && isset($emailConnectorsById[$sConnId]))
@@ -765,7 +918,25 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
             $tkDirty = false;
 
             foreach ($takeoverMap as $tkChatId => &$tkEntry) {
-                if (!is_array($tkEntry) || (($tkEntry['mode'] ?? '') !== 'active')) {
+                $tkModeVal = strtolower((string)($tkEntry['mode'] ?? ''));
+                if (!is_array($tkEntry) || !in_array($tkModeVal, ['active', 'sentry'], true)) {
+                    continue;
+                }
+                // Only run here if no enabled trigger already processed this chat on the primary trigger loop
+                $hasMatchingEnabledTrigger = false;
+                $matchedSkillTrig = null;
+                foreach ($aiConnectors as $candAi) {
+                    foreach (ccrm_marveen_list_triggers($pdo, $candAi) as $candTrig) {
+                        if (($candTrig['sourceConnectorId'] ?? '') === (string)$waRow['id']) {
+                            $matchedSkillTrig = $candTrig;
+                            if (!empty($candTrig['enabled'])) {
+                                $hasMatchingEnabledTrigger = true;
+                            }
+                            break 2;
+                        }
+                    }
+                }
+                if ($hasMatchingEnabledTrigger) {
                     continue;
                 }
                 $thread = is_array($messagesMap[$tkChatId] ?? null) ? $messagesMap[$tkChatId] : [];
@@ -823,6 +994,8 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                 $tkDirty = true;
 
                 $chatName = (string)($tkEntry['chatName'] ?? $tkChatId);
+                $isGrpTk = str_ends_with(strtolower((string)$tkChatId), '@g.us');
+                $srcTypeTk = strtolower((string)($waRow['settings']['connectorType'] ?? 'whatsapp'));
                 $ctxWindow = ccrm_marveen_build_conversation_context($thread, 50, 5, 16000);
                 $latestTexts = array_map(
                     static fn(array $nm) => ($nm['senderName'] ?? 'Sender') . ': ' . ($nm['text'] ?? ''),
@@ -831,19 +1004,29 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                 $lastSender = (string)($newIncoming[count($newIncoming) - 1]['senderName'] ?? $chatName);
                 $syntheticTrig = [
                     'id' => 'takeover-' . md5($tkChatId),
-                    'name' => 'Session Agent Takeover (' . $chatName . ')',
+                    'name' => 'Session Agent (' . strtoupper($tkModeVal) . ' · ' . $chatName . ')',
                     'sourceType' => 'whatsapp',
                     'sourceConnectorId' => (string)$waRow['id'],
                     'targetAgentId' => (string)($tkEntry['subagentId'] ?: 'main'),
-                    'instructions' => (string)($tkEntry['instructions'] ?? 'You have taken over this conversation session. Read the conversation history and reply helpfully to the latest message.'),
-                    'autoReply' => true,
+                    'skillId' => (string)($matchedSkillTrig['skillId'] ?? ''),
+                    'harnessMode' => (string)($matchedSkillTrig['harnessMode'] ?? 'full_crm'),
+                    'defaultDirectMode' => (string)($matchedSkillTrig['defaultDirectMode'] ?? 'active'),
+                    'defaultGroupMode' => (string)($matchedSkillTrig['defaultGroupMode'] ?? 'sentry'),
+                    'escalationAssignee' => (string)($matchedSkillTrig['escalationAssignee'] ?? ''),
+                    'instructions' => (string)($tkEntry['instructions'] ?? ($matchedSkillTrig['instructions'] ?? 'Read the conversation history and handle according to your active mode.')),
+                    'autoReply' => $tkModeVal === 'active',
                 ];
                 $eventCtx = [
                     'sourceLabel' => ($waRow['name'] ?? 'Messaging') . ' · ' . $chatName,
-                    'summary' => "Agent Takeover ({$chatName}) from {$lastSender}",
+                    'sourceConnectorId' => (string)$waRow['id'],
+                    'sourceConnectorType' => $srcTypeTk,
+                    'waAccountId' => $waAccountId,
+                    'summary' => "Agent " . strtoupper($tkModeVal) . " ({$chatName}) from {$lastSender}",
                     'sender' => $lastSender,
                     'chatId' => (string)$tkChatId,
                     'chatName' => $chatName,
+                    'isGroup' => $isGrpTk,
+                    'chatMode' => $tkModeVal,
                     'latestMessageText' => implode("\n", $latestTexts),
                     'conversationTranscript' => $ctxWindow['transcript'],
                 ];

@@ -1,5 +1,7 @@
 import { PROVIDERS, ProviderLogo } from "../CompanyMailboxSettings";
 import { isMessagingConnector, isEmailConnector, type ConnectorType, type CompanyMailbox, type AgentSubagent, type AgentEventTrigger, type AgentChatMessage, type AgentConnectorState, type WhatsAppConnectorState } from "../../utils/companyMailboxes";
+import type { UserProfile } from "../../types";
+import { EmailAgentSkillHarnessFields } from "./EmailAgentSkillHarnessFields";
 import { Zap, Bot, Plus, MessageCircle, Mail, Activity, Loader2, Play, Trash2, Sparkles, Terminal, Send, CheckCircle2, X, FileText, Clock } from "lucide-react";
 import { Markdown } from "../../utils/markdown";
 import React from "react";
@@ -103,6 +105,19 @@ interface EmailAgentLayoutProps {
   setTriggerDraftInstructions: React.Dispatch<React.SetStateAction<string>>;
   triggerDraftAutoReply: boolean;
   setTriggerDraftAutoReply: React.Dispatch<React.SetStateAction<boolean>>;
+  triggerDraftSkillId: string;
+  setTriggerDraftSkillId: React.Dispatch<React.SetStateAction<string>>;
+  triggerDraftHarnessMode: "caller_isolated" | "full_crm";
+  setTriggerDraftHarnessMode: React.Dispatch<React.SetStateAction<"caller_isolated" | "full_crm">>;
+  triggerDraftDefaultDirectMode: "active" | "sentry" | "off";
+  setTriggerDraftDefaultDirectMode: React.Dispatch<React.SetStateAction<"active" | "sentry" | "off">>;
+  triggerDraftDefaultGroupMode: "sentry" | "off" | "active";
+  setTriggerDraftDefaultGroupMode: React.Dispatch<React.SetStateAction<"sentry" | "off" | "active">>;
+  triggerDraftEscalationAssignee: string;
+  setTriggerDraftEscalationAssignee: React.Dispatch<React.SetStateAction<string>>;
+  users: UserProfile[];
+  applyAgentState: (connectorId: string, state: AgentConnectorState) => void;
+  notify: (msg: string, type?: "success" | "error") => void;
   triggerDraftProactiveEnabled: boolean;
   setTriggerDraftProactiveEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   triggerDraftProactiveAfterMinutes: number;
@@ -135,7 +150,14 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
   setTriggerDraftOnlyGroup, setTriggerDraftOnlyDirect, triggerDraftOnlyDirect, triggerDraftFromContains,
   setTriggerDraftFromContains, triggerDraftSubjectContains, setTriggerDraftSubjectContains,
   triggerDraftEventType, setTriggerDraftEventType, triggerDraftInstructions, setTriggerDraftInstructions,
-  triggerDraftAutoReply, setTriggerDraftAutoReply, triggerDraftProactiveEnabled,
+  triggerDraftAutoReply, setTriggerDraftAutoReply,
+  triggerDraftSkillId, setTriggerDraftSkillId,
+  triggerDraftHarnessMode, setTriggerDraftHarnessMode,
+  triggerDraftDefaultDirectMode, setTriggerDraftDefaultDirectMode,
+  triggerDraftDefaultGroupMode, setTriggerDraftDefaultGroupMode,
+  triggerDraftEscalationAssignee, setTriggerDraftEscalationAssignee,
+  users, applyAgentState, notify,
+  triggerDraftProactiveEnabled,
   setTriggerDraftProactiveEnabled, triggerDraftProactiveAfterMinutes, setTriggerDraftProactiveAfterMinutes,
   triggerDraftProactiveMaxAttempts, setTriggerDraftProactiveMaxAttempts, triggerDraftProactiveInstructions,
   setTriggerDraftProactiveInstructions, handleSaveTriggerDraft,
@@ -392,6 +414,16 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                                     <div className="ws-lg:col-span-4 flex flex-col items-center justify-center gap-2 px-2">
                                       <div className="flex items-center flex-wrap justify-center gap-1.5 text-micro font-bold text-gray-700">
                                         <span>{trig.name}</span>
+                                        {trig.harnessMode === "caller_isolated" && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-micro font-bold">
+                                            🔒 Isolated
+                                          </span>
+                                        )}
+                                        {trig.skillId && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-micro font-mono">
+                                            {trig.skillId}
+                                          </span>
+                                        )}
                                         {trig.autoReply && (
                                           <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-micro font-bold">
                                             ↩ Auto-Reply
@@ -2107,6 +2139,27 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                             )}
                           </span>
                         </div>
+
+                        {/* Skill Pack & Caller-Isolated Security Harness */}
+                        <EmailAgentSkillHarnessFields
+                          connectorId={selectedAccount.id}
+                          skills={agentStates[selectedAccount.id]?.skills ?? []}
+                          starterTemplates={agentStates[selectedAccount.id]?.starterTemplates ?? []}
+                          users={users}
+                          skillId={triggerDraftSkillId}
+                          setSkillId={setTriggerDraftSkillId}
+                          harnessMode={triggerDraftHarnessMode}
+                          setHarnessMode={setTriggerDraftHarnessMode}
+                          defaultDirectMode={triggerDraftDefaultDirectMode}
+                          setDefaultDirectMode={setTriggerDraftDefaultDirectMode}
+                          defaultGroupMode={triggerDraftDefaultGroupMode}
+                          setDefaultGroupMode={setTriggerDraftDefaultGroupMode}
+                          escalationAssignee={triggerDraftEscalationAssignee}
+                          setEscalationAssignee={setTriggerDraftEscalationAssignee}
+                          onSkillsUpdated={(st) => applyAgentState(selectedAccount.id, st)}
+                          notify={notify}
+                          t={t}
+                        />
 
                         {/* Agent Instructions when Triggered */}
                         <div>

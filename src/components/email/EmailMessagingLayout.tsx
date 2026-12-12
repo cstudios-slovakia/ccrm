@@ -29,7 +29,7 @@ interface EmailMessagingLayoutProps {
   formatListDate: (value: string) => string;
   emptyPane: (text: string) => React.JSX.Element;
   waTakeoverBusyChatId: string | null;
-  handleToggleWaChatAgentTakeover: (chat: WhatsAppChatSummary, nextMode: "active" | "paused" | "auto", preferredAgentId?: string, preferredSubagentId?: string | null) => Promise<void>;
+  handleToggleWaChatAgentTakeover: (chat: WhatsAppChatSummary, nextMode: "active" | "sentry" | "off" | "paused" | "auto", preferredAgentId?: string, preferredSubagentId?: string | null) => Promise<void>;
   canEdit: boolean;
   setPendingChatLinkKey: React.Dispatch<React.SetStateAction<string>>;
   setClientFormName: React.Dispatch<React.SetStateAction<string>>;
@@ -141,10 +141,15 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
             const getChatTakeoverInfo = (chat: WhatsAppChatSummary | null) => {
               if (!chat || !selectedAccount) {
                 return {
+                  effectiveMode: "off" as "active" | "sentry" | "off",
+                  overrideMode: undefined as "active" | "sentry" | "off" | "paused" | undefined,
+                  autoDefaultMode: "off" as "active" | "sentry" | "off",
                   isAgentActive: false,
+                  isSentry: false,
                   isAutoTakenOver: false,
                   isPausedForSession: false,
                   isManualSessionActive: false,
+                  overrideReason: undefined as string | undefined,
                   agentName: "AI Agent",
                   agentConnectorId: aiAccounts[0]?.id || "",
                   subagentId: null as string | null,
@@ -175,18 +180,33 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                 if (matchedTrig) break;
               }
 
-              const isAutoTakenOver = Boolean(matchedTrig && matchedTrig.autoReply !== false);
-              const isPausedForSession = sessionOverride?.mode === "paused";
-              const isAgentActive =
-                sessionOverride?.mode === "active" || (isAutoTakenOver && !isPausedForSession);
+              const overrideMode = sessionOverride?.mode;
+              const autoDefaultMode: "active" | "sentry" | "off" = matchedTrig
+                ? chat.isGroup
+                  ? (matchedTrig.defaultGroupMode ?? "sentry")
+                  : (matchedTrig.defaultDirectMode ?? (matchedTrig.autoReply !== false ? "active" : "sentry"))
+                : "off";
+              const effectiveMode: "active" | "sentry" | "off" =
+                overrideMode === "paused" || overrideMode === "off"
+                  ? "off"
+                  : overrideMode === "sentry"
+                    ? "sentry"
+                    : overrideMode === "active"
+                      ? "active"
+                      : autoDefaultMode;
+
+              const isAutoTakenOver = Boolean(matchedTrig);
+              const isPausedForSession = overrideMode === "paused" || overrideMode === "off";
+              const isAgentActive = effectiveMode === "active";
+              const isSentry = effectiveMode === "sentry";
 
               const effectiveAgentAcc =
                 (sessionOverride?.agentConnectorId
                   ? aiAccounts.find((a) => a.id === sessionOverride.agentConnectorId)
                   : null) ?? matchedAgentAcc;
               const targetSubId =
-                sessionOverride?.mode === "active"
-                  ? (sessionOverride.subagentId ?? null)
+                overrideMode === "active" || overrideMode === "sentry"
+                  ? (sessionOverride?.subagentId ?? null)
                   : (matchedTrig?.targetSubagentId ?? null);
               const targetSub =
                 targetSubId && effectiveAgentAcc
@@ -199,10 +219,15 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                 : effectiveAgentAcc?.name || t("AI Agent", "AI Agent", "AI Ügynök");
 
                               return {
+                                effectiveMode,
+                                overrideMode,
+                                autoDefaultMode,
                                 isAgentActive,
+                                isSentry,
                                 isAutoTakenOver,
                                 isPausedForSession,
-                                isManualSessionActive: sessionOverride?.mode === "active",
+                                isManualSessionActive: overrideMode === "active",
+                                overrideReason: sessionOverride?.reason,
                                 agentName,
                                 agentConnectorId: effectiveAgentAcc?.id || "",
                                 subagentId: targetSubId,
@@ -587,25 +612,37 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                                   {chatTk.isAgentActive && (
                                     <span
                                       title={t(
-                                        `Handled by ${chatTk.agentName}`,
-                                        `Obsluhuje ${chatTk.agentName}`,
-                                        `Kezeli: ${chatTk.agentName}`,
+                                        `Active: ${chatTk.agentName}`,
+                                        `Aktívny: ${chatTk.agentName}`,
+                                        `Aktív: ${chatTk.agentName}`,
                                       )}
                                       className="px-1.5 py-0.2 rounded-md bg-violet-100 text-violet-800 border border-violet-200 text-micro font-bold shrink-0 max-w-28 truncate"
                                     >
                                       🤖 {chatTk.agentName}
                                     </span>
                                   )}
-                                  {!chatTk.isAgentActive && chatTk.isPausedForSession && (
+                                  {chatTk.isSentry && (
                                     <span
                                       title={t(
-                                        "Agent turned off for this session",
-                                        "Agent vypnutý pre túto reláciu",
-                                        "Ügynök kikapcsolva erre a munkamenetre",
+                                        "Sentry mode: Silent watchdog creating tasks on emergencies only",
+                                        "Režim Sentry: Tichý strážca vytvára úlohy pri problémoch",
+                                        "Sentry mód: Csendes figyelő csak vészhelyzetben hoz létre feladatot",
+                                      )}
+                                      className="px-1.5 py-0.2 rounded-md bg-amber-100 text-amber-900 border border-amber-200 text-micro font-bold shrink-0"
+                                    >
+                                      🛡️ Sentry
+                                    </span>
+                                  )}
+                                  {!chatTk.isAgentActive && !chatTk.isSentry && chatTk.isPausedForSession && (
+                                    <span
+                                      title={t(
+                                        "AI turned off for this chat",
+                                        "AI vypnuté pre túto konverzáciu",
+                                        "AI kikapcsolva ehhez a beszélgetéshez",
                                       )}
                                       className="px-1.5 py-0.2 rounded-md bg-gray-100 text-gray-500 border border-gray-200 text-micro font-semibold shrink-0"
                                     >
-                                      ⏸ Off
+                                      🚫 Off
                                     </span>
                                   )}
                                 </span>
@@ -672,9 +709,11 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border max-w-full min-w-0 transition-all ${
                               activeChatTakeover.isAgentActive
                                 ? "bg-violet-600 text-white border-violet-700 shadow-xs"
-                                : activeChatTakeover.isPausedForSession
-                                  ? "bg-amber-50 text-amber-900 border-amber-300"
-                                  : "bg-violet-50/80 text-violet-900 border-violet-200"
+                                : activeChatTakeover.isSentry
+                                  ? "bg-amber-50 text-amber-950 border-amber-300"
+                                  : activeChatTakeover.isPausedForSession
+                                    ? "bg-gray-100 text-gray-700 border-gray-300"
+                                    : "bg-violet-50/80 text-violet-900 border-violet-200"
                             }`}
                           >
                             {waTakeoverBusyChatId === activeChat.id ? (
@@ -696,18 +735,24 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                               data-testid="wa-agent-takeover-btn"
                               disabled={waTakeoverBusyChatId === activeChat.id || aiAccounts.length === 0}
                               value={
-                                activeChatTakeover.isManualSessionActive && activeChatTakeover.agentConnectorId
-                                  ? `${activeChatTakeover.agentConnectorId}:${activeChatTakeover.subagentId || "main"}`
-                                  : activeChatTakeover.isAutoTakenOver && !activeChatTakeover.isPausedForSession
-                                    ? "auto"
-                                    : "off"
+                                activeChatTakeover.overrideMode === "sentry"
+                                  ? "sentry"
+                                  : activeChatTakeover.overrideMode === "off" || activeChatTakeover.overrideMode === "paused"
+                                    ? "off"
+                                    : activeChatTakeover.overrideMode === "active" && activeChatTakeover.agentConnectorId
+                                      ? `${activeChatTakeover.agentConnectorId}:${activeChatTakeover.subagentId || "main"}`
+                                      : activeChatTakeover.isAutoTakenOver
+                                        ? "auto"
+                                        : "off"
                               }
                               onChange={(e) => {
                                 const val = e.target.value;
                                 if (val === "auto") {
                                   void handleToggleWaChatAgentTakeover(activeChat, "auto");
+                                } else if (val === "sentry") {
+                                  void handleToggleWaChatAgentTakeover(activeChat, "sentry");
                                 } else if (val === "off") {
-                                  void handleToggleWaChatAgentTakeover(activeChat, "paused");
+                                  void handleToggleWaChatAgentTakeover(activeChat, "off");
                                 } else {
                                   const [agId, subRaw] = val.split(":");
                                   void handleToggleWaChatAgentTakeover(
@@ -726,25 +771,27 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                                 <option value="auto" className="text-gray-900 bg-white">
                                   ⚡{" "}
                                   {t(
-                                    `Auto (Visual Trigger · ${activeChatTakeover.agentName})`,
-                                    `Auto (Vizuálny spúšťač · ${activeChatTakeover.agentName})`,
-                                    `Auto (Vizuális trigger · ${activeChatTakeover.agentName})`,
+                                    `Auto (${activeChatTakeover.autoDefaultMode.toUpperCase()} · ${activeChatTakeover.agentName})`,
+                                    `Auto (${activeChatTakeover.autoDefaultMode.toUpperCase()} · ${activeChatTakeover.agentName})`,
+                                    `Auto (${activeChatTakeover.autoDefaultMode.toUpperCase()} · ${activeChatTakeover.agentName})`,
                                   )}
                                 </option>
                               )}
+                              <option value="sentry" className="text-gray-900 bg-white">
+                                🛡️{" "}
+                                {t(
+                                  "Sentry (Silent Task Watchdog)",
+                                  "Sentry (Tichý strážca úloh)",
+                                  "Sentry (Csendes feladatfigyelő)",
+                                )}
+                              </option>
                               <option value="off" className="text-gray-900 bg-white">
                                 🚫{" "}
-                                {activeChatTakeover.isPausedForSession
-                                  ? t(
-                                      "Not handled by AI (Turned off for session)",
-                                      "Neobsluhované AI (Vypnuté pre reláciu)",
-                                      "AI nem kezeli (Munkamenetre kikapcsolva)",
-                                    )
-                                  : t(
-                                      "Not handled by AI",
-                                      "Neobsluhované AI",
-                                      "AI nem kezeli",
-                                    )}
+                                {t(
+                                  "Off (AI Disabled)",
+                                  "Off (AI vypnuté)",
+                                  "Off (AI kikapcsolva)",
+                                )}
                               </option>
                               {aiAccounts.map((agAcc) => {
                                 const subs = agentStates[agAcc.id]?.subagents ?? agAcc.subagents ?? [];

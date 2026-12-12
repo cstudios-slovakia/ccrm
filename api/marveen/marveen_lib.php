@@ -128,6 +128,8 @@ require_once __DIR__ . '/marveen_login.php';
 require_once __DIR__ . '/marveen_worker.php';
 require_once __DIR__ . '/marveen_memory.php';
 require_once __DIR__ . '/marveen_probe.php';
+require_once __DIR__ . '/marveen_skills.php';
+require_once __DIR__ . '/marveen_harness.php';
 require_once __DIR__ . '/marveen_tools.php';
 require_once __DIR__ . '/marveen_triggers.php';
 require_once __DIR__ . '/marveen_triggers_followups.php';

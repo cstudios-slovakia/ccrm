@@ -650,6 +650,10 @@ try {
         'agent_trigger_save',
         'agent_trigger_delete',
         'agent_trigger_test',
+        'agent_skills_list',
+        'agent_skill_save',
+        'agent_skill_delete',
+        'agent_skill_import',
         'agent_followup_save',
         'agent_followup_cancel',
         'agent_heartbeat',
@@ -783,6 +787,40 @@ try {
             $testRes = ccrm_marveen_test_trigger($pdo, $stored, $trigId, $callerId);
             $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
             echo json_encode(array_merge(['success' => !empty($testRes['ok']), 'testResult' => $testRes], $state));
+            exit;
+        }
+
+        if ($action === 'agent_skills_list') {
+            echo json_encode([
+                'success' => true,
+                'skills' => ccrm_marveen_list_skills($pdo),
+                'starterTemplates' => ccrm_marveen_skill_starter_templates(),
+            ]);
+            exit;
+        }
+
+        if ($action === 'agent_skill_save') {
+            $skillPayload = is_array($input['skill'] ?? null) ? $input['skill'] : $input;
+            $savedSkill = ccrm_marveen_save_skill($pdo, $skillPayload);
+            $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
+            echo json_encode(array_merge(['success' => true, 'skill' => $savedSkill], $state));
+            exit;
+        }
+
+        if ($action === 'agent_skill_delete') {
+            $skillId = trim((string)($input['skillId'] ?? ''));
+            $deleted = ccrm_marveen_delete_skill($pdo, $skillId);
+            $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
+            echo json_encode(array_merge(['success' => $deleted], $state));
+            exit;
+        }
+
+        if ($action === 'agent_skill_import') {
+            $rawContent = (string)($input['content'] ?? '');
+            $parsed = ccrm_marveen_parse_skill_import($rawContent);
+            $savedSkill = ccrm_marveen_save_skill($pdo, $parsed);
+            $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
+            echo json_encode(array_merge(['success' => true, 'skill' => $savedSkill], $state));
             exit;
         }
 
