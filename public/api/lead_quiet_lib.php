@@ -14,7 +14,8 @@
  *     of one), not snoozed (`stale_snooze_until` > today).
  *   - Quiet: whole days since the newest movement >= the setting `LEAD_QUIET_DAYS` (0 / unset = off).
  *   - Whose: owner and assigned employees (user names). A lead with nobody on it is listed in the
- *     app for everyone who sees leads, but has no bell and no digest line (we cannot tell who).
+ *     app for everyone who sees leads and counted separately in their daily digest ("2 with no
+ *     owner"); it has no bell.
  *
  * Columns (leads): `stale_snooze_until` DATE NULL (the first day the lead may show as quiet again;
  * shared, set by api/lead_quiet.php) and `stale_notified_sig` VARCHAR(64) NULL (what the last bell was
@@ -226,27 +227,73 @@ if (!function_exists('ccrm_lead_quiet_list')) {
 
 if (!function_exists('ccrm_lead_quiet_counts_by_user')) {
     /**
-     * [userId => number of quiet leads on them] for the daily digest line. Leads nobody is on are
-     * left out: they would have to be counted for every user who may see leads, which the cron
-     * does not evaluate per user.
+     * Quiet leads for the daily digest line:
+     *   'mine'    => [userId => number of quiet leads that person owns or is assigned to],
+     *   'unowned' => number of quiet leads nobody is on (no owner, no assigned employee: the
+     *                "No owner" rows of the list in My Tasks, isLeadUnowned in quietLeads.ts).
+     * The unowned number goes to everyone who may see leads (ccrm_lead_quiet_sees_leads), as the
+     * list does. Both empty / 0 while the setting is off.
      */
     function ccrm_lead_quiet_counts_by_user(PDO $pdo, string $today): array {
+        $out = ['mine' => [], 'unowned' => 0];
         $days = ccrm_lead_quiet_days($pdo);
-        if ($days <= 0) return [];
+        if ($days <= 0) return $out;
         require_once __DIR__ . '/schema.php';
         require_once __DIR__ . '/task_notify.php';
         ccrm_lead_quiet_heal($pdo); // the cron may run before the first schema pass of a new release
-        $counts = [];
         try {
             foreach (ccrm_lead_quiet_list($pdo, $days, $today) as $q) {
+                if ($q['owner'] === '' && !$q['assigned']) {
+                    $out['unowned']++;
+                    continue;
+                }
                 foreach (ccrm_task_notify_people_ids($pdo, $q['owner'], $q['assigned']) as $uid => $u) {
-                    $counts[(string)$uid] = ($counts[(string)$uid] ?? 0) + 1;
+                    $out['mine'][(string)$uid] = ($out['mine'][(string)$uid] ?? 0) + 1;
                 }
             }
         } catch (\Throwable $e) {
             error_log('[ccrm lead quiet] digest counts failed: ' . $e->getMessage());
         }
-        return $counts;
+        return $out;
+    }
+}
+
+if (!function_exists('ccrm_lead_quiet_role_sees_leads')) {
+    /**
+     * Does a role with this name see leads? `$roles` is the stored ROLES_RBAC list (empty = the
+     * built-in roles). The same answer the sync gives a signed-in user (ccrm_read_scope +
+     * ccrm_can($scope, 'leads')): Admin always, otherwise the role's `leads` permission at view or
+     * better; an unknown role sees nothing. Leads have no "own only" scope, so this is the whole test.
+     */
+    function ccrm_lead_quiet_role_sees_leads(array $roles, string $roleName): bool {
+        require_once __DIR__ . '/permissions.php';
+        if (ccrm_is_admin_role_name($roleName)) return true;
+        if (!$roles) $roles = ccrm_fallback_roles();
+        return ccrm_perm_can(ccrm_resolve_role_permissions(ccrm_find_role($roles, $roleName)), 'leads');
+    }
+}
+
+if (!function_exists('ccrm_lead_quiet_sees_leads')) {
+    /**
+     * [userId => true] for every user whose role sees leads: who is told about quiet leads nobody
+     * is on. Two queries for the whole directory, so the cron does not resolve a scope per person.
+     */
+    function ccrm_lead_quiet_sees_leads(PDO $pdo): array {
+        $out = [];
+        try {
+            $roles = json_decode((string)$pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'ROLES_RBAC' LIMIT 1")->fetchColumn(), true);
+            $roles = is_array($roles) ? $roles : [];
+            $byRole = [];
+            foreach ($pdo->query("SELECT `id`, `role` FROM `users`")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+                $role = (string)($r['role'] ?? '');
+                if ($role === '') $role = 'Viewer'; // as ccrm_read_scope
+                $byRole[$role] = $byRole[$role] ?? ccrm_lead_quiet_role_sees_leads($roles, $role);
+                if ($byRole[$role]) $out[(string)$r['id']] = true;
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm lead quiet] lead visibility failed: ' . $e->getMessage());
+        }
+        return $out;
     }
 }
 
@@ -262,7 +309,7 @@ if (!function_exists('ccrm_lead_quiet_run')) {
      * "Just" matters: when the setting is first switched on every old lead is already quiet, and a bell
      * for each would bury the team. Only a lead whose quiet moment (newest movement + N days, or the end of
      * its snooze) fell today or yesterday gets a bell; older ones are marked quietly so the run stays cheap.
-     * Leads nobody is on get no bell (they only show in the list). Never throws.
+     * Leads nobody is on get no bell (they show in the list and in the digest line). Never throws.
      */
     function ccrm_lead_quiet_run(PDO $pdo, ?string $today = null): array {
         $summary = ['notified' => 0, 'marked' => 0];

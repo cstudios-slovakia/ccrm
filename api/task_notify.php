@@ -1047,7 +1047,7 @@ if (!function_exists('ccrm_task_notify_once')) {
 
 if (!function_exists('ccrm_task_notify_digest_html')) {
     /** Inner HTML of a daily digest: overdue and due-today task lists. */
-    function ccrm_task_notify_digest_html(array $overdue, array $dueToday, string $lang, string $appUrl, int $quietLeads = 0): string {
+    function ccrm_task_notify_digest_html(array $overdue, array $dueToday, string $lang, string $appUrl, int $quietLeads = 0, int $quietUnowned = 0): string {
         $esc = static fn($s): string => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         $html = '<p style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#4f46e5;font-weight:bold;margin:0 0 12px">'
             . $esc(ccrm_task_notify_kind_label('daily_digest', $lang)) . '</p>';
@@ -1065,9 +1065,9 @@ if (!function_exists('ccrm_task_notify_digest_html')) {
         };
         $html .= $section(ccrm_task_notify_t($lang, 'Overdue', 'Po termíne', 'Lejárt'), $overdue, '#e11d48');
         $html .= $section(ccrm_task_notify_t($lang, 'Due today', 'Termín dnes', 'Ma esedékes'), $dueToday, '#4f46e5');
-        if ($quietLeads > 0) {
+        if ($quietLeads > 0 || $quietUnowned > 0) {
             // Leads without movement (api/lead_quiet_lib.php): one line, linking to My Tasks where the list is.
-            $line = $esc(ccrm_task_notify_quiet_leads_text($quietLeads, $lang));
+            $line = $esc(ccrm_task_notify_quiet_leads_text($quietLeads, $lang, $quietUnowned));
             $html .= '<p style="font-size:14px;margin:16px 0 0">' . ($appUrl !== '' ? '<a href="' . $esc($appUrl . '#tasks') . '" style="color:#0f172a">' . $line . '</a>' : $line) . '</p>';
         }
         return $html;
@@ -1076,20 +1076,30 @@ if (!function_exists('ccrm_task_notify_digest_html')) {
 
 if (!function_exists('ccrm_task_notify_digest_counts')) {
     /** "7 overdue, 2 due today" for the digest subject; a list with nothing in it is left out. */
-    function ccrm_task_notify_digest_counts(int $overdue, int $due, string $lang, int $quietLeads = 0): string {
+    function ccrm_task_notify_digest_counts(int $overdue, int $due, string $lang, int $quietLeads = 0, int $quietUnowned = 0): string {
         $parts = [];
         if ($overdue > 0) $parts[] = ccrm_task_notify_t($lang, $overdue . ' overdue', 'po termíne ' . $overdue, $overdue . ' lejárt');
         if ($due > 0) $parts[] = ccrm_task_notify_t($lang, $due . ' due today', 'dnes ' . $due, $due . ' ma esedékes');
-        if ($quietLeads > 0) $parts[] = ccrm_task_notify_quiet_leads_text($quietLeads, $lang);
+        if ($quietLeads > 0 || $quietUnowned > 0) $parts[] = ccrm_task_notify_quiet_leads_text($quietLeads, $lang, $quietUnowned);
         return implode(', ', $parts);
     }
 }
 
 if (!function_exists('ccrm_task_notify_quiet_leads_text')) {
-    /** "3 leads without movement" (the digest line, api/lead_quiet_lib.php). */
-    function ccrm_task_notify_quiet_leads_text(int $n, string $lang): string {
-        $sk = $n === 1 ? 'lead bez pohybu' : ($n >= 2 && $n <= 4 ? 'leady bez pohybu' : 'leadov bez pohybu');
-        return ccrm_task_notify_t($lang, $n . ($n === 1 ? ' lead' : ' leads') . ' without movement', $n . ' ' . $sk, $n . ' mozgás nélküli lead');
+    /**
+     * The digest line (api/lead_quiet_lib.php): "3 leads without movement" for the reader's own
+     * leads, then the leads nobody is on: "3 leads without movement, 2 with no owner", or
+     * "2 leads without movement with no owner" when the reader has none of their own.
+     */
+    function ccrm_task_notify_quiet_leads_text(int $n, string $lang, int $unowned = 0): string {
+        $count = static function (int $k) use ($lang): string {
+            $sk = $k === 1 ? 'lead bez pohybu' : ($k >= 2 && $k <= 4 ? 'leady bez pohybu' : 'leadov bez pohybu');
+            return ccrm_task_notify_t($lang, $k . ($k === 1 ? ' lead' : ' leads') . ' without movement', $k . ' ' . $sk, $k . ' mozgás nélküli lead');
+        };
+        if ($unowned <= 0) return $count($n);
+        $noOwner = ccrm_task_notify_t($lang, 'with no owner', 'bez vlastníka', 'felelős nélkül');
+        if ($n <= 0) return $count($unowned) . ' ' . $noOwner;
+        return $count($n) . ', ' . $unowned . ' ' . $noOwner;
     }
 }
 
@@ -1174,7 +1184,8 @@ if (!function_exists('ccrm_task_notify_daily')) {
             if ($config !== null) {
                 $appUrl = ccrm_task_notify_app_url($pdo);
                 $claimedDigests = [];
-                $quietByUser = null; // leads without movement per person, loaded the first time a digest is due
+                $quietCounts = null; // leads without movement (per person, and with no owner), loaded the first time a digest is due
+                $seesLeads = [];     // who is told about the ones with no owner: everyone who may see leads
                 $dk = $pdo->prepare("SELECT `dedupe_key` FROM `notification_event_log` WHERE `dedupe_key` LIKE ?");
                 $dk->execute(['digest:%:' . $today]);
                 foreach ($dk->fetchAll(PDO::FETCH_COLUMN) ?: [] as $k) $claimedDigests[(string)$k] = true;
@@ -1207,18 +1218,22 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     // Nothing to report: leave the key unclaimed, so a task assigned later this
                     // morning still makes it into a digest within the window.
                     require_once __DIR__ . '/lead_quiet_lib.php';
-                    $quietByUser = $quietByUser ?? ccrm_lead_quiet_counts_by_user($pdo, $today); // empty when the setting is off
-                    $quiet = (int)($quietByUser[$uid] ?? 0);
-                    if (!$overdue && !$due && !$quiet) continue;
+                    if ($quietCounts === null) {
+                        $quietCounts = ccrm_lead_quiet_counts_by_user($pdo, $today); // empty when the setting is off
+                        if ($quietCounts['unowned'] > 0) $seesLeads = ccrm_lead_quiet_sees_leads($pdo);
+                    }
+                    $quiet = (int)($quietCounts['mine'][$uid] ?? 0);
+                    $quietUnowned = isset($seesLeads[$uid]) ? (int)$quietCounts['unowned'] : 0;
+                    if (!$overdue && !$due && !$quiet && !$quietUnowned) continue;
                     if (!ccrm_task_notify_once($pdo, $digestKey)) continue;
                     $lang = (string)($u['lang'] ?? 'sk');
                     $subject = ccrm_task_notify_kind_label('daily_digest', $lang) . ': '
-                        . ccrm_task_notify_digest_counts(count($overdue), count($due), $lang, $quiet);
+                        . ccrm_task_notify_digest_counts(count($overdue), count($due), $lang, $quiet, $quietUnowned);
                     $res = ccrm_task_notify_user($pdo, $u, [
                         'kind' => 'daily_digest',
                         'title' => $subject,
                         'emailSubject' => $subject,
-                        'emailHtml' => ccrm_task_notify_digest_html($overdue, $due, $lang, $appUrl, $quiet),
+                        'emailHtml' => ccrm_task_notify_digest_html($overdue, $due, $lang, $appUrl, $quiet, $quietUnowned),
                         'url' => '/#tasks',
                     ]);
                     if ($res['email']) $summary['digests']++;
