@@ -1643,8 +1643,16 @@ if (!function_exists('ccrm_send_cors')) {
             return null;
         }
         // Collapse anything outside a conservative charset so the stored name can
-        // never carry shell/URL metacharacters into later processing.
-        $name = preg_replace('/[^A-Za-z0-9._\- ]+/', '_', $name);
+        // never carry shell/URL metacharacters into later processing. Letters and
+        // digits of any script stay ("Otázky po opravách.pdf" used to become
+        // "Ot_zky po oprav_ch.pdf"); a macOS NFD name is composed first so "á" is
+        // one letter, and invalid UTF-8 falls back to the ASCII-only rule.
+        if (class_exists('Normalizer')) {
+            $composed = \Normalizer::normalize($name, \Normalizer::FORM_C);
+            if (is_string($composed)) $name = $composed;
+        }
+        $unicode = preg_replace('/[^\p{L}\p{M}\p{N}._\- ]+/u', '_', $name);
+        $name = is_string($unicode) ? $unicode : preg_replace('/[^A-Za-z0-9._\- ]+/', '_', $name);
         if (!is_string($name) || $name === '') {
             return null;
         }
@@ -1658,9 +1666,12 @@ if (!function_exists('ccrm_send_cors')) {
             }
         }
         // Keep well clear of filesystem name limits once the event-id prefix is added.
+        // The limit is in bytes; cut on a character boundary so a multi-byte letter is never split.
         if (strlen($name) > 180) {
             $ext = pathinfo($name, PATHINFO_EXTENSION);
-            $name = substr($name, 0, 180 - strlen($ext) - 1) . ($ext !== '' ? '.' . $ext : '');
+            $keep = 180 - strlen($ext) - 1;
+            $base = function_exists('mb_strcut') ? mb_strcut($name, 0, $keep, 'UTF-8') : substr($name, 0, $keep);
+            $name = $base . ($ext !== '' ? '.' . $ext : '');
         }
         return $name;
     }

@@ -322,6 +322,23 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
     if (in_array($ext, ['jpg', 'jpeg', 'png', 'heic', 'heif'], true)) {
         $sourcePath = $filePath;
         $convertedTmp = null;
+        // escapeshellarg() drops non-ASCII bytes under the C locale, so an accented
+        // stored name ("Záručný list.jpg") would reach the tools as a path that does
+        // not exist. Hand them an ASCII-named copy instead.
+        $asciiCopy = null;
+        if (preg_match('/[^\x20-\x7E]/', $filePath)) {
+            $asciiCopy = tempnam(sys_get_temp_dir(), 'ocrsrc_');
+            if ($asciiCopy !== false && @copy($filePath, $asciiCopy . '.' . $ext)) {
+                @unlink($asciiCopy);
+                $asciiCopy .= '.' . $ext;
+                $filePath = $asciiCopy;
+                $sourcePath = $asciiCopy;
+            } else {
+                if ($asciiCopy) @unlink($asciiCopy);
+                $asciiCopy = null;
+            }
+        }
+        $cleanupAscii = function () use (&$asciiCopy) { if ($asciiCopy) { @unlink($asciiCopy); $asciiCopy = null; } };
 
         // Tesseract can't read HEIC/HEIF (the format iPhones save photos in by
         // default) directly, so convert to PNG first with whatever decoder the
@@ -338,6 +355,7 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
             }
             if (!file_exists($convertedTmp) || filesize($convertedTmp) === 0) {
                 @unlink($convertedTmp);
+                $cleanupAscii();
                 return '';
             }
             $sourcePath = $convertedTmp;
@@ -354,11 +372,13 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
                 @unlink($outputFile);
                 @unlink($txtPath);
                 if ($convertedTmp) @unlink($convertedTmp);
+                $cleanupAscii();
                 return $text;
             }
             @unlink($outputFile);
         }
         if ($convertedTmp) @unlink($convertedTmp);
+        $cleanupAscii();
     }
     
     return '';
