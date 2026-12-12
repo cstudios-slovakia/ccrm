@@ -66,6 +66,7 @@ $sessionUser = in_array($action, [
     'agent_trigger_test',
     'agent_heartbeat',
     'agent_chat_clear',
+    'agent_model_save',
     'agent_skills_list',
     'agent_skill_save',
     'agent_skill_delete',
@@ -226,8 +227,7 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
     if ($s['agentModel'] === '' && in_array($connectorType, CCRM_AGENT_CONNECTOR_TYPES, true)) {
         $s['agentModel'] = match ($connectorType) {
             'claude', 'claude_api' => 'claude-sonnet-4-5',
-            'antigravity' => 'gemini-3.5-flash-lite',
-            'gemini_api' => 'gemini-2.5-flash',
+            'antigravity', 'gemini_api' => 'gemini-2.5-flash',
             'chatgpt' => 'gpt-5',
             'openai_api' => 'gpt-4o',
             default => '',
@@ -860,6 +860,7 @@ try {
         'agent_followup_cancel',
         'agent_heartbeat',
         'agent_chat_clear',
+        'agent_model_save',
         'agent_run',
     ], true)) {
         if ($action === 'agent_heartbeat' && $id === '') {
@@ -1051,6 +1052,35 @@ try {
 
         if ($action === 'agent_chat_clear') {
             ccrm_marveen_clear_chat_history($id, $scopedSubId);
+            $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
+            echo json_encode(array_merge(['success' => true], $state));
+            exit;
+        }
+
+        if ($action === 'agent_model_save') {
+            $nextModel = mb_substr(trim((string)($input['agentModel'] ?? '')), 0, 120, 'UTF-8');
+            if ($scopedSubId !== null) {
+                $foundSub = null;
+                foreach (ccrm_marveen_list_subagents($pdo, $stored) as $exSub) {
+                    if (($exSub['id'] ?? '') === $scopedSubId) {
+                        $foundSub = $exSub;
+                        break;
+                    }
+                }
+                if ($foundSub === null) {
+                    throw new \InvalidArgumentException('Subagent not found.');
+                }
+                $foundSub['subagentId'] = $scopedSubId;
+                $foundSub['agentModel'] = $nextModel;
+                ccrm_marveen_save_subagent($pdo, $id, $foundSub);
+            } else {
+                $newSettings = $stored['settings'];
+                $newSettings['agentModel'] = $nextModel;
+                $blob = json_encode(ccrm_encrypt_config_secrets($newSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
+                $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ? WHERE `id` = ?")->execute([$blob, $id]);
+                $stored['settings'] = $newSettings;
+                $stored['settings_json'] = $blob;
+            }
             $state = ccrm_marveen_get_connector_state($pdo, $stored, $scopedSubId);
             echo json_encode(array_merge(['success' => true], $state));
             exit;

@@ -5,6 +5,7 @@ export interface ResolvedAgentArtifactDraft {
   title: string;
   subPrompt?: string;
   subSkillPackId?: string;
+  subModel?: string;
 }
 
 export function resolveAgentArtifactDraft(
@@ -37,6 +38,7 @@ export function resolveAgentArtifactDraft(
           title: `${found.name} (${found.id})`,
           subPrompt: found.systemPrompt ?? "",
           subSkillPackId: found.skillPackId ?? "",
+          subModel: found.agentModel ?? "",
         }
       : null;
   }

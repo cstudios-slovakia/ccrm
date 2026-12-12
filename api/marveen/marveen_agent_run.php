@@ -447,12 +447,14 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
         $candidateModels = array_values(array_unique(array_filter([
             ($trimmedPreferred !== '' && str_starts_with($trimmedPreferred, 'gemini-')) ? $trimmedPreferred : '',
             'gemini-2.5-flash',
-            'gemini-3.5-flash-lite',
-            'gemini-3.6-flash',
+            'gemini-2.5-flash-lite',
             'gemini-2.0-flash',
         ])));
         $modelIdx = 0;
         $model = $candidateModels[0] ?? 'gemini-2.5-flash';
+        $lastTurnToolSig = '';
+        $repeatToolSigCount = 0;
+        $forceNoToolsNext = false;
         $connectorId = (string)($connector['id'] ?? 'default');
         $isSubagent = ($subagentId !== null && $subagentId !== '') || $depth > 0;
 
@@ -506,7 +508,7 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                     'parts' => [['text' => $effectiveSystemPrompt]],
                 ];
             }
-            if (!empty($funcDecls) && $turn < $maxTurns - 1) {
+            if (!empty($funcDecls) && !$forceNoToolsNext && $turn < $maxTurns - 1) {
                 $payload['tools'] = [
                     ['functionDeclarations' => $funcDecls],
                 ];
@@ -594,10 +596,12 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                 ];
             }
 
+            $turnSigs = [];
             $responseParts = [];
             foreach ($funcCalls as $fc) {
                 $fnName = (string)$fc['name'];
                 $fnArgs = is_array($fc['args'] ?? null) ? $fc['args'] : (is_object($fc['args'] ?? null) ? (array)$fc['args'] : []);
+                $turnSigs[] = $fnName . ':' . json_encode($fnArgs);
                 $toolText = ccrm_marveen_execute_agent_tool_call(
                     $fnName,
                     $fnArgs,
@@ -622,6 +626,17 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                         ],
                     ],
                 ];
+            }
+
+            $turnSigCombined = implode('|', $turnSigs);
+            if ($turnSigCombined !== '' && $turnSigCombined === $lastTurnToolSig) {
+                $repeatToolSigCount++;
+                if ($repeatToolSigCount >= 1) {
+                    $forceNoToolsNext = true;
+                }
+            } else {
+                $lastTurnToolSig = $turnSigCombined;
+                $repeatToolSigCount = 0;
             }
 
             $contents[] = [
@@ -1006,6 +1021,17 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         $apiKey = ccrm_marveen_resolve_provider_api_key($pdo, $connectorId, $provider, $settings);
         $agentEndpoint = trim((string)($settings['agentEndpoint'] ?? ''));
         $model = trim((string)($settings['agentModel'] ?? ''));
+        if ($subagentId !== null && $subagentId !== '' && $subagentId !== 'main' && function_exists('ccrm_marveen_list_subagents')) {
+            foreach (ccrm_marveen_list_subagents($pdo, $connector) as $subRec) {
+                if (($subRec['id'] ?? '') === $subagentId) {
+                    $subModel = trim((string)($subRec['agentModel'] ?? ''));
+                    if ($subModel !== '') {
+                        $model = $subModel;
+                    }
+                    break;
+                }
+            }
+        }
 
         $needsMcp = $harnessScope === null || !empty($harnessScope['allowedMcpTools']);
         $mcpKey = ($needsMcp && $userId !== '') ? ccrm_marveen_ensure_user_mcp_key($pdo, $userId) : '';

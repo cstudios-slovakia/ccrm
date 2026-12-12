@@ -846,8 +846,14 @@ if (!function_exists('ccrm_marveen_execute_harness_tool')) {
         $zeroPiiOut = !empty($harnessScope['zeroPiiOut']);
 
         if ($fnName === 'reply_to_current_chat') {
-            $message = trim((string)($fnArgs['message'] ?? ($fnArgs['text'] ?? '')));
+            $message = trim((string)($fnArgs['message'] ?? ($fnArgs['text'] ?? ($fnArgs['body'] ?? ($fnArgs['reply'] ?? '')))));
             if ($message === '') {
+                $steps[] = [
+                    'id' => uniqid('st_', false),
+                    'kind' => 'security',
+                    'tool' => 'reply_to_current_chat',
+                    'label' => 'HARNESS_ERROR: reply_to_current_chat missing message',
+                ];
                 return json_encode(['ok' => false, 'error' => 'message is required.']);
             }
             if (isset($sentReplyTargets['harness_reply'])) {
@@ -1219,6 +1225,12 @@ if (!function_exists('ccrm_marveen_execute_harness_tool')) {
             $category = strtolower(trim((string)($fnArgs['category'] ?? 'problem')));
             $allowedCats = $harnessScope['harnessConfig']['allowedTaskCategories'] ?? [];
             if (!empty($allowedCats) && !in_array($category, $allowedCats, true)) {
+                $steps[] = [
+                    'id' => uniqid('st_', false),
+                    'kind' => 'security',
+                    'tool' => 'create_caller_task',
+                    'label' => "HARNESS_ERROR: Invalid category '{$category}'",
+                ];
                 return json_encode([
                     'ok' => false,
                     'error' => "Invalid task category '{$category}'. Allowed: " . implode(', ', $allowedCats),
@@ -1233,6 +1245,12 @@ if (!function_exists('ccrm_marveen_execute_harness_tool')) {
             $summary = trim((string)($fnArgs['summary'] ?? ''));
             $senderName = trim((string)($fnArgs['sender_name'] ?? ($harnessScope['chatName'] ?? 'Sender')));
             if ($title === '' || $summary === '') {
+                $steps[] = [
+                    'id' => uniqid('st_', false),
+                    'kind' => 'security',
+                    'tool' => 'create_caller_task',
+                    'label' => 'HARNESS_ERROR: create_caller_task missing title or summary',
+                ];
                 return json_encode(['ok' => false, 'error' => 'title and summary are required.']);
             }
 

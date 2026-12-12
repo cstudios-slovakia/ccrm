@@ -3,6 +3,7 @@ import {
   assignAgentSkillset,
   isMessagingConnector,
   isEmailConnector,
+  saveAgentModel,
   saveSkillsetFile,
   type AgentSandboxChannel,
   type ConnectorType,
@@ -13,6 +14,7 @@ import {
   type AgentConnectorState,
   type WhatsAppConnectorState,
 } from "../../utils/companyMailboxes";
+import { AgentModelSelector } from "./AgentModelSelector";
 import { AgentSkillsetPicker } from "./AgentSkillsetPicker";
 import { AgentSkillsetSidebarFiles } from "./AgentSkillsetSidebarFiles";
 import { EmailAgentTriggerModal } from "./EmailAgentTriggerModal";
@@ -123,8 +125,12 @@ interface EmailAgentLayoutProps {
   setSandboxChannel: React.Dispatch<React.SetStateAction<AgentSandboxChannel>>;
   newSubSkillPackId: string;
   setNewSubSkillPackId: React.Dispatch<React.SetStateAction<string>>;
+  newSubModel: string;
+  setNewSubModel: React.Dispatch<React.SetStateAction<string>>;
   subSkillPackDraft: string;
   setSubSkillPackDraft: React.Dispatch<React.SetStateAction<string>>;
+  subModelDraft: string;
+  setSubModelDraft: React.Dispatch<React.SetStateAction<string>>;
   handleDeleteSkillsetFile: (fileKey: string) => Promise<void>;
   applyAgentState: (connectorId: string, state: AgentConnectorState, overrideKey?: string | null, subIdOverride?: string) => void;
   notify: (msg: string, type?: "success" | "error") => void;
@@ -163,7 +169,9 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
   triggerDraftAutoReply, setTriggerDraftAutoReply,
   sandboxChannel, setSandboxChannel,
   newSubSkillPackId, setNewSubSkillPackId,
+  newSubModel, setNewSubModel,
   subSkillPackDraft, setSubSkillPackDraft,
+  subModelDraft, setSubModelDraft,
   handleDeleteSkillsetFile,
   applyAgentState, notify,
   triggerDraftProactiveEnabled,
@@ -201,6 +209,8 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
             const isDeletableSkillFile =
               Boolean(selectedArtifactKey?.startsWith("skillfile:skill:")) ||
               Boolean(selectedArtifactKey?.startsWith("skillfile:reference:"));
+            const mainModelId = st?.agentModel ?? selectedAccount?.settings?.agentModel ?? "";
+            const headerModelValue = activeSubagentObj ? (activeSubagentObj.agentModel ?? "") : mainModelId;
             const siblingWaAccount =
               availableAccounts.find((a) => isMessagingConnector(a.connectorType)) ?? null;
 
@@ -942,6 +952,37 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                               </select>
                             )}
 
+                            {/* Provider-Aware LLM Model Selector */}
+                            <AgentModelSelector
+                              compact
+                              connectorType={selectedChannelType}
+                              value={headerModelValue}
+                              inheritLabel={
+                                activeSubagentObj
+                                  ? `↳ ${t("Inherit", "Zdediť", "Öröklés")} (${mainModelId || "default"})`
+                                  : undefined
+                              }
+                              testId="agent-workspace-model-select"
+                              onChange={(nextModel) => {
+                                void saveAgentModel({
+                                  id: accId,
+                                  subagentId: activeSubagentObj ? activeSubagentObj.id : undefined,
+                                  agentModel: nextModel,
+                                })
+                                  .then((nextState) => {
+                                    applyAgentState(accId, nextState, undefined, activeSubagentObj?.id || "");
+                                    notify(
+                                      nextModel
+                                        ? t(`Model updated to ${nextModel}`, `Model zmenený na ${nextModel}`, `Modell módosítva: ${nextModel}`)
+                                        : t("Model reset to inherit Main Agent", "Model zdedený z hlavného agenta", "Modell örökölve a fő ügynöktől"),
+                                    );
+                                  })
+                                  .catch((err: unknown) =>
+                                    notify(err instanceof Error ? err.message : String(err), "error"),
+                                  );
+                              }}
+                            />
+
                             {/* Dual Mode Indicator & Toggle: Reactive Triggers + Heartbeat */}
                             <button
                               type="button"
@@ -1490,10 +1531,10 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                         </div>
                       )}
 
-                      {/* Optional Subagent System Prompt & Skillset Override Fields */}
+                      {/* Optional Subagent System Prompt, Model & Skillset Override Fields */}
                       {selectedSubObj && (
                         <div className="px-5 py-2.5 border-b border-gray-100 bg-amber-50/40 space-y-2 shrink-0">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
                               <label className="block text-micro font-bold text-amber-900">
                                 {t("Subagent System Instructions", "Systémové pokyny subagenta", "Alügynök rendszerutasításai")} ({selectedSubObj.role})
@@ -1510,6 +1551,21 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                             </div>
                             <div>
                               <label className="block text-micro font-bold text-amber-900">
+                                {t("Subagent LLM Model", "LLM Model subagenta", "Alügynök LLM modell")}
+                              </label>
+                              <AgentModelSelector
+                                connectorType={selectedChannelType}
+                                value={subModelDraft}
+                                inheritLabel={`↳ ${mainModelId ? `${t("Inherit", "Zdediť", "Öröklés")}: ${mainModelId}` : t("Inherit Main Agent", "Zdediť z hlavného agenta", "Öröklés a fő ügynöktől")}`}
+                                testId="subagent-editor-model-select"
+                                onChange={(nextModel) => {
+                                  setSubModelDraft(nextModel);
+                                  setIsMemoryDirty(true);
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-micro font-bold text-amber-900">
                                 {t("Subagent Skillset (.zip / .json)", "Skillset subagenta", "Alügynök Skillset")}
                               </label>
                               <select
@@ -1518,7 +1574,7 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                                   setSubSkillPackDraft(e.target.value);
                                   setIsMemoryDirty(true);
                                 }}
-                                className="w-full px-2.5 py-1.5 rounded-md bg-white border border-amber-200 text-caption font-semibold text-gray-800"
+                                className="w-full px-2.5 py-2 rounded-md bg-white border border-amber-200 text-caption font-semibold text-gray-800"
                               >
                                 <option value="">
                                   ↳ {mainSkillObj ? `${t("Inherit", "Zdediť", "Öröklés")}: ${mainSkillObj.name}` : t("Inherit Main Agent", "Zdediť z hlavného agenta", "Öröklés a fő ügynöktől")}
@@ -1764,6 +1820,13 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                               </option>
                             ))}
                           </select>
+                          <AgentModelSelector
+                            connectorType={selectedChannelType}
+                            value={newSubModel}
+                            inheritLabel={`↳ ${mainModelId ? `${t("Inherit model", "Zdediť model", "Modell öröklése")}: ${mainModelId}` : t("Inherit Main Agent Model", "Zdediť model hlavného agenta", "Fő ügynök modell öröklése")}`}
+                            testId="new-subagent-model-select"
+                            onChange={setNewSubModel}
+                          />
                           <div className="flex justify-end gap-1.5">
                             <button
                               type="button"

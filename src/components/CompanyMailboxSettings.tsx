@@ -64,6 +64,7 @@ import { MicrosoftMailConnect } from "./MicrosoftMailConnect";
 export { PROVIDERS, ALL_PROVIDER_TYPES, ProviderLogo, type ProviderMeta } from "./companyMailboxProviders";
 import { COPY } from "./companyMailboxCopy";
 import { AgentSkillsetPicker } from "./email/AgentSkillsetPicker";
+import { AgentModelSelector } from "./email/AgentModelSelector";
 import {
   ALL_PROVIDER_TYPES,
   CONNECTOR_MENU_GROUPS,
@@ -2097,12 +2098,15 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                           <div>
                             <label className={lbl}>
                               {t.agentModelLabel}
-                              <input
-                                className={inp}
-                                value={editing.settings.agentModel || ""}
-                                onChange={(e) => setSetting("agentModel", e.target.value)}
-                                placeholder={apiKeyPortal.modelPlaceholder}
-                              />
+                              <div className="mt-1">
+                                <AgentModelSelector
+                                  connectorType={editing.connectorType}
+                                  value={editing.settings.agentModel || ""}
+                                  onChange={(val) => setSetting("agentModel", val)}
+                                  placeholder={apiKeyPortal.modelPlaceholder}
+                                  testId="agent-api-model-select"
+                                />
+                              </div>
                             </label>
                           </div>
                           <div>
@@ -2219,18 +2223,21 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                           <div>
                             <label className={lbl}>
                               {t.agentModelLabel}
-                              <input
-                                className={inp}
-                                value={editing.settings.agentModel || ""}
-                                onChange={(e) => setSetting("agentModel", e.target.value)}
-                                placeholder={
-                                  editing.connectorType === "claude"
-                                    ? "claude-sonnet-4-5"
-                                    : editing.connectorType === "antigravity"
-                                      ? "gemini-3.5-flash-lite"
-                                      : "gpt-5"
-                                }
-                              />
+                              <div className="mt-1">
+                                <AgentModelSelector
+                                  connectorType={editing.connectorType}
+                                  value={editing.settings.agentModel || ""}
+                                  onChange={(val) => setSetting("agentModel", val)}
+                                  placeholder={
+                                    editing.connectorType === "claude"
+                                      ? "claude-sonnet-4-5"
+                                      : editing.connectorType === "antigravity"
+                                        ? "gemini-2.5-flash"
+                                        : "gpt-5"
+                                  }
+                                  testId="agent-sub-model-select"
+                                />
+                              </div>
                             </label>
                           </div>
                           <div>

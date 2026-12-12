@@ -219,13 +219,56 @@ export const inferConnectorType = (
   return "smtp";
 };
 
+export interface AgentModelOption {
+  id: string;
+  label: string;
+}
+
+export const AGENT_PROVIDER_MODELS: Record<"gemini" | "claude" | "openai", AgentModelOption[]> = {
+  gemini: [
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Fast · Recommended)" },
+    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite (Ultra-Fast · Low Cost)" },
+    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Deep Reasoning)" },
+    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Legacy Fast)" },
+  ],
+  claude: [
+    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (Recommended)" },
+    { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5 (Fast · Low Cost)" },
+    { id: "claude-opus-4-6", label: "Claude Opus 4.6 (Most Capable)" },
+    { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
+  ],
+  openai: [
+    { id: "gpt-4o-mini", label: "GPT-4o mini (Fast · Low Cost)" },
+    { id: "gpt-4o", label: "GPT-4o (Recommended)" },
+    { id: "gpt-5", label: "GPT-5 (Flagship)" },
+    { id: "gpt-5-mini", label: "GPT-5 mini" },
+    { id: "o3-mini", label: "o3-mini (Reasoning)" },
+  ],
+};
+
+export const getProviderModelsForConnector = (
+  connectorType?: ConnectorType | string | null,
+): AgentModelOption[] => {
+  switch (connectorType) {
+    case "claude":
+    case "claude_api":
+      return AGENT_PROVIDER_MODELS.claude;
+    case "chatgpt":
+    case "openai_api":
+      return AGENT_PROVIDER_MODELS.openai;
+    case "antigravity":
+    case "gemini_api":
+    default:
+      return AGENT_PROVIDER_MODELS.gemini;
+  }
+};
+
 const defaultAgentModelFor = (connectorType: ConnectorType): string => {
   switch (connectorType) {
     case "claude":
     case "claude_api":
       return "claude-sonnet-4-5";
     case "antigravity":
-      return "gemini-3.5-flash-lite";
     case "gemini_api":
       return "gemini-2.5-flash";
     case "chatgpt":
@@ -517,6 +560,7 @@ export interface AgentSubagent {
   name: string;
   role: string;
   skillPackId?: string;
+  agentModel?: string;
   systemPrompt: string;
   memoryMd: string;
   avatarColor?: string;
@@ -689,6 +733,8 @@ export type AgentSandboxChannel =
 export interface AgentConnectorState {
   connectorId: string;
   activeAgentId?: string;
+  agentModel?: string;
+  effectiveModel?: string;
   agentSkillPackId?: string;
   effectiveSkillPackId?: string;
   activeSkill?: AgentSkillPack | null;
@@ -750,6 +796,7 @@ export const saveAgentSubagent = (params: {
   name: string;
   role: string;
   skillPackId?: string;
+  agentModel?: string;
   systemPrompt: string;
   memoryMd?: string;
   avatarColor?: string;
@@ -764,6 +811,7 @@ export const saveAgentSubagent = (params: {
     name: params.name,
     role: params.role,
     skillPackId: params.skillPackId,
+    agentModel: params.agentModel,
     systemPrompt: params.systemPrompt,
     memoryMd: params.memoryMd,
     avatarColor: params.avatarColor,
@@ -1042,6 +1090,12 @@ export const assignAgentSkillset = (params: {
   subagentId?: string;
   skillPackId: string;
 }) => call<AgentConnectorState>("skillset_assign", params);
+
+export const saveAgentModel = (params: {
+  id: string;
+  subagentId?: string;
+  agentModel: string;
+}) => call<AgentConnectorState>("agent_model_save", params);
 
 export const saveSkillsetFile = (params: {
   id?: string;

@@ -503,6 +503,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [artifactTitleDraft, setArtifactTitleDraft] = useState<string>("");
   const [subPromptDraft, setSubPromptDraft] = useState<string>("");
   const [subSkillPackDraft, setSubSkillPackDraft] = useState<string>("");
+  const [subModelDraft, setSubModelDraft] = useState<string>("");
   const [isMemoryDirty, setIsMemoryDirty] = useState<boolean>(false);
   const [isSavingMemory, setIsSavingMemory] = useState<boolean>(false);
   const [newArtifactOpen, setNewArtifactOpen] = useState<boolean>(false);
@@ -512,6 +513,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [newSubRole, setNewSubRole] = useState<string>("");
   const [newSubPrompt, setNewSubPrompt] = useState<string>("");
   const [newSubSkillPackId, setNewSubSkillPackId] = useState<string>("");
+  const [newSubModel, setNewSubModel] = useState<string>("");
   const [newSubHeartbeat, setNewSubHeartbeat] = useState<boolean>(false);
   const [sandboxChannel, setSandboxChannel] = useState<AgentSandboxChannel>("whatsapp");
   const [newTaskOpen, setNewTaskOpen] = useState<boolean>(false);
@@ -913,6 +915,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
       setArtifactTitleDraft(resolved.title);
       if (resolved.subPrompt !== undefined) setSubPromptDraft(resolved.subPrompt);
       if (resolved.subSkillPackId !== undefined) setSubSkillPackDraft(resolved.subSkillPackId);
+      if (resolved.subModel !== undefined) setSubModelDraft(resolved.subModel);
     },
     [],
   );
@@ -1062,6 +1065,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
           name: existingSub?.name || subId,
           role: existingSub?.role || "Subagent",
           skillPackId: subSkillPackDraft,
+          agentModel: subModelDraft,
           systemPrompt: subPromptDraft || existingSub?.systemPrompt || "",
           memoryMd: memoryDraft,
           heartbeatEnabled: existingSub?.heartbeatEnabled ?? false,
@@ -1222,6 +1226,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
         name: newSubName.trim(),
         role: newSubRole.trim(),
         skillPackId: newSubSkillPackId || undefined,
+        agentModel: newSubModel || undefined,
         systemPrompt:
           newSubPrompt.trim() ||
           `You are ${newSubName.trim()} (${newSubRole.trim()}), a specialized CCRM agent.`,
@@ -1240,6 +1245,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
       setNewSubRole("");
       setNewSubPrompt("");
       setNewSubSkillPackId("");
+      setNewSubModel("");
       setNewSubHeartbeat(false);
       setNewSubagentOpen(false);
       notify(t("Agent created!", "Agent vytvorený!", "Ügynök létrehozva!"));
@@ -2376,7 +2382,9 @@ export const EmailView: React.FC<EmailViewProps> = ({
         triggerDraftAutoReply={triggerDraftAutoReply} setTriggerDraftAutoReply={setTriggerDraftAutoReply}
         sandboxChannel={sandboxChannel} setSandboxChannel={setSandboxChannel}
         newSubSkillPackId={newSubSkillPackId} setNewSubSkillPackId={setNewSubSkillPackId}
+        newSubModel={newSubModel} setNewSubModel={setNewSubModel}
         subSkillPackDraft={subSkillPackDraft} setSubSkillPackDraft={setSubSkillPackDraft}
+        subModelDraft={subModelDraft} setSubModelDraft={setSubModelDraft}
         handleDeleteSkillsetFile={handleDeleteSkillsetFile}
         applyAgentState={applyAgentState} notify={notify}
         triggerDraftProactiveEnabled={triggerDraftProactiveEnabled}
