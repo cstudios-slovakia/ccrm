@@ -37,8 +37,10 @@ if (!function_exists('ccrm_marveen_normalize_trigger_record')) {
         $t['proactiveMaxAttempts'] = max(1, min(5, (int)($t['proactiveMaxAttempts'] ?? 1)));
         $t['proactiveInstructions'] = trim((string)($t['proactiveInstructions'] ?? 'Follow up politely on our last message if the conversation is still open. If the conversation ended naturally (e.g. thanks/goodbye/resolved), reply with [SKIP_FOLLOWUP] and do not send a message.'));
         $t['skillId'] = trim((string)($t['skillId'] ?? ''));
-        $hMode = strtolower(trim((string)($t['harnessMode'] ?? ($t['skillId'] !== '' ? 'caller_isolated' : 'full_crm'))));
-        $t['harnessMode'] = in_array($hMode, ['caller_isolated', 'full_crm'], true) ? $hMode : 'full_crm';
+        $srcTypeNorm = strtolower(trim((string)($t['sourceType'] ?? 'whatsapp')));
+        $defaultHarness = ($srcTypeNorm === 'whatsapp' || $t['skillId'] !== '') ? 'caller_isolated' : 'full_crm';
+        $hMode = strtolower(trim((string)($t['harnessMode'] ?? $defaultHarness)));
+        $t['harnessMode'] = in_array($hMode, ['caller_isolated', 'full_crm'], true) ? $hMode : $defaultHarness;
         $dMode = strtolower(trim((string)($t['defaultDirectMode'] ?? 'active')));
         $t['defaultDirectMode'] = in_array($dMode, ['active', 'sentry', 'off'], true) ? $dMode : 'active';
         $gMode = strtolower(trim((string)($t['defaultGroupMode'] ?? 'sentry')));
@@ -158,10 +160,22 @@ if (!function_exists('ccrm_marveen_save_trigger')) {
         $skillId = array_key_exists('skillId', $input)
             ? trim((string)($input['skillId'] ?? ''))
             : trim((string)($prev['skillId'] ?? ''));
+        $defaultHarnessForSave = ($sourceType === 'whatsapp' || $skillId !== '') ? 'caller_isolated' : 'full_crm';
         $harnessModeRaw = array_key_exists('harnessMode', $input)
-            ? strtolower(trim((string)($input['harnessMode'] ?? 'full_crm')))
-            : strtolower(trim((string)($prev['harnessMode'] ?? ($skillId !== '' ? 'caller_isolated' : 'full_crm'))));
-        $harnessMode = in_array($harnessModeRaw, ['caller_isolated', 'full_crm'], true) ? $harnessModeRaw : 'full_crm';
+            ? strtolower(trim((string)($input['harnessMode'] ?? $defaultHarnessForSave)))
+            : strtolower(trim((string)($prev['harnessMode'] ?? $defaultHarnessForSave)));
+        $harnessMode = in_array($harnessModeRaw, ['caller_isolated', 'full_crm'], true) ? $harnessModeRaw : $defaultHarnessForSave;
+        if ($sourceType === 'whatsapp' && $sourceConnectorId !== '') {
+            try {
+                $scSt = $pdo->prepare("SELECT `settings_json` FROM `company_mailboxes` WHERE `id` = ? LIMIT 1");
+                $scSt->execute([$sourceConnectorId]);
+                $scRaw = json_decode((string)($scSt->fetchColumn() ?: '{}'), true);
+                $scType = strtolower((string)($scRaw['connectorType'] ?? ''));
+                if (in_array($scType, ['messenger', 'instagram', 'web'], true)) {
+                    $harnessMode = 'caller_isolated';
+                }
+            } catch (\Throwable $e) {}
+        }
         $defaultDirectRaw = array_key_exists('defaultDirectMode', $input)
             ? strtolower(trim((string)($input['defaultDirectMode'] ?? 'active')))
             : strtolower(trim((string)($prev['defaultDirectMode'] ?? 'active')));
@@ -743,7 +757,14 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                                     $tkMapDirty = false;
                                 }
 
+                                // Persist processedIds & watermarkTsMs BEFORE invoking the LLM so a timeout
+                                // or overlapping poll can never fire duplicate replies for the same message.
+                                if ($dirty) {
+                                    @file_put_contents($trigFile, json_encode(array_values($triggers), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+                                }
+
                                 $execRes = ccrm_marveen_execute_single_trigger_event($pdo, $aiRow, $trig, $eventCtx);
+                                $dirty = true;
                                 $fired[] = $execRes;
                                 break; // One trigger run per tick per rule
                             }
@@ -896,146 +917,200 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
             }
         }
 
-        // Evaluate per-conversation Agent Takeover sessions (`takeover.json` -> `mode === 'active'`)
+        // Evaluate per-conversation Agent Takeover sessions (`takeover.json` -> `mode === 'active'` | `'sentry'`)
         foreach ($waConnectorsById as $waId => $waRow) {
             $waAccountId = ccrm_waai_resolve_account_id($waRow);
             if ($onlySourceFilter !== null && $onlySourceFilter !== '' && $onlySourceFilter !== (string)$waRow['id'] && $onlySourceFilter !== $waAccountId) {
                 continue;
             }
-            $takeoverMap = ccrm_waai_get_takeover_map($waAccountId);
-            if (empty($takeoverMap)) {
+            $accountDir = ccrm_waai_storage_root() . '/accounts/' . $waAccountId;
+            if (!is_dir($accountDir)) {
                 continue;
             }
-            $storeFile = ccrm_waai_storage_root() . '/accounts/' . $waAccountId . '/store.json';
-            if (!is_file($storeFile)) {
+            // Per-account non-blocking lock prevents overlapping webhook / UI poll / cron ticks from double-replying
+            $tkLockFp = @fopen($accountDir . '/.takeover.lock', 'c+');
+            if ($tkLockFp && !@flock($tkLockFp, LOCK_EX | LOCK_NB)) {
+                @fclose($tkLockFp);
                 continue;
             }
-            $store = json_decode((string)@file_get_contents($storeFile), true);
-            if (!is_array($store)) {
-                continue;
-            }
-            $messagesMap = is_array($store['messages'] ?? null) ? $store['messages'] : [];
-            $tkDirty = false;
 
-            foreach ($takeoverMap as $tkChatId => &$tkEntry) {
-                $tkModeVal = strtolower((string)($tkEntry['mode'] ?? ''));
-                if (!is_array($tkEntry) || !in_array($tkModeVal, ['active', 'sentry'], true)) {
+            try {
+                $takeoverMap = ccrm_waai_get_takeover_map($waAccountId);
+                if (empty($takeoverMap)) {
                     continue;
                 }
-                // Only run here if no enabled trigger already processed this chat on the primary trigger loop
-                $hasMatchingEnabledTrigger = false;
-                $matchedSkillTrig = null;
-                foreach ($aiConnectors as $candAi) {
-                    foreach (ccrm_marveen_list_triggers($pdo, $candAi) as $candTrig) {
-                        if (($candTrig['sourceConnectorId'] ?? '') === (string)$waRow['id']) {
-                            $matchedSkillTrig = $candTrig;
-                            if (!empty($candTrig['enabled'])) {
-                                $hasMatchingEnabledTrigger = true;
+                $storeFile = $accountDir . '/store.json';
+                if (!is_file($storeFile)) {
+                    continue;
+                }
+                $store = json_decode((string)@file_get_contents($storeFile), true);
+                if (!is_array($store)) {
+                    continue;
+                }
+                $messagesMap = is_array($store['messages'] ?? null) ? $store['messages'] : [];
+                $tkDirty = false;
+                $pendingExec = null;
+
+                foreach ($takeoverMap as $tkChatId => &$tkEntry) {
+                    $tkModeVal = strtolower((string)($tkEntry['mode'] ?? ''));
+                    if (!is_array($tkEntry) || !in_array($tkModeVal, ['active', 'sentry'], true)) {
+                        continue;
+                    }
+                    // Only run here if no enabled trigger already processed this chat on the primary trigger loop
+                    $hasMatchingEnabledTrigger = false;
+                    $matchedSkillTrig = null;
+                    foreach ($aiConnectors as $candAi) {
+                        foreach (ccrm_marveen_list_triggers($pdo, $candAi) as $candTrig) {
+                            if (($candTrig['sourceConnectorId'] ?? '') === (string)$waRow['id']) {
+                                if ($matchedSkillTrig === null || (!empty($candTrig['skillId']) && empty($matchedSkillTrig['skillId']))) {
+                                    $matchedSkillTrig = $candTrig;
+                                }
+                                if (!empty($candTrig['enabled'])) {
+                                    $hasMatchingEnabledTrigger = true;
+                                    $matchedSkillTrig = $candTrig;
+                                    break 2;
+                                }
                             }
-                            break 2;
                         }
                     }
-                }
-                if ($hasMatchingEnabledTrigger) {
-                    continue;
-                }
-                $thread = is_array($messagesMap[$tkChatId] ?? null) ? $messagesMap[$tkChatId] : [];
-                if (empty($thread)) {
-                    continue;
-                }
-                $lastThreadMsg = $thread[count($thread) - 1];
-                if (!empty($lastThreadMsg['fromMe'])) {
-                    continue;
-                }
-                $tkWatermark = (int)($tkEntry['watermarkTsMs'] ?? 0);
-                $tkProcessed = is_array($tkEntry['processedIds'] ?? null) ? $tkEntry['processedIds'] : [];
-                $newIncoming = [];
-                $newMaxWm = $tkWatermark;
-                foreach ($thread as $m) {
-                    $mId = (string)($m['id'] ?? '');
-                    $mTs = (int)($m['tsMs'] ?? 0);
-                    if ($mTs <= $tkWatermark) {
+                    if ($hasMatchingEnabledTrigger) {
                         continue;
                     }
-                    if (!empty($m['fromMe'])) {
-                        if ($mTs > $newMaxWm) $newMaxWm = $mTs;
+                    $thread = is_array($messagesMap[$tkChatId] ?? null) ? $messagesMap[$tkChatId] : [];
+                    if (empty($thread)) {
                         continue;
                     }
-                    if ($mId !== '' && (in_array($mId, $tkProcessed, true) || in_array('wa:' . $mId, $tkProcessed, true))) {
+                    $lastThreadMsg = $thread[count($thread) - 1];
+                    if (!empty($lastThreadMsg['fromMe'])) {
                         continue;
                     }
-                    $mText = trim((string)($m['text'] ?? ''));
-                    if ($mText === '') {
+                    $tkWatermark = (int)($tkEntry['watermarkTsMs'] ?? 0);
+                    $tkProcessed = is_array($tkEntry['processedIds'] ?? null) ? $tkEntry['processedIds'] : [];
+                    $newIncoming = [];
+                    $incomingAttachments = [];
+                    $newMaxWm = $tkWatermark;
+                    foreach ($thread as $m) {
+                        $mId = (string)($m['id'] ?? '');
+                        $mTs = (int)($m['tsMs'] ?? 0);
+                        if ($mTs <= $tkWatermark) {
+                            continue;
+                        }
+                        if (!empty($m['fromMe'])) {
+                            if ($mTs > $newMaxWm) $newMaxWm = $mTs;
+                            continue;
+                        }
+                        if ($mId !== '' && (in_array($mId, $tkProcessed, true) || in_array('wa:' . $mId, $tkProcessed, true))) {
+                            continue;
+                        }
+                        $mText = trim((string)($m['text'] ?? ''));
+                        $mFile = trim((string)($m['fileName'] ?? ''));
+                        $mMediaUrl = trim((string)($m['mediaUrl'] ?? ''));
+                        $mMediaType = trim((string)($m['mediaType'] ?? ''));
+                        if ($mText === '' && $mFile === '' && $mMediaUrl === '') {
+                            continue;
+                        }
+                        $effectiveText = $mText !== '' ? $mText : ("[Attachment: " . ($mFile ?: $mMediaType ?: 'file') . "]");
+                        if ($mFile !== '' && $mText !== '' && !str_contains($mText, $mFile)) {
+                            $effectiveText .= " [Attachment: {$mFile}]";
+                        }
+                        $m['_effectiveText'] = $effectiveText;
+                        $newIncoming[] = $m;
+                        if ($mMediaUrl !== '' || $mFile !== '') {
+                            $incomingAttachments[] = [
+                                'messageId' => $mId,
+                                'mediaUrl' => $mMediaUrl,
+                                'mediaType' => $mMediaType,
+                                'fileName' => $mFile,
+                                'caption' => $mText,
+                            ];
+                        }
+                        if ($mTs > $newMaxWm) {
+                            $newMaxWm = $mTs;
+                        }
+                    }
+                    if (empty($newIncoming)) {
                         continue;
                     }
-                    $newIncoming[] = $m;
-                    if ($mTs > $newMaxWm) {
-                        $newMaxWm = $mTs;
+                    $targetAiId = (string)($tkEntry['agentConnectorId'] ?? '');
+                    $targetAiRow = ($targetAiId !== '' && isset($aiConnectors[$targetAiId]))
+                        ? $aiConnectors[$targetAiId]
+                        : (reset($aiConnectors) ?: null);
+                    if (!$targetAiRow) {
+                        continue;
                     }
-                }
-                if (empty($newIncoming)) {
-                    continue;
-                }
-                $targetAiId = (string)($tkEntry['agentConnectorId'] ?? '');
-                $targetAiRow = ($targetAiId !== '' && isset($aiConnectors[$targetAiId]))
-                    ? $aiConnectors[$targetAiId]
-                    : (reset($aiConnectors) ?: null);
-                if (!$targetAiRow) {
-                    continue;
-                }
-                foreach ($newIncoming as $nm) {
-                    if (!empty($nm['id'])) {
-                        $tkProcessed[] = (string)$nm['id'];
-                        $tkProcessed[] = 'wa:' . (string)$nm['id'];
+                    foreach ($newIncoming as $nm) {
+                        if (!empty($nm['id'])) {
+                            $tkProcessed[] = (string)$nm['id'];
+                            $tkProcessed[] = 'wa:' . (string)$nm['id'];
+                        }
                     }
-                }
-                $tkEntry['processedIds'] = array_values(array_slice(array_unique($tkProcessed), -200));
-                $tkEntry['watermarkTsMs'] = $newMaxWm;
-                $tkDirty = true;
+                    $tkEntry['processedIds'] = array_values(array_slice(array_unique($tkProcessed), -200));
+                    $tkEntry['watermarkTsMs'] = $newMaxWm;
+                    $tkDirty = true;
 
-                $chatName = (string)($tkEntry['chatName'] ?? $tkChatId);
-                $isGrpTk = str_ends_with(strtolower((string)$tkChatId), '@g.us');
-                $srcTypeTk = strtolower((string)($waRow['settings']['connectorType'] ?? 'whatsapp'));
-                $ctxWindow = ccrm_marveen_build_conversation_context($thread, 50, 5, 16000);
-                $latestTexts = array_map(
-                    static fn(array $nm) => ($nm['senderName'] ?? 'Sender') . ': ' . ($nm['text'] ?? ''),
-                    $newIncoming
-                );
-                $lastSender = (string)($newIncoming[count($newIncoming) - 1]['senderName'] ?? $chatName);
-                $syntheticTrig = [
-                    'id' => 'takeover-' . md5($tkChatId),
-                    'name' => 'Session Agent (' . strtoupper($tkModeVal) . ' · ' . $chatName . ')',
-                    'sourceType' => 'whatsapp',
-                    'sourceConnectorId' => (string)$waRow['id'],
-                    'targetAgentId' => (string)($tkEntry['subagentId'] ?: 'main'),
-                    'skillId' => (string)($matchedSkillTrig['skillId'] ?? ''),
-                    'harnessMode' => (string)($matchedSkillTrig['harnessMode'] ?? 'full_crm'),
-                    'defaultDirectMode' => (string)($matchedSkillTrig['defaultDirectMode'] ?? 'active'),
-                    'defaultGroupMode' => (string)($matchedSkillTrig['defaultGroupMode'] ?? 'sentry'),
-                    'escalationAssignee' => (string)($matchedSkillTrig['escalationAssignee'] ?? ''),
-                    'instructions' => (string)($tkEntry['instructions'] ?? ($matchedSkillTrig['instructions'] ?? 'Read the conversation history and handle according to your active mode.')),
-                    'autoReply' => $tkModeVal === 'active',
-                ];
-                $eventCtx = [
-                    'sourceLabel' => ($waRow['name'] ?? 'Messaging') . ' · ' . $chatName,
-                    'sourceConnectorId' => (string)$waRow['id'],
-                    'sourceConnectorType' => $srcTypeTk,
-                    'waAccountId' => $waAccountId,
-                    'summary' => "Agent " . strtoupper($tkModeVal) . " ({$chatName}) from {$lastSender}",
-                    'sender' => $lastSender,
-                    'chatId' => (string)$tkChatId,
-                    'chatName' => $chatName,
-                    'isGroup' => $isGrpTk,
-                    'chatMode' => $tkModeVal,
-                    'latestMessageText' => implode("\n", $latestTexts),
-                    'conversationTranscript' => $ctxWindow['transcript'],
-                ];
-                $fired[] = ccrm_marveen_execute_single_trigger_event($pdo, $targetAiRow, $syntheticTrig, $eventCtx);
-                break;
-            }
-            unset($tkEntry);
-            if ($tkDirty) {
-                ccrm_waai_save_takeover_map($waAccountId, $takeoverMap);
+                    $chatName = (string)($tkEntry['chatName'] ?? $tkChatId);
+                    $isGrpTk = str_ends_with(strtolower((string)$tkChatId), '@g.us');
+                    $srcTypeTk = strtolower((string)($waRow['settings']['connectorType'] ?? 'whatsapp'));
+                    $ctxWindow = ccrm_marveen_build_conversation_context($thread, 50, 5, 16000);
+                    $latestTexts = array_map(
+                        static fn(array $nm) => ($nm['senderName'] ?? 'Sender') . ': ' . ($nm['_effectiveText'] ?? ($nm['text'] ?? '')),
+                        $newIncoming
+                    );
+                    $lastSender = (string)($newIncoming[count($newIncoming) - 1]['senderName'] ?? $chatName);
+                    $resolvedHarnessMode = in_array($srcTypeTk, ['messenger', 'instagram', 'web'], true)
+                        ? 'caller_isolated'
+                        : strtolower(trim((string)($matchedSkillTrig['harnessMode'] ?? 'caller_isolated')));
+                    if (!in_array($resolvedHarnessMode, ['caller_isolated', 'full_crm'], true)) {
+                        $resolvedHarnessMode = 'caller_isolated';
+                    }
+                    $syntheticTrig = [
+                        'id' => 'takeover-' . md5($tkChatId),
+                        'name' => 'Session Agent (' . strtoupper($tkModeVal) . ' · ' . $chatName . ')',
+                        'sourceType' => 'whatsapp',
+                        'sourceConnectorId' => (string)$waRow['id'],
+                        'targetAgentId' => (string)($tkEntry['subagentId'] ?: 'main'),
+                        'skillId' => (string)($matchedSkillTrig['skillId'] ?? ''),
+                        'harnessMode' => $resolvedHarnessMode,
+                        'defaultDirectMode' => (string)($matchedSkillTrig['defaultDirectMode'] ?? 'active'),
+                        'defaultGroupMode' => (string)($matchedSkillTrig['defaultGroupMode'] ?? 'sentry'),
+                        'escalationAssignee' => (string)($matchedSkillTrig['escalationAssignee'] ?? ''),
+                        'instructions' => (string)($tkEntry['instructions'] ?? ($matchedSkillTrig['instructions'] ?? 'Read the conversation history and handle according to your active mode.')),
+                        'autoReply' => $tkModeVal === 'active',
+                    ];
+                    $eventCtx = [
+                        'sourceLabel' => ($waRow['name'] ?? 'Messaging') . ' · ' . $chatName,
+                        'sourceConnectorId' => (string)$waRow['id'],
+                        'sourceConnectorType' => $srcTypeTk,
+                        'waAccountId' => $waAccountId,
+                        'summary' => "Agent " . strtoupper($tkModeVal) . " ({$chatName}) from {$lastSender}",
+                        'sender' => $lastSender,
+                        'chatId' => (string)$tkChatId,
+                        'chatName' => $chatName,
+                        'isGroup' => $isGrpTk,
+                        'chatMode' => $tkModeVal,
+                        'incomingAttachments' => $incomingAttachments,
+                        'latestMessageText' => implode("\n", $latestTexts),
+                        'conversationTranscript' => $ctxWindow['transcript'],
+                    ];
+                    $pendingExec = [$targetAiRow, $syntheticTrig, $eventCtx];
+                    break;
+                }
+                unset($tkEntry);
+
+                // Persist processedIds & watermarkTsMs BEFORE invoking the LLM so no concurrent
+                // webhook/poll/cron tick can ever re-process the same message and send a duplicate reply.
+                if ($tkDirty) {
+                    ccrm_waai_save_takeover_map($waAccountId, $takeoverMap);
+                }
+                if ($pendingExec !== null) {
+                    [$execAiRow, $execTrig, $execCtx] = $pendingExec;
+                    $fired[] = ccrm_marveen_execute_single_trigger_event($pdo, $execAiRow, $execTrig, $execCtx);
+                }
+            } finally {
+                if ($tkLockFp) {
+                    @flock($tkLockFp, LOCK_UN);
+                    @fclose($tkLockFp);
+                }
             }
         }
 

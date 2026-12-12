@@ -352,6 +352,56 @@ $noKeyConnector = [
 $failRes = ccrm_marveen_run_agent($pdo, $noKeyConnector, 'u-1', 'Hello', '', null, $scopeNewWa);
 assertTrue(empty($failRes['ok']) && str_contains((string)$failRes['error'], 'HARNESS_FAIL_CLOSED'), 'caller_isolated must fail closed instead of falling back to unscoped CLI');
 
+// 9. Regression: legacy messaging triggers with NO skillId and even explicit full_crm on Messenger MUST enforce caller_isolated + zeroPiiOut
+$legacyNorm = ccrm_marveen_normalize_trigger_record([
+    'id' => 'trig-legacy-fb',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'conn-fb-legacy',
+    'autoReply' => true,
+]);
+assertTrue($legacyNorm['harnessMode'] === 'caller_isolated', 'Legacy messaging trigger without harnessMode must normalize to caller_isolated');
+
+$scopeLegacyFb = ccrm_marveen_build_harness_scope($pdo, [
+    'id' => 'trig-legacy-fb',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'conn-fb-legacy',
+    'harnessMode' => 'full_crm',
+    'autoReply' => true,
+], [
+    'sourceConnectorId' => 'conn-fb-legacy',
+    'sourceConnectorType' => 'messenger',
+    'chatId' => '28689005097467735',
+    'chatName' => 'Public Messenger Tester',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], null);
+assertTrue($scopeLegacyFb !== null && $scopeLegacyFb['mode'] === 'caller_isolated', 'Messenger must ALWAYS force caller_isolated even when legacy trigger says full_crm');
+assertTrue($scopeLegacyFb['zeroPiiOut'] === true, 'Messenger without skill must ALWAYS enforce zeroPiiOut');
+assertTrue(!in_array('get_caller_record', $scopeLegacyFb['allowedTools'], true), 'Messenger without skill must strip get_caller_record');
+$legacyFbDecls = ccrm_marveen_harness_tool_declarations($scopeLegacyFb);
+$legacyFbNames = array_map(static fn($d) => $d['name'], $legacyFbDecls);
+assertTrue(!in_array('list_agency_workers', $legacyFbNames, true) && !in_array('list_clients', $legacyFbNames, true), 'Legacy Messenger run must never expose global CRM tools');
+$legacyFbPrompt = ccrm_marveen_build_agent_system_prompt($pdo, $aiConnector, '', null, $scopeLegacyFb);
+assertTrue(str_contains($legacyFbPrompt, 'Third-Party Privacy Rule'), 'Harness prompt must include Third-Party Privacy Rule');
+assertTrue(!str_contains($legacyFbPrompt, 'Alice Worker') && !str_contains($legacyFbPrompt, 'Bob Worker'), 'Legacy Messenger prompt must not leak any CRM worker names');
+
+// Even a skill pack that omits messenger from zeroPiiOutChannels cannot disable zero-PII on Messenger
+$scopeHdFb = ccrm_marveen_build_harness_scope($pdo, [
+    'sourceConnectorId' => 'conn-fb-2',
+    'sourceType' => 'whatsapp',
+    'skillId' => 'test-helpdesk-skill',
+    'harnessMode' => 'caller_isolated',
+    'autoReply' => true,
+], [
+    'sourceConnectorId' => 'conn-fb-2',
+    'sourceConnectorType' => 'messenger',
+    'chatId' => '99999999999',
+    'chatName' => 'FB User 2',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $helpdeskSkill);
+assertTrue($scopeHdFb !== null && $scopeHdFb['zeroPiiOut'] === true, 'Messenger must enforce zeroPiiOut even if skill zeroPiiOutChannels is empty');
+
 // Cleanup temp directory
 @exec('rm -rf ' . escapeshellarg($tmpUploads));
 

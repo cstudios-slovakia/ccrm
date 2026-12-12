@@ -1297,7 +1297,10 @@ export const EmailView: React.FC<EmailViewProps> = ({
     setTriggerDraftInstructions(trig.instructions || "");
     setTriggerDraftAutoReply(trig.autoReply ?? true);
     setTriggerDraftSkillId(trig.skillId || "");
-    setTriggerDraftHarnessMode(trig.harnessMode || (trig.skillId ? "caller_isolated" : "full_crm"));
+    setTriggerDraftHarnessMode(
+      trig.harnessMode ||
+        (trig.sourceType === "whatsapp" || trig.skillId ? "caller_isolated" : "full_crm"),
+    );
     setTriggerDraftDefaultDirectMode(trig.defaultDirectMode || "active");
     setTriggerDraftDefaultGroupMode(trig.defaultGroupMode || "sentry");
     setTriggerDraftEscalationAssignee(trig.escalationAssignee || "");

@@ -400,18 +400,60 @@ if (!function_exists('ccrm_waai_storage_root')) {
 
         $resolvedAgentId = $resolvedAgentRow ? (string)$resolvedAgentRow['id'] : $agentConnectorId;
 
-        $map[$chatId] = [
-            'chatId' => $chatId,
-            'chatName' => $chatName !== '' ? $chatName : ($prev['chatName'] ?? $chatId),
-            'mode' => $normalizedMode,
-            'agentConnectorId' => $resolvedAgentId,
-            'subagentId' => $subagentId,
-            'watermarkTsMs' => (int)($prev['watermarkTsMs'] ?? 0),
-            'processedIds' => is_array($prev['processedIds'] ?? null) ? $prev['processedIds'] : [],
-            'updatedAt' => gmdate('c'),
-            'updatedBy' => $author,
-        ];
-        ccrm_waai_save_takeover_map($accountId, $map);
+        $accountDir = ccrm_waai_storage_root() . '/accounts/' . $accountId;
+        if (!is_dir($accountDir)) {
+            @mkdir($accountDir, 0775, true);
+        }
+        $tkLockFp = @fopen($accountDir . '/.takeover.lock', 'c+');
+        if ($tkLockFp) {
+            @flock($tkLockFp, LOCK_EX);
+        }
+        $immediateThread = null;
+        $immediateLastMsg = null;
+        try {
+            $map = ccrm_waai_get_takeover_map($accountId);
+            $prev = is_array($map[$chatId] ?? null) ? $map[$chatId] : $prev;
+            $storeFile = $accountDir . '/store.json';
+            $store = is_file($storeFile) ? (json_decode((string)@file_get_contents($storeFile), true) ?: []) : [];
+            $thread = is_array($store['messages'][$chatId] ?? null) ? $store['messages'][$chatId] : [];
+
+            $initWm = (int)($prev['watermarkTsMs'] ?? 0);
+            $initProc = is_array($prev['processedIds'] ?? null) ? $prev['processedIds'] : [];
+            if (!empty($thread)) {
+                $lastMsg = $thread[count($thread) - 1];
+                $lastTs = (int)($lastMsg['tsMs'] ?? 0);
+                if ($normalizedMode === 'active' && $resolvedAgentRow && empty($lastMsg['fromMe'])) {
+                    $mId = (string)($lastMsg['id'] ?? '');
+                    if ($mId !== '' && !in_array($mId, $initProc, true) && !in_array('wa:' . $mId, $initProc, true)) {
+                        $initProc[] = $mId;
+                        $initProc[] = 'wa:' . $mId;
+                        $initWm = max($initWm, $lastTs);
+                        $immediateThread = $thread;
+                        $immediateLastMsg = $lastMsg;
+                    }
+                } elseif ($lastTs > $initWm) {
+                    $initWm = $lastTs;
+                }
+            }
+
+            $map[$chatId] = [
+                'chatId' => $chatId,
+                'chatName' => $chatName !== '' ? $chatName : ($prev['chatName'] ?? $chatId),
+                'mode' => $normalizedMode,
+                'agentConnectorId' => $resolvedAgentId,
+                'subagentId' => $subagentId,
+                'watermarkTsMs' => $initWm,
+                'processedIds' => array_values(array_slice(array_unique($initProc), -200)),
+                'updatedAt' => gmdate('c'),
+                'updatedBy' => $author,
+            ];
+            ccrm_waai_save_takeover_map($accountId, $map);
+        } finally {
+            if ($tkLockFp) {
+                @flock($tkLockFp, LOCK_UN);
+                @fclose($tkLockFp);
+            }
+        }
 
         if ($normalizedMode === 'paused' || $normalizedMode === 'off') {
             // Cancel any pending scheduled follow-ups targeting this chat session
@@ -426,69 +468,65 @@ if (!function_exists('ccrm_waai_storage_root')) {
         }
 
         $immediateExec = null;
-        if ($normalizedMode === 'active' && $resolvedAgentRow) {
-            $storeFile = ccrm_waai_storage_root() . '/accounts/' . $accountId . '/store.json';
-            $store = is_file($storeFile) ? (json_decode((string)@file_get_contents($storeFile), true) ?: []) : [];
-            $thread = is_array($store['messages'][$chatId] ?? null) ? $store['messages'][$chatId] : [];
-            if (!empty($thread)) {
-                $lastMsg = $thread[count($thread) - 1];
-                if (empty($lastMsg['fromMe'])) {
-                    $mId = (string)($lastMsg['id'] ?? '');
-                    $mTs = (int)($lastMsg['tsMs'] ?? 0);
-                    $proc = $map[$chatId]['processedIds'];
-                    if ($mId !== '') {
-                        $proc[] = $mId;
-                        $proc[] = 'wa:' . $mId;
+        if ($normalizedMode === 'active' && $resolvedAgentRow && $immediateThread !== null && $immediateLastMsg !== null) {
+            $thread = $immediateThread;
+            $lastMsg = $immediateLastMsg;
+            $matchedTrig = null;
+            foreach (ccrm_marveen_list_triggers($pdo, $resolvedAgentRow) as $candTrig) {
+                if (($candTrig['sourceConnectorId'] ?? '') === (string)($mailboxRow['id'] ?? '')) {
+                    if ($matchedTrig === null || (!empty($candTrig['skillId']) && empty($matchedTrig['skillId']))) {
+                        $matchedTrig = $candTrig;
                     }
-                    $map[$chatId]['processedIds'] = array_values(array_slice(array_unique($proc), -200));
-                    $map[$chatId]['watermarkTsMs'] = $mTs;
-                    ccrm_waai_save_takeover_map($accountId, $map);
-
-                    $matchedTrig = null;
-                    foreach (ccrm_marveen_list_triggers($pdo, $resolvedAgentRow) as $candTrig) {
-                        if (($candTrig['sourceConnectorId'] ?? '') === (string)($mailboxRow['id'] ?? '')) {
-                            $matchedTrig = $candTrig;
-                            break;
-                        }
+                    if (!empty($candTrig['enabled'])) {
+                        $matchedTrig = $candTrig;
+                        break;
                     }
-
-                    $ctxWindow = ccrm_marveen_build_conversation_context($thread, 50, 5, 16000);
-                    $lastSender = (string)($lastMsg['senderName'] ?? ($chatName ?: $chatId));
-                    $syntheticTrig = [
-                        'id' => 'takeover-' . md5($chatId),
-                        'name' => 'Session Agent Takeover (' . ($chatName ?: $chatId) . ')',
-                        'sourceType' => 'whatsapp',
-                        'sourceConnectorId' => (string)($mailboxRow['id'] ?? ''),
-                        'targetAgentId' => $subagentId ?: 'main',
-                        'skillId' => (string)($matchedTrig['skillId'] ?? ''),
-                        'harnessMode' => (string)($matchedTrig['harnessMode'] ?? 'full_crm'),
-                        'defaultDirectMode' => (string)($matchedTrig['defaultDirectMode'] ?? 'active'),
-                        'defaultGroupMode' => (string)($matchedTrig['defaultGroupMode'] ?? 'sentry'),
-                        'escalationAssignee' => (string)($matchedTrig['escalationAssignee'] ?? ''),
-                        'instructions' => (string)($matchedTrig['instructions'] ?? 'You have been asked to take over this conversation session. Read the conversation history and reply helpfully to the latest message.'),
-                        'autoReply' => true,
-                    ];
-                    $mbSettings = is_array($mailboxRow['settings'] ?? null)
-                        ? $mailboxRow['settings']
-                        : (json_decode((string)($mailboxRow['settings_json'] ?? '{}'), true) ?: []);
-                    $isGrp = str_ends_with(strtolower($chatId), '@g.us');
-                    $eventCtx = [
-                        'sourceLabel' => ($mailboxRow['name'] ?? 'Messaging') . ' · ' . ($chatName ?: $chatId),
-                        'sourceConnectorId' => (string)($mailboxRow['id'] ?? ''),
-                        'sourceConnectorType' => strtolower((string)($mbSettings['connectorType'] ?? 'whatsapp')),
-                        'waAccountId' => $accountId,
-                        'summary' => "Agent Takeover ({$chatName}) from {$lastSender}",
-                        'sender' => $lastSender,
-                        'chatId' => $chatId,
-                        'chatName' => $chatName ?: $chatId,
-                        'isGroup' => $isGrp,
-                        'chatMode' => 'active',
-                        'latestMessageText' => $lastSender . ': ' . ($lastMsg['text'] ?? ''),
-                        'conversationTranscript' => $ctxWindow['transcript'],
-                    ];
-                    $immediateExec = ccrm_marveen_execute_single_trigger_event($pdo, $resolvedAgentRow, $syntheticTrig, $eventCtx);
                 }
             }
+
+            $mbSettings = is_array($mailboxRow['settings'] ?? null)
+                ? $mailboxRow['settings']
+                : (json_decode((string)($mailboxRow['settings_json'] ?? '{}'), true) ?: []);
+            $srcTypeImmediate = strtolower((string)($mbSettings['connectorType'] ?? 'whatsapp'));
+            $resolvedHarnessImmediate = in_array($srcTypeImmediate, ['messenger', 'instagram', 'web'], true)
+                ? 'caller_isolated'
+                : strtolower(trim((string)($matchedTrig['harnessMode'] ?? 'caller_isolated')));
+            if (!in_array($resolvedHarnessImmediate, ['caller_isolated', 'full_crm'], true)) {
+                $resolvedHarnessImmediate = 'caller_isolated';
+            }
+
+            $ctxWindow = ccrm_marveen_build_conversation_context($thread, 50, 5, 16000);
+            $lastSender = (string)($lastMsg['senderName'] ?? ($chatName ?: $chatId));
+            $syntheticTrig = [
+                'id' => 'takeover-' . md5($chatId),
+                'name' => 'Session Agent Takeover (' . ($chatName ?: $chatId) . ')',
+                'sourceType' => 'whatsapp',
+                'sourceConnectorId' => (string)($mailboxRow['id'] ?? ''),
+                'targetAgentId' => $subagentId ?: 'main',
+                'skillId' => (string)($matchedTrig['skillId'] ?? ''),
+                'harnessMode' => $resolvedHarnessImmediate,
+                'defaultDirectMode' => (string)($matchedTrig['defaultDirectMode'] ?? 'active'),
+                'defaultGroupMode' => (string)($matchedTrig['defaultGroupMode'] ?? 'sentry'),
+                'escalationAssignee' => (string)($matchedTrig['escalationAssignee'] ?? ''),
+                'instructions' => (string)($matchedTrig['instructions'] ?? 'You have been asked to take over this conversation session. Read the conversation history and reply helpfully to the latest message.'),
+                'autoReply' => true,
+            ];
+            $isGrp = str_ends_with(strtolower($chatId), '@g.us');
+            $eventCtx = [
+                'sourceLabel' => ($mailboxRow['name'] ?? 'Messaging') . ' · ' . ($chatName ?: $chatId),
+                'sourceConnectorId' => (string)($mailboxRow['id'] ?? ''),
+                'sourceConnectorType' => $srcTypeImmediate,
+                'waAccountId' => $accountId,
+                'summary' => "Agent Takeover ({$chatName}) from {$lastSender}",
+                'sender' => $lastSender,
+                'chatId' => $chatId,
+                'chatName' => $chatName ?: $chatId,
+                'isGroup' => $isGrp,
+                'chatMode' => 'active',
+                'latestMessageText' => $lastSender . ': ' . ($lastMsg['text'] ?? ''),
+                'conversationTranscript' => $ctxWindow['transcript'],
+            ];
+            $immediateExec = ccrm_marveen_execute_single_trigger_event($pdo, $resolvedAgentRow, $syntheticTrig, $eventCtx);
         }
 
         $chatsState = ccrm_waai_get_chats($mailboxRow);
