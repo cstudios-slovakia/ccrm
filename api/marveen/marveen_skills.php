@@ -1,14 +1,17 @@
 <?php
 /**
- * Universal Marveen Skill Pack Registry.
+ * Universal Marveen Skillset Registry (`koperniq-skillset/v1`).
  *
- * Stores portable, client-agnostic or workspace-configured Skill Packs in
+ * Stores portable, client-agnostic or workspace-configured Skillset Bundles in
  * `system_settings` (`MARVEEN_SKILL_PACKS`) and mirrors them to
- * `uploads/.marveen/skills/<id>/` (`manifest.json` + `SKILL.md`).
+ * `uploads/.marveen/skills/<id>/` (`manifest.json`, `HARNESS.json`,
+ * `INSTRUCTIONS.md`, `skills/*.md`, `references/*`, and `SKILL.md`).
  *
  * Koperniq core ships only generic, brand-free starter templates; specific
- * businesses import or edit their own Skill Packs per instance.
+ * businesses upload or edit their own `.zip` / `.json` Skillset Bundles per instance.
  */
+
+require_once __DIR__ . '/marveen_skillset_zip.php';
 
 if (!function_exists('ccrm_marveen_skills_settings_key')) {
     function ccrm_marveen_skills_settings_key(): string {
@@ -89,17 +92,83 @@ if (!function_exists('ccrm_marveen_normalize_skill_pack')) {
         }
 
         $dedupeHours = max(1, min(72, (int)($hIn['taskDedupeHours'] ?? 6)));
+        $escalationAssignee = trim((string)($hIn['escalationAssignee'] ?? ($raw['escalationAssignee'] ?? '')));
+        $allowedMcpIn = is_array($hIn['allowedMcpTools'] ?? null) ? $hIn['allowedMcpTools'] : [];
+        $allowedMcpTools = ccrm_marveen_filter_safe_mcp_tools($allowedMcpIn);
 
-        return [
+        $skillsIn = is_array($raw['skills'] ?? null) ? $raw['skills'] : [];
+        $normSkills = [];
+        $seenSkillIds = [];
+        foreach ($skillsIn as $idx => $sk) {
+            if (!is_array($sk)) continue;
+            $rawSkId = trim((string)($sk['id'] ?? ($sk['title'] ?? ('skill-' . ($idx + 1)))));
+            $skId = trim(preg_replace('/[^a-zA-Z0-9_-]+/', '-', $rawSkId) ?? '', '-_');
+            if ($skId === '') {
+                $skId = 'skill-' . ($idx + 1);
+            }
+            if (isset($seenSkillIds[strtolower($skId)])) {
+                $skId .= '-' . ($idx + 1);
+            }
+            $seenSkillIds[strtolower($skId)] = true;
+            $skContent = trim((string)($sk['content'] ?? ''));
+            $skTitle = trim((string)($sk['title'] ?? ''));
+            if ($skTitle === '') {
+                if (preg_match('/^#\s+(.+)$/m', $skContent, $hm)) {
+                    $skTitle = trim($hm[1]);
+                } else {
+                    $skTitle = ucwords(str_replace(['-', '_'], ' ', $skId));
+                }
+            }
+            $normSkills[] = [
+                'id' => $skId,
+                'title' => $skTitle,
+                'content' => $skContent,
+            ];
+        }
+
+        $refsIn = is_array($raw['references'] ?? null) ? $raw['references'] : [];
+        $normRefs = [];
+        $seenRefNames = [];
+        foreach ($refsIn as $idx => $rf) {
+            if (!is_array($rf)) continue;
+            $rawRefName = basename(trim((string)($rf['name'] ?? ('reference-' . ($idx + 1) . '.md'))));
+            $safeRefName = trim(preg_replace('/[^a-zA-Z0-9._-]+/', '-', $rawRefName) ?? '', '-');
+            if ($safeRefName === '') {
+                $safeRefName = 'reference-' . ($idx + 1) . '.md';
+            }
+            if (!preg_match('/\.(md|txt|json|yaml|yml|csv)$/i', $safeRefName)) {
+                $safeRefName .= '.md';
+            }
+            if (isset($seenRefNames[strtolower($safeRefName)])) {
+                continue;
+            }
+            $seenRefNames[strtolower($safeRefName)] = true;
+            $normRefs[] = [
+                'name' => $safeRefName,
+                'content' => trim((string)($rf['content'] ?? '')),
+            ];
+        }
+
+        $legacySkillMd = trim((string)($raw['skillMd'] ?? ''));
+        $instructions = trim((string)($raw['instructions'] ?? ''));
+        if ($instructions === '' && empty($normSkills) && $legacySkillMd !== '') {
+            $instructions = $legacySkillMd;
+        }
+
+        $normalized = [
+            'format' => 'koperniq-skillset/v1',
             'id' => $id,
             'name' => trim((string)($raw['name'] ?? $id)) ?: $id,
             'description' => trim((string)($raw['description'] ?? '')),
             'version' => trim((string)($raw['version'] ?? '1.0.0')) ?: '1.0.0',
+            'instructions' => $instructions,
             'harness' => [
                 'mode' => $mode,
                 'defaultDirectMode' => $directMode,
                 'defaultGroupMode' => $groupMode,
+                'escalationAssignee' => $escalationAssignee,
                 'capabilities' => $caps,
+                'allowedMcpTools' => $allowedMcpTools,
                 'zeroPiiOutChannels' => $zeroChannels,
                 'autoVaultAttachments' => $autoVault,
                 'autoSentryOnEscalation' => array_key_exists('autoSentryOnEscalation', $hIn) ? (bool)$hIn['autoSentryOnEscalation'] : true,
@@ -107,9 +176,16 @@ if (!function_exists('ccrm_marveen_normalize_skill_pack')) {
                 'taskDedupeHours' => $dedupeHours,
                 'allowedTaskCategories' => $cats,
             ],
-            'skillMd' => trim((string)($raw['skillMd'] ?? '')),
+            'skills' => $normSkills,
+            'references' => $normRefs,
+            'skillMd' => $legacySkillMd,
             'updatedAt' => trim((string)($raw['updatedAt'] ?? gmdate('c'))),
         ];
+        $compiled = ccrm_marveen_compile_skillset_markdown($normalized);
+        if ($compiled !== '') {
+            $normalized['skillMd'] = $compiled;
+        }
+        return $normalized;
     }
 }
 
@@ -218,17 +294,51 @@ if (!function_exists('ccrm_marveen_write_skill_mirror')) {
             @mkdir($dir, 0700, true);
         }
         $manifest = [
+            'format' => 'koperniq-skillset/v1',
             'id' => $pack['id'],
             'name' => $pack['name'],
             'description' => $pack['description'],
             'version' => $pack['version'],
-            'harness' => $pack['harness'],
             'updatedAt' => $pack['updatedAt'],
         ];
         @file_put_contents($dir . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
         @chmod($dir . '/manifest.json', 0600);
+        @file_put_contents($dir . '/HARNESS.json', json_encode($pack['harness'] ?? [], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+        @chmod($dir . '/HARNESS.json', 0600);
+        @file_put_contents($dir . '/INSTRUCTIONS.md', (string)($pack['instructions'] ?? '') . "\n");
+        @chmod($dir . '/INSTRUCTIONS.md', 0600);
         @file_put_contents($dir . '/SKILL.md', (string)($pack['skillMd'] ?? '') . "\n");
         @chmod($dir . '/SKILL.md', 0600);
+
+        $skillsDir = $dir . '/skills';
+        if (!is_dir($skillsDir)) {
+            @mkdir($skillsDir, 0700, true);
+        } else {
+            foreach ((glob($skillsDir . '/*') ?: []) as $oldF) {
+                if (is_file($oldF)) @unlink($oldF);
+            }
+        }
+        foreach (($pack['skills'] ?? []) as $sk) {
+            if (!is_array($sk)) continue;
+            $skFile = $skillsDir . '/' . (preg_replace('/[^a-zA-Z0-9_-]/', '-', (string)($sk['id'] ?? 'skill')) ?: 'skill') . '.md';
+            @file_put_contents($skFile, (string)($sk['content'] ?? '') . "\n");
+            @chmod($skFile, 0600);
+        }
+
+        $refsDir = $dir . '/references';
+        if (!is_dir($refsDir)) {
+            @mkdir($refsDir, 0700, true);
+        } else {
+            foreach ((glob($refsDir . '/*') ?: []) as $oldF) {
+                if (is_file($oldF)) @unlink($oldF);
+            }
+        }
+        foreach (($pack['references'] ?? []) as $rf) {
+            if (!is_array($rf)) continue;
+            $rfFile = $refsDir . '/' . (preg_replace('/[^a-zA-Z0-9._-]/', '-', (string)($rf['name'] ?? 'ref.md')) ?: 'ref.md');
+            @file_put_contents($rfFile, (string)($rf['content'] ?? '') . "\n");
+            @chmod($rfFile, 0600);
+        }
     }
 }
 
@@ -339,8 +449,17 @@ if (!function_exists('ccrm_marveen_delete_skill')) {
             $safeId = preg_replace('/[^a-z0-9_-]/', '-', $needle);
             $dir = ccrm_marveen_storage_root() . '/skills/' . $safeId;
             if (is_dir($dir)) {
-                @unlink($dir . '/manifest.json');
-                @unlink($dir . '/SKILL.md');
+                foreach (['skills', 'references'] as $sub) {
+                    if (is_dir($dir . '/' . $sub)) {
+                        foreach ((glob($dir . '/' . $sub . '/*') ?: []) as $f) {
+                            if (is_file($f)) @unlink($f);
+                        }
+                        @rmdir($dir . '/' . $sub);
+                    }
+                }
+                foreach (['manifest.json', 'HARNESS.json', 'INSTRUCTIONS.md', 'SKILL.md'] as $rootF) {
+                    @unlink($dir . '/' . $rootF);
+                }
                 @rmdir($dir);
             }
         }
@@ -439,5 +558,165 @@ if (!function_exists('ccrm_marveen_parse_fm_scalar')) {
             return array_values(array_map(static fn($x) => trim($x, " \t\"'"), explode(',', $inner)));
         }
         return trim($v, " \t\"'");
+    }
+}
+
+if (!function_exists('ccrm_marveen_resolve_agent_skill_id')) {
+    /**
+     * Resolves the effective Skillset ID attached to an AI Agent (or Subagent override).
+     */
+    function ccrm_marveen_resolve_agent_skill_id(PDO $pdo, array $connector, ?string $subagentId = null): string {
+        $cleanSub = ($subagentId !== null && $subagentId !== '' && $subagentId !== 'main') ? trim($subagentId) : '';
+        if ($cleanSub !== '' && function_exists('ccrm_marveen_list_subagents')) {
+            foreach (ccrm_marveen_list_subagents($pdo, $connector) as $sub) {
+                if (($sub['id'] ?? '') === $cleanSub) {
+                    $subSk = trim((string)($sub['skillPackId'] ?? ''));
+                    if ($subSk !== '') {
+                        return $subSk;
+                    }
+                    break;
+                }
+            }
+        }
+        $settings = is_array($connector['settings'] ?? null)
+            ? $connector['settings']
+            : (json_decode((string)($connector['settings_json'] ?? '{}'), true) ?: []);
+        return trim((string)($settings['skillPackId'] ?? ''));
+    }
+}
+
+if (!function_exists('ccrm_marveen_resolve_agent_skill')) {
+    /**
+     * Resolves the normalized Skillset Pack attached to an AI Agent (or Subagent override).
+     */
+    function ccrm_marveen_resolve_agent_skill(PDO $pdo, array $connector, ?string $subagentId = null): ?array {
+        $skillId = ccrm_marveen_resolve_agent_skill_id($pdo, $connector, $subagentId);
+        if ($skillId === '') {
+            return null;
+        }
+        $found = ccrm_marveen_get_skill($pdo, $skillId);
+        if ($found !== null) {
+            return $found;
+        }
+        foreach (ccrm_marveen_skill_starter_templates() as $tpl) {
+            if (strtolower((string)$tpl['id']) === strtolower($skillId)) {
+                return $tpl;
+            }
+        }
+        return null;
+    }
+}
+
+if (!function_exists('ccrm_marveen_update_skillset_file')) {
+    /**
+     * Live-edits an individual component inside an installed Skillset Pack from the Agent Sidebar:
+     *   - `instructions` (`INSTRUCTIONS.md`)
+     *   - `harness` (`HARNESS.json`)
+     *   - `skill:<id>` (`skills/<id>.md`, create/update/delete)
+     *   - `reference:<name>` (`references/<name>`, create/update/delete)
+     */
+    function ccrm_marveen_update_skillset_file(
+        PDO $pdo,
+        string $skillId,
+        string $fileKey,
+        string $content = '',
+        bool $delete = false,
+        string $title = ''
+    ): array {
+        $pack = ccrm_marveen_get_skill($pdo, $skillId);
+        if ($pack === null) {
+            foreach (ccrm_marveen_skill_starter_templates() as $tpl) {
+                if (strtolower((string)$tpl['id']) === strtolower($skillId)) {
+                    $pack = $tpl;
+                    break;
+                }
+            }
+        }
+        if ($pack === null) {
+            throw new \InvalidArgumentException("Skillset '{$skillId}' not found.");
+        }
+
+        if ($fileKey === 'instructions') {
+            $pack['instructions'] = trim($content);
+        } elseif ($fileKey === 'harness') {
+            $decoded = json_decode($content, true);
+            if (!is_array($decoded)) {
+                throw new \InvalidArgumentException('HARNESS.json must be a valid JSON object.');
+            }
+            $pack['harness'] = isset($decoded['harness']) && is_array($decoded['harness']) ? $decoded['harness'] : $decoded;
+        } elseif (str_starts_with($fileKey, 'skill:')) {
+            $targetId = trim(substr($fileKey, strlen('skill:')));
+            $targetId = trim(preg_replace('/[^a-zA-Z0-9_-]+/', '-', $targetId) ?? '', '-_');
+            if ($targetId === '') {
+                throw new \InvalidArgumentException('Skill module ID is required.');
+            }
+            $skills = is_array($pack['skills'] ?? null) ? $pack['skills'] : [];
+            if ($delete) {
+                $pack['skills'] = array_values(array_filter(
+                    $skills,
+                    static fn(array $s): bool => strtolower((string)($s['id'] ?? '')) !== strtolower($targetId)
+                ));
+            } else {
+                $updated = false;
+                foreach ($skills as &$s) {
+                    if (strtolower((string)($s['id'] ?? '')) === strtolower($targetId)) {
+                        $s['content'] = trim($content);
+                        if ($title !== '') {
+                            $s['title'] = trim($title);
+                        } elseif (preg_match('/^#\s+(.+)$/m', $content, $hm)) {
+                            $s['title'] = trim($hm[1]);
+                        }
+                        $updated = true;
+                        break;
+                    }
+                }
+                unset($s);
+                if (!$updated) {
+                    $skills[] = [
+                        'id' => $targetId,
+                        'title' => trim($title) ?: ucwords(str_replace(['-', '_'], ' ', $targetId)),
+                        'content' => trim($content),
+                    ];
+                }
+                $pack['skills'] = $skills;
+            }
+        } elseif (str_starts_with($fileKey, 'reference:')) {
+            $targetName = basename(trim(substr($fileKey, strlen('reference:'))));
+            $targetName = trim(preg_replace('/[^a-zA-Z0-9._-]+/', '-', $targetName) ?? '', '-');
+            if ($targetName === '') {
+                throw new \InvalidArgumentException('Reference file name is required.');
+            }
+            if (!preg_match('/\.(md|txt|json|yaml|yml|csv)$/i', $targetName)) {
+                $targetName .= '.md';
+            }
+            $refs = is_array($pack['references'] ?? null) ? $pack['references'] : [];
+            if ($delete) {
+                $pack['references'] = array_values(array_filter(
+                    $refs,
+                    static fn(array $r): bool => strtolower((string)($r['name'] ?? '')) !== strtolower($targetName)
+                ));
+            } else {
+                $updated = false;
+                foreach ($refs as &$r) {
+                    if (strtolower((string)($r['name'] ?? '')) === strtolower($targetName)) {
+                        $r['content'] = trim($content);
+                        $updated = true;
+                        break;
+                    }
+                }
+                unset($r);
+                if (!$updated) {
+                    $refs[] = [
+                        'name' => $targetName,
+                        'content' => trim($content),
+                    ];
+                }
+                $pack['references'] = $refs;
+            }
+        } else {
+            throw new \InvalidArgumentException("Unsupported skillset file key: {$fileKey}");
+        }
+
+        return ccrm_marveen_save_skill($pdo, $pack);
     }
 }

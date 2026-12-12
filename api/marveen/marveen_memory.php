@@ -263,12 +263,16 @@ if (!function_exists('ccrm_marveen_save_subagent')) {
         $reactiveEnabled = array_key_exists('reactiveEnabled', $input)
             ? (bool)$input['reactiveEnabled']
             : (bool)($prev['reactiveEnabled'] ?? true);
+        $skillPackId = array_key_exists('skillPackId', $input)
+            ? trim((string)($input['skillPackId'] ?? ''))
+            : trim((string)($prev['skillPackId'] ?? ''));
 
         $record = [
             'id' => $id,
             'name' => $name,
             'role' => $role,
             'avatarColor' => $avatarColor,
+            'skillPackId' => $skillPackId,
             'systemPrompt' => $systemPrompt !== '' ? $systemPrompt : "You are {$name} ({$role}), a specialized CCRM AI agent.",
             'memoryMd' => rtrim($memoryMd) . "\n",
             'heartbeatEnabled' => $heartbeatEnabled,
@@ -773,10 +777,27 @@ if (!function_exists('ccrm_marveen_get_connector_state')) {
         $allFollowups = function_exists('ccrm_marveen_list_all_followups') ? ccrm_marveen_list_all_followups($pdo) : $followups;
         $skills = function_exists('ccrm_marveen_list_skills') ? ccrm_marveen_list_skills($pdo) : [];
         $starterTemplates = function_exists('ccrm_marveen_skill_starter_templates') ? ccrm_marveen_skill_starter_templates() : [];
+        $connSettings = is_array($connector['settings'] ?? null)
+            ? $connector['settings']
+            : (json_decode((string)($connector['settings_json'] ?? '{}'), true) ?: []);
+        $agentSkillPackId = trim((string)($connSettings['skillPackId'] ?? ''));
+        $effectiveSkillPackId = function_exists('ccrm_marveen_resolve_agent_skill_id')
+            ? ccrm_marveen_resolve_agent_skill_id($pdo, $connector, $cleanSub)
+            : $agentSkillPackId;
+        $activeSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+            ? ccrm_marveen_resolve_agent_skill($pdo, $connector, $cleanSub)
+            : null;
+        $safeCatalogMcpTools = function_exists('ccrm_marveen_safe_catalog_mcp_tools')
+            ? ccrm_marveen_safe_catalog_mcp_tools()
+            : [];
 
         $state = [
             'connectorId' => $connectorId,
             'activeAgentId' => $cleanSub ?: 'main',
+            'agentSkillPackId' => $agentSkillPackId,
+            'effectiveSkillPackId' => $effectiveSkillPackId,
+            'activeSkill' => $activeSkill,
+            'safeCatalogMcpTools' => $safeCatalogMcpTools,
             'mcpConnected' => true,
             'mcpEndpoint' => ccrm_marveen_internal_mcp_url(),
             'memoryMd' => $mem['memoryMd'],

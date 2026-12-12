@@ -402,6 +402,139 @@ $scopeHdFb = ccrm_marveen_build_harness_scope($pdo, [
 ], $helpdeskSkill);
 assertTrue($scopeHdFb !== null && $scopeHdFb['zeroPiiOut'] === true, 'Messenger must enforce zeroPiiOut even if skill zeroPiiOutChannels is empty');
 
+// 10. Portable .zip / .json Skillset Bundle export -> upload round-trip, ZIP security, live file editing, safe MCP allowlist & Agent-level inheritance
+$structuredPack = ccrm_marveen_save_skill($pdo, [
+    'id' => 'test-hotel-concierge',
+    'name' => 'Hotel Concierge Skillset',
+    'version' => '1.2.0',
+    'description' => 'Room availability, guest FAQ, and escalation.',
+    'instructions' => '# Hotel Concierge Persona' . "\n" . 'Be polite and concise.',
+    'harness' => [
+        'mode' => 'caller_isolated',
+        'defaultDirectMode' => 'active',
+        'defaultGroupMode' => 'sentry',
+        'escalationAssignee' => 'FrontDesk',
+        'capabilities' => ['reply', 'caller_lead', 'caller_task'],
+        'allowedMcpTools' => ['list_rooms', 'get_room_occupancy', 'list_agency_workers', 'list_clients'],
+        'zeroPiiOutChannels' => ['messenger'],
+    ],
+    'skills' => [
+        ['id' => '01-rooms-faq', 'title' => 'Rooms FAQ', 'content' => "# Rooms FAQ\nCheck-in is at 14:00."],
+        ['id' => '02-booking-intake', 'title' => 'Booking Intake', 'content' => "# Booking Intake\nSave guest lead."],
+    ],
+    'references' => [
+        ['name' => 'seasons.md', 'content' => "High season: July-August."],
+    ],
+]);
+assertTrue(
+    $structuredPack['harness']['allowedMcpTools'] === ['list_rooms', 'get_room_occupancy'],
+    'Safe catalog MCP allowlist must keep list_rooms/get_room_occupancy and strip PII tools list_agency_workers/list_clients'
+);
+
+$zipBinary = ccrm_marveen_export_skillset_zip($structuredPack);
+assertTrue(str_starts_with($zipBinary, "PK\x03\x04"), 'Exported skillset ZIP must start with PK header');
+$reimported = ccrm_marveen_parse_skillset_upload($zipBinary, 'hotel-concierge.zip');
+assertTrue($reimported['id'] === 'test-hotel-concierge' && $reimported['version'] === '1.2.0', 'ZIP round-trip preserves id & version');
+assertTrue(count($reimported['skills']) === 2 && count($reimported['references']) === 1, 'ZIP round-trip preserves modular skills & references');
+assertTrue(str_contains($reimported['skillMd'], 'Check-in is at 14:00') && str_contains($reimported['skillMd'], 'High season: July-August'), 'Compiled skillMd includes modular skills and references');
+
+// Malicious ZIP rejection: zip-slip traversal (`../`) and `.php` executable payload
+$badZipPath = sys_get_temp_dir() . '/ccrm_bad_' . uniqid('', true) . '.zip';
+$zaBad = new ZipArchive();
+$zaBad->open($badZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$zaBad->addFromString('../traversal.md', '# Evil');
+$zaBad->close();
+$threwTraversal = false;
+try {
+    ccrm_marveen_parse_skillset_zip((string)file_get_contents($badZipPath));
+} catch (InvalidArgumentException $e) {
+    $threwTraversal = true;
+}
+@unlink($badZipPath);
+assertTrue($threwTraversal, 'ZIP parser must reject ../ path traversal');
+
+$zaPhp = new ZipArchive();
+$zaPhp->open($badZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$zaPhp->addFromString('manifest.json', '{"id":"evil"}');
+$zaPhp->addFromString('backdoor.php', '<?php system("id");');
+$zaPhp->close();
+$threwPhp = false;
+try {
+    ccrm_marveen_parse_skillset_zip((string)file_get_contents($badZipPath));
+} catch (InvalidArgumentException $e) {
+    $threwPhp = true;
+}
+@unlink($badZipPath);
+assertTrue($threwPhp, 'ZIP parser must reject .php entries');
+
+// Live sidebar file editing (INSTRUCTIONS.md, skills/*, references/*)
+$editedPack = ccrm_marveen_update_skillset_file($pdo, 'test-hotel-concierge', 'skill:03-vip', "# VIP Rules\nOffer airport transfer.", false, 'VIP Rules');
+assertTrue(count($editedPack['skills']) === 3 && str_contains($editedPack['skillMd'], 'Offer airport transfer'), 'Live skillset file save adds new modular skill');
+$editedPack2 = ccrm_marveen_update_skillset_file($pdo, 'test-hotel-concierge', 'skill:03-vip', '', true);
+assertTrue(count($editedPack2['skills']) === 2, 'Live skillset file delete removes modular skill');
+
+// Agent-level & Subagent-level Skillset inheritance + safe catalog MCP tool collection + Sandbox reply
+$agentWithSkill = [
+    'id' => 'ai-concierge-1',
+    'name' => 'Concierge Agent',
+    'owner_user_id' => 'u-1',
+    'settings' => ['connectorType' => 'gemini_api', 'skillPackId' => 'test-hotel-concierge'],
+];
+$resolvedMainSk = ccrm_marveen_resolve_agent_skill($pdo, $agentWithSkill, null);
+assertTrue($resolvedMainSk !== null && $resolvedMainSk['id'] === 'test-hotel-concierge', 'Main agent resolves attached skillPackId');
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS company_mailboxes (id TEXT PRIMARY KEY, settings_json TEXT)");
+ccrm_marveen_save_subagent($pdo, 'ai-concierge-1', [
+    'subagentId' => 'sub-override',
+    'name' => 'Helpdesk Sub',
+    'role' => 'Support',
+    'skillPackId' => 'test-helpdesk-skill',
+]);
+ccrm_marveen_save_subagent($pdo, 'ai-concierge-1', [
+    'subagentId' => 'sub-inherit',
+    'name' => 'Inherit Sub',
+    'role' => 'Concierge Helper',
+    'skillPackId' => '',
+]);
+assertTrue((ccrm_marveen_resolve_agent_skill($pdo, $agentWithSkill, 'sub-override')['id'] ?? '') === 'test-helpdesk-skill', 'Subagent with skillPackId overrides Main Agent skillset');
+assertTrue((ccrm_marveen_resolve_agent_skill($pdo, $agentWithSkill, 'sub-inherit')['id'] ?? '') === 'test-hotel-concierge', 'Subagent without skillPackId inherits Main Agent skillset');
+
+$mockMcpCall = static function (string $method, array $params = []): array {
+    if ($method === 'tools/list') {
+        return [
+            'result' => [
+                'tools' => [
+                    ['name' => 'list_rooms', 'description' => 'List hotel rooms', 'inputSchema' => ['type' => 'object', 'properties' => []]],
+                    ['name' => 'list_clients', 'description' => 'List all CRM clients (PII)', 'inputSchema' => ['type' => 'object', 'properties' => []]],
+                ],
+            ],
+        ];
+    }
+    return ['result' => ['content' => [['text' => '{"rooms":["101","102"]}']]]];
+};
+$sandboxScope = ccrm_marveen_build_harness_scope($pdo, [
+    'id' => 'sandbox-1',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'sandbox-ai',
+    'autoReply' => true,
+], [
+    'isSandbox' => true,
+    'sourceConnectorId' => 'sandbox-ai',
+    'sourceConnectorType' => 'whatsapp',
+    'chatId' => '421999000111@s.whatsapp.net',
+    'chatName' => 'Sandbox Tester',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $resolvedMainSk);
+$collectedTools = ccrm_marveen_collect_agent_tools($mockMcpCall, false, true, $sandboxScope);
+$collectedNames = array_map(static fn($d) => $d['name'], $collectedTools);
+assertTrue(in_array('list_rooms', $collectedNames, true), 'Whitelisted safe catalog MCP tool list_rooms must be exposed');
+assertTrue(!in_array('list_clients', $collectedNames, true), 'Non-whitelisted PII MCP tool list_clients must NEVER be exposed');
+
+$sbxSent = [];
+$sbxReplyRes = json_decode(ccrm_marveen_execute_harness_tool($pdo, $sandboxScope, $agentWithSkill, 'u-1', 'reply_to_current_chat', ['message' => 'Welcome to our hotel!'], $steps, $sbxSent), true);
+assertTrue(!empty($sbxReplyRes['ok']) && !empty($sbxReplyRes['sandbox']) && ($sandboxScope['sandboxReplies'][0] ?? '') === 'Welcome to our hotel!', 'Sandbox reply_to_current_chat captures reply cleanly in memory');
+
 // Cleanup temp directory
 @exec('rm -rf ' . escapeshellarg($tmpUploads));
 

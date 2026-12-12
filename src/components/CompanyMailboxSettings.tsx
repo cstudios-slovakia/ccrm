@@ -63,6 +63,7 @@ import { MicrosoftAppSettings } from "./MicrosoftAppSettings";
 import { MicrosoftMailConnect } from "./MicrosoftMailConnect";
 export { PROVIDERS, ALL_PROVIDER_TYPES, ProviderLogo, type ProviderMeta } from "./companyMailboxProviders";
 import { COPY } from "./companyMailboxCopy";
+import { AgentSkillsetPicker } from "./email/AgentSkillsetPicker";
 import {
   ALL_PROVIDER_TYPES,
   CONNECTOR_MENU_GROUPS,
@@ -942,6 +943,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                             Microsoft 365
                           </span>
                         )}
+                        {isAgentConnector(box.connectorType) && box.settings?.skillPackId && (() => {
+                          const allSk = [...(data?.skills ?? []), ...(data?.starterTemplates ?? [])];
+                          const matchedSk = allSk.find((s) => s.id === box.settings.skillPackId);
+                          return (
+                            <span
+                              data-testid="company-mailbox-agent-skillset-badge"
+                              className="px-2 py-0.5 rounded-full text-micro font-semibold border border-emerald-200 bg-emerald-50 text-emerald-800"
+                            >
+                              🧩 {matchedSk ? matchedSk.name : box.settings.skillPackId}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       {isMicrosoftMailbox(box) && (
@@ -2234,6 +2247,38 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                         </div>
                       </>
                     )}
+
+                    {/* Agent-Level Portable Skillset Bundle (.zip / .json) & Security Harness */}
+                    <AgentSkillsetPicker
+                      skillPackId={editing.settings.skillPackId || ""}
+                      onChangeSkillPackId={(val) => setSetting("skillPackId", val)}
+                      skills={data?.skills ?? []}
+                      starterTemplates={data?.starterTemplates ?? []}
+                      connectorId={editing.id || ""}
+                      deferPersistence={true}
+                      onUploaded={(res) => {
+                        setData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                skills: res.skills,
+                                starterTemplates: res.starterTemplates,
+                              }
+                            : prev,
+                        );
+                        setFormMsg({
+                          kind: "ok",
+                          text:
+                            lang === "sk"
+                              ? `Skillset "${res.skill.name}" (v${res.skill.version}) nahraný — uložte agenta pre priradenie.`
+                              : lang === "hu"
+                                ? `"${res.skill.name}" (v${res.skill.version}) skillset feltöltve — mentse az ügynököt a csatoláshoz.`
+                                : `Skillset "${res.skill.name}" (v${res.skill.version}) uploaded — click Save to attach it to this Agent.`,
+                        });
+                      }}
+                      onError={(err) => setFormMsg({ kind: "err", text: err })}
+                      lang={lang}
+                    />
 
                     {/* CCRM MCP Endpoint Info */}
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-micro text-gray-600">

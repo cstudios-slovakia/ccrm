@@ -7,6 +7,7 @@ import { useEmailPresentation } from "./email/useEmailPresentation";
 import { EmailAccountsSidebar } from "./email/EmailAccountsSidebar";
 import { EmailMessagingLayout } from "./email/EmailMessagingLayout";
 import { EmailAgentLayout } from "./email/EmailAgentLayout";
+import { resolveAgentArtifactDraft } from "./email/agentArtifactDraft";
 import { EmailMailLayout } from "./email/EmailMailLayout";
 import { EmailComposerDrawer } from "./email/EmailComposerDrawer";
 import { EmailTimelineSlideout } from "./email/EmailTimelineSlideout";
@@ -48,6 +49,7 @@ import {
   saveAgentSubagent,
   saveAgentTask,
   saveAgentTrigger,
+  saveSkillsetFile,
   sendWhatsAppChatMessage,
   setWhatsAppChatAgentTakeover,
   startWhatsAppDirectQr,
@@ -55,6 +57,7 @@ import {
   type AgentChatMessage,
   type AgentConnectorState,
   type AgentEventTrigger,
+  type AgentSandboxChannel,
   type AgentSubagent,
   type CompanyMailbox,
   type ConnectorType,
@@ -499,6 +502,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [memoryDraft, setMemoryDraft] = useState<string>("");
   const [artifactTitleDraft, setArtifactTitleDraft] = useState<string>("");
   const [subPromptDraft, setSubPromptDraft] = useState<string>("");
+  const [subSkillPackDraft, setSubSkillPackDraft] = useState<string>("");
   const [isMemoryDirty, setIsMemoryDirty] = useState<boolean>(false);
   const [isSavingMemory, setIsSavingMemory] = useState<boolean>(false);
   const [newArtifactOpen, setNewArtifactOpen] = useState<boolean>(false);
@@ -507,7 +511,9 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [newSubName, setNewSubName] = useState<string>("");
   const [newSubRole, setNewSubRole] = useState<string>("");
   const [newSubPrompt, setNewSubPrompt] = useState<string>("");
+  const [newSubSkillPackId, setNewSubSkillPackId] = useState<string>("");
   const [newSubHeartbeat, setNewSubHeartbeat] = useState<boolean>(false);
+  const [sandboxChannel, setSandboxChannel] = useState<AgentSandboxChannel>("whatsapp");
   const [newTaskOpen, setNewTaskOpen] = useState<boolean>(false);
   const [newTaskTitle, setNewTaskTitle] = useState<string>("");
   const [newTaskPrompt, setNewTaskPrompt] = useState<string>("");
@@ -531,11 +537,6 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [triggerDraftEventType, setTriggerDraftEventType] = useState<string>("lead_created");
   const [triggerDraftInstructions, setTriggerDraftInstructions] = useState<string>("");
   const [triggerDraftAutoReply, setTriggerDraftAutoReply] = useState<boolean>(true);
-  const [triggerDraftSkillId, setTriggerDraftSkillId] = useState<string>("");
-  const [triggerDraftHarnessMode, setTriggerDraftHarnessMode] = useState<"caller_isolated" | "full_crm">("caller_isolated");
-  const [triggerDraftDefaultDirectMode, setTriggerDraftDefaultDirectMode] = useState<"active" | "sentry" | "off">("active");
-  const [triggerDraftDefaultGroupMode, setTriggerDraftDefaultGroupMode] = useState<"sentry" | "off" | "active">("sentry");
-  const [triggerDraftEscalationAssignee, setTriggerDraftEscalationAssignee] = useState<string>("");
   const [triggerDraftProactiveEnabled, setTriggerDraftProactiveEnabled] = useState<boolean>(false);
   const [triggerDraftProactiveAfterMinutes, setTriggerDraftProactiveAfterMinutes] = useState<number>(120);
   const [triggerDraftProactiveMaxAttempts, setTriggerDraftProactiveMaxAttempts] = useState<number>(1);
@@ -906,39 +907,12 @@ export const EmailView: React.FC<EmailViewProps> = ({
 
   const syncSelectedArtifactDraft = useCallback(
     (state: AgentConnectorState, key: string | null) => {
-      if (!key) return;
-      if (key === "memory:main") {
-        setMemoryDraft(state.memoryMd ?? "");
-        setArtifactTitleDraft("memory.md");
-      } else if (key === "cron:main") {
-        setMemoryDraft(
-          state.autonomousMode?.instructions ??
-            "Review your memory.md, artifacts, and CCRM state via MCP. Execute any pending autonomous goals, follow-ups, or subagent delegations recorded in memory.md. Update memory.md with your progress. If no autonomous actions are needed right now, reply with [IDLE].",
-        );
-        setArtifactTitleDraft("Autonomous Cron (cron.php)");
-      } else if (key.startsWith("artifact:")) {
-        const artId = key.slice("artifact:".length);
-        const found = (state.artifacts ?? []).find((a) => a.id === artId);
-        if (found) {
-          setMemoryDraft(found.content ?? "");
-          setArtifactTitleDraft(found.title || found.id);
-        }
-      } else if (key.startsWith("subagent:")) {
-        const subId = key.slice("subagent:".length);
-        const found = (state.subagents ?? []).find((s) => s.id === subId);
-        if (found) {
-          setMemoryDraft(found.memoryMd ?? "");
-          setSubPromptDraft(found.systemPrompt ?? "");
-          setArtifactTitleDraft(`${found.name} (${found.id})`);
-        }
-      } else if (key.startsWith("task:")) {
-        const taskId = key.slice("task:".length);
-        const found = (state.tasks ?? []).find((tk) => tk.id === taskId);
-        if (found) {
-          setMemoryDraft(found.prompt ?? "");
-          setArtifactTitleDraft(found.title || found.id);
-        }
-      }
+      const resolved = resolveAgentArtifactDraft(state, key);
+      if (!resolved) return;
+      setMemoryDraft(resolved.content);
+      setArtifactTitleDraft(resolved.title);
+      if (resolved.subPrompt !== undefined) setSubPromptDraft(resolved.subPrompt);
+      if (resolved.subSkillPackId !== undefined) setSubSkillPackDraft(resolved.subSkillPackId);
     },
     [],
   );
@@ -1087,6 +1061,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
           subagentId: subId,
           name: existingSub?.name || subId,
           role: existingSub?.role || "Subagent",
+          skillPackId: subSkillPackDraft,
           systemPrompt: subPromptDraft || existingSub?.systemPrompt || "",
           memoryMd: memoryDraft,
           heartbeatEnabled: existingSub?.heartbeatEnabled ?? false,
@@ -1094,6 +1069,22 @@ export const EmailView: React.FC<EmailViewProps> = ({
           heartbeatInstructions: existingSub?.heartbeatInstructions ?? "",
           reactiveEnabled: existingSub?.reactiveEnabled ?? true,
         });
+      } else if (selectedArtifactKey.startsWith("skillfile:")) {
+        const curState = agentStates[selectedAccount.id];
+        const skId =
+          curState?.activeSkill?.id ||
+          curState?.effectiveSkillPackId ||
+          selectedAccount.settings?.skillPackId ||
+          "";
+        if (!skId) return;
+        const res = await saveSkillsetFile({
+          id: selectedAccount.id,
+          subagentId: activeChatSubagentId || undefined,
+          skillId: skId,
+          fileKey: selectedArtifactKey.slice("skillfile:".length),
+          content: memoryDraft,
+        });
+        st = res as AgentConnectorState;
       } else if (selectedArtifactKey.startsWith("task:")) {
         const taskId = selectedArtifactKey.slice("task:".length);
         const existingTask = (agentStates[selectedAccount.id]?.tasks ?? []).find((tk) => tk.id === taskId);
@@ -1197,6 +1188,32 @@ export const EmailView: React.FC<EmailViewProps> = ({
     }
   };
 
+  const handleDeleteSkillsetFile = async (fullKey: string) => {
+    if (!selectedAccount || !fullKey.startsWith("skillfile:")) return;
+    const curState = agentStates[selectedAccount.id];
+    const skId =
+      curState?.activeSkill?.id ||
+      curState?.effectiveSkillPackId ||
+      selectedAccount.settings?.skillPackId ||
+      "";
+    if (!skId) return;
+    try {
+      const res = await saveSkillsetFile({
+        id: selectedAccount.id,
+        subagentId: activeChatSubagentId || undefined,
+        skillId: skId,
+        fileKey: fullKey.slice("skillfile:".length),
+        delete: true,
+      });
+      setSelectedArtifactKey(null);
+      if (res.connectorId) {
+        applyAgentState(selectedAccount.id, res as AgentConnectorState, null);
+      }
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
   const handleCreateSubagent = async () => {
     if (!selectedAccount || !newSubName.trim() || !newSubRole.trim()) return;
     try {
@@ -1204,6 +1221,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
         id: selectedAccount.id,
         name: newSubName.trim(),
         role: newSubRole.trim(),
+        skillPackId: newSubSkillPackId || undefined,
         systemPrompt:
           newSubPrompt.trim() ||
           `You are ${newSubName.trim()} (${newSubRole.trim()}), a specialized CCRM agent.`,
@@ -1221,6 +1239,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
       setNewSubName("");
       setNewSubRole("");
       setNewSubPrompt("");
+      setNewSubSkillPackId("");
       setNewSubHeartbeat(false);
       setNewSubagentOpen(false);
       notify(t("Agent created!", "Agent vytvorený!", "Ügynök létrehozva!"));
@@ -1268,11 +1287,6 @@ export const EmailView: React.FC<EmailViewProps> = ({
     setTriggerDraftEventType("lead_created");
     setTriggerDraftInstructions("");
     setTriggerDraftAutoReply(true);
-    setTriggerDraftSkillId("");
-    setTriggerDraftHarnessMode("caller_isolated");
-    setTriggerDraftDefaultDirectMode("active");
-    setTriggerDraftDefaultGroupMode("sentry");
-    setTriggerDraftEscalationAssignee("");
     setTriggerDraftProactiveEnabled(false);
     setTriggerDraftProactiveAfterMinutes(120);
     setTriggerDraftProactiveMaxAttempts(1);
@@ -1296,14 +1310,6 @@ export const EmailView: React.FC<EmailViewProps> = ({
     setTriggerDraftEventType(trig.filter?.eventType || "lead_created");
     setTriggerDraftInstructions(trig.instructions || "");
     setTriggerDraftAutoReply(trig.autoReply ?? true);
-    setTriggerDraftSkillId(trig.skillId || "");
-    setTriggerDraftHarnessMode(
-      trig.harnessMode ||
-        (trig.sourceType === "whatsapp" || trig.skillId ? "caller_isolated" : "full_crm"),
-    );
-    setTriggerDraftDefaultDirectMode(trig.defaultDirectMode || "active");
-    setTriggerDraftDefaultGroupMode(trig.defaultGroupMode || "sentry");
-    setTriggerDraftEscalationAssignee(trig.escalationAssignee || "");
     setTriggerDraftProactiveEnabled(Boolean(trig.proactiveEnabled));
     setTriggerDraftProactiveAfterMinutes(trig.proactiveAfterMinutes ?? 120);
     setTriggerDraftProactiveMaxAttempts(trig.proactiveMaxAttempts ?? 1);
@@ -1344,11 +1350,6 @@ export const EmailView: React.FC<EmailViewProps> = ({
         },
         instructions: triggerDraftInstructions.trim(),
         autoReply: triggerDraftAutoReply,
-        skillId: triggerDraftSkillId,
-        harnessMode: triggerDraftHarnessMode,
-        defaultDirectMode: triggerDraftDefaultDirectMode,
-        defaultGroupMode: triggerDraftDefaultGroupMode,
-        escalationAssignee: triggerDraftEscalationAssignee,
         proactiveEnabled: triggerDraftProactiveEnabled,
         proactiveAfterMinutes: triggerDraftProactiveAfterMinutes,
         proactiveMaxAttempts: triggerDraftProactiveMaxAttempts,
@@ -1559,6 +1560,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
         id: accId,
         prompt: text,
         subagentId: subId || undefined,
+        sandboxChannel,
       });
       if (res.memoryMd !== undefined) {
         applyAgentState(accId, res, undefined, subId);
@@ -2372,15 +2374,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
         triggerDraftInstructions={triggerDraftInstructions}
         setTriggerDraftInstructions={setTriggerDraftInstructions}
         triggerDraftAutoReply={triggerDraftAutoReply} setTriggerDraftAutoReply={setTriggerDraftAutoReply}
-        triggerDraftSkillId={triggerDraftSkillId} setTriggerDraftSkillId={setTriggerDraftSkillId}
-        triggerDraftHarnessMode={triggerDraftHarnessMode} setTriggerDraftHarnessMode={setTriggerDraftHarnessMode}
-        triggerDraftDefaultDirectMode={triggerDraftDefaultDirectMode}
-        setTriggerDraftDefaultDirectMode={setTriggerDraftDefaultDirectMode}
-        triggerDraftDefaultGroupMode={triggerDraftDefaultGroupMode}
-        setTriggerDraftDefaultGroupMode={setTriggerDraftDefaultGroupMode}
-        triggerDraftEscalationAssignee={triggerDraftEscalationAssignee}
-        setTriggerDraftEscalationAssignee={setTriggerDraftEscalationAssignee}
-        users={users} applyAgentState={applyAgentState} notify={notify}
+        sandboxChannel={sandboxChannel} setSandboxChannel={setSandboxChannel}
+        newSubSkillPackId={newSubSkillPackId} setNewSubSkillPackId={setNewSubSkillPackId}
+        subSkillPackDraft={subSkillPackDraft} setSubSkillPackDraft={setSubSkillPackDraft}
+        handleDeleteSkillsetFile={handleDeleteSkillsetFile}
+        applyAgentState={applyAgentState} notify={notify}
         triggerDraftProactiveEnabled={triggerDraftProactiveEnabled}
         setTriggerDraftProactiveEnabled={setTriggerDraftProactiveEnabled}
         triggerDraftProactiveAfterMinutes={triggerDraftProactiveAfterMinutes}

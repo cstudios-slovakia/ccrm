@@ -484,13 +484,16 @@ if (!function_exists('ccrm_waai_storage_root')) {
                 }
             }
 
+            $immAgentSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+                ? ccrm_marveen_resolve_agent_skill($pdo, $resolvedAgentRow, $subagentId)
+                : null;
             $mbSettings = is_array($mailboxRow['settings'] ?? null)
                 ? $mailboxRow['settings']
                 : (json_decode((string)($mailboxRow['settings_json'] ?? '{}'), true) ?: []);
             $srcTypeImmediate = strtolower((string)($mbSettings['connectorType'] ?? 'whatsapp'));
             $resolvedHarnessImmediate = in_array($srcTypeImmediate, ['messenger', 'instagram', 'web'], true)
                 ? 'caller_isolated'
-                : strtolower(trim((string)($matchedTrig['harnessMode'] ?? 'caller_isolated')));
+                : strtolower(trim((string)($immAgentSkill['harness']['mode'] ?? ($matchedTrig['harnessMode'] ?? 'caller_isolated'))));
             if (!in_array($resolvedHarnessImmediate, ['caller_isolated', 'full_crm'], true)) {
                 $resolvedHarnessImmediate = 'caller_isolated';
             }
@@ -503,11 +506,11 @@ if (!function_exists('ccrm_waai_storage_root')) {
                 'sourceType' => 'whatsapp',
                 'sourceConnectorId' => (string)($mailboxRow['id'] ?? ''),
                 'targetAgentId' => $subagentId ?: 'main',
-                'skillId' => (string)($matchedTrig['skillId'] ?? ''),
+                'skillId' => (string)($immAgentSkill['id'] ?? ($matchedTrig['skillId'] ?? '')),
                 'harnessMode' => $resolvedHarnessImmediate,
-                'defaultDirectMode' => (string)($matchedTrig['defaultDirectMode'] ?? 'active'),
-                'defaultGroupMode' => (string)($matchedTrig['defaultGroupMode'] ?? 'sentry'),
-                'escalationAssignee' => (string)($matchedTrig['escalationAssignee'] ?? ''),
+                'defaultDirectMode' => (string)($immAgentSkill['harness']['defaultDirectMode'] ?? ($matchedTrig['defaultDirectMode'] ?? 'active')),
+                'defaultGroupMode' => (string)($immAgentSkill['harness']['defaultGroupMode'] ?? ($matchedTrig['defaultGroupMode'] ?? 'sentry')),
+                'escalationAssignee' => (string)($immAgentSkill['harness']['escalationAssignee'] ?? ($matchedTrig['escalationAssignee'] ?? '')),
                 'instructions' => (string)($matchedTrig['instructions'] ?? 'You have been asked to take over this conversation session. Read the conversation history and reply helpfully to the latest message.'),
                 'autoReply' => true,
             ];

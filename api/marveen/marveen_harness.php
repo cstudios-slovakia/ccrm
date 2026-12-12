@@ -446,8 +446,15 @@ if (!function_exists('ccrm_marveen_build_harness_scope')) {
             }
         }
 
+        $allowedMcpIn = is_array($skillHarness['allowedMcpTools'] ?? null) ? $skillHarness['allowedMcpTools'] : [];
+        $allowedMcpTools = ($chatMode === 'sentry' || !function_exists('ccrm_marveen_filter_safe_mcp_tools'))
+            ? []
+            : ccrm_marveen_filter_safe_mcp_tools($allowedMcpIn);
+
         $scope = [
             'mode' => 'caller_isolated',
+            'isSandbox' => !empty($eventContext['isSandbox']),
+            'sandboxReplies' => [],
             'chatMode' => $chatMode,
             'isGroup' => $isGroup,
             'sourceConnectorId' => $sourceConnectorId,
@@ -461,9 +468,11 @@ if (!function_exists('ccrm_marveen_build_harness_scope')) {
             'boundEntityId' => $binding['entity_id'] ?? null,
             'intakeStateJson' => $binding['intake_state_json'] ?? null,
             'allowedTools' => array_values(array_unique($allowedTools)),
+            'allowedMcpTools' => $allowedMcpTools,
             'skill' => $skill,
             'harnessConfig' => [
                 'capabilities' => $caps,
+                'allowedMcpTools' => $allowedMcpTools,
                 'zeroPiiOutChannels' => $zeroChannels,
                 'autoVaultAttachments' => (string)($skillHarness['autoVaultAttachments'] ?? 'none'),
                 'autoSentryOnEscalation' => array_key_exists('autoSentryOnEscalation', $skillHarness) ? (bool)$skillHarness['autoSentryOnEscalation'] : true,
@@ -471,7 +480,7 @@ if (!function_exists('ccrm_marveen_build_harness_scope')) {
                 'taskDedupeHours' => max(1, (int)($skillHarness['taskDedupeHours'] ?? 6)),
                 'allowedTaskCategories' => is_array($skillHarness['allowedTaskCategories'] ?? null) ? $skillHarness['allowedTaskCategories'] : [],
             ],
-            'escalationAssignee' => trim((string)($trigger['escalationAssignee'] ?? '')),
+            'escalationAssignee' => trim((string)(($trigger['escalationAssignee'] ?? '') !== '' ? $trigger['escalationAssignee'] : ($skillHarness['escalationAssignee'] ?? ''))),
             'triggerInstructions' => trim((string)($trigger['instructions'] ?? '')),
             'incomingAttachments' => is_array($eventContext['incomingAttachments'] ?? null) ? $eventContext['incomingAttachments'] : [],
             'latestMessageText' => (string)($eventContext['latestMessageText'] ?? ''),
@@ -843,6 +852,25 @@ if (!function_exists('ccrm_marveen_execute_harness_tool')) {
             }
             if (isset($sentReplyTargets['harness_reply'])) {
                 return json_encode(['ok' => true, 'alreadySent' => true]);
+            }
+            if (!empty($harnessScope['isSandbox'])) {
+                $sentReplyTargets['harness_reply'] = true;
+                if (!isset($harnessScope['sandboxReplies']) || !is_array($harnessScope['sandboxReplies'])) {
+                    $harnessScope['sandboxReplies'] = [];
+                }
+                $harnessScope['sandboxReplies'][] = $message;
+                $steps[] = [
+                    'id' => uniqid('st_', false),
+                    'kind' => 'whatsapp',
+                    'tool' => 'reply_to_current_chat',
+                    'label' => 'Sandbox reply (' . strtoupper($channelType) . ')',
+                ];
+                return json_encode([
+                    'ok' => true,
+                    'sandbox' => true,
+                    'chatId' => $chatId,
+                    'message' => $message,
+                ], JSON_UNESCAPED_UNICODE);
             }
             $waConnectors = function_exists('ccrm_marveen_list_sibling_whatsapp_connectors')
                 ? ccrm_marveen_list_sibling_whatsapp_connectors($pdo, $connector, $userId)

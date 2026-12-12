@@ -25,16 +25,23 @@ if (!function_exists('ccrm_marveen_execute_agent_tool_call')) {
         ?array &$harnessScope = null
     ): string {
         if ($harnessScope !== null && $pdo !== null && $connector !== null && function_exists('ccrm_marveen_execute_harness_tool')) {
-            return ccrm_marveen_execute_harness_tool(
-                $pdo,
-                $harnessScope,
-                $connector,
-                (string)($connector['owner_user_id'] ?? ''),
-                $fnName,
-                $fnArgs,
-                $steps,
-                $sentReplyTargets
-            );
+            $allowedMcp = is_array($harnessScope['allowedMcpTools'] ?? null) ? $harnessScope['allowedMcpTools'] : [];
+            $safeCatalog = function_exists('ccrm_marveen_safe_catalog_mcp_tools') ? ccrm_marveen_safe_catalog_mcp_tools() : [];
+            $isAllowedCatalogMcp = ($harnessScope['chatMode'] ?? 'active') !== 'sentry'
+                && in_array($fnName, $allowedMcp, true)
+                && in_array($fnName, $safeCatalog, true);
+            if (!$isAllowedCatalogMcp) {
+                return ccrm_marveen_execute_harness_tool(
+                    $pdo,
+                    $harnessScope,
+                    $connector,
+                    (string)($connector['owner_user_id'] ?? ''),
+                    $fnName,
+                    $fnArgs,
+                    $steps,
+                    $sentReplyTargets
+                );
+            }
         }
         if ($pdo !== null && in_array($fnName, [
             'whatsapp_list_chats',
@@ -1000,8 +1007,9 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         $agentEndpoint = trim((string)($settings['agentEndpoint'] ?? ''));
         $model = trim((string)($settings['agentModel'] ?? ''));
 
-        $mcpKey = $harnessScope === null ? ccrm_marveen_ensure_user_mcp_key($pdo, $userId) : '';
-        $mcpUrl = $harnessScope === null ? ccrm_marveen_internal_mcp_url() : '';
+        $needsMcp = $harnessScope === null || !empty($harnessScope['allowedMcpTools']);
+        $mcpKey = ($needsMcp && $userId !== '') ? ccrm_marveen_ensure_user_mcp_key($pdo, $userId) : '';
+        $mcpUrl = $needsMcp ? ccrm_marveen_internal_mcp_url() : '';
         $ctx = $harnessScope === null
             ? ccrm_marveen_ensure_worker_dir($connectorId, $provider, $token !== '' ? $token : $apiKey, $mcpUrl, $mcpKey)
             : [];

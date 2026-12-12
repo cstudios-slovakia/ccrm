@@ -66,6 +66,15 @@ $sessionUser = in_array($action, [
     'agent_trigger_test',
     'agent_heartbeat',
     'agent_chat_clear',
+    'agent_skills_list',
+    'agent_skill_save',
+    'agent_skill_delete',
+    'agent_skill_import',
+    'skillsets_list',
+    'skillset_export',
+    'skillset_upload',
+    'skillset_assign',
+    'skillset_file_save',
     'wa_chats',
     'wa_send',
     'wa_resync',
@@ -177,6 +186,7 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
         'subscriptionPlan' => $str('subscriptionPlan', 80),
         'agentModel' => $str('agentModel', 120),
         'agentEndpoint' => $str('agentEndpoint', 500),
+        'skillPackId' => $str('skillPackId', 120),
         // BotMan Multi-Channel Driver fields
         'botmanToken' => (string)($in['botmanToken'] ?? ''),
         'botmanAppId' => $str('botmanAppId', 160),
@@ -313,7 +323,9 @@ function ccrm_sync_whatsapp_users_to_integration(PDO $pdo): void {
 }
 
 $input = $method === 'POST' ? json_decode((string)file_get_contents('php://input'), true) : [];
-if (!is_array($input)) $input = [];
+if (!is_array($input) || empty($input)) {
+    $input = !empty($_POST) ? $_POST : [];
+}
 
 try {
     if ($method === 'GET' && $action === 'llm_sources') {
@@ -413,7 +425,58 @@ try {
             }
             $connectors[] = $pub;
         }
-        echo json_encode(['success' => true, 'connectors' => $connectors, 'mailboxes' => $connectors]);
+        echo json_encode([
+            'success' => true,
+            'connectors' => $connectors,
+            'mailboxes' => $connectors,
+            'skills' => ccrm_marveen_list_skills($pdo),
+            'starterTemplates' => ccrm_marveen_skill_starter_templates(),
+        ]);
+        exit;
+    }
+
+    if ($method === 'GET' && $action === 'skillsets_list') {
+        echo json_encode([
+            'success' => true,
+            'skills' => ccrm_marveen_list_skills($pdo),
+            'starterTemplates' => ccrm_marveen_skill_starter_templates(),
+            'safeCatalogMcpTools' => ccrm_marveen_safe_catalog_mcp_tools(),
+        ]);
+        exit;
+    }
+
+    if (($method === 'GET' || $method === 'POST') && $action === 'skillset_export') {
+        $expSkillId = trim((string)($_GET['skillId'] ?? ($input['skillId'] ?? '')));
+        $expFormat = strtolower(trim((string)($_GET['format'] ?? ($input['format'] ?? 'zip'))));
+        if ($expSkillId === '') {
+            throw new \InvalidArgumentException('skillId is required.');
+        }
+        $pack = ccrm_marveen_get_skill($pdo, $expSkillId);
+        if ($pack === null) {
+            foreach (ccrm_marveen_skill_starter_templates() as $tpl) {
+                if (strtolower((string)$tpl['id']) === strtolower($expSkillId)) {
+                    $pack = $tpl;
+                    break;
+                }
+            }
+        }
+        if ($pack === null) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => "Skillset '{$expSkillId}' not found."]);
+            exit;
+        }
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '-', (string)$pack['id']) ?: 'skillset';
+        if ($expFormat === 'json') {
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Content-Disposition: attachment; filename="' . $safeBase . '-skillset.json"');
+            echo json_encode($pack, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+            exit;
+        }
+        $zipBytes = ccrm_marveen_export_skillset_zip($pack);
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . $safeBase . '-skillset.zip"');
+        header('Content-Length: ' . strlen($zipBytes));
+        echo $zipBytes;
         exit;
     }
 
@@ -447,6 +510,8 @@ try {
             'userMailboxes' => $users,
             'imapAvailable' => function_exists('imap_open') || !$needsImap,
             'environment' => ccrm_marveen_detect_env(),
+            'skills' => ccrm_marveen_list_skills($pdo),
+            'starterTemplates' => ccrm_marveen_skill_starter_templates(),
         ]);
         exit;
     }
@@ -463,6 +528,143 @@ try {
         $q = $pdo->prepare("SELECT * FROM `company_mailboxes` WHERE `id` = ?");
         $q->execute([$id]);
         $stored = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    if (in_array($action, ['skillset_upload', 'skillset_assign', 'skillset_file_save'], true)) {
+        $isAdminUser = strtolower((string)($sessionUser['role'] ?? '')) === 'admin';
+        $callerUid = (string)($sessionUser['id'] ?? '');
+        if ($stored) {
+            $stSettings = ccrm_company_mailbox_settings($stored);
+            $stUsers = ccrm_normalize_user_ids($stSettings['userIds'] ?? null, $stored['owner_user_id'] ?? null);
+            if (!$isAdminUser && !empty($stUsers) && !in_array($callerUid, $stUsers, true)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'You are not assigned to this AI connector.']);
+                exit;
+            }
+            $stored['settings'] = $stSettings;
+        } elseif (!$isAdminUser) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'Administrator permission required.']);
+            exit;
+        }
+
+        $targetSub = trim((string)($input['subagentId'] ?? ''));
+        $cleanTargetSub = ($targetSub !== '' && $targetSub !== 'main') ? $targetSub : null;
+
+        if ($action === 'skillset_upload') {
+            $rawBytes = '';
+            $fileName = trim((string)($input['fileName'] ?? ''));
+            if (!empty($_FILES['file']) && is_array($_FILES['file'])) {
+                $upErr = (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE);
+                if ($upErr !== UPLOAD_ERR_OK) {
+                    throw new \InvalidArgumentException('File upload failed (error code ' . $upErr . ').');
+                }
+                $tmpPath = (string)($_FILES['file']['tmp_name'] ?? '');
+                if ($tmpPath === '' || !is_uploaded_file($tmpPath)) {
+                    throw new \InvalidArgumentException('Uploaded file buffer is missing.');
+                }
+                $rawBytes = (string)file_get_contents($tmpPath);
+                if ($fileName === '') {
+                    $fileName = (string)($_FILES['file']['name'] ?? 'skillset.zip');
+                }
+            } elseif (!empty($input['base64'])) {
+                $decodedB64 = base64_decode((string)$input['base64'], true);
+                if (!is_string($decodedB64) || $decodedB64 === '') {
+                    throw new \InvalidArgumentException('Invalid base64 Skillset payload.');
+                }
+                $rawBytes = $decodedB64;
+            } elseif (isset($input['content'])) {
+                $rawBytes = (string)$input['content'];
+            } else {
+                throw new \InvalidArgumentException('No Skillset file (.zip, .json, or .md) provided.');
+            }
+
+            $parsedPack = ccrm_marveen_parse_skillset_upload($rawBytes, $fileName);
+            $savedSkill = ccrm_marveen_save_skill($pdo, $parsedPack);
+
+            $shouldAttach = !array_key_exists('attach', $input) || !empty($input['attach']);
+            if ($stored && $shouldAttach) {
+                if ($cleanTargetSub !== null) {
+                    foreach (ccrm_marveen_list_subagents($pdo, $stored) as $exSub) {
+                        if (($exSub['id'] ?? '') === $cleanTargetSub) {
+                            $exSub['subagentId'] = $cleanTargetSub;
+                            $exSub['skillPackId'] = $savedSkill['id'];
+                            ccrm_marveen_save_subagent($pdo, $id, $exSub);
+                            break;
+                        }
+                    }
+                } else {
+                    $newSettings = $stored['settings'];
+                    $newSettings['skillPackId'] = $savedSkill['id'];
+                    $blob = json_encode(ccrm_encrypt_config_secrets($newSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
+                    $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ? WHERE `id` = ?")->execute([$blob, $id]);
+                    $stored['settings'] = $newSettings;
+                    $stored['settings_json'] = $blob;
+                }
+            }
+
+            $resp = [
+                'success' => true,
+                'skill' => $savedSkill,
+                'skills' => ccrm_marveen_list_skills($pdo),
+                'starterTemplates' => ccrm_marveen_skill_starter_templates(),
+            ];
+            if ($stored) {
+                $resp = array_merge($resp, ccrm_marveen_get_connector_state($pdo, $stored, $cleanTargetSub));
+            }
+            echo json_encode($resp);
+            exit;
+        }
+
+        if ($action === 'skillset_assign') {
+            if (!$stored) {
+                throw new \InvalidArgumentException('Connector not found.');
+            }
+            $nextSkillId = trim((string)($input['skillPackId'] ?? ($input['skillId'] ?? '')));
+            if ($cleanTargetSub !== null) {
+                foreach (ccrm_marveen_list_subagents($pdo, $stored) as $exSub) {
+                    if (($exSub['id'] ?? '') === $cleanTargetSub) {
+                        $exSub['subagentId'] = $cleanTargetSub;
+                        $exSub['skillPackId'] = $nextSkillId;
+                        ccrm_marveen_save_subagent($pdo, $id, $exSub);
+                        break;
+                    }
+                }
+            } else {
+                $newSettings = $stored['settings'];
+                $newSettings['skillPackId'] = $nextSkillId;
+                $blob = json_encode(ccrm_encrypt_config_secrets($newSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
+                $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ? WHERE `id` = ?")->execute([$blob, $id]);
+                $stored['settings'] = $newSettings;
+                $stored['settings_json'] = $blob;
+            }
+            $state = ccrm_marveen_get_connector_state($pdo, $stored, $cleanTargetSub);
+            echo json_encode(array_merge(['success' => true], $state));
+            exit;
+        }
+
+        if ($action === 'skillset_file_save') {
+            $editSkillId = trim((string)($input['skillId'] ?? ''));
+            $fileKey = trim((string)($input['fileKey'] ?? ''));
+            $fileContent = (string)($input['content'] ?? '');
+            $fileDelete = !empty($input['delete']);
+            $fileTitle = trim((string)($input['title'] ?? ''));
+            if ($editSkillId === '' || $fileKey === '') {
+                throw new \InvalidArgumentException('skillId and fileKey are required.');
+            }
+            $updatedSkill = ccrm_marveen_update_skillset_file($pdo, $editSkillId, $fileKey, $fileContent, $fileDelete, $fileTitle);
+            $resp = [
+                'success' => true,
+                'skill' => $updatedSkill,
+                'skills' => ccrm_marveen_list_skills($pdo),
+                'starterTemplates' => ccrm_marveen_skill_starter_templates(),
+            ];
+            if ($stored) {
+                $resp = array_merge($resp, ccrm_marveen_get_connector_state($pdo, $stored, $cleanTargetSub));
+            }
+            echo json_encode($resp);
+            exit;
+        }
     }
 
     if ($action === 'agent_install_cli') {
@@ -858,6 +1060,11 @@ try {
         $prompt = trim((string)($input['prompt'] ?? ''));
         if ($prompt === '') throw new \InvalidArgumentException('Prompt is required.');
 
+        $sandboxChannel = strtolower(trim((string)($input['sandboxChannel'] ?? 'whatsapp')));
+        if (!in_array($sandboxChannel, ['whatsapp', 'messenger', 'whatsapp_group_sentry', 'admin_full_crm'], true)) {
+            $sandboxChannel = 'whatsapp';
+        }
+
         $userMsg = [
             'id' => 'u-' . uniqid('', false),
             'role' => 'user',
@@ -869,24 +1076,92 @@ try {
         ];
         ccrm_marveen_append_chat_message($id, $userMsg, $scopedSubId);
 
+        $agentSkill = ccrm_marveen_resolve_agent_skill($pdo, $stored, $scopedSubId);
+        $sandboxHarnessScope = null;
+        $runPrompt = $prompt;
+        if (
+            $agentSkill !== null &&
+            (($agentSkill['harness']['mode'] ?? '') === 'caller_isolated') &&
+            $sandboxChannel !== 'admin_full_crm' &&
+            function_exists('ccrm_marveen_build_harness_scope')
+        ) {
+            $isSimGroup = $sandboxChannel === 'whatsapp_group_sentry';
+            $simConnType = $sandboxChannel === 'messenger' ? 'messenger' : 'whatsapp';
+            $simChatMode = $isSimGroup ? 'sentry' : 'active';
+            $safeUidDigits = substr(preg_replace('/\D+/', '', (string)crc32($callerId ?: 'admin')) . '99900011', 0, 12);
+            $simChatId = $isSimGroup
+                ? ('sandbox-grp-' . ($callerId ?: 'admin') . '@g.us')
+                : ($simConnType === 'messenger'
+                    ? ('sandbox-fb-' . ($callerId ?: 'admin'))
+                    : ($safeUidDigits . '@s.whatsapp.net'));
+            $priorChat = ccrm_marveen_get_chat_history($id, $scopedSubId);
+            $transcriptLines = [];
+            foreach (array_slice($priorChat, -20) as $pm) {
+                $who = ($pm['role'] ?? '') === 'user' ? ((string)($sessionUser['name'] ?? 'Tester')) : 'Agent';
+                $transcriptLines[] = "[{$pm['timestamp']}] {$who}: " . (string)($pm['text'] ?? '');
+            }
+            $sandboxTrig = [
+                'id' => 'sandbox-' . $id,
+                'name' => 'Agent Sandbox (' . strtoupper($sandboxChannel) . ')',
+                'sourceType' => 'whatsapp',
+                'sourceConnectorId' => 'sandbox-' . $id,
+                'skillId' => (string)$agentSkill['id'],
+                'harnessMode' => 'caller_isolated',
+                'defaultDirectMode' => (string)($agentSkill['harness']['defaultDirectMode'] ?? 'active'),
+                'defaultGroupMode' => (string)($agentSkill['harness']['defaultGroupMode'] ?? 'sentry'),
+                'escalationAssignee' => (string)($agentSkill['harness']['escalationAssignee'] ?? ''),
+                'autoReply' => !$isSimGroup,
+                'instructions' => '',
+            ];
+            $sandboxCtx = [
+                'isSandbox' => true,
+                'sourceConnectorId' => 'sandbox-' . $id,
+                'sourceConnectorType' => $simConnType,
+                'chatId' => $simChatId,
+                'chatName' => (string)($sessionUser['name'] ?? 'Sandbox Tester') . ' (' . strtoupper($sandboxChannel) . ')',
+                'isGroup' => $isSimGroup,
+                'chatMode' => $simChatMode,
+                'latestMessageText' => $prompt,
+                'conversationTranscript' => implode("\n", $transcriptLines),
+            ];
+            $sandboxHarnessScope = ccrm_marveen_build_harness_scope($pdo, $sandboxTrig, $sandboxCtx, $agentSkill);
+            if ($sandboxHarnessScope !== null) {
+                $runPrompt = "Incoming test message in " . strtoupper($sandboxChannel) . " sandbox:\n"
+                    . $prompt
+                    . "\n\nConversation context:\n```text\n" . implode("\n", $transcriptLines) . "\n```\n"
+                    . ($isSimGroup
+                        ? "\nIMPORTANT: SILENT SENTRY MODE is active. You have NO reply tool. Only call `create_caller_task` if this is a real emergency/operational problem; otherwise reply `[NO_ESCALATION]`."
+                        : "\nIMPORTANT: Caller-Isolated Active Mode is active. Send your reply to the caller via `reply_to_current_chat` (or return your reply directly).");
+            }
+        }
+
         $runRes = ccrm_marveen_run_agent(
             $pdo,
             $stored,
             $callerId,
-            $prompt,
+            $runPrompt,
             trim((string)($input['systemPrompt'] ?? '')),
-            $scopedSubId
+            $scopedSubId,
+            $sandboxHarnessScope
         );
         if (!empty($runRes['ok'])) {
             $pdo->prepare("UPDATE `company_mailboxes` SET `last_run_at` = NOW(), `last_success_at` = NOW(), `last_error` = NULL WHERE `id` = ?")->execute([$id]);
         }
+
+        $sandboxReplies = is_array($runRes['harnessScope']['sandboxReplies'] ?? null)
+            ? array_values(array_filter(array_map('trim', $runRes['harnessScope']['sandboxReplies'])))
+            : [];
+        $resolvedText = !empty($sandboxReplies)
+            ? implode("\n\n", $sandboxReplies)
+            : (string)($runRes['text'] ?? 'Completed via CCRM MCP.');
+        $runRes['text'] = $resolvedText;
 
         $botMsg = [
             'id' => 'a-' . uniqid('', false),
             'role' => 'assistant',
             'subagentId' => $scopedSubId,
             'text' => !empty($runRes['ok'])
-                ? (string)($runRes['text'] ?? 'Completed via CCRM MCP.')
+                ? $resolvedText
                 : ('⚠️ ' . (string)($runRes['error'] ?? 'Agent execution failed.')),
             'steps' => $runRes['steps'] ?? [],
             'timestamp' => date('H:i'),

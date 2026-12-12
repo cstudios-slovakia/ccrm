@@ -110,6 +110,7 @@ export interface MailboxSettings {
   subscriptionPlan?: string;
   agentModel?: string;
   agentEndpoint?: string;
+  skillPackId?: string;
   // BotMan Multi-Channel Driver fields
   botmanToken?: string;
   botmanAppId?: string;
@@ -273,6 +274,7 @@ export const emptyMailboxDraft = (connectorType: ConnectorType = "smtp"): Mailbo
     subscriptionPlan: "pro",
     agentModel: defaultAgentModelFor(connectorType),
     agentEndpoint: "",
+    skillPackId: "",
     botmanToken: "",
     botmanAppId: "",
     botmanAppSecret: "",
@@ -414,6 +416,8 @@ export interface MailboxList {
   userMailboxes: { id: string; name: string; email: string; folders: MailboxFolderState[] }[];
   imapAvailable: boolean;
   environment?: ConnectorEnvironment;
+  skills?: AgentSkillPack[];
+  starterTemplates?: AgentSkillPack[];
 }
 
 export interface LlmSourceConnector {
@@ -451,7 +455,12 @@ export const getAgentConnectorTypeLabel = (
 
 export const listMailboxes = () => call<MailboxList>("list");
 export const listMyConnectors = () =>
-  call<{ connectors?: CompanyMailbox[]; mailboxes?: CompanyMailbox[] }>("my");
+  call<{
+    connectors?: CompanyMailbox[];
+    mailboxes?: CompanyMailbox[];
+    skills?: AgentSkillPack[];
+    starterTemplates?: AgentSkillPack[];
+  }>("my");
 export const listLlmSourceConnectors = () =>
   call<{ connectors: LlmSourceConnector[] }>("llm_sources");
 export const saveMailbox = (draft: MailboxDraft) => call<{ mailbox: CompanyMailbox }>("save", mailboxPayload(draft));
@@ -507,6 +516,7 @@ export interface AgentSubagent {
   id: string;
   name: string;
   role: string;
+  skillPackId?: string;
   systemPrompt: string;
   memoryMd: string;
   avatarColor?: string;
@@ -543,7 +553,9 @@ export interface AgentSkillHarnessConfig {
   mode: "caller_isolated" | "full_crm";
   defaultDirectMode: "active" | "sentry" | "off";
   defaultGroupMode: "sentry" | "off" | "active";
+  escalationAssignee?: string;
   capabilities: AgentSkillCapability[];
+  allowedMcpTools?: string[];
   zeroPiiOutChannels: string[];
   autoVaultAttachments: "agency_worker" | "none";
   autoSentryOnEscalation: boolean;
@@ -552,12 +564,27 @@ export interface AgentSkillHarnessConfig {
   allowedTaskCategories: string[];
 }
 
+export interface AgentSkillModule {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export interface AgentSkillReference {
+  name: string;
+  content: string;
+}
+
 export interface AgentSkillPack {
+  format?: string;
   id: string;
   name: string;
   description: string;
   version: string;
+  instructions?: string;
   harness: AgentSkillHarnessConfig;
+  skills?: AgentSkillModule[];
+  references?: AgentSkillReference[];
   skillMd: string;
   updatedAt?: string;
 }
@@ -653,9 +680,19 @@ export interface AgentAutonomousConfig {
   updatedAt?: string;
 }
 
+export type AgentSandboxChannel =
+  | "whatsapp"
+  | "messenger"
+  | "whatsapp_group_sentry"
+  | "admin_full_crm";
+
 export interface AgentConnectorState {
   connectorId: string;
   activeAgentId?: string;
+  agentSkillPackId?: string;
+  effectiveSkillPackId?: string;
+  activeSkill?: AgentSkillPack | null;
+  safeCatalogMcpTools?: string[];
   mcpConnected: boolean;
   mcpEndpoint?: string;
   memoryMd: string;
@@ -679,6 +716,7 @@ export const runSubscriptionAgent = (params: {
   prompt: string;
   systemPrompt?: string;
   subagentId?: string;
+  sandboxChannel?: AgentSandboxChannel;
 }) =>
   call<
     AgentConnectorState & {
@@ -711,6 +749,7 @@ export const saveAgentSubagent = (params: {
   subagentId?: string;
   name: string;
   role: string;
+  skillPackId?: string;
   systemPrompt: string;
   memoryMd?: string;
   avatarColor?: string;
@@ -724,6 +763,7 @@ export const saveAgentSubagent = (params: {
     subagentId: params.subagentId,
     name: params.name,
     role: params.role,
+    skillPackId: params.skillPackId,
     systemPrompt: params.systemPrompt,
     memoryMd: params.memoryMd,
     avatarColor: params.avatarColor,
@@ -946,6 +986,82 @@ export const importAgentSkill = (connectorId: string, content: string) =>
     id: connectorId,
     content,
   });
+
+export const listGlobalSkillsets = () =>
+  call<{
+    skills: AgentSkillPack[];
+    starterTemplates: AgentSkillPack[];
+    safeCatalogMcpTools: string[];
+  }>("skillsets_list");
+
+export const uploadSkillsetBundle = async (params: {
+  file: File;
+  connectorId?: string;
+  subagentId?: string;
+  attach?: boolean;
+}): Promise<
+  ApiResult<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  >
+> => {
+  const form = new FormData();
+  form.append("file", params.file);
+  form.append("fileName", params.file.name);
+  if (params.connectorId) form.append("id", params.connectorId);
+  if (params.subagentId) form.append("subagentId", params.subagentId);
+  form.append("attach", params.attach === false ? "0" : "1");
+
+  const res = await fetch("/api/company_mailboxes.php?action=skillset_upload", {
+    method: "POST",
+    body: form,
+  });
+  let data: ApiResult<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  > | null = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* handled below */
+  }
+  if (!res.ok || !data || data.success === false) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+};
+
+export const assignAgentSkillset = (params: {
+  id: string;
+  subagentId?: string;
+  skillPackId: string;
+}) => call<AgentConnectorState>("skillset_assign", params);
+
+export const saveSkillsetFile = (params: {
+  id?: string;
+  subagentId?: string;
+  skillId: string;
+  fileKey: string;
+  content?: string;
+  delete?: boolean;
+  title?: string;
+}) =>
+  call<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  >("skillset_file_save", params);
+
+export const getSkillsetExportUrl = (skillId: string, format: "zip" | "json" = "zip"): string =>
+  `/api/company_mailboxes.php?action=skillset_export&skillId=${encodeURIComponent(skillId)}&format=${format}`;
 
 // -----------------------------------------------------------------------------
 // Declarative BotMan Driver Registry (`botman/botman`) & Step-by-Step Setup Guides

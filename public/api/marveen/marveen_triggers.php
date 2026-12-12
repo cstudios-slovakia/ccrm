@@ -372,10 +372,22 @@ if (!function_exists('ccrm_marveen_execute_single_trigger_event')) {
         }
         $promptLines[] = "\n## Your Trigger Instructions\n" . ($instructions !== '' ? $instructions : 'Respond appropriately to the incoming message based on your memory.md and the conversation context.');
 
-        $skillId = trim((string)($trigger['skillId'] ?? ''));
-        $skill = ($skillId !== '' && function_exists('ccrm_marveen_get_skill'))
-            ? ccrm_marveen_get_skill($pdo, $skillId)
+        $agentSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+            ? ccrm_marveen_resolve_agent_skill($pdo, $aiConnector, $subIdForRun)
             : null;
+        $skillId = trim((string)($trigger['skillId'] ?? ''));
+        $skill = $agentSkill ?? (($skillId !== '' && function_exists('ccrm_marveen_get_skill'))
+            ? ccrm_marveen_get_skill($pdo, $skillId)
+            : null);
+        if ($agentSkill !== null) {
+            $trigger['skillId'] = (string)$agentSkill['id'];
+            if (!empty($agentSkill['harness']['mode'])) {
+                $trigger['harnessMode'] = (string)$agentSkill['harness']['mode'];
+            }
+            if (empty($trigger['escalationAssignee']) && !empty($agentSkill['harness']['escalationAssignee'])) {
+                $trigger['escalationAssignee'] = (string)$agentSkill['harness']['escalationAssignee'];
+            }
+        }
         $harnessScope = function_exists('ccrm_marveen_build_harness_scope')
             ? ccrm_marveen_build_harness_scope($pdo, $trigger, $eventContext, $skill)
             : null;
@@ -568,10 +580,15 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                         $messagesMap = is_array($store['messages'] ?? null) ? $store['messages'] : [];
                         $takeoverMap = ccrm_waai_get_takeover_map($waAccountId);
                         $tkMapDirty = false;
-                        $trigSkillId = trim((string)($trig['skillId'] ?? ''));
-                        $trigSkill = ($trigSkillId !== '' && function_exists('ccrm_marveen_get_skill'))
-                            ? ccrm_marveen_get_skill($pdo, $trigSkillId)
+                        $trigSubId = trim((string)($trig['targetSubagentId'] ?? ($trig['targetAgentId'] ?? '')));
+                        if ($trigSubId === 'main') $trigSubId = '';
+                        $trigAgentSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+                            ? ccrm_marveen_resolve_agent_skill($pdo, $aiRow, $trigSubId !== '' ? $trigSubId : null)
                             : null;
+                        $trigSkillId = trim((string)($trig['skillId'] ?? ''));
+                        $trigSkill = $trigAgentSkill ?? (($trigSkillId !== '' && function_exists('ccrm_marveen_get_skill'))
+                            ? ccrm_marveen_get_skill($pdo, $trigSkillId)
+                            : null);
                         $autoSentryOnHuman = array_key_exists('autoSentryOnHumanReply', $trigSkill['harness'] ?? [])
                             ? !empty($trigSkill['harness']['autoSentryOnHumanReply'])
                             : true;
@@ -596,8 +613,8 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                             $effectiveMode = in_array($tkMode, ['active', 'sentry'], true)
                                 ? $tkMode
                                 : ($isGroup
-                                    ? (string)($trig['defaultGroupMode'] ?? ($trigSkill['harness']['defaultGroupMode'] ?? 'sentry'))
-                                    : (string)($trig['defaultDirectMode'] ?? ($trigSkill['harness']['defaultDirectMode'] ?? (!empty($trig['autoReply']) ? 'active' : 'sentry'))));
+                                    ? (string)($trigSkill['harness']['defaultGroupMode'] ?? ($trig['defaultGroupMode'] ?? 'sentry'))
+                                    : (string)($trigSkill['harness']['defaultDirectMode'] ?? ($trig['defaultDirectMode'] ?? (!empty($trig['autoReply']) ? 'active' : 'sentry'))));
                             if ($effectiveMode === 'off') {
                                 continue;
                             }
@@ -1057,9 +1074,13 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                         $newIncoming
                     );
                     $lastSender = (string)($newIncoming[count($newIncoming) - 1]['senderName'] ?? $chatName);
+                    $tkSubId = trim((string)($tkEntry['subagentId'] ?? ''));
+                    $tkAgentSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+                        ? ccrm_marveen_resolve_agent_skill($pdo, $targetAiRow, $tkSubId !== '' ? $tkSubId : null)
+                        : null;
                     $resolvedHarnessMode = in_array($srcTypeTk, ['messenger', 'instagram', 'web'], true)
                         ? 'caller_isolated'
-                        : strtolower(trim((string)($matchedSkillTrig['harnessMode'] ?? 'caller_isolated')));
+                        : strtolower(trim((string)($tkAgentSkill['harness']['mode'] ?? ($matchedSkillTrig['harnessMode'] ?? 'caller_isolated'))));
                     if (!in_array($resolvedHarnessMode, ['caller_isolated', 'full_crm'], true)) {
                         $resolvedHarnessMode = 'caller_isolated';
                     }
@@ -1069,11 +1090,11 @@ if (!function_exists('ccrm_marveen_process_event_triggers')) {
                         'sourceType' => 'whatsapp',
                         'sourceConnectorId' => (string)$waRow['id'],
                         'targetAgentId' => (string)($tkEntry['subagentId'] ?: 'main'),
-                        'skillId' => (string)($matchedSkillTrig['skillId'] ?? ''),
+                        'skillId' => (string)($tkAgentSkill['id'] ?? ($matchedSkillTrig['skillId'] ?? '')),
                         'harnessMode' => $resolvedHarnessMode,
-                        'defaultDirectMode' => (string)($matchedSkillTrig['defaultDirectMode'] ?? 'active'),
-                        'defaultGroupMode' => (string)($matchedSkillTrig['defaultGroupMode'] ?? 'sentry'),
-                        'escalationAssignee' => (string)($matchedSkillTrig['escalationAssignee'] ?? ''),
+                        'defaultDirectMode' => (string)($tkAgentSkill['harness']['defaultDirectMode'] ?? ($matchedSkillTrig['defaultDirectMode'] ?? 'active')),
+                        'defaultGroupMode' => (string)($tkAgentSkill['harness']['defaultGroupMode'] ?? ($matchedSkillTrig['defaultGroupMode'] ?? 'sentry')),
+                        'escalationAssignee' => (string)($tkAgentSkill['harness']['escalationAssignee'] ?? ($matchedSkillTrig['escalationAssignee'] ?? '')),
                         'instructions' => (string)($tkEntry['instructions'] ?? ($matchedSkillTrig['instructions'] ?? 'Read the conversation history and handle according to your active mode.')),
                         'autoReply' => $tkModeVal === 'active',
                     ];
