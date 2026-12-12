@@ -50,7 +50,7 @@ checked three times:
 
 1. **Before**: the spec mocks every endpoint a screen calls with the real
    response shape from `public/api/`, and the demo user has the access the screen
-   needs. `setupRelease` grants browser notifications.
+   needs. `setupRelease` presents browser notifications as not yet asked (headless Chromium would report them blocked).
 2. **During**: `shotView` and `shotZoom` scan the visible text for error and
    permission messages in sk/en/hu (`APP_ERROR_TEXT`) and fail instead of saving
    the picture. Only a feature about error handling may let its own message

@@ -268,9 +268,10 @@ they will get, and an error in it reads as a broken release.
   (`public/api/*.php`), never another endpoint's answer. A catch-all route such
   as `**/api/notifications.php**` must branch on the request (`action`, method),
   or one panel gets the other's data and shows "could not be loaded".
-- Give the demo user the permissions the screen needs, and keep the browser
-  permissions `setupRelease` grants (notifications). Never shoot a screen as a
-  user who lacks access.
+- Give the demo user the permissions the screen needs. Never shoot a screen as
+  a user who lacks access. Browser permissions: headless Chromium reports
+  notifications as blocked, so `setupRelease` presents them as not yet asked;
+  don't undo that.
 
 **While capturing**, the kit refuses: `shotView` and `shotZoom` scan the visible
 text of the area they capture for error and permission messages in sk/en/hu

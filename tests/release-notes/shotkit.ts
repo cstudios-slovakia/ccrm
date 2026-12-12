@@ -48,9 +48,12 @@ type SyncPayload = ReturnType<typeof buildSyncPayload> & Record<string, any>;
  */
 export async function setupRelease(page: Page, opts: { patchSync?: (payload: SyncPayload) => SyncPayload } = {}) {
   const language = lang();
-  // Headless Chromium denies notifications, and the app then warns that the
-  // browser blocks them: grant them so no screen shows that warning.
-  await page.context().grantPermissions(['notifications']);
+  // Headless Chromium reports notifications as "denied" even after
+  // grantPermissions(), and the app then warns that the browser blocks them.
+  // Present a browser that has not been asked yet, as a new user's is.
+  await page.addInitScript(() => {
+    if ('Notification' in window) Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+  });
   await installDemoBackend(page);
 
   const withLanguage = (metadataJson: string) =>
