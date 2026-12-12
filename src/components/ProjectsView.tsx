@@ -232,6 +232,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   clickupConnected = false,
 }) => {
   const t = (en: string, sk: string, hu: string) => userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
+  // One list for both view switchers (header and compact bar), so their labels cannot drift apart.
+  const viewModeOptions = [
+    { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
+    { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
+    { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
+    { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozbor projektov", "Bontott nézet") },
+  ];
   const projectStatuses = useProjectStatuses();
   const timeTracking = useTimeTracking();
 
@@ -1875,12 +1882,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 )}
 
                 <div className="flex items-center gap-0.5 p-1 rounded-md bg-gray-100 border border-gray-200 select-none shrink-0">
-                  {([
-                    { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
-                    { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
-                    { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
-                    { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozbor projektov", "Bontott nézet") },
-                  ]).map(({ mode, Icon, label }) => (
+                  {viewModeOptions.map(({ mode, Icon, label }) => (
                     <button
                       key={mode}
                       type="button"
@@ -1955,12 +1957,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
               {/* Structure, table, cards or breakdown. */}
               <div className="flex items-center gap-1 p-1 rounded-md bg-gray-100 border border-gray-200 select-none shrink-0">
-                {([
-                  { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
-                  { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
-                  { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
-                  { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozpad projektov", "Bontott nézet") },
-                ]).map(({ mode, Icon, label }) => (
+                {viewModeOptions.map(({ mode, Icon, label }) => (
                   <button
                     key={mode}
                     type="button"
