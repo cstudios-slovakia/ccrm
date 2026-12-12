@@ -9,7 +9,7 @@
   each already paired with the project they came from.
 */
 
-import type { Lead, Project, ProjectType, ProjectUploadedFile } from "../types";
+import type { Lead, Project, ProjectTimelineEvent, ProjectType, ProjectUploadedFile } from "../types";
 
 export type RegistryFileType = "offer" | "contract" | "invoice" | "attachment" | "project";
 
@@ -245,3 +245,96 @@ export const restoreProjectUploadedFile = (
     },
   };
 };
+
+/** A file attached to a project timeline entry through a "files" attribute of its event type. */
+export interface ProjectTimelineRegistryFile extends Omit<ProjectRegistryFile, "slotCustom"> {
+  slotCustom: false;
+  /** The timeline entry the file sits on; `slotId` is the attribute id inside its `data`. */
+  timelineEventId: string;
+}
+
+/** The "files" attribute ids of a timeline entry: from its event type, or any `data` value holding files. */
+const timelineFileAttributes = (
+  event: ProjectTimelineEvent,
+  type: ProjectType | undefined,
+): Array<{ id: string; name: string }> => {
+  const eventType = (type?.timelineEventTypes || []).find(et => et.id === (event.eventType || event.type));
+  const declared = (eventType?.attributes || []).filter(a => a.type === "files").map(a => ({ id: a.id, name: a.name }));
+  if (declared.length > 0) return declared;
+  // The type changed or was deleted since: keep the files visible rather than lose them from the registry.
+  return Object.keys(event.data || {})
+    .filter(key => asUploadedFiles(event.data?.[key]).some(f => String(f.path ?? "").trim() !== ""))
+    .map(key => ({ id: key, name: "" }));
+};
+
+/**
+ * Every file on a project's timeline entries. The entry's own time is the upload
+ * time, and its title names the row, so a site photo reads "Obhliadka — foto.jpg".
+ */
+export const collectProjectTimelineFiles = (
+  projects: Project[],
+  projectTypes: ProjectType[],
+  leads: Pick<Lead, "id" | "name">[],
+  options: CollectProjectRegistryFilesOptions,
+): ProjectTimelineRegistryFile[] => {
+  const files: ProjectTimelineRegistryFile[] = [];
+  for (const project of projects) {
+    if (!project.timeline || project.timeline.length === 0) continue;
+    const type = projectTypes.find(pt => pt.id === project.projectTypeId);
+    const ownName = String(project.name ?? "").trim();
+    const leadId = project.leadId || project.clientId || "";
+    const pairedLead = leadId ? leads.find(l => l.id === leadId) : undefined;
+    const projectName = ownName || String(pairedLead?.name ?? "").trim() || options.untitledProject;
+    const clientName = String(pairedLead?.name ?? "").trim();
+    for (const event of project.timeline) {
+      for (const attr of timelineFileAttributes(event, type)) {
+        asUploadedFiles(event.data?.[attr.id]).forEach((file, index) => {
+          const fileName = String(file.name).trim();
+          files.push({
+            id: `ptl:${project.id}:${event.id}:${attr.id}:${index}:${fileName}`,
+            fileName,
+            fileSize: String(file.size ?? "").trim() || options.unknownSize,
+            fileType: "project",
+            filePath: String(file.path ?? "").trim(),
+            clientName,
+            projectId: project.id,
+            projectName,
+            slotName: attr.name || String(event.title ?? ""),
+            slotId: attr.id,
+            slotCustom: false,
+            timelineEventId: event.id,
+            uploadedAt: String(event.timestamp ?? project.createdAt ?? "").replace("T", " "),
+            offerValue: 0,
+            summary: String(event.title ?? "").trim() || attr.name,
+            source: "project",
+          });
+        });
+      }
+    }
+  }
+  return files;
+};
+
+/** Drop one file from a project timeline entry; the entry and its other files stay. */
+export const removeProjectTimelineFile = (
+  project: Project,
+  eventId: string,
+  attrId: string,
+  filePath: string,
+  fileName: string,
+): Project => ({
+  ...project,
+  timeline: (project.timeline || []).map(event => {
+    if (event.id !== eventId) return event;
+    const kept = asUploadedFiles(event.data?.[attrId]).filter(file =>
+      filePath ? String(file.path ?? "") !== filePath : String(file.name ?? "") !== fileName,
+    );
+    return { ...event, data: { ...(event.data || {}), [attrId]: kept } };
+  }),
+});
+
+/** Puts a timeline entry back as it was before {@link removeProjectTimelineFile} (Undo). */
+export const restoreProjectTimelineEvent = (project: Project, snapshot: ProjectTimelineEvent): Project => ({
+  ...project,
+  timeline: (project.timeline || []).map(event => (event.id === snapshot.id ? snapshot : event)),
+});

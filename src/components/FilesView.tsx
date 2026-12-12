@@ -19,7 +19,10 @@ import { nowLocalStamp, formatTimestampLocalized } from "../utils/localTime";
 import {
   asUploadedFiles,
   collectProjectRegistryFiles,
+  collectProjectTimelineFiles,
+  removeProjectTimelineFile,
   removeProjectUploadedFile,
+  restoreProjectTimelineEvent,
   restoreProjectUploadedFile,
   uploadDiskName,
   type RegistryFileType,
@@ -93,6 +96,8 @@ type RegistryRow = {
   document?: InvoiceOffer;
   slotId?: string;
   slotCustom?: boolean;
+  /** A project timeline file: the entry it sits on (its `slotId` is the attribute id). */
+  timelineEventId?: string;
 };
 
 export const FilesView: React.FC<FilesViewProps> = ({
@@ -442,13 +447,22 @@ export const FilesView: React.FC<FilesViewProps> = ({
       });
       return;
     }
-    const isProjectFile = file.source === "project" && file.projectId && file.slotId && setProjects;
+    const isProjectTimelineFile = file.source === "project" && file.projectId && file.slotId && file.timelineEventId && setProjects;
+    const isProjectFile = file.source === "project" && file.projectId && file.slotId && !file.timelineEventId && setProjects;
     const matches = (f: { path?: string; name?: string }) =>
       file.filePath ? String(f.path ?? "") === file.filePath : String(f.name ?? "") === file.fileName;
 
     let apply: () => void;
     let revert: () => void;
-    if (isProjectFile) {
+    if (isProjectTimelineFile) {
+      const snapshot = projects.find(p => p.id === file.projectId)?.timeline?.find(ev => ev.id === file.timelineEventId);
+      apply = () => setProjects!(prev => prev.map(p => p.id !== file.projectId ? p
+        : removeProjectTimelineFile(p, file.timelineEventId!, file.slotId!, file.filePath, file.fileName)));
+      revert = () => {
+        if (!snapshot) return;
+        setProjects!(prev => prev.map(p => p.id !== file.projectId ? p : restoreProjectTimelineEvent(p, snapshot)));
+      };
+    } else if (isProjectFile) {
       const project = projects.find(p => p.id === file.projectId);
       const slotFiles: any[] = file.slotCustom
         ? (project?.customFileFields || []).find(slot => slot.id === file.slotId)?.files || []
@@ -556,10 +570,13 @@ export const FilesView: React.FC<FilesViewProps> = ({
       });
     });
 
-    files.push(...collectProjectRegistryFiles(projects, projectTypes, leads, {
+    const projectOptions = {
       untitledProject: t("Untitled project", "Projekt bez názvu", "Névtelen projekt"),
       unknownSize: t("Unknown size", "Neznáma veľkosť", "Ismeretlen méret"),
-    }));
+    };
+    files.push(...collectProjectRegistryFiles(projects, projectTypes, leads, projectOptions));
+    // Files on project timeline entries ("Obhliadka" with photos) were never listed.
+    files.push(...collectProjectTimelineFiles(projects, projectTypes, leads, projectOptions));
 
     // Sort files by upload date (Newest First)
     return files.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));

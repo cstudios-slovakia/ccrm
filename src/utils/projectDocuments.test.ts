@@ -4,7 +4,10 @@ import type { Lead, Project, ProjectType } from "../types/index.ts";
 import {
   asUploadedFiles,
   collectProjectRegistryFiles,
+  collectProjectTimelineFiles,
+  removeProjectTimelineFile,
   removeProjectUploadedFile,
+  restoreProjectTimelineEvent,
   uploadDiskName,
 } from "./projectDocuments.ts";
 
@@ -137,4 +140,75 @@ test("removeProjectUploadedFile drops the file from a default slot and from a cu
 
   const afterCustom = removeProjectUploadedFile(project, "pfile_extra", true, "/uploads/gone.jpg", "gone.jpg");
   assert.deepEqual(afterCustom.customFileFields?.[0].files, []);
+});
+
+const TL_TYPE: ProjectType = {
+  ...TYPE,
+  id: "ptype-tl",
+  hasTimeline: true,
+  timelineEventTypes: [
+    {
+      id: "et-visit",
+      name: "Obhliadka",
+      color: "#000",
+      icon: "Camera",
+      attributes: [
+        { id: "ta-photos", name: "Fotky z obhliadky", type: "files", required: false },
+        { id: "ta-note", name: "Poznámka", type: "text", required: false },
+      ],
+    },
+  ],
+};
+
+const tlProject = (): Project => ({
+  id: "proj-tl",
+  name: "Strecha Kováčová",
+  projectTypeId: "ptype-tl",
+  leadId: "lead-silvia",
+  createdAt: "2026-01-01 08:00",
+  timeline: [
+    {
+      id: "pte-1",
+      type: "custom",
+      eventType: "et-visit",
+      timestamp: "2026-12-03T10:15",
+      title: "Obhliadka strechy",
+      data: {
+        "ta-photos": [
+          { name: "Záručný list.jpg", size: "2 MB", path: "/uploads/pf-1_Záručný list.jpg" },
+          { name: "roh.jpg", size: "1 MB", path: "/uploads/pf-2_roh.jpg" },
+        ],
+        "ta-note": "[not a file list]",
+      },
+    },
+    { id: "pte-2", type: "custom", eventType: "et-visit", timestamp: "2026-12-04 09:00", title: "Bez súborov", data: {} },
+  ],
+} as unknown as Project);
+
+test("collectProjectTimelineFiles lists every file on a project timeline entry, dated by the entry", () => {
+  const rows = collectProjectTimelineFiles([tlProject()], [TL_TYPE], LEADS, { untitledProject: untitled, unknownSize });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].fileName, "Záručný list.jpg");
+  assert.equal(rows[0].timelineEventId, "pte-1");
+  assert.equal(rows[0].slotId, "ta-photos");
+  assert.equal(rows[0].uploadedAt, "2026-12-03 10:15");
+  assert.equal(rows[0].clientName, "Silvia Kováčová");
+  assert.equal(rows[0].summary, "Obhliadka strechy");
+  assert.equal(rows[0].source, "project");
+});
+
+test("collectProjectTimelineFiles keeps files whose event type no longer exists", () => {
+  const rows = collectProjectTimelineFiles([tlProject()], [TYPE], LEADS, { untitledProject: untitled, unknownSize });
+  assert.deepEqual(rows.map(r => r.fileName), ["Záručný list.jpg", "roh.jpg"]);
+});
+
+test("removeProjectTimelineFile drops one file and restoreProjectTimelineEvent undoes it", () => {
+  const project = tlProject();
+  const snapshot = project.timeline![0];
+  const removed = removeProjectTimelineFile(project, "pte-1", "ta-photos", "/uploads/pf-2_roh.jpg", "roh.jpg");
+  assert.deepEqual(asUploadedFiles(removed.timeline![0].data!["ta-photos"]).map(f => f.name), ["Záručný list.jpg"]);
+  assert.equal(removed.timeline![0].data!["ta-note"], "[not a file list]");
+  assert.equal(removed.timeline![1], project.timeline![1]);
+  const restored = restoreProjectTimelineEvent(removed, snapshot);
+  assert.equal(restored.timeline![0], snapshot);
 });
