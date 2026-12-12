@@ -278,7 +278,7 @@ function mcp_ext_ops_tool_definitions(): array {
         ],
         [
             'name' => 'list_documents',
-            'description' => 'Documents filed on lead/client timelines (offers, orders, proforma invoices, advance receipts, invoices, delivery notes) with amount and file name; only records of the kind (leads or clients) your key may read are listed. Invoicing module documents are listed with list_invoices. '
+            'description' => 'Documents filed on lead/client timelines (offers, orders, proforma invoices, advance receipts, invoices, delivery notes) with amount and every attached file in `files` (name, size); only records of the kind (leads or clients) your key may read are listed. Invoicing module documents are listed with list_invoices. '
                 . 'timestamp is the event time as entered, in ' . KOPERNIQ_PRODUCT_NAME . ' local time (' . mcp_zone() . '); timestamp_iso is the same moment with the offset. Newest first; pages: limit + offset.',
             'inputSchema' => ['type' => 'object', 'properties' => [
                 'lead_id' => $id('Only this lead/client record'),
@@ -289,7 +289,7 @@ function mcp_ext_ops_tool_definitions(): array {
         ],
         [
             'name' => 'list_files',
-            'description' => 'File metadata (names, types, dates; never the content) attached to a lead/client, a project, or an employee (employee files need the employees.files permission). A lead/client record of a kind your key may not read returns nothing. For source=lead, newest first with limit (default 200, at most 200) + offset; timestamp is local time (' . mcp_zone() . '), timestamp_iso carries the offset.',
+            'description' => 'File metadata (names, types, dates; never the content) attached to a lead/client, a project, or an employee (employee files need the employees.files permission). For source=lead each row is one timeline entry of any type (attachment, meeting, offer, order...) and lists all its files in `files` (name, size); file_name is only the first. A lead/client record of a kind your key may not read returns nothing. For source=lead, newest first with limit (default 200, at most 200) + offset; timestamp is local time (' . mcp_zone() . '), timestamp_iso carries the offset.',
             'inputSchema' => ['type' => 'object', 'properties' => ['source' => ['type' => 'string', 'enum' => ['lead', 'project', 'employee']], 'id' => $id('Record ID'), 'limit' => ['type' => 'integer', 'description' => 'source=lead only: max rows (default 200)'], 'offset' => ['type' => 'integer', 'description' => 'source=lead only: rows to skip']], 'required' => ['source', 'id']],
         ],
     ];

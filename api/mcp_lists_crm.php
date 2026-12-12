@@ -83,17 +83,49 @@ function mcp_list_documents(\PDO $pdo, array $user, array $args): array {
     $limit = mcp_limit($args);
     $offset = max(0, (int)($args['offset'] ?? 0));
     $stmt = $pdo->prepare(
-        'SELECT te.id, te.lead_id, te.type, te.timestamp, te.title, te.amount, te.file_name, te.file_type, te.author
+        'SELECT te.id, te.lead_id, te.type, te.timestamp, te.title, te.amount, te.file_name, te.file_type, te.author, te.attachments_json
          FROM timeline_events te LEFT JOIN leads l ON l.id = te.lead_id
          WHERE ' . implode(' AND ', $where) . " ORDER BY te.timestamp DESC, te.id ASC LIMIT $limit OFFSET $offset"
     );
     $stmt->execute($params);
-    return mcp_rows_timestamp_iso($stmt->fetchAll(\PDO::FETCH_ASSOC));
+    return mcp_rows_timestamp_iso(mcp_rows_with_files($stmt->fetchAll(\PDO::FETCH_ASSOC)));
+}
+
+/**
+ * Every file of a timeline row as `files` [{name, size}], read from attachments_json and falling back to the
+ * legacy single-file columns. The legacy file_name/file_size stay on the row for older callers; paths never leave.
+ */
+function mcp_timeline_row_files(array $row): array {
+    $files = [];
+    $list = !empty($row['attachments_json']) ? json_decode((string)$row['attachments_json'], true) : null;
+    if (is_array($list)) {
+        foreach ($list as $f) {
+            if (!is_array($f)) continue;
+            $name = trim((string)($f['name'] ?? ''));
+            if ($name === '') continue;
+            $files[] = ['name' => $name, 'size' => isset($f['size']) ? (string)$f['size'] : null];
+        }
+    }
+    if (!$files && trim((string)($row['file_name'] ?? '')) !== '') {
+        $files[] = ['name' => (string)$row['file_name'], 'size' => isset($row['file_size']) ? (string)$row['file_size'] : null];
+    }
+    return $files;
+}
+
+function mcp_rows_with_files(array $rows): array {
+    foreach ($rows as &$r) {
+        $r['files'] = mcp_timeline_row_files($r);
+        unset($r['attachments_json']);
+    }
+    unset($r);
+    return $rows;
 }
 
 /** File metadata of a lead/client timeline, behind the same module split and e-mail gate as the timeline itself. */
 function mcp_list_lead_files(\PDO $pdo, array $user, array $args, string $id): array {
-    $where = ['te.lead_id = ?', 'te.hidden = 0', 'te.file_name IS NOT NULL', "te.file_name <> ''"];
+    // An entry with files, whatever its type ("Príloha", meeting, order...): several files sit in attachments_json,
+    // the legacy file_name holds only the first, and older rows have only file_name.
+    $where = ['te.lead_id = ?', 'te.hidden = 0', "((te.file_name IS NOT NULL AND te.file_name <> '') OR (te.attachments_json IS NOT NULL AND CAST(te.attachments_json AS CHAR) NOT IN ('', '[]', 'null')))"];
     $params = [$id];
     $scope = mcp_lead_scope_sql($user, 'l');
     if ($scope !== '') $where[] = $scope;
@@ -101,12 +133,12 @@ function mcp_list_lead_files(\PDO $pdo, array $user, array $args, string $id): a
     $limit = mcp_limit($args, 200, 200);
     $offset = max(0, (int)($args['offset'] ?? 0));
     $stmt = $pdo->prepare(
-        'SELECT te.id, te.type, te.title, te.timestamp, te.file_name, te.file_type, te.file_size
+        'SELECT te.id, te.type, te.title, te.timestamp, te.file_name, te.file_type, te.file_size, te.attachments_json
          FROM timeline_events te LEFT JOIN leads l ON l.id = te.lead_id
          WHERE ' . implode(' AND ', $where) . " ORDER BY te.timestamp DESC, te.id ASC LIMIT $limit OFFSET $offset"
     );
     $stmt->execute($params);
-    return mcp_rows_timestamp_iso($stmt->fetchAll(\PDO::FETCH_ASSOC));
+    return mcp_rows_timestamp_iso(array_values(array_filter(mcp_rows_with_files($stmt->fetchAll(\PDO::FETCH_ASSOC)), fn($r) => !empty($r['files']))));
 }
 
 // ============================================================================

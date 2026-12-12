@@ -1,0 +1,1 @@
+- **MCP `list_files` and `list_documents` see every file of a timeline entry** (`api/mcp_lists_crm.php`): they read only the first file of an entry, and `list_files` skipped entries whose only files were in the attachment list, such as a **Príloha**. Each row now carries `files` (name and size of every file); `file_name` stays for older callers.
