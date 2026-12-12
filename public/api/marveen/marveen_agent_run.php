@@ -446,12 +446,13 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
         $trimmedPreferred = preg_replace('#^models/#', '', trim($preferredModel));
         $candidateModels = array_values(array_unique(array_filter([
             ($trimmedPreferred !== '' && str_starts_with($trimmedPreferred, 'gemini-')) ? $trimmedPreferred : '',
+            'gemini-4-neon:medium',
+            'gemini-4-hydrogen:medium',
+            'gemini-3.8-flash',
             'gemini-2.5-flash',
-            'gemini-2.5-flash-lite',
-            'gemini-2.0-flash',
         ])));
         $modelIdx = 0;
-        $model = $candidateModels[0] ?? 'gemini-2.5-flash';
+        $model = $candidateModels[0] ?? 'gemini-4-neon:medium';
         $lastTurnToolSig = '';
         $repeatToolSigCount = 0;
         $forceNoToolsNext = false;
@@ -520,17 +521,29 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
             for ($attempt = 0; $attempt < $numModels; $attempt++) {
                 $tryIdx = ($modelIdx + $attempt) % $numModels;
                 $model = $candidateModels[$tryIdx];
-                $url = ccrm_marveen_build_api_url('gemini_api', $apiEndpoint, $model, $apiKey);
+                $parsedModel = ccrm_marveen_parse_gemini_model($model);
+                $baseModel = $parsedModel['model'] !== '' ? $parsedModel['model'] : 'gemini-4-neon';
+                $thinkingLevel = $parsedModel['thinkingLevel'];
+                $attemptPayload = $payload;
+                if ($thinkingLevel !== '' && !str_starts_with($baseModel, 'gemini-2.')) {
+                    if (!isset($attemptPayload['generationConfig']) || !is_array($attemptPayload['generationConfig'])) {
+                        $attemptPayload['generationConfig'] = [];
+                    }
+                    $attemptPayload['generationConfig']['thinkingConfig'] = [
+                        'thinkingLevel' => $thinkingLevel,
+                    ];
+                }
+                $url = ccrm_marveen_build_api_url('gemini_api', $apiEndpoint, $baseModel, $apiKey);
                 $ch = curl_init($url);
                 curl_setopt_array($ch, [
                     CURLOPT_POST => true,
                     CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => 25,
+                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 45 : 30,
                     CURLOPT_HTTPHEADER => [
                         'Content-Type: application/json',
                         'x-goog-api-key: ' . $apiKey,
                     ],
-                    CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    CURLOPT_POSTFIELDS => json_encode($attemptPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ]);
                 $rawResp = curl_exec($ch);
                 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -670,7 +683,7 @@ if (!function_exists('ccrm_marveen_run_anthropic_mcp_agent')) {
         $trimmedPreferred = trim($preferredModel);
         $candidateModels = $trimmedPreferred !== ''
             ? [$trimmedPreferred]
-            : ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001'];
+            : ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-sonnet-4-6'];
         $modelIdx = 0;
         $model = $candidateModels[0];
         $connectorId = (string)($connector['id'] ?? 'default');
@@ -857,7 +870,7 @@ if (!function_exists('ccrm_marveen_run_openai_mcp_agent')) {
         ?array $harnessScope = null
     ): array {
         $trimmedPreferred = trim($preferredModel);
-        $model = $trimmedPreferred !== '' ? $trimmedPreferred : 'gpt-4o';
+        $model = $trimmedPreferred !== '' ? $trimmedPreferred : 'gpt-6.1-terra';
         $connectorId = (string)($connector['id'] ?? 'default');
         $isSubagent = ($subagentId !== null && $subagentId !== '') || $depth > 0;
 

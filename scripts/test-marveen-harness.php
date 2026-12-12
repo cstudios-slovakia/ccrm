@@ -535,6 +535,20 @@ $sbxSent = [];
 $sbxReplyRes = json_decode(ccrm_marveen_execute_harness_tool($pdo, $sandboxScope, $agentWithSkill, 'u-1', 'reply_to_current_chat', ['message' => 'Welcome to our hotel!'], $steps, $sbxSent), true);
 assertTrue(!empty($sbxReplyRes['ok']) && !empty($sbxReplyRes['sandbox']) && ($sandboxScope['sandboxReplies'][0] ?? '') === 'Welcome to our hotel!', 'Sandbox reply_to_current_chat captures reply cleanly in memory');
 
+// Gemini 4 thinkingLevel parser & URL builder
+$gLow = ccrm_marveen_parse_gemini_model('gemini-4-hydrogen:low');
+assertTrue($gLow['model'] === 'gemini-4-hydrogen' && $gLow['thinkingLevel'] === 'LOW', 'Parse gemini-4-hydrogen:low');
+$gMed = ccrm_marveen_parse_gemini_model('gemini-4-neon:medium');
+assertTrue($gMed['model'] === 'gemini-4-neon' && $gMed['thinkingLevel'] === 'MEDIUM', 'Parse gemini-4-neon:medium');
+$gHigh = ccrm_marveen_parse_gemini_model('gemini-4-carbon:high');
+assertTrue($gHigh['model'] === 'gemini-4-carbon' && $gHigh['thinkingLevel'] === 'HIGH', 'Parse gemini-4-carbon:high');
+$gPref = ccrm_marveen_parse_gemini_model('models/gemini-4-argon:medium');
+assertTrue($gPref['model'] === 'gemini-4-argon' && $gPref['thinkingLevel'] === 'MEDIUM', 'Parse models/ prefix with level');
+$gLegacy = ccrm_marveen_parse_gemini_model('gemini-2.5-flash');
+assertTrue($gLegacy['model'] === 'gemini-2.5-flash' && $gLegacy['thinkingLevel'] === '', 'Parse plain legacy Gemini model without level');
+$gUrl = ccrm_marveen_build_api_url('gemini_api', '', 'gemini-4-carbon:high', 'AIzaTestKey');
+assertTrue(str_contains($gUrl, '/models/gemini-4-carbon:generateContent') && !str_contains($gUrl, ':high'), 'Gemini API URL must strip thinkingLevel suffix');
+
 // Cleanup temp directory
 @exec('rm -rf ' . escapeshellarg($tmpUploads));
 

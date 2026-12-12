@@ -226,23 +226,35 @@ export interface AgentModelOption {
 
 export const AGENT_PROVIDER_MODELS: Record<"gemini" | "claude" | "openai", AgentModelOption[]> = {
   gemini: [
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Fast · Recommended)" },
-    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite (Ultra-Fast · Low Cost)" },
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Deep Reasoning)" },
-    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Legacy Fast)" },
+    { id: "gemini-4-hydrogen:low", label: "Gemini 4 Hydrogen (Low · Ultra-Fast)" },
+    { id: "gemini-4-hydrogen:medium", label: "Gemini 4 Hydrogen (Medium · Fast)" },
+    { id: "gemini-4-hydrogen:high", label: "Gemini 4 Hydrogen (High)" },
+    { id: "gemini-4-neon:low", label: "Gemini 4 Neon (Low)" },
+    { id: "gemini-4-neon:medium", label: "Gemini 4 Neon (Medium · Recommended)" },
+    { id: "gemini-4-neon:high", label: "Gemini 4 Neon (High)" },
+    { id: "gemini-4-carbon:low", label: "Gemini 4 Carbon (Low)" },
+    { id: "gemini-4-carbon:medium", label: "Gemini 4 Carbon (Medium · Deep Reasoning)" },
+    { id: "gemini-4-carbon:high", label: "Gemini 4 Carbon (High · Max Reasoning)" },
+    { id: "gemini-4-argon:medium", label: "Gemini 4 Argon (Flagship)" },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Legacy)" },
   ],
   claude: [
-    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (Recommended)" },
-    { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5 (Fast · Low Cost)" },
-    { id: "claude-opus-4-6", label: "Claude Opus 4.6 (Most Capable)" },
-    { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" },
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Recommended)" },
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Flagship Agentic)" },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Fast · Low Cost)" },
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2 (Deep Reasoning)" },
+    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (Legacy)" },
   ],
   openai: [
-    { id: "gpt-4o-mini", label: "GPT-4o mini (Fast · Low Cost)" },
-    { id: "gpt-4o", label: "GPT-4o (Recommended)" },
-    { id: "gpt-5", label: "GPT-5 (Flagship)" },
-    { id: "gpt-5-mini", label: "GPT-5 mini" },
-    { id: "o3-mini", label: "o3-mini (Reasoning)" },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol (Flagship)" },
+    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (High Intelligence)" },
+    { id: "gpt-6.1-terra", label: "GPT-6.1 Terra (Balanced · Recommended)" },
+    { id: "gpt-6-luna", label: "GPT-6 Luna (Fast · High Volume)" },
+    { id: "gpt-5.6-luna", label: "GPT-5.6 Luna (Cost-Efficient)" },
+    { id: "gpt-4.1", label: "GPT-4.1 (Non-Reasoning · 1M Context)" },
+    { id: "gpt-4.1-mini", label: "GPT-4.1 mini (Fast Non-Reasoning)" },
+    { id: "gpt-4o", label: "GPT-4o (Multimodal · Legacy)" },
   ],
 };
 
@@ -267,14 +279,13 @@ const defaultAgentModelFor = (connectorType: ConnectorType): string => {
   switch (connectorType) {
     case "claude":
     case "claude_api":
-      return "claude-sonnet-4-5";
+      return "claude-sonnet-5-5";
     case "antigravity":
     case "gemini_api":
-      return "gemini-2.5-flash";
+      return "gemini-4-neon:medium";
     case "chatgpt":
-      return "gpt-5";
     case "openai_api":
-      return "gpt-4o";
+      return "gpt-6.1-terra";
     default:
       return "";
   }

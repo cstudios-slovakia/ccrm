@@ -1969,10 +1969,10 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                 const targetApiType = apiPair[editing.connectorType] ?? "claude_api";
                 const apiKeyPortal =
                   targetApiType === "claude_api"
-                    ? { url: "https://console.anthropic.com/settings/keys", name: "Anthropic Console", placeholder: "sk-ant-api03-…", modelPlaceholder: "claude-sonnet-4-5" }
+                    ? { url: "https://console.anthropic.com/settings/keys", name: "Anthropic Console", placeholder: "sk-ant-api03-…", modelPlaceholder: "claude-sonnet-5-5" }
                     : targetApiType === "gemini_api"
-                      ? { url: "https://aistudio.google.com/app/apikey", name: "Google AI Studio", placeholder: "AIzaSy…", modelPlaceholder: "gemini-2.5-flash" }
-                      : { url: "https://platform.openai.com/api-keys", name: "OpenAI Platform", placeholder: "sk-proj-…", modelPlaceholder: "gpt-4o" };
+                      ? { url: "https://aistudio.google.com/app/apikey", name: "Google AI Studio", placeholder: "AIzaSy…", modelPlaceholder: "gemini-4-neon:medium" }
+                      : { url: "https://platform.openai.com/api-keys", name: "OpenAI Platform", placeholder: "sk-proj-…", modelPlaceholder: "gpt-6.1-terra" };
 
                 return (
                   <div className={`p-4 rounded-lg border space-y-3 ${activeMeta.badgeClass}`}>
@@ -2230,10 +2230,10 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                                   onChange={(val) => setSetting("agentModel", val)}
                                   placeholder={
                                     editing.connectorType === "claude"
-                                      ? "claude-sonnet-4-5"
+                                      ? "claude-sonnet-5-5"
                                       : editing.connectorType === "antigravity"
-                                        ? "gemini-2.5-flash"
-                                        : "gpt-5"
+                                        ? "gemini-4-neon:medium"
+                                        : "gpt-6.1-terra"
                                   }
                                   testId="agent-sub-model-select"
                                 />

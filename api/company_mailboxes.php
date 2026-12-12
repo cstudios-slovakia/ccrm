@@ -226,10 +226,9 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
     }
     if ($s['agentModel'] === '' && in_array($connectorType, CCRM_AGENT_CONNECTOR_TYPES, true)) {
         $s['agentModel'] = match ($connectorType) {
-            'claude', 'claude_api' => 'claude-sonnet-4-5',
-            'antigravity', 'gemini_api' => 'gemini-2.5-flash',
-            'chatgpt' => 'gpt-5',
-            'openai_api' => 'gpt-4o',
+            'claude', 'claude_api' => 'claude-sonnet-5-5',
+            'antigravity', 'gemini_api' => 'gemini-4-neon:medium',
+            'chatgpt', 'openai_api' => 'gpt-6.1-terra',
             default => '',
         };
     }
