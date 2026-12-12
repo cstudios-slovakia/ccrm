@@ -50,9 +50,15 @@ export async function setupRelease(page: Page, opts: { patchSync?: (payload: Syn
   const language = lang();
   // Headless Chromium reports notifications as "denied" even after
   // grantPermissions(), and the app then warns that the browser blocks them.
-  // Present a browser that has not been asked yet, as a new user's is.
+  // Present a browser that has not been asked yet, as a new user's is, with the
+  // "turn on desktop notifications" banner closed (App.tsx) so it is not on every screen.
   await page.addInitScript(() => {
     if ('Notification' in window) Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    try {
+      window.sessionStorage.setItem('ccrm_notif_banner_dismissed', '1');
+    } catch {
+      /* private mode */
+    }
   });
   await installDemoBackend(page);
 
