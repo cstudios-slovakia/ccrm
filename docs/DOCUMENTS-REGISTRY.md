@@ -59,8 +59,8 @@ Legend: ⬜ not started · 🟡 built but not finished (see Left over) · ✅ do
 | Phase | Package | Status | Commit | Date |
 |---|---|---|---|---|
 | 0 Fixes before the rework | 0A MCP files, accents, project timeline files | ✅ | see git log `docs-registry phase 0` | 2026-12-12 |
-| 1 Data layer | 1A Backend: `document_index`, `documents.php`, upload indexing | ⬜ | | |
-| | 1B Frontend: `src/utils/documents/*` collectors and filters | ⬜ | | |
+| 1 Data layer | 1A Backend: `document_index`, `documents.php`, upload indexing | ✅ | `984053de`, review fixes `a13e7ac4` | 2026-12-12 |
+| | 1B Frontend: `src/utils/documents/*` collectors and filters | ✅ | `81fe528a`, review fixes `a13e7ac4` | 2026-12-12 |
 | 2 Registry screen | 2A Shell, tabs, search, filter panel, chips, table, states | ⬜ | | |
 | | 2B Grid, group by, mobile cards | ⬜ | | |
 | 3 Preview panel | 3A File and issued-document preview, details, text, chain, sent, validity | ⬜ | | |
@@ -144,29 +144,37 @@ orchestrator merges them one by one.
 ### Phase 1: Data layer (1A and 1B in parallel)
 
 **1A Backend** — Part C3, C4.
-- [ ] Table `document_index` and table `document_views` (Part C3), 4-place rule.
-- [ ] `upload.php` writes one `document_index` row per stored file: key, sha256, size, mime,
+- [x] Table `document_index` and table `document_views` (Part C3), 4-place rule.
+- [x] `upload.php` writes one `document_index` row per stored file: key, sha256, size, mime,
       page count (PDF), extracted text (the full text, not the 20 kB event copy; cap 1 MB),
       uploader, upload time. Failure to index never fails the upload.
-- [ ] `documents.php` actions `extra` (task files, ticket attachments, HR files: rows the sync
+- [x] `documents.php` actions `extra` (task files, ticket attachments, HR files: rows the sync
       data lacks), `search`, `index` (metadata for keys), `reindex` (backfill in batches of 50),
       as in C4. Permission checks per source.
-- [ ] The index backfill takes `uploaded_at` from the file's mtime, so project slot files get
+- [x] The index backfill takes `uploaded_at` from the file's mtime, so project slot files get
       a real upload date instead of the project's creation date (moved from phase 0).
-- [ ] PHP unit-ish probe in the dev container for each action (see memory note
+- [x] PHP unit-ish probe in the dev container for each action (see memory note
       "verify backend on the dev stack").
 
 **1B Frontend data layer** — Part C2, C5.
-- [ ] `src/types/documents.ts`: `RegistryDocument`, `DocumentGroup`, `DocumentKind`,
+- [x] `src/types/documents.ts`: `RegistryDocument`, `DocumentGroup`, `DocumentKind`,
       `DocumentFilters`.
-- [ ] `src/utils/documents/collect.ts`: one collector per sync source (lead/client timeline,
+- [x] `src/utils/documents/collect.ts`: one collector per sync source (lead/client timeline,
       issued documents incl. price offers, project slots, project timeline, financial records,
       tickets) → `RegistryDocument[]`; merges `extra` rows and `index` metadata.
-- [ ] `src/utils/documents/filter.ts`: filters, chips, counts per group, search over name,
+- [x] `src/utils/documents/filter.ts`: filters, chips, counts per group, search over name,
       number, links and indexed text (server `search` hits merged in), sort, pagination.
-- [ ] `src/utils/documents/chain.ts` (proposal 8), `checklist.ts` (proposal 6),
+- [x] `src/utils/documents/chain.ts` (proposal 8), `checklist.ts` (proposal 6),
       `sent.ts` (proposal 7), `validity.ts` (proposal 1): pure functions, Part C6.
-- [ ] Unit tests for every collector and pure function.
+- [x] Unit tests for every collector and pure function.
+
+**Left over (phase 1)**
+- To confirm with the owner: `search`/`text` serve the indexed text of any upload to anyone with
+  `files` view, also for leads, clients or projects that user cannot open. Recommended: restrict
+  plain-key hits to records the user can see. Until decided, the screen shows only hits whose
+  row is in the user's own collected list (the frontend already works that way).
+- Deleting an employee or agency worker leaves `employee:`/`agency:` index rows (hidden by the
+  key permission checks, not pruned). Prune them in 6A.
 
 ### Phase 2: Registry screen (2A and 2B in parallel)
 
@@ -234,6 +242,17 @@ Artboard: Roles.
   ASCII temp copy; any new shell call on uploads must do the same.
 - Phase 0: the dev container has no `intl`, so `Normalizer` is missing there; an NFD name keeps
   its combining marks (still valid, still shown correctly).
+- Phase 1: timeline offer events created by the price-offer and order modules carry no
+  attachments, so an issued price offer and its timeline entry never produce two rows.
+- Phase 1: `task_files.created_at` and `agency_worker_files.created_at` are in the MySQL session
+  zone (`SYSTEM`); `extra` converts them with `CONVERT_TZ`. `document_index` times are UTC
+  (`gmdate`); employee `uploadedAt` is an ISO string with `Z`.
+- Phase 1: `document_index.doc_key` is `utf8mb4_bin`: upload names that differ only in case or
+  accents are different files on Linux.
+- Phase 1: `ccrm_documents_forget()` is called by every delete helper; a new delete path for an
+  upload must call it too, or the deleted file stays searchable.
+- Phase 1: two packages picked the same changelog fragment name and the merge conflicted; give
+  each package a fragment name with its package id.
 - Project timelines live in per-type tables `proj_timeline_<type>`; sync deletes and re-inserts
   a project's rows on every push, so editing `project.timeline[].data` persists.
 
@@ -303,7 +322,7 @@ export type DocumentOrigin =
   | "project_timeline" | "finance" | "task" | "ticket" | "employee" | "agency";
 
 export interface RegistryDocument {
-  key: string;                 // unique and stable: "tl:<eventId>:<i>", "doc:<id>", "proj:<projectId>:<slot>:<i>", "ptl:<projectId>:<eventId>:<attr>:<i>", "fin:<id>:<i>", "tk:<ticketId>:<msgId|root>:<i>", "task:<id>", "emp:<employeeId>:<fileId>", "agency:<id>"
+  key: string;                 // unique and stable: "tl:<eventId>:<i>", "doc:<id>", "proj:<projectId>:<slot>:<i>", "ptl:<projectId>:<eventId>:<attr>:<i>", "fin:<id>:<i>", "tk:<ticketId>:<msgId|root>:<i>", "task:<id>", "employee:<employeeId>:<fileId>", "agency:<id>"
   group: DocumentGroup;
   kind: DocumentKind;
   origin: DocumentOrigin;
