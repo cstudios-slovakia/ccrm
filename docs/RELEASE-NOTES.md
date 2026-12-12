@@ -42,7 +42,25 @@ every article has the same look:
 - `marks` — numbered rose-coloured boxes with label pills; the article text explains them as (1), (2) ….
 - `spotlight` — dims everything except the marked elements, for "where do I find it".
 
-The style lives in one constant (`ANNOTATION_STYLE`). Try the kit locally:
+The style lives in one constant (`ANNOTATION_STYLE`).
+
+**No errors in screenshots.** An article never shows the app failing: no load or
+save error, no missing permission, no browser block, no error boundary. It is
+checked three times:
+
+1. **Before**: the spec mocks every endpoint a screen calls with the real
+   response shape from `public/api/`, and the demo user has the access the screen
+   needs. `setupRelease` grants browser notifications.
+2. **During**: `shotView` and `shotZoom` scan the visible text for error and
+   permission messages in sk/en/hu (`APP_ERROR_TEXT`) and fail instead of saving
+   the picture. Only a feature about error handling may let its own message
+   through (`allowErrorText`).
+3. **After**: the agent looks at every shot in every language for what text
+   cannot reveal (an icon-only banner, a broken image, a blank where data failed).
+
+Details in the skill, "No errors in screenshots".
+
+Try the kit locally:
 
 ```bash
 node scripts/release-notes/shoot.mjs --spec example.spec.ts --out test-results/release-shots

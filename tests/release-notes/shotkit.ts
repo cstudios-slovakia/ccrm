@@ -48,6 +48,9 @@ type SyncPayload = ReturnType<typeof buildSyncPayload> & Record<string, any>;
  */
 export async function setupRelease(page: Page, opts: { patchSync?: (payload: SyncPayload) => SyncPayload } = {}) {
   const language = lang();
+  // Headless Chromium denies notifications, and the app then warns that the
+  // browser blocks them: grant them so no screen shows that warning.
+  await page.context().grantPermissions(['notifications']);
   await installDemoBackend(page);
 
   const withLanguage = (metadataJson: string) =>
@@ -130,6 +133,11 @@ export interface ShotOptions {
   marks?: Mark[];
   /** Darkens everything except the marked elements. For "where do I find it" shots. */
   spotlight?: boolean;
+  /**
+   * Error text this shot shows on purpose (a feature about error handling); say
+   * why in the spec. Only matching text is let through, any other error still fails.
+   */
+  allowErrorText?: RegExp;
 }
 
 /** The one annotation style. Change it here and every future article follows. */
@@ -277,11 +285,75 @@ const fileFor = (name: string) => {
   return path.join(outDir(), `${name}.png`);
 };
 
+/**
+ * What the app shows when something failed: a load or save error, a missing
+ * permission, a browser block, the error boundary. A release screenshot must
+ * never show one (docs/RELEASE-NOTES.md, "No errors in screenshots"), so a shot
+ * whose visible area contains one fails instead of being saved.
+ */
+export const APP_ERROR_TEXT = new RegExp(
+  [
+    // en
+    'could not be', "couldn't", 'failed to', 'not allowed', 'no permission', 'not have permission',
+    'need the permission', 'needs the \\w+ permission', 'permission denied', 'access denied',
+    'something went wrong', 'unknown error', 'network error', 'error loading', 'error uploading',
+    'reported an error', 'blocked by',
+    // sk
+    'nepodarilo', 'nemáte oprávnenie', 'nemá oprávnenie', 'potrebujete oprávnenie', 'vyžaduje oprávnenie',
+    'neznáma chyba', 'chyba siete', 'chyba pri', 'blokuje', 'nahlásila chybu',
+    // hu
+    'nem sikerült', 'nem tölthető', 'nincs jogosultság', 'nem jogosult', 'jogosultság kell',
+    'ismeretlen hiba', 'hálózati hiba', 'hiba a ', 'hibát jelzett', 'letiltotta',
+    // any language
+    'HTTP [45]\\d\\d',
+  ].join('|'),
+  'i',
+);
+
+type Area = { x: number; y: number; width: number; height: number };
+
+/**
+ * Fails when visible text inside `area` (default: the viewport) reads as an app
+ * error. Hidden text, text outside the area and the callout overlay are ignored.
+ */
+export async function assertNoAppError(page: Page, name: string, area?: Area, allow?: RegExp) {
+  const found: string[] = await page.evaluate(
+    ([source, flags, box, overlayId]) => {
+      const re = new RegExp(source, flags);
+      const b = box ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+      const hits = new Set<string>();
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (!text || !re.test(text)) continue;
+        const el = node.parentElement;
+        if (!el || el.closest(`#${overlayId}`)) continue;
+        const style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.right <= b.x || r.bottom <= b.y || r.left >= b.x + b.width || r.top >= b.y + b.height) continue;
+        hits.add(text.length > 140 ? `${text.slice(0, 140)}…` : text);
+      }
+      return [...hits];
+    },
+    [APP_ERROR_TEXT.source, APP_ERROR_TEXT.flags, area ?? null, OVERLAY_ID] as const,
+  );
+  const errors = allow ? found.filter((t) => !allow.test(t)) : found;
+  if (errors.length) {
+    throw new Error(
+      `Shot "${name}" shows an app error, so it was not saved. Fix the cause (usually a missing mock ` +
+        `or permission in the spec) and capture it again:\n  - ${errors.join('\n  - ')}`,
+    );
+  }
+}
+
 const markList = (marks: Mark[] = []) => marks.map((m, i) => ({ n: m.n ?? i + 1, label: m.label ?? '' }));
 
 /** The whole screen. Use for a new view, page or full drawer. */
 export async function shotView(page: Page, name: string, opts: ShotOptions = {}) {
   const file = fileFor(name);
+  await assertNoAppError(page, name, undefined, opts.allowErrorText);
   if (opts.marks?.length || opts.spotlight) await drawMarks(page, opts.marks ?? [], !!opts.spotlight);
   await page.screenshot({ path: file, animations: 'disabled', caret: 'hide' });
   await clearMarks(page);
@@ -334,6 +406,7 @@ export async function shotZoom(
     height: Math.min(vp.height, y1) - Math.max(0, y0),
   };
 
+  await assertNoAppError(page, name, clip, opts.allowErrorText);
   await page.screenshot({ path: file, clip, animations: 'disabled', caret: 'hide' });
   await clearMarks(page);
   record(name, {
