@@ -58,8 +58,14 @@ export const periodRange = (
 const hasAny = <T,>(selected: readonly T[], value: T | undefined | null): boolean =>
   selected.length === 0 || (value !== undefined && value !== null && selected.includes(value));
 
-/** True when the document has no client, lead or project. */
-export const isUnlinked = (doc: RegistryDocument): boolean => !doc.clientId && !doc.leadId && !doc.projectId;
+const ASSIGNABLE_GROUPS: ReadonlySet<string> = new Set(["business", "attachments", "received", "project"]);
+
+/**
+ * True when assigning the document makes sense and it has no client, lead or project. Task, ticket and
+ * HR documents (and expense files) belong to their own record and are never "unlinked".
+ */
+export const isUnlinked = (doc: RegistryDocument): boolean =>
+  ASSIGNABLE_GROUPS.has(doc.group) && !doc.clientId && !doc.leadId && !doc.projectId;
 
 const haystack = (doc: RegistryDocument): string =>
   normalizeText([
@@ -76,7 +82,7 @@ const haystack = (doc: RegistryDocument): string =>
 export const matchesQuery = (doc: RegistryDocument, query: string, hits?: DocumentHitMap): boolean => {
   const words = normalizeText(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  if (hits?.has(doc.key)) return true;
+  if (hits?.has(doc.indexKey ?? doc.key)) return true;
   const hay = haystack(doc);
   return words.every(w => hay.includes(w));
 };
@@ -200,7 +206,11 @@ export const filterChips = (f: DocumentFilters, t: Translate = identityT, nameOf
   if (f.expiringWithinDays !== null) {
     chips.push({
       id: "expiring",
-      label: t(`Expiring within ${f.expiringWithinDays} d`, `Končí do ${f.expiringWithinDays} dní`, `${f.expiringWithinDays} napon belül lejár`),
+      label: t(
+        `Expiring or expired within ${f.expiringWithinDays} d`,
+        `Končí alebo skončila do ${f.expiringWithinDays} dní`,
+        `${f.expiringWithinDays} napon belül lejár vagy lejárt`,
+      ),
       remove: cur => ({ ...cur, expiringWithinDays: null }),
     });
   }
@@ -231,7 +241,9 @@ export const sortDocuments = (docs: readonly RegistryDocument[], sort: DocumentS
   return [...docs].sort((a, b) => {
     const va = sortValue(a, sort.key);
     const vb = sortValue(b, sort.key);
-    const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
+    const cmp = typeof va === "number" && typeof vb === "number"
+      ? (va < vb ? -1 : va > vb ? 1 : 0)
+      : String(va).localeCompare(String(vb));
     if (cmp !== 0) return cmp * sign;
     return b.addedAt.localeCompare(a.addedAt) || a.key.localeCompare(b.key);
   });

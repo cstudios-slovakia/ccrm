@@ -137,6 +137,22 @@ export const dateOnly = (stamp: string | undefined | null): string => String(sta
 export const normalizeStamp = (stamp: string | undefined | null): string =>
   String(stamp ?? "").trim().replace("T", " ").slice(0, 16);
 
+/**
+ * An ISO instant with "Z" or an offset (employee files: `new Date().toISOString()`) as the local
+ * "YYYY-MM-DD HH:MM". A stamp without a zone is already local and is only normalized.
+ */
+export const isoInstantToLocal = (stamp: string | undefined | null): string => {
+  const text = String(stamp ?? "").trim();
+  if (/T\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+    const d = new Date(text);
+    if (!Number.isNaN(d.getTime())) {
+      const p = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+  }
+  return normalizeStamp(text);
+};
+
 const MS_PER_DAY = 86_400_000;
 
 const dayNumber = (date: string): number | null => {

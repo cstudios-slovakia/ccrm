@@ -266,7 +266,7 @@ Private task attachments (images, documents, archives, and source-code/developme
 
 ### `document_index`
 Documents registry index (`api/documents.php`, `api/documents_lib.php`): what sync data lacks about a stored file. One row per file, written by `upload.php` on every upload and backfilled by the `reindex` action. Not written by `sync.php` and not part of sync data, so it needs no sync column healing; `api/documents.php` also creates it lazily with `CREATE TABLE IF NOT EXISTS`. All times are UTC.
-* `doc_key` VARCHAR(255) [PK] (an upload: its basename under `uploads/`; a task file `task:<id>`; an agency file `agency:<id>`; an employee file `employee:<employeeId>:<fileId>`)
+* `doc_key` VARCHAR(255) utf8mb4_bin [PK, case- and accent-sensitive; an idempotent migration in `ccrm_documents_migrate_collation()` converts older tables] (an upload: its basename under `uploads/`; a task file `task:<id>`; an agency file `agency:<id>`; an employee file `employee:<employeeId>:<fileId>`)
 * `sha256` CHAR(64) [NULLable, indexed `idx_di_sha`]
 * `size_bytes` BIGINT [NULLable]
 * `mime` VARCHAR(120) [NULLable]

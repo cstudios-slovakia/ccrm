@@ -78,3 +78,14 @@ test("utcStampToLocal shifts database UTC time, leaves bare dates", async () => 
   assert.equal(utcStampToLocal("2026-12-10 23:30:00", 60), "2026-12-11 00:30");
   assert.equal(utcStampToLocal("2026-12-10", 60), "2026-12-10");
 });
+
+test("isoInstantToLocal converts instants with Z or an offset, leaves zone-less stamps", async () => {
+  const { isoInstantToLocal } = await import("./meta.ts");
+  const d = new Date("2026-12-10T23:30:00.000Z");
+  const p = (n: number) => String(n).padStart(2, "0");
+  const local = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  assert.equal(isoInstantToLocal("2026-12-10T23:30:00.000Z"), local);
+  assert.equal(isoInstantToLocal("2026-12-10T23:30:00+00:00"), local);
+  assert.equal(isoInstantToLocal("2026-12-10T08:15:00"), "2026-12-10 08:15");
+  assert.equal(isoInstantToLocal(""), "");
+});

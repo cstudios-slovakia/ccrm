@@ -189,8 +189,12 @@ if (php_sapi_name() !== 'cli') {
         // symbols" the user saw). Clamp what survives by BYTES (not characters)
         // so it can never overflow the timeline `content` TEXT column (65535
         // bytes) nor bloat the whole-dataset sync payload the client POSTs back.
-        $rawExtractedText = $extractedText;
-        $extractedText = ccrm_sanitize_upload_text($rawExtractedText, 20000);
+        // Sanitize once at the registry's 1 MB cap; the 20 kB response copy is cut from that.
+        $fullExtractedText = ccrm_sanitize_upload_text($extractedText, 1000000);
+        $extractedText = $fullExtractedText;
+        if (strlen($extractedText) > 20000) {
+            $extractedText = (function_exists('mb_strcut') ? mb_strcut($extractedText, 0, 20000, 'UTF-8') : substr($extractedText, 0, 20000)) . "\n... [skrátené]";
+        }
 
         // Documents registry: one index row per stored file, with the fuller text (cap 1 MB; the
         // timeline entry keeps the 20 kB copy). Never fails the upload.
@@ -201,7 +205,7 @@ if (php_sapi_name() !== 'cli') {
                     $eventId . '_' . $fileName,
                     $targetPath,
                     $fileName,
-                    ccrm_sanitize_upload_text($rawExtractedText, 1000000),
+                    $fullExtractedText,
                     (string)($sessionUser['name'] ?? $sessionUser['email'] ?? '')
                 );
             }

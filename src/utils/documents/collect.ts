@@ -21,7 +21,7 @@ import {
 import type { OfferStatusDef } from "../offerStatuses.ts";
 import { collectProjectRegistryFiles, collectProjectTimelineFiles, uploadDiskName } from "../projectDocuments.ts";
 import { collectLeadOfferFiles } from "../timelineFiles.ts";
-import { dateOnly, formatOfFileName, groupOfKind, isDocumentKind, normalizeStamp, parseSizeLabel, timelineEntryLabel, utcStampToLocal } from "./meta.ts";
+import { dateOnly, formatOfFileName, groupOfKind, isDocumentKind, isoInstantToLocal, normalizeStamp, parseSizeLabel, timelineEntryLabel, utcStampToLocal } from "./meta.ts";
 import type { Translate } from "./meta.ts";
 import { sentState } from "./sent.ts";
 
@@ -560,7 +560,7 @@ export const extraRowToDocument = (row: ExtraRow, options: CollectOptions): Regi
     ticketId: row.ticketId,
     ticketLabel: row.ticketLabel,
     personName: row.personName,
-    addedAt: row.source === "task" || row.source === "agency" ? utcStampToLocal(row.addedAt) : normalizeStamp(row.addedAt),
+    addedAt: row.source === "task" || row.source === "agency" ? utcStampToLocal(row.addedAt) : row.source === "employee" ? isoInstantToLocal(row.addedAt) : normalizeStamp(row.addedAt),
     addedBy: row.addedBy,
     readOnly: row.source === "ticket" ? true : !canEdit,
     ref: {},

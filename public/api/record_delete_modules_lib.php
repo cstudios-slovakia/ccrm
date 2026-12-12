@@ -141,6 +141,8 @@ function ccrm_delete_agency_worker_file_for_user(\PDO $pdo, array $sessionUser, 
     if (!$row) return ccrm_delete_result(false, 404, 'File not found.');
     $p = ccrm_agency_private_path((string)$row['storage_name']);
     if ($p) @unlink($p);
+    require_once __DIR__ . '/documents_lib.php';
+    ccrm_documents_forget($pdo, 'agency:' . $fileId);
     $owns = !$pdo->inTransaction();
     if ($owns) $pdo->beginTransaction();
     try {
@@ -366,13 +368,23 @@ function ccrm_delete_upload_for_user(?\PDO $pdo, ?array $sessionUser, string $fi
         }
     }
 
+    // The registry index (document_index) must not keep serving the text of a file that is gone.
+    $forget = static function () use ($pdo, $fileName): void {
+        if ($pdo instanceof \PDO) {
+            require_once __DIR__ . '/documents_lib.php';
+            ccrm_documents_forget($pdo, $fileName);
+        }
+    };
+
     if (file_exists($filePath)) {
         if (unlink($filePath)) {
+            $forget();
             return ccrm_delete_result(true, 200, 'File deleted successfully', ['id' => $fileName, 'name' => $fileName]);
         }
         return ccrm_delete_result(false, 500, 'Failed to delete file from disk');
     }
     // Not on disk: still a success, so the caller can clean up database state.
+    $forget();
     return ccrm_delete_result(true, 200, 'File not found on disk, proceeding with database sync cleanup', ['id' => $fileName, 'name' => $fileName]);
 }
 

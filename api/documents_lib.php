@@ -29,7 +29,7 @@ if (!function_exists('ccrm_documents_table_sql')) {
     function ccrm_documents_table_sql(string $table): string {
         if ($table === 'document_index') {
             return "CREATE TABLE IF NOT EXISTS `document_index` (
-              `doc_key` VARCHAR(255) NOT NULL PRIMARY KEY,
+              `doc_key` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
               `sha256` CHAR(64) NULL,
               `size_bytes` BIGINT NULL,
               `mime` VARCHAR(120) NULL,
@@ -71,6 +71,38 @@ if (!function_exists('ccrm_documents_ensure_tables')) {
     }
 }
 
+if (!function_exists('ccrm_documents_migrate_collation')) {
+    /**
+     * `doc_key` is case- and accent-sensitive (utf8mb4_bin): two uploads whose names differ only in case
+     * or accents are two files. Idempotent; called from ccrm_apply_migrations() (schema.php), never per request.
+     */
+    function ccrm_documents_migrate_collation(\PDO $pdo): void {
+        try {
+            $st = $pdo->query("SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'document_index' AND COLUMN_NAME = 'doc_key'");
+            $coll = $st ? $st->fetchColumn() : false;
+            if ($coll !== false && $coll !== null && strtolower((string)$coll) !== 'utf8mb4_bin') {
+                $pdo->exec("ALTER TABLE `document_index` MODIFY `doc_key` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL");
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm documents] collation migration skipped: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('ccrm_documents_forget')) {
+    /** Drop the index row of a deleted file (key = upload basename, `task:<id>` or `agency:<id>`). Never throws: a missing table is fine. */
+    function ccrm_documents_forget(?\PDO $pdo, string $key): void {
+        if ($pdo === null || $key === '' || strlen($key) > 255) {
+            return;
+        }
+        try {
+            $pdo->prepare("DELETE FROM `document_index` WHERE `doc_key` = ?")->execute([$key]);
+        } catch (\Throwable $e) {
+            // Table not created yet (or no connection): nothing to forget.
+        }
+    }
+}
+
 if (!function_exists('ccrm_documents_mime')) {
     function ccrm_documents_mime(string $path, string $fileName = ''): string {
         $mime = '';
@@ -96,18 +128,49 @@ if (!function_exists('ccrm_documents_mime')) {
 }
 
 if (!function_exists('ccrm_documents_pdf_pages')) {
-    /** Page count of a PDF by counting page objects; null when the file is large or has none (cheap, best effort). */
+    /** Page count of a PDF by counting page objects, streamed in 1 MB chunks; null when the file is large or has none (best effort). */
     function ccrm_documents_pdf_pages(string $path): ?int {
         $size = @filesize($path);
         if ($size === false || $size <= 0 || $size > 30 * 1024 * 1024) {
             return null;
         }
-        $raw = @file_get_contents($path);
-        if ($raw === false || strncmp($raw, '%PDF', 4) !== 0) {
+        $h = @fopen($path, 'rb');
+        if (!$h) {
             return null;
         }
-        $n = preg_match_all('/\/Type\s*\/Page(?![a-zA-Z])/', $raw);
-        return $n > 0 ? (int)$n : null;
+        $count = 0;
+        $tail = '';
+        $first = true;
+        $margin = 8; // a match must have this many bytes after it so the (?![a-zA-Z]) lookahead sees a real character
+        while (true) {
+            $chunk = fread($h, 1048576);
+            $final = $chunk === false || $chunk === '' || feof($h);
+            if ($chunk === false) {
+                $chunk = '';
+            }
+            if ($first && strncmp($chunk, '%PDF', 4) !== 0) {
+                fclose($h);
+                return null;
+            }
+            $buf = $tail . $chunk;
+            $len = strlen($buf);
+            $lo = $first ? 0 : max(0, strlen($tail) - $margin);
+            if (preg_match_all('/\/Type\s*\/Page(?![a-zA-Z])/', $buf, $m, PREG_OFFSET_CAPTURE)) {
+                foreach ($m[0] as $hit) {
+                    $end = $hit[1] + strlen($hit[0]);
+                    if ($end > $lo && ($final || $end <= $len - $margin)) {
+                        $count++;
+                    }
+                }
+            }
+            $first = false;
+            if ($final) {
+                break;
+            }
+            $tail = substr($buf, -64);
+        }
+        fclose($h);
+        return $count > 0 ? $count : null;
     }
 }
 
@@ -123,8 +186,10 @@ if (!function_exists('ccrm_documents_upsert_file')) {
             }
             ccrm_documents_ensure_tables($pdo);
             $size = @filesize($path);
-            $sha = @hash_file('sha256', $path);
-            $pages = strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) === 'pdf' ? ccrm_documents_pdf_pages($path) : null;
+            // Files over 200 MB are recorded by size only (no hash, no page count): reading them would stall a request.
+            $huge = $size !== false && $size > 200 * 1024 * 1024;
+            $sha = $huge ? false : @hash_file('sha256', $path);
+            $pages = !$huge && strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) === 'pdf' ? ccrm_documents_pdf_pages($path) : null;
             $now = gmdate('Y-m-d H:i:s');
             $stmt = $pdo->prepare(
                 "INSERT INTO `document_index` (`doc_key`, `sha256`, `size_bytes`, `mime`, `page_count`, `extracted_text`, `uploaded_by`, `uploaded_at`, `updated_at`)
@@ -162,31 +227,93 @@ if (!function_exists('ccrm_documents_fail')) {
     }
 }
 
-if (!function_exists('ccrm_documents_key_allowed')) {
+if (!function_exists('ccrm_documents_is_plain_key')) {
+    /** A plain key is an upload basename; the private sources use a prefix. */
+    function ccrm_documents_is_plain_key(string $key): bool {
+        return strncmp($key, 'task:', 5) !== 0 && strncmp($key, 'agency:', 7) !== 0 && strncmp($key, 'employee:', 9) !== 0;
+    }
+}
+
+if (!function_exists('ccrm_documents_upload_exists')) {
+    /** Does the upload behind a plain key exist on disk (top level of uploads/)? */
+    function ccrm_documents_upload_exists(string $key): bool {
+        return $key !== '' && $key[0] !== '.' && strpbrk($key, "/\\\0") === false && is_file(ccrm_uploads_dir() . $key);
+    }
+}
+
+if (!function_exists('ccrm_documents_allowed_keys')) {
     /**
-     * May this caller see the index entry of this key? A plain key (an upload) needs the Files module;
-     * private sources need their own permission, exactly as their download endpoints.
+     * The keys of `$keys` this caller may see, in input order. A plain key (an upload) needs the Files module
+     * and its file on disk (`$checkFiles`); private sources need their own permission, exactly as their download
+     * endpoints. Task and agency lookups are batched, not one query per key.
+     * @param string[] $keys @return string[]
      */
-    function ccrm_documents_key_allowed(\PDO $pdo, array $scope, string $key): bool {
-        if (strncmp($key, 'task:', 5) === 0) {
-            if (!ccrm_can($scope, 'files') || !ccrm_can($scope, 'tasks')) {
-                return false;
+    function ccrm_documents_allowed_keys(\PDO $pdo, array $scope, array $keys, bool $checkFiles = true): array {
+        if (!ccrm_can($scope, 'files')) {
+            return [];
+        }
+        $allowAllTasks = !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all');
+        $canTasks = ccrm_can($scope, 'tasks');
+        $canAgency = ccrm_can($scope, 'agency');
+        $personal = ccrm_can($scope, 'agency.personal');
+        $canEmp = ccrm_can($scope, 'employees') && ccrm_can($scope, 'employees.files');
+        $ok = [];
+        $taskIds = [];
+        $agencyIds = [];
+        foreach ($keys as $key) {
+            if (strncmp($key, 'task:', 5) === 0) {
+                if ($canTasks) {
+                    if ($allowAllTasks) { $ok[$key] = true; } else { $taskIds[substr($key, 5)] = $key; }
+                }
+            } elseif (strncmp($key, 'agency:', 7) === 0) {
+                if ($canAgency) {
+                    if ($personal) { $ok[$key] = true; } else { $agencyIds[substr($key, 7)] = $key; }
+                }
+            } elseif (strncmp($key, 'employee:', 9) === 0) {
+                if ($canEmp) { $ok[$key] = true; }
+            } elseif (!$checkFiles || ccrm_documents_upload_exists($key)) {
+                $ok[$key] = true;
             }
-            if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all')) {
-                return true;
+        }
+        if ($taskIds) {
+            $fileTask = [];
+            foreach (array_chunk(array_keys($taskIds), 500) as $chunk) {
+                $in = implode(',', array_fill(0, count($chunk), '?'));
+                $stmt = $pdo->prepare("SELECT `id`, `task_id` FROM `task_files` WHERE `id` IN ($in) AND `deleted_at` IS NULL");
+                $stmt->execute(array_map('strval', $chunk));
+                while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+                    $fileTask[(string)$r['id']] = (string)$r['task_id'];
+                }
             }
-            $stmt = $pdo->prepare("SELECT `task_id` FROM `task_files` WHERE `id` = ? AND `deleted_at` IS NULL LIMIT 1");
-            $stmt->execute([substr($key, 5)]);
-            $taskId = $stmt->fetchColumn();
-            return $taskId !== false && isset(ccrm_visible_task_ids($pdo, $scope, [(string)$taskId])[(string)$taskId]);
+            $visible = $fileTask ? ccrm_visible_task_ids($pdo, $scope, array_values(array_unique($fileTask))) : [];
+            foreach ($fileTask as $fid => $tid) {
+                if (isset($visible[$tid])) {
+                    $ok[$taskIds[$fid] ?? 'task:' . $fid] = true;
+                }
+            }
         }
-        if (strncmp($key, 'agency:', 7) === 0) {
-            return ccrm_can($scope, 'files') && ccrm_can($scope, 'agency');
+        if ($agencyIds) {
+            // Same rule as agency_file.php and extra: the personal categories need agency.personal.
+            $sensitive = ['passport', 'permit', 'id_doc', 'medical'];
+            foreach (array_chunk(array_keys($agencyIds), 500) as $chunk) {
+                $in = implode(',', array_fill(0, count($chunk), '?'));
+                $stmt = $pdo->prepare("SELECT `id`, `category` FROM `agency_worker_files` WHERE `id` IN ($in)");
+                $stmt->execute(array_map('strval', $chunk));
+                while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+                    if (!in_array((string)$r['category'], $sensitive, true)) {
+                        $ok[$agencyIds[(string)$r['id']] ?? 'agency:' . $r['id']] = true;
+                    }
+                }
+            }
         }
-        if (strncmp($key, 'employee:', 9) === 0) {
-            return ccrm_can($scope, 'files') && ccrm_can($scope, 'employees') && ccrm_can($scope, 'employees.files');
-        }
-        return ccrm_can($scope, 'files');
+        return array_values(array_filter($keys, static fn($k) => isset($ok[$k])));
+    }
+}
+
+if (!function_exists('ccrm_documents_key_allowed')) {
+    /** May this caller see the index entry of this key? See ccrm_documents_allowed_keys(). */
+    function ccrm_documents_key_allowed(\PDO $pdo, array $scope, string $key, bool $checkFiles = true): bool {
+        return $key !== '' && strlen($key) <= 255 && count(ccrm_documents_allowed_keys($pdo, $scope, [$key], $checkFiles)) === 1;
     }
 }
 
@@ -214,7 +341,7 @@ if (!function_exists('ccrm_documents_index')) {
             static fn($k) => is_string($k) ? $k : '',
             array_slice($keys, 0, 2000)
         ), static fn($k) => $k !== '' && strlen($k) <= 255)));
-        $keys = array_values(array_filter($keys, static fn($k) => ccrm_documents_key_allowed($pdo, $scope, $k)));
+        $keys = ccrm_documents_allowed_keys($pdo, $scope, $keys);
         $items = [];
         foreach (array_chunk($keys, 500) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
@@ -234,7 +361,8 @@ if (!function_exists('ccrm_documents_index')) {
 
 if (!function_exists('ccrm_documents_like')) {
     function ccrm_documents_like(string $q): string {
-        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        // Escape character '!' (not backslash): backslash escapes change meaning under NO_BACKSLASH_ESCAPES.
+        return '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q) . '%';
     }
 }
 
@@ -256,15 +384,17 @@ if (!function_exists('ccrm_documents_search')) {
                     GREATEST(1, FLOOR((CHAR_LENGTH(`extracted_text`) - CHAR_LENGTH(REPLACE(LOWER(`extracted_text`), LOWER(:q2), ''))) / GREATEST(1, CHAR_LENGTH(:q3)))) AS cnt,
                     SUBSTRING(`extracted_text`, GREATEST(1, LOCATE(:q4, `extracted_text`) - 60), 180) AS snippet
              FROM `document_index`
-             WHERE `extracted_text` LIKE :like ESCAPE '\\\\'
+             WHERE `extracted_text` LIKE :like ESCAPE '!'
              ORDER BY `uploaded_at` DESC, `doc_key` ASC
              LIMIT 200"
         );
         $stmt->execute([':q1' => $q, ':q2' => $q, ':q3' => $q, ':q4' => $q, ':like' => ccrm_documents_like($q)]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $allowed = array_flip(ccrm_documents_allowed_keys($pdo, $scope, array_map(static fn($r) => (string)$r['doc_key'], $rows)));
         $hits = [];
-        while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+        foreach ($rows as $r) {
             $key = (string)$r['doc_key'];
-            if (!ccrm_documents_key_allowed($pdo, $scope, $key)) {
+            if (!isset($allowed[$key])) {
                 continue;
             }
             $snippet = trim(preg_replace('/\s+/u', ' ', (string)$r['snippet']) ?? '');
@@ -290,8 +420,11 @@ if (!function_exists('ccrm_documents_meta')) {
     /** Set the type override, validity date and reminder lead time. A field that is absent stays; null clears it. */
     function ccrm_documents_meta(\PDO $pdo, array $scope, array $in): array {
         $key = (string)($in['key'] ?? '');
-        if ($key === '' || strlen($key) > 255 || !ccrm_documents_key_allowed($pdo, $scope, $key)) {
+        if ($key === '' || strlen($key) > 255 || !ccrm_documents_key_allowed($pdo, $scope, $key, false)) {
             ccrm_documents_fail(403, 'Not allowed.');
+        }
+        if (ccrm_documents_is_plain_key($key) && !ccrm_documents_upload_exists($key)) {
+            ccrm_documents_fail(404, 'File not found.');
         }
         $set = [];
         if (array_key_exists('docKind', $in)) {
@@ -378,8 +511,18 @@ if (!function_exists('ccrm_documents_reindex')) {
      */
     function ccrm_documents_reindex(\PDO $pdo, array $in): array {
         ccrm_documents_ensure_tables($pdo);
+        $started = microtime(true);
         $cursor = (string)($in['cursor'] ?? '');
         $dir = ccrm_uploads_dir();
+        // First call of a walk: drop the rows of uploads whose file is gone (deleted before the index knew).
+        if ($cursor === '') {
+            $rows = $pdo->query("SELECT `doc_key` FROM `document_index` WHERE `doc_key` NOT LIKE 'task:%' AND `doc_key` NOT LIKE 'agency:%' AND `doc_key` NOT LIKE 'employee:%'")->fetchAll(\PDO::FETCH_COLUMN);
+            foreach ($rows as $k) {
+                if (!ccrm_documents_upload_exists((string)$k)) {
+                    ccrm_documents_forget($pdo, (string)$k);
+                }
+            }
+        }
         $names = @scandir($dir) ?: [];
         sort($names, SORT_STRING);
         $indexed = 0;
@@ -389,7 +532,9 @@ if (!function_exists('ccrm_documents_reindex')) {
         }));
         foreach (array_chunk($names, 100) as $chunk) {
             $in2 = implode(',', array_fill(0, count($chunk), '?'));
-            $st = $pdo->prepare("SELECT `doc_key` FROM `document_index` WHERE `doc_key` IN ($in2)");
+            // A stub row (type or validity set before the file was indexed) has no hash: it is not indexed yet.
+            // A file over the 200 MB hashing cap is recorded by size only and counts as done.
+            $st = $pdo->prepare("SELECT `doc_key` FROM `document_index` WHERE `doc_key` IN ($in2) AND (`sha256` IS NOT NULL OR `size_bytes` > 209715200)");
             $st->execute($chunk);
             $have = array_flip($st->fetchAll(\PDO::FETCH_COLUMN));
             foreach ($chunk as $name) {
@@ -413,7 +558,7 @@ if (!function_exists('ccrm_documents_reindex')) {
                 if (ccrm_documents_upsert_file($pdo, $name, $path, $name, $text, $by, $mtime ? gmdate('Y-m-d H:i:s', $mtime) : null)) {
                     $indexed++;
                 }
-                if ($indexed >= 50) {
+                if ($indexed >= 50 || microtime(true) - $started > 20) {
                     return ['done' => false, 'next' => $examined, 'indexed' => $indexed];
                 }
             }
@@ -432,30 +577,31 @@ if (!function_exists('ccrm_documents_extra')) {
 
         // Task files.
         if (ccrm_can($scope, 'tasks')) {
+            // Visibility is applied in SQL (before the limit), so a task the caller cannot see never uses up a slot.
+            $visibleSql = '';
+            if (empty($scope['isAdmin']) && !ccrm_can($scope, 'tasks.view_all')) {
+                $withFiles = $pdo->query("SELECT DISTINCT `task_id` FROM `task_files` WHERE `deleted_at` IS NULL")->fetchAll(\PDO::FETCH_COLUMN);
+                $visible = array_keys(ccrm_visible_task_ids($pdo, $scope, array_map('strval', $withFiles)));
+                $visibleSql = $visible ? ' AND f.`task_id` IN (' . implode(',', array_map(static fn($id) => $pdo->quote((string)$id), $visible)) . ')' : ' AND 1 = 0';
+            }
+            // created_at is written in the MySQL session zone; hand it out as UTC (raw value when the zone cannot be converted).
             $stmt = $pdo->query(
-                "SELECT f.`id`, f.`task_id`, f.`file_name`, f.`mime_type`, f.`size_bytes`, f.`uploaded_by`, f.`created_at`,
+                "SELECT f.`id`, f.`task_id`, f.`file_name`, f.`mime_type`, f.`size_bytes`, f.`uploaded_by`,
+                        COALESCE(CONVERT_TZ(f.`created_at`, @@session.time_zone, '+00:00'), f.`created_at`) AS created_utc,
                         t.`title` AS task_title, t.`related_project_id`, t.`related_lead_id`,
                         p.`name` AS project_name, l.`name` AS lead_name
                  FROM `task_files` f
                  JOIN `tasks` t ON t.`id` = f.`task_id` AND " . ccrm_sql_real_tasks('t') . "
                  LEFT JOIN `projects` p ON p.`id` = t.`related_project_id`
                  LEFT JOIN `leads` l ON l.`id` = t.`related_lead_id`
-                 WHERE f.`deleted_at` IS NULL
+                 WHERE f.`deleted_at` IS NULL" . $visibleSql . "
                  ORDER BY f.`created_at` DESC LIMIT 5000"
             );
-            $all = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-            $visible = null;
-            if (empty($scope['isAdmin']) && !ccrm_can($scope, 'tasks.view_all')) {
-                $visible = ccrm_visible_task_ids($pdo, $scope, array_column($all, 'task_id'));
-            }
-            foreach ($all as $r) {
-                if ($visible !== null && !isset($visible[(string)$r['task_id']])) {
-                    continue;
-                }
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
                 $rows[] = [
                     'key' => 'task:' . $r['id'], 'source' => 'task', 'id' => (string)$r['id'],
                     'fileName' => (string)$r['file_name'], 'mime' => (string)$r['mime_type'], 'sizeBytes' => (int)$r['size_bytes'],
-                    'addedAt' => (string)$r['created_at'], 'addedBy' => (string)$r['uploaded_by'],
+                    'addedAt' => (string)$r['created_utc'], 'addedBy' => (string)$r['uploaded_by'],
                     'taskId' => (string)$r['task_id'], 'taskTitle' => (string)$r['task_title'],
                     'projectId' => $r['related_project_id'] ?: null, 'projectName' => $r['project_name'] ?: null,
                     'clientId' => $r['related_lead_id'] ?: null, 'clientName' => $r['lead_name'] ?: null,
@@ -469,7 +615,8 @@ if (!function_exists('ccrm_documents_extra')) {
             $sensitive = ['passport', 'permit', 'id_doc', 'medical'];
             $personal = ccrm_can($scope, 'agency.personal');
             $stmt = $pdo->query(
-                "SELECT f.`id`, f.`worker_id`, f.`category`, f.`file_name`, f.`mime_type`, f.`size_bytes`, f.`uploaded_by`, f.`created_at`, w.`full_name`
+                "SELECT f.`id`, f.`worker_id`, f.`category`, f.`file_name`, f.`mime_type`, f.`size_bytes`, f.`uploaded_by`,
+                        COALESCE(CONVERT_TZ(f.`created_at`, @@session.time_zone, '+00:00'), f.`created_at`) AS created_utc, w.`full_name`
                  FROM `agency_worker_files` f LEFT JOIN `agency_workers` w ON w.`id` = f.`worker_id`
                  ORDER BY f.`created_at` DESC LIMIT 5000"
             );
@@ -480,7 +627,7 @@ if (!function_exists('ccrm_documents_extra')) {
                 $rows[] = [
                     'key' => 'agency:' . $r['id'], 'source' => 'agency', 'id' => (string)$r['id'],
                     'fileName' => (string)$r['file_name'], 'mime' => (string)$r['mime_type'], 'sizeBytes' => (int)$r['size_bytes'],
-                    'addedAt' => (string)$r['created_at'], 'addedBy' => (string)$r['uploaded_by'],
+                    'addedAt' => (string)$r['created_utc'], 'addedBy' => (string)$r['uploaded_by'],
                     'personId' => (string)$r['worker_id'], 'personName' => (string)($r['full_name'] ?? ''), 'category' => (string)$r['category'],
                     'downloadUrl' => '/api/agency_file.php?id=' . rawurlencode((string)$r['id']) . '&download=1',
                 ];

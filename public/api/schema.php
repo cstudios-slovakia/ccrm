@@ -2590,7 +2590,7 @@ if (!function_exists('ccrm_schema_statements')) {
         ccrm_migrate_task_activities($pdo);
         require_once __DIR__ . '/notifications_lib.php'; // listed in ccrm_schema_fingerprint()
         ccrm_migrate_notifications($pdo);
-        ccrm_migrate_task_files($pdo); ccrm_documents_ensure_tables($pdo); // Documents registry tables (api/documents.php), idempotent
+        ccrm_migrate_task_files($pdo); ccrm_documents_ensure_tables($pdo); ccrm_documents_migrate_collation($pdo); // Documents registry tables (api/documents.php), idempotent
         ccrm_migrate_agency($pdo);
         require_once __DIR__ . '/client_contacts_lib.php';
         ccrm_migrate_client_contacts($pdo);

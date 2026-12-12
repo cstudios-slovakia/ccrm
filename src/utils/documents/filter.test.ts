@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeFilterCount, countByGroup, emptyFilters, filterChips, filterDocuments, matchesQuery, paginate, periodRange, queryDocuments, sortDocuments } from "./filter.ts";
+import { activeFilterCount, countByGroup, emptyFilters, filterChips, filterDocuments, isUnlinked, matchesQuery, paginate, periodRange, queryDocuments, sortDocuments } from "./filter.ts";
 import { groupDocuments } from "./group.ts";
 import { identityT } from "./meta.ts";
 import { doc } from "./testFixtures.ts";
@@ -16,7 +16,7 @@ const DOCS = [
     status: { key: "draft", label: "Draft", tone: "neutral", group: "draft" }, sent: { sent: false }, issued: {} as never }),
   doc({ key: "c", kind: "received_invoice", group: "received", projectId: "p1", projectName: "Strecha", addedAt: "2025-06-01 09:00", format: "image", validUntil: "2026-12-20" }),
   doc({ key: "d", kind: "task_file", group: "work", taskId: "t1", taskTitle: "Plán", addedAt: "2026-10-01", format: "office" }),
-  doc({ key: "e", kind: "attachment", group: "attachments", addedAt: "2026-12-01", title: "Zmluva.pdf" }),
+  doc({ key: "e", kind: "attachment", group: "attachments", addedAt: "2026-12-01", title: "Zmluva.pdf", indexKey: "2026_Zmluva.pdf" }),
 ];
 
 test("group tab and counts: counts ignore only the group tab", () => {
@@ -48,8 +48,13 @@ test("period presets", () => {
 });
 
 test("unlinked, expiring, not sent", () => {
-  assert.deepEqual(filterDocuments(DOCS, f({ onlyUnlinked: true }), ctx).map(d => d.key), ["d", "e"]);
+  // Task files (group "work") are never unlinked; only assignable groups without client/lead/project are.
+  assert.deepEqual(filterDocuments(DOCS, f({ onlyUnlinked: true }), ctx).map(d => d.key), ["e"]);
+  assert.equal(isUnlinked(doc({ key: "hr", kind: "hr_file", group: "hr" })), false);
+  assert.equal(isUnlinked(doc({ key: "ex", kind: "received_invoice", group: "received" })), true);
   assert.deepEqual(filterDocuments(DOCS, f({ expiringWithinDays: 30 }), ctx).map(d => d.key), ["c"]);
+  // Beyond N days is excluded; an already expired document is included on purpose.
+  assert.deepEqual(filterDocuments([...DOCS, doc({ key: "far", validUntil: "2027-03-01" }), doc({ key: "gone", validUntil: "2026-11-01" })], f({ expiringWithinDays: 30 }), ctx).map(d => d.key), ["c", "gone"]);
   assert.deepEqual(filterDocuments(DOCS, f({ expiringWithinDays: 3 }), ctx).map(d => d.key), []);
   assert.deepEqual(filterDocuments(DOCS, f({ notSent: true }), ctx).map(d => d.key), ["b"]);
 });
@@ -60,7 +65,7 @@ test("text query is accent- and case-insensitive over names, and server hits mat
   assert.equal(matchesQuery(DOCS[3], "plan"), true);
   assert.equal(matchesQuery(DOCS[2], "strecha"), true);
   assert.equal(matchesQuery(DOCS[4], "xyz"), false);
-  const hits = new Map([["e", { snippet: "...xyz...", count: 2, page: 1 }]]);
+  const hits = new Map([["2026_Zmluva.pdf", { snippet: "...xyz...", count: 2, page: 1 }]]);
   assert.deepEqual(filterDocuments(DOCS, f({ query: "xyz" }), { today: TODAY, hits }).map(d => d.key), ["e"]);
 });
 
@@ -78,6 +83,8 @@ test("chips remove their own value only", () => {
 test("sort is stable and paginate clamps", () => {
   assert.deepEqual(sortDocuments(DOCS, { key: "addedAt", dir: "asc" }).map(d => d.key), ["c", "d", "e", "b", "a"]);
   assert.deepEqual(sortDocuments(DOCS, { key: "amount", dir: "desc" }).slice(0, 2).map(d => d.key), ["a", "b"]);
+  // Documents without an amount sort as lowest, never as NaN.
+  assert.deepEqual(sortDocuments(DOCS, { key: "amount", dir: "asc" }).slice(-2).map(d => d.key), ["b", "a"]);
   const p = paginate([1, 2, 3, 4, 5], 9, 2);
   assert.deepEqual(p, { items: [5], page: 3, pageSize: 2, total: 5, pages: 3 });
   assert.equal(paginate([], 1, 10).pages, 1);

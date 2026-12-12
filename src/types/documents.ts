@@ -25,7 +25,7 @@ export type DocumentFormat = "pdf" | "image" | "office" | "zip" | "other";
 export type DocumentTone = "ok" | "warn" | "bad" | "info" | "neutral";
 
 export interface RegistryDocument {
-  /** Unique and stable: "tl:<eventId>:<i>", "doc:<id>", "proj:<projectId>:<slot>:<i>", "ptl:<projectId>:<eventId>:<attr>:<i>", "fin:<id>:<i>", "tk:<ticketId>:<msgId|root>:<i>", "task:<id>", "emp:<employeeId>:<fileId>", "agency:<id>". */
+  /** Unique and stable: "tl:<eventId>:<i>", "doc:<id>", "proj:<projectId>:<slot>:<i>", "ptl:<projectId>:<eventId>:<attr>:<i>", "fin:<id>:<i>", "tk:<ticketId>:<msgId|root>:<i>", "task:<id>", "employee:<employeeId>:<fileId>", "agency:<id>". */
   key: string;
   group: DocumentGroup;
   kind: DocumentKind;
@@ -89,7 +89,7 @@ export interface ExtraRow {
   filePath?: string;
   downloadUrl?: string;
   sizeBytes?: number | null;
-  /** Database time (UTC) for task and agency files; the collector converts it to local. */
+  /** UTC for every source: task and agency files are "YYYY-MM-DD HH:MM:SS" (the server converts them from the MySQL session zone); employee files are an ISO instant with "Z". The collector converts it to local. */
   addedAt: string;
   addedBy?: string;
   taskId?: string;
