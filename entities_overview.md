@@ -264,6 +264,31 @@ Private task attachments (images, documents, archives, and source-code/developme
 * `deleted_at` DATETIME [NULLable]
 * `created_at` DATETIME(3)
 
+### `document_index`
+Documents registry index (`api/documents.php`, `api/documents_lib.php`): what sync data lacks about a stored file. One row per file, written by `upload.php` on every upload and backfilled by the `reindex` action. Not written by `sync.php` and not part of sync data, so it needs no sync column healing; `api/documents.php` also creates it lazily with `CREATE TABLE IF NOT EXISTS`. All times are UTC.
+* `doc_key` VARCHAR(255) [PK] (an upload: its basename under `uploads/`; a task file `task:<id>`; an agency file `agency:<id>`; an employee file `employee:<employeeId>:<fileId>`)
+* `sha256` CHAR(64) [NULLable, indexed `idx_di_sha`]
+* `size_bytes` BIGINT [NULLable]
+* `mime` VARCHAR(120) [NULLable]
+* `page_count` INT [NULLable] (PDF only)
+* `extracted_text` MEDIUMTEXT [NULLable] (full extracted text, cap 1 MB; the timeline entry keeps a 20 kB copy; searched with an accent- and case-insensitive `LIKE`)
+* `doc_kind` VARCHAR(40) [NULLable] (document type override)
+* `valid_until` DATE [NULLable, indexed `idx_di_valid`]
+* `remind_days` INT [NULLable]
+* `uploaded_by` VARCHAR(190) [NULLable]
+* `uploaded_at` DATETIME [NULLable] (upload time; for backfilled files the file's mtime)
+* `updated_at` DATETIME [NULLable]
+
+### `document_views`
+Saved filter views of the Documents registry (written by a later package; the table exists from the data layer on).
+* `id` VARCHAR(64) [PK]
+* `owner_user_id` VARCHAR(64) (indexed `idx_dv_owner`)
+* `name` VARCHAR(190)
+* `filters_json` TEXT
+* `shared` TINYINT(1) NOT NULL DEFAULT 0
+* `created_at` DATETIME
+* `updated_at` DATETIME [NULLable]
+
 ### `task_activities`
 ClickUp-style chronological stream of chat messages (with optional WebP/image attachments) and structured field/state-change audit entries per task (`api/task_activity.php`). Excluded from `sync.php` GET and `CHECKSUM TABLE` to keep 5-second sync zero-bloat.
 * `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]

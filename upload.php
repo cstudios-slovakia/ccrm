@@ -4,6 +4,7 @@ require_once __DIR__ . '/api/auth.php';
 require_once __DIR__ . '/api/read_scope.php';
 require_once __DIR__ . '/api/employee_files.php';
 require_once __DIR__ . '/api/agency_lib.php';
+require_once __DIR__ . '/api/documents_lib.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('POST, OPTIONS');
@@ -188,7 +189,25 @@ if (php_sapi_name() !== 'cli') {
         // symbols" the user saw). Clamp what survives by BYTES (not characters)
         // so it can never overflow the timeline `content` TEXT column (65535
         // bytes) nor bloat the whole-dataset sync payload the client POSTs back.
-        $extractedText = ccrm_sanitize_upload_text($extractedText, 20000);
+        $rawExtractedText = $extractedText;
+        $extractedText = ccrm_sanitize_upload_text($rawExtractedText, 20000);
+
+        // Documents registry: one index row per stored file, with the fuller text (cap 1 MB; the
+        // timeline entry keeps the 20 kB copy). Never fails the upload.
+        try {
+            if (isset($pdo) && $pdo instanceof \PDO) {
+                ccrm_documents_upsert_file(
+                    $pdo,
+                    $eventId . '_' . $fileName,
+                    $targetPath,
+                    $fileName,
+                    ccrm_sanitize_upload_text($rawExtractedText, 1000000),
+                    (string)($sessionUser['name'] ?? $sessionUser['email'] ?? '')
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm documents] upload index skipped: ' . $e->getMessage());
+        }
 
         echo json_encode([
             'success' => true,
