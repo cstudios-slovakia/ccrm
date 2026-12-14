@@ -1,0 +1,1 @@
+- **Animated typing dots indicator in Chat Interface & public chat link** (`public/chat.html`, `src/components/email/EmailChatInterfaceLayout.tsx`): shows a natural 3-dot bouncing typing bubble while the assistant is composing a reply.

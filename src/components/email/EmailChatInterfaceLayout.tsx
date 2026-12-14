@@ -782,9 +782,15 @@ export const EmailChatInterfaceLayout: React.FC<EmailChatInterfaceLayoutProps> =
                 })
               )}
               {sending && (
-                <div className="flex items-center gap-2 text-micro text-gray-500 px-1">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                  <span>{t("Sending & waiting for response…", "Odosielam a čakám na odpoveď…", "Küldés és várakozás a válaszra…")}</span>
+                <div className="flex flex-col items-start">
+                  <div
+                    aria-label={t("Typing", "Píše", "Gépel")}
+                    className="rounded-xl px-3.5 py-2.5 bg-white border border-indigo-200/80 shadow-2xs inline-flex items-center gap-1"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: "300ms" }} />
+                  </div>
                 </div>
               )}
             </div>
