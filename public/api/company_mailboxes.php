@@ -371,6 +371,8 @@ try {
                 if (
                     is_file($cDir . '/.oauth-token')
                     || is_file($cDir . '/.gemini/oauth_creds.json')
+                    || is_dir($cDir . '/.gemini')
+                    || is_dir($cDir . '/.config/antigravity')
                     || is_file($cDir . '/.claude-config/.credentials.json')
                     || is_file($cDir . '/.gemini_api_key')
                 ) {
@@ -978,6 +980,13 @@ try {
                 $blob = json_encode(ccrm_encrypt_config_secrets($oldSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
                 $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ?, `last_success_at` = NOW(), `last_error` = NULL WHERE `id` = ?")
                     ->execute([$blob, $id]);
+                // Clear cached probe verification stamps so the next live probe re-checks the new session
+                $stampDir = ccrm_marveen_storage_root() . '/verified';
+                if (is_dir($stampDir)) {
+                    foreach (@glob($stampDir . '/*.ok') ?: [] as $sf) {
+                        @unlink($sf);
+                    }
+                }
             }
         }
         // Never leak the raw token back in plaintext if already persisted; return masked indicator + token for unsaved drafts

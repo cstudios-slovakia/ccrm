@@ -1099,7 +1099,42 @@ if (!function_exists('ccrm_marveen_run_agent')) {
             }
         }
 
-        // Pure-PHP HTTPS Gemini API + CCRM MCP loop (`gemini_api` or `antigravity` with OAuth/AIza key)
+        // Google Antigravity Subscription via official `agy` CLI (supports both unscoped Admin and 4-layer caller-isolated runs)
+        if ($provider === 'antigravity' && !str_starts_with($token, 'AIza')) {
+            $agyBin = ccrm_marveen_find_bin('agy');
+            $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+            $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
+            if (str_starts_with($token, 'agy-oauth:') && function_exists('ccrm_marveen_hydrate_agy_home')) {
+                ccrm_marveen_hydrate_agy_home($workerHome, $token, false);
+            }
+            $hasAgySession = str_starts_with($token, 'agy-oauth:')
+                || (!str_starts_with($token, 'gemini-oauth:') && $agyBin !== null && function_exists('ccrm_marveen_agy_is_authenticated') && ccrm_marveen_agy_is_authenticated($agyBin, $workerHome));
+            if ($hasAgySession && $agyBin !== null && ccrm_marveen_can_proc_open() && function_exists('ccrm_marveen_run_agy_agent')) {
+                return ccrm_marveen_run_agy_agent(
+                    $pdo,
+                    $connector,
+                    $userId,
+                    $prompt,
+                    $systemPrompt,
+                    $model,
+                    $subagentId,
+                    $harnessScope,
+                    $mcpUrl,
+                    $mcpKey
+                );
+            }
+            if (str_starts_with($token, 'agy-oauth:')) {
+                return [
+                    'ok' => false,
+                    'error' => 'Google Antigravity CLI (`agy`) is unavailable or session expired. Re-install `agy` or click "Sign in with Subscription".',
+                    'connectorId' => $connectorId,
+                    'provider' => $provider,
+                    'steps' => [],
+                ];
+            }
+        }
+
+        // Pure-PHP HTTPS Gemini API + CCRM MCP loop (`gemini_api` or `antigravity` with legacy OAuth/AIza key)
         if ($provider === 'gemini_api' || ($provider === 'antigravity' && $token !== '')) {
             $geminiKey = ($provider === 'gemini_api')
                 ? ($apiKey !== '' ? $apiKey : null)
@@ -1217,6 +1252,20 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         $fullPrompt = $builtSystem . "\n\n## User Instruction\n" . $prompt;
 
         if ($bin !== null && ccrm_marveen_can_proc_open() && $token !== '') {
+            if ($provider === 'antigravity' && basename($bin) === 'agy' && function_exists('ccrm_marveen_run_agy_agent')) {
+                return ccrm_marveen_run_agy_agent(
+                    $pdo,
+                    $connector,
+                    $userId,
+                    $prompt,
+                    $systemPrompt,
+                    $model,
+                    $subagentId,
+                    null,
+                    $mcpUrl,
+                    $mcpKey
+                );
+            }
             $resolvedGeminiKey = ($provider === 'antigravity')
                 ? (ccrm_marveen_resolve_gemini_api_key($connectorId, $token) ?? (!str_starts_with($token, 'gemini-oauth:') ? $token : ''))
                 : '';

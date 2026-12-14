@@ -232,7 +232,7 @@ export const PROVIDERS: Record<ConnectorType, ProviderMeta> = {
   antigravity: {
     type: "antigravity",
     label: "Google Antigravity",
-    shortDesc: "Google Gemini / Antigravity Subscription via Marveen + MCP",
+    shortDesc: "Google Gemini Subscription (Antigravity CLI)",
     category: "agents",
     rowBorder: "border-l-4 border-l-violet-500",
     rowBg: "bg-gradient-to-r from-violet-500/[0.07] via-white/80 to-white/80 dark:from-violet-500/[0.12] dark:via-slate-900/60 dark:to-slate-900/60",

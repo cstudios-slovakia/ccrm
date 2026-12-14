@@ -615,6 +615,131 @@ $leftBinding = ccrm_marveen_harness_get_binding($pdo, 'ci-test-1', (string)$visC
 assertTrue($leftBinding === null, 'Reset deletes agent_chat_bindings row for fresh re-testing');
 @exec('rm -rf ' . escapeshellarg(dirname($ciMediaDir)));
 
+// 10. Official Antigravity CLI (`agy`) slug mapping, credential hydration, PreToolUse gate & stdio MCP bridge
+assertTrue(ccrm_marveen_to_agy_model_slug('') === 'gemini-4-hydrogen-low', 'Empty model defaults to gemini-4-hydrogen-low');
+assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-hydrogen:xhigh') === 'gemini-4-hydrogen-xhigh', 'Hydrogen XHigh maps cleanly');
+assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-neon:xhigh') === 'gemini-4-neon-xhigh', 'Neon XHigh maps cleanly');
+assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-carbon:high') === 'gemini-4-carbon-high', 'Carbon High maps cleanly');
+assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-carbon:xhigh') === 'gemini-4-carbon-high', 'Carbon XHigh clamps to high');
+assertTrue(ccrm_marveen_to_agy_model_slug('claude-sonnet-5-5') === 'claude-sonnet-5-5-medium', 'Claude Sonnet 5.5 maps to medium effort');
+assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-argon:medium') === 'gemini-4-hydrogen-low', 'Enterprise-only argon falls back to universal hydrogen-low');
+
+// Snapshot + hydrate agy home + reject path traversal + purge stale .gemini_api_key
+$agyMockLogin = $tmpUploads . '/agy_login_home';
+$agyMockWorker = $tmpUploads . '/agy_worker_home';
+@mkdir($agyMockLogin . '/.config/antigravity', 0700, true);
+@mkdir($agyMockLogin . '/.gemini', 0700, true);
+file_put_contents($agyMockLogin . '/.config/antigravity/session.json', '{"token":"test-agy-session"}');
+file_put_contents($agyMockLogin . '/.gemini/settings.json', '{"shouldBeSkipped":true}');
+$agyBundle = ccrm_marveen_snapshot_agy_home($agyMockLogin);
+assertTrue(is_string($agyBundle) && str_starts_with($agyBundle, 'agy-oauth:'), 'Snapshot produces agy-oauth bundle');
+@mkdir($agyMockWorker, 0700, true);
+file_put_contents($agyMockWorker . '/.gemini_api_key', 'AIzaStaleKeyShouldBePurged');
+assertTrue(ccrm_marveen_hydrate_agy_home($agyMockWorker, (string)$agyBundle, true), 'Hydrate agy-oauth bundle succeeds');
+assertTrue(is_file($agyMockWorker . '/.config/antigravity/session.json'), 'Hydrated session credential exists');
+assertTrue(!is_file($agyMockWorker . '/.gemini/settings.json'), 'Snapshot skips settings.json');
+assertTrue(!is_file($agyMockWorker . '/.gemini_api_key'), 'Hydration purges stale .gemini_api_key');
+
+$travPayload = 'agy-oauth:' . base64_encode(json_encode(['v' => 1, 'files' => ['../escape.txt' => base64_encode('bad'), '.gemini/ok.json' => base64_encode('good')]]));
+ccrm_marveen_hydrate_agy_home($agyMockWorker, $travPayload, true);
+assertTrue(!is_file($tmpUploads . '/escape.txt'), 'Hydration rejects path traversal');
+assertTrue(is_file($agyMockWorker . '/.gemini/ok.json'), 'Hydration writes valid .gemini file');
+
+// Test PreToolUse hook security gate via proc_open
+$phpCli = ccrm_marveen_find_php_cli();
+$gateScript = $root . '/public/api/marveen/marveen_harness_gate.php';
+$runGate = static function (string $stdinJson) use ($phpCli, $gateScript): array {
+    $proc = proc_open([$phpCli, $gateScript], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    assertTrue(is_resource($proc), 'Spawn marveen_harness_gate.php');
+    fwrite($pipes[0], $stdinJson);
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($proc);
+    $decoded = json_decode(trim($out), true);
+    return ['exit' => $exit, 'json' => $decoded, 'raw' => $out];
+};
+foreach ([
+    ['toolCall' => ['name' => 'run_command', 'args' => ['CommandLine' => 'cat /etc/passwd']]],
+    ['toolCall' => ['name' => 'read_file', 'args' => ['Path' => '/var/www/html/config.php']]],
+    ['toolCall' => ['name' => 'write_file', 'args' => ['Path' => '/tmp/x', 'Content' => 'y']]],
+    ['toolCall' => ['name' => 'search_web', 'args' => ['query' => 'test']]],
+    ['toolCall' => ['name' => 'invoke_subagent', 'args' => ['Prompt' => 'hack']]],
+    ['toolCall' => ['name' => 'call_mcp_tool', 'args' => ['ServerName' => 'ccrm', 'ToolName' => 'list_clients']]],
+] as $blockedCall) {
+    $gRes = $runGate((string)json_encode($blockedCall));
+    assertTrue($gRes['exit'] === 0 && ($gRes['json']['decision'] ?? '') === 'deny', 'Gate exits 0 with decision=deny for ' . $blockedCall['toolCall']['name']);
+}
+$gInvalid = $runGate('{broken json');
+assertTrue($gInvalid['exit'] === 0 && ($gInvalid['json']['decision'] ?? '') === 'deny', 'Gate fails closed with exit 0 and deny on malformed JSON');
+$gAllowEager = $runGate((string)json_encode(['toolCall' => ['name' => 'mcp_koperniq_harness_reply_to_current_chat', 'args' => ['message' => 'hi']]]));
+assertTrue($gAllowEager['exit'] === 0 && ($gAllowEager['json']['decision'] ?? '') === 'auto_approve', 'Gate allows eager koperniq_harness tool');
+$gAllowLazy = $runGate((string)json_encode(['toolCall' => ['name' => 'call_mcp_tool', 'args' => ['ServerName' => 'koperniq_harness', 'ToolName' => 'reply_to_current_chat']]]));
+assertTrue($gAllowLazy['exit'] === 0 && ($gAllowLazy['json']['decision'] ?? '') === 'auto_approve', 'Gate allows call_mcp_tool targeting koperniq_harness');
+
+// Test scoped stdio MCP server against a temp SQLite DB
+$stdioScript = $root . '/public/api/marveen/marveen_harness_mcp_stdio.php';
+$stdioDbPath = $tmpUploads . '/stdio_test.sqlite';
+$stdioPdo = new PDO('sqlite:' . $stdioDbPath);
+$stdioPdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$stdioPdo->exec("
+    CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+    CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, email TEXT, role TEXT);
+    CREATE TABLE leads (id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT, client_type TEXT, status TEXT, source TEXT, owner TEXT, phone TEXT, email TEXT, contact_person TEXT, country TEXT, interest_note TEXT, updated_at TEXT);
+    CREATE TABLE agency_workers (id TEXT PRIMARY KEY, worker_code TEXT, full_name TEXT NOT NULL, preferred_name TEXT, email TEXT, phone TEXT, stage_id TEXT NOT NULL, worker_status TEXT NOT NULL, nationality TEXT, date_of_birth TEXT, profile_json TEXT, skills_json TEXT, notes TEXT, default_pay_rate REAL DEFAULT 0, default_bill_rate REAL DEFAULT 0, currency TEXT DEFAULT 'EUR', assigned_recruiter TEXT, created_by TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE agency_worker_checklists (id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, item_key TEXT NOT NULL, label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', expires_at TEXT, note TEXT, file_id TEXT, sort_order INTEGER DEFAULT 0);
+    CREATE TABLE agency_worker_files (id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, category TEXT NOT NULL, checklist_item_id TEXT, file_name TEXT NOT NULL, mime_type TEXT, size_bytes INTEGER DEFAULT 0, storage_name TEXT NOT NULL, uploaded_by TEXT, created_at TEXT);
+    CREATE TABLE agency_timeline_events (id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, event_type TEXT NOT NULL, title TEXT NOT NULL, description TEXT, meta_json TEXT, occurred_at TEXT, created_by TEXT, created_at TEXT);
+    CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, priority TEXT NOT NULL, start_date TEXT, deadline TEXT NOT NULL, status TEXT NOT NULL, owner TEXT NOT NULL, created_by TEXT, related_lead_id TEXT, related_project_id TEXT, related_agency_worker_id TEXT, external_source TEXT, category TEXT, completed_at TEXT, archived INTEGER DEFAULT 0, comment_count INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT);
+    CREATE TABLE task_assignees (task_id TEXT NOT NULL, user_name TEXT NOT NULL, PRIMARY KEY (task_id, user_name));
+    CREATE TABLE task_tags (task_id TEXT NOT NULL, tag_name TEXT NOT NULL, PRIMARY KEY (task_id, tag_name));
+    CREATE TABLE task_activities (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL, event_type TEXT, author_name TEXT NOT NULL, body TEXT, meta_json TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE company_mailboxes (id TEXT PRIMARY KEY, name TEXT, address TEXT, is_active INTEGER DEFAULT 1, owner_user_id TEXT, settings_json TEXT);
+");
+$stdioPdo->exec("INSERT INTO users (id, name, role) VALUES ('u-1', 'Coordinator Anna', 'Admin')");
+$stdioSpecFile = $tmpUploads . '/stdio_spec.json';
+$stdioResFile = $tmpUploads . '/stdio_res.json';
+$stdioScope = $ciScope;
+$stdioScope['isSandbox'] = true;
+$stdioScope['chatId'] = 'ci-stdio-visitor-01';
+file_put_contents($stdioSpecFile, json_encode([
+    'connector' => $aiConnector,
+    'ownerUserId' => 'u-1',
+    'harnessScope' => $stdioScope,
+    'resultPath' => $stdioResFile,
+    'sqlitePath' => $stdioDbPath,
+    'uploadsDir' => $tmpUploads,
+]));
+$stdioProc = proc_open([$phpCli, $stdioScript, '--spec', $stdioSpecFile], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $sPipes);
+assertTrue(is_resource($stdioProc), 'Spawn marveen_harness_mcp_stdio.php');
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => '2024-11-05']]) . "\n");
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']) . "\n");
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list']) . "\n");
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'id' => 3, 'method' => 'tools/call', 'params' => ['name' => 'upsert_caller_agency_worker', 'arguments' => ['full_name' => 'Stdio Test Candidate', 'nationality' => 'Filipino']]]) . "\n");
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'id' => 4, 'method' => 'tools/call', 'params' => ['name' => 'reply_to_current_chat', 'arguments' => ['message' => 'Hello from stdio MCP!']]]) . "\n");
+fwrite($sPipes[0], json_encode(['jsonrpc' => '2.0', 'id' => 5, 'method' => 'tools/call', 'params' => ['name' => 'get_caller_record', 'arguments' => (object)[]]]) . "\n");
+fclose($sPipes[0]);
+$stdioOut = (string)stream_get_contents($sPipes[1]);
+$stdioErr = (string)stream_get_contents($sPipes[2]);
+fclose($sPipes[1]);
+fclose($sPipes[2]);
+$stdioExit = proc_close($stdioProc);
+assertTrue($stdioExit === 0, 'Stdio MCP server exited cleanly: ' . $stdioErr);
+$stdioLines = array_values(array_filter(array_map(static fn($l) => json_decode($l, true), explode("\n", trim($stdioOut)))));
+assertTrue(count($stdioLines) === 5, 'Stdio MCP emitted 5 JSON-RPC responses (ignoring notification)');
+$listedNames = array_column($stdioLines[1]['result']['tools'] ?? [], 'name');
+assertTrue(in_array('reply_to_current_chat', $listedNames, true), 'tools/list exposes reply_to_current_chat');
+assertTrue(!in_array('get_caller_record', $listedNames, true), 'tools/list withholds get_caller_record on zeroPiiOut channel');
+assertTrue(empty($stdioLines[2]['result']['isError']), 'upsert_caller_agency_worker succeeds via stdio MCP');
+assertTrue(empty($stdioLines[3]['result']['isError']), 'reply_to_current_chat succeeds via stdio MCP');
+assertTrue(!empty($stdioLines[4]['result']['isError']), 'Unauthorized get_caller_record denied by stdio MCP');
+$persistedRes = json_decode((string)@file_get_contents($stdioResFile), true);
+assertTrue(($persistedRes['harnessScope']['sandboxReplies'][0] ?? '') === 'Hello from stdio MCP!', 'result.json records sandboxReplies');
+assertTrue(!empty($persistedRes['sentReplyTargets']['harness_reply']), 'result.json records sentReplyTargets');
+$candCount = (int)$stdioPdo->query("SELECT COUNT(*) FROM agency_workers WHERE full_name = 'Stdio Test Candidate'")->fetchColumn();
+assertTrue($candCount === 1, 'Candidate persisted in SQLite via stdio MCP');
+
 // Cleanup temp directory
 @exec('rm -rf ' . escapeshellarg($tmpUploads));
 

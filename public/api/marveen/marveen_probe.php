@@ -164,6 +164,40 @@ if (!function_exists('ccrm_marveen_live_probe')) {
             return ['ok' => true, 'cached' => true, 'mode' => $isApiKeyType ? 'api_key' : 'verified_stamp'];
         }
 
+        // Google Antigravity Subscription (`agy` CLI) probe
+        if ($provider === 'antigravity' && !str_starts_with($token, 'AIza') && !str_starts_with($token, 'gemini-oauth:')) {
+            $agyBin = function_exists('ccrm_marveen_find_bin') ? ccrm_marveen_find_bin('agy') : null;
+            if ($agyBin !== null && ccrm_marveen_can_proc_open()) {
+                $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+                $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
+                if (str_starts_with($token, 'agy-oauth:') && function_exists('ccrm_marveen_hydrate_agy_home')) {
+                    ccrm_marveen_hydrate_agy_home($workerHome, $token, false);
+                }
+                if (function_exists('ccrm_marveen_agy_is_authenticated') && ccrm_marveen_agy_is_authenticated($agyBin, $workerHome)) {
+                    @file_put_contents($stampFile, $tokenHash . "\n");
+                    $slug = function_exists('ccrm_marveen_to_agy_model_slug')
+                        ? ccrm_marveen_to_agy_model_slug($agentModel)
+                        : 'gemini-4-hydrogen-low';
+                    return [
+                        'ok' => true,
+                        'mode' => 'agy_cli',
+                        'model' => $slug,
+                        'detail' => 'Google Antigravity subscription active (agy CLI · ' . $slug . ')',
+                    ];
+                }
+                return [
+                    'ok' => false,
+                    'error' => 'Google Antigravity subscription is not signed in or session expired. Click "Sign in with Subscription" in Connector Settings.',
+                ];
+            }
+            if (str_starts_with($token, 'agy-oauth:')) {
+                return [
+                    'ok' => false,
+                    'error' => 'Antigravity CLI (`agy`) is not installed on this server yet. Click "Install Antigravity CLI" or run on a server with `agy`.',
+                ];
+            }
+        }
+
         $isDirectClaudeApi = $provider === 'claude_api' || ($provider === 'claude' && str_starts_with($token, 'sk-ant-api'));
         $isDirectGeminiApi = $provider === 'gemini_api' || ($provider === 'antigravity' && (str_starts_with($token, 'AIza') || str_starts_with($token, 'gemini-oauth:')));
         $isDirectOpenAiApi = $provider === 'openai_api' || ($provider === 'chatgpt' && str_starts_with($token, 'sk-') && !str_contains($token, ' ') && substr_count($token, '.') !== 2);

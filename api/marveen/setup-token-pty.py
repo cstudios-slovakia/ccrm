@@ -41,6 +41,7 @@ def run_session_daemon(state_dir, argv):
     os.makedirs(state_dir, exist_ok=True)
     out_path = os.path.join(state_dir, 'out.raw')
     code_path = os.path.join(state_dir, 'code.in')
+    keys_path = os.path.join(state_dir, 'keys.in')
     stop_path = os.path.join(state_dir, 'stop.flag')
     pid_path = os.path.join(state_dir, 'pty.pid')
 
@@ -78,6 +79,15 @@ def run_session_daemon(state_dir, argv):
                 if not data:
                     break
                 write_all(out_fd, data)
+            if os.path.exists(keys_path):
+                try:
+                    with open(keys_path, 'rb') as kf:
+                        key_bytes = kf.read()
+                    os.unlink(keys_path)
+                    if key_bytes:
+                        write_all(master, key_bytes)
+                except OSError:
+                    pass
             if not code_sent and os.path.exists(code_path):
                 try:
                     with open(code_path, 'rb') as cf:

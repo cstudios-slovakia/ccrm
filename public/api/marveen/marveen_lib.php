@@ -60,6 +60,10 @@ if (!function_exists('ccrm_marveen_find_bin')) {
         if (!preg_match('/^[a-zA-Z0-9._-]+$/', $name)) {
             return null;
         }
+        $storageBin = ccrm_marveen_storage_root() . '/cli/bin/' . $name;
+        if (is_file($storageBin) && is_executable($storageBin)) {
+            return $storageBin;
+        }
         $localBin = ccrm_marveen_storage_root() . '/cli/node_modules/.bin/' . $name;
         if (is_file($localBin) && is_executable($localBin)) {
             return $localBin;
@@ -96,10 +100,11 @@ if (!function_exists('ccrm_marveen_detect_env')) {
         $python3 = $canProc ? ccrm_marveen_find_bin('python3') : null;
         $node = $canProc ? ccrm_marveen_find_bin('node') : null;
         $npm = $canProc ? ccrm_marveen_find_bin('npm') : null;
+        $agyBin = $canProc ? ccrm_marveen_find_bin('agy') : null;
         $clis = [
             'claude' => $canProc ? ccrm_marveen_find_bin('claude') : null,
             'chatgpt' => $canProc ? ccrm_marveen_find_bin('codex') : null,
-            'antigravity' => $canProc ? (ccrm_marveen_find_bin('gemini') ?: ccrm_marveen_find_bin('agy')) : null,
+            'antigravity' => $canProc ? ($agyBin ?: ccrm_marveen_find_bin('gemini')) : null,
         ];
         $remoteUrl = trim((string)(getenv('MARVEEN_URL') ?: ''));
         $mode = 'cloud_mcp';
@@ -114,6 +119,7 @@ if (!function_exists('ccrm_marveen_detect_env')) {
             'python3' => $python3 !== null,
             'node' => $node !== null,
             'npm' => $npm !== null,
+            'agyInstalled' => $agyBin !== null,
             'remoteBridgeConfigured' => $remoteUrl !== '',
             'clis' => [
                 'claude' => $clis['claude'] !== null,
@@ -136,6 +142,7 @@ require_once __DIR__ . '/marveen_triggers.php';
 require_once __DIR__ . '/marveen_triggers_followups.php';
 require_once __DIR__ . '/marveen_triggers_crm.php';
 require_once __DIR__ . '/marveen_agent_prompt.php';
+require_once __DIR__ . '/marveen_agy_runner.php';
 require_once __DIR__ . '/marveen_agent_run.php';
 require_once __DIR__ . '/marveen_autonomous.php';
 require_once __DIR__ . '/marveen_graph.php';
