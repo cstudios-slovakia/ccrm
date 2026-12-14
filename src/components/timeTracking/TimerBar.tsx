@@ -77,8 +77,10 @@ export function TimerBar(props: Props) {
     if (!canAdd) setAddOpen(false);
   }, [canAdd]);
   if (props.presetTask) return <SingleTimerBar {...props} />;
-  // Two or more items (running or paused): the bar becomes a container (D5.4).
-  if (!props.adding && tt.running.length + tt.paused.length >= 2) {
+  // Two or more items (running or paused): the bar becomes a container (D5.4). So does any paused
+  // item: the single bar shows only a running timer, so a paused one left alone (its partner just
+  // stopped) would vanish from the bar while it still waits on the server to be resumed or stopped.
+  if (!props.adding && (tt.running.length + tt.paused.length >= 2 || tt.paused.length > 0)) {
     return (
       <TimerContainer
         projectName={lookups.projectName}

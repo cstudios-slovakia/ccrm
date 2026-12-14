@@ -74,6 +74,28 @@ test.describe('Time tracking: parallel timers', () => {
     await expect(page.getByTestId('header-timer-running')).toHaveCount(1);
   });
 
+  test('pause one, stop the other: the paused one stays in the bar and can be resumed', async ({ page }) => {
+    await startSession(page);
+    await gotoView(page, '#time-tracking');
+    await setParallel(page, true);
+    await gotoView(page, '#time-tracking');
+
+    await startTwoTimers(page);
+    await page.getByTestId('start-mode-parallel').click();
+    await expect(page.getByTestId('timer-container-row')).toHaveCount(2);
+
+    await page.getByTestId('timer-container-pause').first().click();
+    await expect(page.locator('[data-testid="timer-container-row"][data-state="paused"]')).toHaveCount(1);
+    await page.getByTestId('timer-container-stop').click(); // the one still running
+
+    // Nothing runs, one item is paused: it must not vanish from the bar.
+    const left = page.getByTestId('timer-container-row');
+    await expect(left).toHaveCount(1);
+    await expect(left).toHaveAttribute('data-state', 'paused');
+    await page.getByTestId('timer-container-resume').click();
+    await expect(page.getByTestId('header-timer-running')).toHaveCount(1);
+  });
+
   test('every running row of the container has its own start time; moving one leaves the other alone', async ({ page }) => {
     await startSession(page);
     await gotoView(page, '#time-tracking');
