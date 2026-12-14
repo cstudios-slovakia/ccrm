@@ -121,32 +121,44 @@ if (!function_exists('ccrm_marveen_agy_env')) {
     }
 }
 
-if (!function_exists('ccrm_marveen_agy_is_authenticated')) {
-    function ccrm_marveen_agy_is_authenticated(string $agyBin, string $workerHome): bool {
+if (!function_exists('ccrm_marveen_agy_auth_status')) {
+    /**
+     * Checks `agy login --status` and returns `['authenticated' => bool, 'account' => string, 'raw' => string]`.
+     */
+    function ccrm_marveen_agy_auth_status(string $agyBin, string $workerHome): array {
         if ($agyBin === '' || !function_exists('ccrm_marveen_can_proc_open') || !ccrm_marveen_can_proc_open()) {
-            return false;
+            return ['authenticated' => false, 'account' => '', 'raw' => ''];
         }
         $env = ccrm_marveen_agy_env($agyBin, $workerHome);
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $proc = @proc_open([$agyBin, 'login', '--status'], $descriptors, $pipes, $workerHome, $env);
         if (!is_resource($proc)) {
-            return false;
+            return ['authenticated' => false, 'account' => '', 'raw' => ''];
         }
         fclose($pipes[0]);
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
+        $out = '';
+        $err = '';
         $deadline = microtime(true) + 8.0;
         while (microtime(true) < $deadline) {
             $status = proc_get_status($proc);
-            if (!$status['running']) {
-                break;
-            }
             $r = [$pipes[1], $pipes[2]];
             $w = null;
             $e = null;
             @stream_select($r, $w, $e, 0, 200000);
             foreach ($r as $stream) {
-                @fread($stream, 8192);
+                $chunk = @fread($stream, 8192);
+                if (is_string($chunk) && $chunk !== '') {
+                    if ($stream === $pipes[1]) {
+                        $out .= $chunk;
+                    } else {
+                        $err .= $chunk;
+                    }
+                }
+            }
+            if (!$status['running']) {
+                break;
             }
         }
         $status = proc_get_status($proc);
@@ -155,15 +167,32 @@ if (!function_exists('ccrm_marveen_agy_is_authenticated')) {
             fclose($pipes[1]);
             fclose($pipes[2]);
             proc_close($proc);
-            return false;
+            return ['authenticated' => false, 'account' => '', 'raw' => ''];
         }
+        $out .= (string)@stream_get_contents($pipes[1]);
+        $err .= (string)@stream_get_contents($pipes[2]);
         fclose($pipes[1]);
         fclose($pipes[2]);
         $exit = proc_close($proc);
         if ($exit === -1 && isset($status['exitcode'])) {
             $exit = (int)$status['exitcode'];
         }
-        return $exit === 0;
+        $combined = trim($out . "\n" . $err);
+        $account = '';
+        if (preg_match('/Signed in as\s+([^\r\n]+?)(?:\.)?$/mi', $combined, $m)) {
+            $account = trim($m[1]);
+        }
+        return [
+            'authenticated' => $exit === 0,
+            'account' => $account,
+            'raw' => $combined,
+        ];
+    }
+}
+
+if (!function_exists('ccrm_marveen_agy_is_authenticated')) {
+    function ccrm_marveen_agy_is_authenticated(string $agyBin, string $workerHome): bool {
+        return !empty(ccrm_marveen_agy_auth_status($agyBin, $workerHome)['authenticated']);
     }
 }
 

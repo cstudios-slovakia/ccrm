@@ -173,16 +173,21 @@ if (!function_exists('ccrm_marveen_live_probe')) {
                 if (str_starts_with($token, 'agy-oauth:') && function_exists('ccrm_marveen_hydrate_agy_home')) {
                     ccrm_marveen_hydrate_agy_home($workerHome, $token, false);
                 }
-                if (function_exists('ccrm_marveen_agy_is_authenticated') && ccrm_marveen_agy_is_authenticated($agyBin, $workerHome)) {
+                $agyStatus = function_exists('ccrm_marveen_agy_auth_status')
+                    ? ccrm_marveen_agy_auth_status($agyBin, $workerHome)
+                    : ['authenticated' => false, 'account' => ''];
+                if (!empty($agyStatus['authenticated'])) {
                     @file_put_contents($stampFile, $tokenHash . "\n");
                     $slug = function_exists('ccrm_marveen_to_agy_model_slug')
                         ? ccrm_marveen_to_agy_model_slug($agentModel)
                         : 'gemini-4-hydrogen-low';
+                    $acctLabel = !empty($agyStatus['account']) ? (' — ' . $agyStatus['account']) : '';
                     return [
                         'ok' => true,
                         'mode' => 'agy_cli',
                         'model' => $slug,
-                        'detail' => 'Google Antigravity subscription active (agy CLI · ' . $slug . ')',
+                        'account' => (string)($agyStatus['account'] ?? ''),
+                        'detail' => 'Google Antigravity subscription active' . $acctLabel . ' (agy CLI · ' . $slug . ')',
                     ];
                 }
                 return [

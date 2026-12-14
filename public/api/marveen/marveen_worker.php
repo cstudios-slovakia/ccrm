@@ -112,11 +112,11 @@ if (!function_exists('ccrm_marveen_snapshot_agy_home')) {
                     continue;
                 }
                 $size = $fileInfo->getSize();
-                if ($size <= 0 || $size > 262144 || ($totalBytes + $size) > 524288) {
+                if ($size < 0 || $size > 262144 || ($totalBytes + $size) > 524288) {
                     continue;
                 }
                 $raw = @file_get_contents($abs);
-                if (!is_string($raw) || $raw === '') {
+                if (!is_string($raw)) {
                     continue;
                 }
                 $files[$rel] = base64_encode($raw);
@@ -187,7 +187,7 @@ if (!function_exists('ccrm_marveen_hydrate_agy_home')) {
             if (!is_dir($parent)) {
                 @mkdir($parent, 0700, true);
             }
-            if ($forceOverwrite || !is_file($dest) || (int)@filesize($dest) === 0) {
+            if ($forceOverwrite || !is_file($dest) || ($content !== '' && (int)@filesize($dest) === 0)) {
                 @file_put_contents($dest, $content);
                 @chmod($dest, 0600);
                 $wroteAny = true;

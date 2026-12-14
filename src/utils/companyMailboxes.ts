@@ -110,6 +110,7 @@ export interface MailboxSettings {
   waStatus?: "connected" | "qr_required" | "disconnected";
   // AI Agent (Marveen Subscription / Direct API Key) fields
   subscriptionToken?: string;
+  subscriptionAccount?: string;
   apiKey?: string;
   subscriptionPlan?: string;
   agentModel?: string;
@@ -569,7 +570,14 @@ export const submitAgentSubscriptionCode = (params: {
     ok: boolean;
     verified: boolean;
     token: string;
+    account?: string;
+    mode?: string;
   }>("agent_login_code", params);
+
+export const resetAgentSubscriptionAuth = (params: {
+  id?: string;
+  connectorType: ConnectorType;
+}) => call<{ ok: boolean }>("agent_logout", params);
 
 export const installAgentCli = (connectorType: ConnectorType) =>
   call<{

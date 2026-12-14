@@ -191,6 +191,7 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
             : ($str('waAccountId', 120) !== '' ? 'connected' : 'qr_required'),
         // AI Agent (Marveen Subscription / Direct API Key) fields
         'subscriptionToken' => (string)($in['subscriptionToken'] ?? ''),
+        'subscriptionAccount' => $str('subscriptionAccount', 180),
         'apiKey' => (string)($in['apiKey'] ?? ''),
         'subscriptionPlan' => $str('subscriptionPlan', 80),
         'agentModel' => $str('agentModel', 120),
@@ -977,6 +978,9 @@ try {
             if ($stored) {
                 $oldSettings = ccrm_company_mailbox_settings($stored);
                 $oldSettings['subscriptionToken'] = (string)$res['token'];
+                if (!empty($res['account'])) {
+                    $oldSettings['subscriptionAccount'] = (string)$res['account'];
+                }
                 $blob = json_encode(ccrm_encrypt_config_secrets($oldSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
                 $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ?, `last_success_at` = NOW(), `last_error` = NULL WHERE `id` = ?")
                     ->execute([$blob, $id]);
@@ -995,9 +999,26 @@ try {
             'ok' => !empty($res['ok']),
             'verified' => !empty($res['verified']),
             'token' => $stored ? CCRM_SECRET_MASK : ($res['token'] ?? ''),
+            'account' => (string)($res['account'] ?? ''),
+            'mode' => (string)($res['mode'] ?? ''),
             'error' => $res['error'] ?? null,
         ];
         echo json_encode($out);
+        exit;
+    }
+
+    if ($action === 'agent_logout') {
+        $provider = strtolower(trim((string)($input['connectorType'] ?? ($stored ? ccrm_infer_connector_type(ccrm_company_mailbox_settings($stored), (string)($stored['address'] ?? '')) : 'antigravity'))));
+        $res = ccrm_marveen_logout($id ?: ('draft-' . $provider), $provider);
+        if ($stored) {
+            $oldSettings = ccrm_company_mailbox_settings($stored);
+            $oldSettings['subscriptionToken'] = '';
+            $oldSettings['subscriptionAccount'] = '';
+            $blob = json_encode(ccrm_encrypt_config_secrets($oldSettings, ccrm_email_secret_keys()), JSON_UNESCAPED_UNICODE);
+            $pdo->prepare("UPDATE `company_mailboxes` SET `settings_json` = ?, `last_error` = NULL WHERE `id` = ?")
+                ->execute([$blob, $id]);
+        }
+        echo json_encode(['success' => !empty($res['ok']), 'ok' => !empty($res['ok'])]);
         exit;
     }
 
@@ -1454,6 +1475,11 @@ try {
                 }
             } else {
                 $settings = ccrm_merge_secrets($settings, $old, ccrm_email_secret_keys());
+                if (($settings['subscriptionAccount'] ?? '') === '' && !empty($old['subscriptionAccount']) && !empty($settings['subscriptionToken'])) {
+                    $settings['subscriptionAccount'] = (string)$old['subscriptionAccount'];
+                } elseif (empty($settings['subscriptionToken'])) {
+                    $settings['subscriptionAccount'] = '';
+                }
             }
         }
         if (!$isGraph) {

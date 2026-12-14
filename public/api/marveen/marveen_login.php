@@ -344,7 +344,22 @@ if (!function_exists('ccrm_marveen_login_start')) {
                 }
             }
             if ($bin !== null && $python3 !== null && is_file($ptyScript)) {
-                $loginHome = $stateDir . '/home';
+                $isSavedConnector = $connectorId !== '' && !str_starts_with($connectorId, 'draft-');
+                $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+                $loginHome = $isSavedConnector
+                    ? (ccrm_marveen_storage_root() . '/connectors/' . $safeId)
+                    : ($stateDir . '/home');
+                @file_put_contents($stateDir . '/home.path', $loginHome);
+                @chmod($stateDir . '/home.path', 0600);
+                // Clear stale free-tier AI Studio keys & previous Antigravity tokens before re-signing in
+                @unlink($loginHome . '/.gemini_api_key');
+                @unlink($loginHome . '/.gemini/oauth_creds.json');
+                @unlink($loginHome . '/.gemini/settings.json');
+                foreach (@glob($loginHome . '/.gemini/antigravity-cli/antigravity-oauth-token*') ?: [] as $oldTok) {
+                    if (is_file($oldTok)) {
+                        @unlink($oldTok);
+                    }
+                }
                 foreach ([
                     $loginHome,
                     $loginHome . '/.config',
@@ -568,7 +583,12 @@ if (!function_exists('ccrm_marveen_login_submit_code')) {
         }
 
         // Complete Antigravity CLI (`agy login --no-browser`) session
-        $loginHome = $stateDir . '/home';
+        $loginHome = is_file($stateDir . '/home.path')
+            ? trim((string)@file_get_contents($stateDir . '/home.path'))
+            : ($stateDir . '/home');
+        if ($loginHome === '') {
+            $loginHome = $stateDir . '/home';
+        }
         if ($provider === 'antigravity' && is_dir($loginHome) && (is_file($stateDir . '/pty.pid') || is_file($stateDir . '/out.raw'))) {
             $agyBin = ccrm_marveen_find_bin('agy');
             if ($agyBin === null) {
@@ -576,28 +596,32 @@ if (!function_exists('ccrm_marveen_login_submit_code')) {
             }
             @file_put_contents($stateDir . '/code.in', $code . "\n");
             $deadline = microtime(true) + 15.0;
-            $authenticated = false;
+            $authInfo = ['authenticated' => false, 'account' => ''];
             $lastProbeAt = 0.0;
             while (microtime(true) < $deadline) {
                 if (!is_file($stateDir . '/pty.pid')) {
-                    $authenticated = function_exists('ccrm_marveen_agy_is_authenticated')
-                        && ccrm_marveen_agy_is_authenticated($agyBin, $loginHome);
+                    if (function_exists('ccrm_marveen_agy_auth_status')) {
+                        $authInfo = ccrm_marveen_agy_auth_status($agyBin, $loginHome);
+                    }
                     break;
                 }
                 if ((microtime(true) - $lastProbeAt) >= 1.2) {
                     $lastProbeAt = microtime(true);
-                    if (function_exists('ccrm_marveen_agy_is_authenticated') && ccrm_marveen_agy_is_authenticated($agyBin, $loginHome)) {
-                        $authenticated = true;
-                        break;
+                    if (function_exists('ccrm_marveen_agy_auth_status')) {
+                        $st = ccrm_marveen_agy_auth_status($agyBin, $loginHome);
+                        if (!empty($st['authenticated'])) {
+                            $authInfo = $st;
+                            break;
+                        }
                     }
                 }
                 usleep(250000);
             }
             @file_put_contents($stateDir . '/stop.flag', '1');
-            if (!$authenticated && function_exists('ccrm_marveen_agy_is_authenticated')) {
-                $authenticated = ccrm_marveen_agy_is_authenticated($agyBin, $loginHome);
+            if (empty($authInfo['authenticated']) && function_exists('ccrm_marveen_agy_auth_status')) {
+                $authInfo = ccrm_marveen_agy_auth_status($agyBin, $loginHome);
             }
-            if (!$authenticated) {
+            if (empty($authInfo['authenticated'])) {
                 $rawTail = trim(ccrm_marveen_strip_ansi_osc((string)@file_get_contents($stateDir . '/out.raw')));
                 return [
                     'ok' => false,
@@ -613,16 +637,34 @@ if (!function_exists('ccrm_marveen_login_submit_code')) {
                     'error' => 'Antigravity CLI authenticated, but no local credential files were found under ' . $loginHome . '.',
                 ];
             }
-            if ($connectorId !== '' && !str_starts_with($connectorId, 'draft-') && function_exists('ccrm_marveen_hydrate_agy_home')) {
+            if ($connectorId !== '' && !str_starts_with($connectorId, 'draft-')) {
                 $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId);
                 $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
-                ccrm_marveen_hydrate_agy_home($workerHome, $bundle, true);
+                if ($loginHome !== $workerHome && function_exists('ccrm_marveen_hydrate_agy_home')) {
+                    ccrm_marveen_hydrate_agy_home($workerHome, $bundle, true);
+                } else {
+                    @unlink($workerHome . '/.gemini_api_key');
+                    @unlink($workerHome . '/.gemini/config/mcp_config.json');
+                }
+                if (function_exists('ccrm_marveen_agy_auth_status')) {
+                    $workerCheck = ccrm_marveen_agy_auth_status($agyBin, $workerHome);
+                    if (empty($workerCheck['authenticated'])) {
+                        return [
+                            'ok' => false,
+                            'error' => 'Authenticated, but runtime verification inside worker home failed. Please click Sign in again.',
+                        ];
+                    }
+                    if (!empty($workerCheck['account'])) {
+                        $authInfo['account'] = (string)$workerCheck['account'];
+                    }
+                }
             }
             return [
                 'ok' => true,
                 'token' => $bundle,
                 'verified' => true,
                 'mode' => 'agy_cli',
+                'account' => (string)($authInfo['account'] ?? ''),
             ];
         }
 
@@ -746,5 +788,70 @@ if (!function_exists('ccrm_marveen_login_submit_code')) {
             'token' => $code,
             'verified' => true,
         ];
+    }
+}
+
+if (!function_exists('ccrm_marveen_logout')) {
+    /**
+     * Logs out & clears stored subscription session credentials for a connector so an admin
+     * can cleanly reset and re-authenticate with another account.
+     */
+    function ccrm_marveen_logout(string $connectorId, string $provider): array {
+        $provider = strtolower(trim($provider));
+        $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+        $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
+
+        if ($provider === 'antigravity' && function_exists('ccrm_marveen_find_bin') && function_exists('ccrm_marveen_can_proc_open')) {
+            $agyBin = ccrm_marveen_find_bin('agy');
+            if ($agyBin !== null && ccrm_marveen_can_proc_open() && is_dir($workerHome)) {
+                $env = function_exists('ccrm_marveen_agy_env')
+                    ? ccrm_marveen_agy_env($agyBin, $workerHome)
+                    : ['PATH' => dirname($agyBin) . ':/usr/local/bin:/usr/bin:/bin', 'HOME' => $workerHome];
+                $proc = @proc_open([$agyBin, 'logout'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $workerHome, $env);
+                if (is_resource($proc)) {
+                    @fclose($pipes[0]);
+                    @stream_set_blocking($pipes[1], false);
+                    @stream_set_blocking($pipes[2], false);
+                    $deadline = microtime(true) + 5.0;
+                    while (microtime(true) < $deadline) {
+                        $st = proc_get_status($proc);
+                        if (!$st['running']) {
+                            break;
+                        }
+                        usleep(100000);
+                    }
+                    $st = proc_get_status($proc);
+                    if (!empty($st['running'])) {
+                        @proc_terminate($proc, 9);
+                    }
+                    @fclose($pipes[1]);
+                    @fclose($pipes[2]);
+                    proc_close($proc);
+                }
+            }
+        }
+
+        @unlink($workerHome . '/.oauth-token');
+        @unlink($workerHome . '/.gemini_api_key');
+        @unlink($workerHome . '/.gemini/oauth_creds.json');
+        @unlink($workerHome . '/.gemini/settings.json');
+        @unlink($workerHome . '/.claude-config/.credentials.json');
+        foreach (@glob($workerHome . '/.gemini/antigravity-cli/antigravity-oauth-token*') ?: [] as $tokFile) {
+            if (is_file($tokFile)) {
+                @unlink($tokFile);
+            }
+        }
+        $stateDir = ccrm_marveen_login_dir($connectorId ?: ('draft-' . $provider));
+        if (is_dir($stateDir) && function_exists('ccrm_marveen_rm_tree')) {
+            ccrm_marveen_rm_tree($stateDir);
+        }
+        $stampDir = ccrm_marveen_storage_root() . '/verified';
+        if (is_dir($stampDir)) {
+            foreach (@glob($stampDir . '/*.ok') ?: [] as $sf) {
+                @unlink($sf);
+            }
+        }
+
+        return ['ok' => true];
     }
 }

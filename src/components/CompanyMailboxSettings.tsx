@@ -41,6 +41,7 @@ import {
   isMicrosoftMailbox,
   listMailboxes,
   registerBotManWebhook,
+  resetAgentSubscriptionAuth,
   runMailbox,
   runSubscriptionAgent,
   saveMailbox,
@@ -66,6 +67,7 @@ export { PROVIDERS, ALL_PROVIDER_TYPES, ProviderLogo, type ProviderMeta } from "
 import { COPY } from "./companyMailboxCopy";
 import { AgentSkillsetPicker } from "./email/AgentSkillsetPicker";
 import { AgentModelSelector } from "./email/AgentModelSelector";
+import { AgentSubscriptionStatusBar } from "./email/AgentSubscriptionStatusBar";
 import { ChatInterfaceConnectorFields } from "./email/ChatInterfaceConnectorFields";
 import {
   ALL_PROVIDER_TYPES,
@@ -108,7 +110,14 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
   // Marveen Subscription OAuth wizard state
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [oauthCode, setOauthCode] = useState("");
+  const [agentAuthNotice, setAgentAuthNotice] = useState<{ kind: "ok" | "info"; text: string } | null>(null);
   const [agentTestOutput, setAgentTestOutput] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAgentAuthNotice(null);
+    setOauthUrl(null);
+    setOauthCode("");
+  }, [editing?.id]);
   const [copiedKey, setCopiedKey] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [modalTypeMenuOpen, setModalTypeMenuOpen] = useState(false);
@@ -226,6 +235,7 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     setFormMsg(null);
     setOauthUrl(null);
     setOauthCode("");
+    setAgentAuthNotice(null);
     setAgentTestOutput(null);
     setWaQrModalOpen(false);
     setEditing((prev) => {
@@ -480,6 +490,7 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     if (!editing || !oauthCode.trim()) return;
     setBusy("login");
     setFormMsg(null);
+    setAgentAuthNotice(null);
     try {
       const res = await submitAgentSubscriptionCode({
         id: editing.id || undefined,
@@ -487,10 +498,67 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
         code: oauthCode.trim(),
         agentEndpoint: editing.settings.agentEndpoint,
       });
-      setSetting("subscriptionToken", res.token || oauthCode.trim());
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                subscriptionToken: res.token || oauthCode.trim(),
+                subscriptionAccount: res.account || prev.settings.subscriptionAccount || "",
+              },
+            }
+          : prev,
+      );
       setOauthCode("");
       setOauthUrl(null);
-      setFormMsg({ kind: "ok", text: "Subscription authenticated and verified with Marveen runtime." });
+      setAgentAuthNotice({
+        kind: "ok",
+        text: "Subscription authenticated and verified with runtime.",
+      });
+      if (editing.id) {
+        void reload();
+        window.dispatchEvent(new Event("ccrm:connectors-updated"));
+      }
+    } catch (e: unknown) {
+      setFormMsg({ kind: "err", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onResetSubscriptionAuth = async () => {
+    if (!editing) return;
+    setBusy("logout");
+    setFormMsg(null);
+    setAgentAuthNotice(null);
+    try {
+      await resetAgentSubscriptionAuth({
+        id: editing.id || undefined,
+        connectorType: editing.connectorType,
+      });
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                subscriptionToken: "",
+                subscriptionAccount: "",
+              },
+            }
+          : prev,
+      );
+      setOauthUrl(null);
+      setOauthCode("");
+      setAgentAuthNotice({
+        kind: "info",
+        text: "Subscription session reset. Click Sign in with Subscription (OAuth) to connect a new account.",
+      });
+      if (editing.id) {
+        void reload();
+        window.dispatchEvent(new Event("ccrm:connectors-updated"));
+      }
     } catch (e: unknown) {
       setFormMsg({ kind: "err", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -2171,46 +2239,24 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                       </>
                     ) : (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="type-label text-gray-900 flex items-center gap-1.5">
-                              <Sparkles className="w-4 h-4" /> {t.agentSectionTitle}
-                            </div>
-                            <p className="text-micro text-gray-600 mt-0.5">{t.agentSectionDesc}</p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {data?.environment?.mode === "local_cli" &&
-                              !data.environment.clis[editing.connectorType as "claude" | "chatgpt" | "antigravity"] && (
-                                <button
-                                  type="button"
-                                  onClick={() => void onInstallCli(editing.connectorType)}
-                                  disabled={busy !== null}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-white text-micro font-semibold disabled:opacity-40"
-                                >
-                                  {busy === "cli" ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Terminal className="w-3.5 h-3.5" />
-                                  )}
-                                  {t.agentInstallCli}
-                                </button>
-                              )}
-                            <button
-                              type="button"
-                              data-testid="agent-start-oauth-btn"
-                              onClick={() => void onStartSubscriptionOAuth()}
-                              disabled={busy !== null}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-caption font-semibold shadow-xs disabled:opacity-40 ${activeMeta.accentBtn}`}
-                            >
-                              {busy === "login" ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <KeyRound className="w-3.5 h-3.5" />
-                              )}
-                              {t.agentStartLogin}
-                            </button>
-                          </div>
-                        </div>
+                        <AgentSubscriptionStatusBar
+                          title={t.agentSectionTitle}
+                          description={t.agentSectionDesc}
+                          isConnected={Boolean(editing.settings.subscriptionToken?.trim())}
+                          account={editing.settings.subscriptionAccount}
+                          notice={agentAuthNotice}
+                          busy={busy}
+                          canInstallCli={Boolean(
+                            data?.environment?.mode === "local_cli" &&
+                              !data.environment.clis[editing.connectorType as "claude" | "chatgpt" | "antigravity"],
+                          )}
+                          installLabel={t.agentInstallCli}
+                          signInLabel={t.agentStartLogin}
+                          accentBtnClass={activeMeta.accentBtn}
+                          onInstallCli={() => void onInstallCli(editing.connectorType)}
+                          onStartOAuth={() => void onStartSubscriptionOAuth()}
+                          onReset={() => void onResetSubscriptionAuth()}
+                        />
 
                         {/* Interactive PKCE / PTY OAuth Step */}
                         {oauthUrl && (

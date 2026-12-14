@@ -624,12 +624,14 @@ assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-carbon:xhigh') === 'gemini-4
 assertTrue(ccrm_marveen_to_agy_model_slug('claude-sonnet-5-5') === 'claude-sonnet-5-5-medium', 'Claude Sonnet 5.5 maps to medium effort');
 assertTrue(ccrm_marveen_to_agy_model_slug('gemini-4-argon:medium') === 'gemini-4-hydrogen-low', 'Enterprise-only argon falls back to universal hydrogen-low');
 
-// Snapshot + hydrate agy home + reject path traversal + purge stale .gemini_api_key
+// Snapshot + hydrate agy home + preserve 0-byte session markers + reject path traversal + purge stale .gemini_api_key + logout
 $agyMockLogin = $tmpUploads . '/agy_login_home';
 $agyMockWorker = $tmpUploads . '/agy_worker_home';
 @mkdir($agyMockLogin . '/.config/antigravity', 0700, true);
-@mkdir($agyMockLogin . '/.gemini', 0700, true);
+@mkdir($agyMockLogin . '/.gemini/antigravity-cli', 0700, true);
 file_put_contents($agyMockLogin . '/.config/antigravity/session.json', '{"token":"test-agy-session"}');
+file_put_contents($agyMockLogin . '/.gemini/antigravity-cli/antigravity-oauth-token-unified', '{"token":"unified"}');
+file_put_contents($agyMockLogin . '/.gemini/antigravity-cli/antigravity-oauth-token-unified-session', '');
 file_put_contents($agyMockLogin . '/.gemini/settings.json', '{"shouldBeSkipped":true}');
 $agyBundle = ccrm_marveen_snapshot_agy_home($agyMockLogin);
 assertTrue(is_string($agyBundle) && str_starts_with($agyBundle, 'agy-oauth:'), 'Snapshot produces agy-oauth bundle');
@@ -637,8 +639,19 @@ assertTrue(is_string($agyBundle) && str_starts_with($agyBundle, 'agy-oauth:'), '
 file_put_contents($agyMockWorker . '/.gemini_api_key', 'AIzaStaleKeyShouldBePurged');
 assertTrue(ccrm_marveen_hydrate_agy_home($agyMockWorker, (string)$agyBundle, true), 'Hydrate agy-oauth bundle succeeds');
 assertTrue(is_file($agyMockWorker . '/.config/antigravity/session.json'), 'Hydrated session credential exists');
+assertTrue(is_file($agyMockWorker . '/.gemini/antigravity-cli/antigravity-oauth-token-unified'), 'Hydrated unified token exists');
+assertTrue(is_file($agyMockWorker . '/.gemini/antigravity-cli/antigravity-oauth-token-unified-session') && filesize($agyMockWorker . '/.gemini/antigravity-cli/antigravity-oauth-token-unified-session') === 0, 'Hydrated 0-byte unified session marker file exists');
 assertTrue(!is_file($agyMockWorker . '/.gemini/settings.json'), 'Snapshot skips settings.json');
 assertTrue(!is_file($agyMockWorker . '/.gemini_api_key'), 'Hydration purges stale .gemini_api_key');
+
+$logoutDir = ccrm_marveen_storage_root() . '/connectors/logout-test-1';
+@mkdir($logoutDir . '/.gemini/antigravity-cli', 0700, true);
+file_put_contents($logoutDir . '/.oauth-token', 'agy-oauth:dummy');
+file_put_contents($logoutDir . '/.gemini_api_key', 'AIzaDummy');
+file_put_contents($logoutDir . '/.gemini/antigravity-cli/antigravity-oauth-token-unified', 'tok');
+file_put_contents($logoutDir . '/.gemini/antigravity-cli/antigravity-oauth-token-unified-session', '');
+ccrm_marveen_logout('logout-test-1', 'antigravity');
+assertTrue(!is_file($logoutDir . '/.oauth-token') && !is_file($logoutDir . '/.gemini_api_key') && !is_file($logoutDir . '/.gemini/antigravity-cli/antigravity-oauth-token-unified-session'), 'ccrm_marveen_logout removes all auth tokens and session markers');
 
 $travPayload = 'agy-oauth:' . base64_encode(json_encode(['v' => 1, 'files' => ['../escape.txt' => base64_encode('bad'), '.gemini/ok.json' => base64_encode('good')]]));
 ccrm_marveen_hydrate_agy_home($agyMockWorker, $travPayload, true);
