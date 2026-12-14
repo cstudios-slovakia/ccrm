@@ -18,6 +18,7 @@ require_once __DIR__ . '/auth.php';
 // with "Call to undefined function ccrm_sql_real_tasks()".
 require_once __DIR__ . '/recurring_tasks.php';
 require_once __DIR__ . '/task_people.php'; // the people on a task by users.id (task scope below)
+require_once __DIR__ . '/ticket_people.php'; // the people on a ticket by users.id (ticket scope below)
 
 /**
  * Resolve read scope for the given session user.
@@ -630,6 +631,17 @@ function ccrm_can_view_ticket(array $ticket, array $scope): bool {
         trim((string)($scope['sessionUserEmail'] ?? '')),
     ], fn($v) => $v !== ''));
     if (!$needles) return false;
+    if (isset($ticket['scopePeople']) && is_array($ticket['scopePeople'])) {
+        // Id-aware shape (ccrm_ticket_scope_people): the user id decides; a name or e-mail only
+        // for a person no user could be found for. A renamed watcher keeps the ticket, a namesake does not get it.
+        $uid = trim((string)($scope['sessionUserId'] ?? ''));
+        if ($uid !== '' && in_array($uid, $ticket['scopePeople']['ids'] ?? [], true)) return true;
+        foreach ([$scope['sessionUserName'] ?? '', $scope['sessionUserEmail'] ?? ''] as $n) {
+            $n = trim((string)$n);
+            if ($n !== '' && in_array($n, $ticket['scopePeople']['names'] ?? [], true)) return true;
+        }
+        return false;
+    }
     $pool = array_merge(
         [(string)($ticket['assigneeId'] ?? ''), (string)($ticket['assigneeName'] ?? ''), (string)($ticket['assignedUser'] ?? '')],
         array_map('strval', (array)($ticket['assignedUsers'] ?? [])),
@@ -641,12 +653,16 @@ function ccrm_can_view_ticket(array $ticket, array $scope): bool {
     return false;
 }
 
-/** Filter fetched tickets list when tickets.view_all is revoked. */
-function ccrm_filter_tickets_by_scope(array $tickets, array $scope): array {
+/**
+ * Filter fetched tickets list when tickets.view_all is revoked. $people (ticket id =>
+ * ccrm_ticket_scope_people()) makes the check id-aware; without it the stored names decide.
+ */
+function ccrm_filter_tickets_by_scope(array $tickets, array $scope, array $people = []): array {
     if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tickets.view_all')) {
         return $tickets;
     }
-    return array_values(array_filter($tickets, fn($tk) => ccrm_can_view_ticket($tk, $scope)));
+    return array_values(array_filter($tickets, fn($tk) => ccrm_can_view_ticket(
+        isset($people[(string)($tk['id'] ?? '')]) ? $tk + ['scopePeople' => $people[(string)$tk['id']]] : $tk, $scope)));
 }
 
 /** Stored ticket ids visible to the caller (for POST write/delete scope checks). */
@@ -656,14 +672,18 @@ function ccrm_visible_ticket_ids(\PDO $pdo, array $scope, array $ticketIds): arr
     if (!$ids) return $visible;
     foreach (array_chunk($ids, 500) as $chunk) {
         $in = implode(',', array_fill(0, count($chunk), '?'));
-        $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json` FROM `tickets` WHERE `id` IN ($in)");
-        $stmt->execute($chunk);
+        try {
+            $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json`, `watcher_ids_json` FROM `tickets` WHERE `id` IN ($in)");
+            $stmt->execute($chunk);
+        } catch (\PDOException $e) { // a database before the watcher_ids_json migration
+            $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json` FROM `tickets` WHERE `id` IN ($in)");
+            $stmt->execute($chunk);
+        }
         while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-            $watchers = !empty($r['watchers_json']) ? (json_decode((string)$r['watchers_json'], true) ?: []) : [];
+            $watchers = ccrm_ticket_json_list($r['watchers_json'] ?? null);
             if (ccrm_can_view_ticket([
-                'assigneeId' => $r['assignee_id'] ?? '',
-                'assigneeName' => $r['assignee_name'] ?? '',
-                'watchers' => $watchers,
+                'scopePeople' => ccrm_ticket_scope_people($pdo, $r['assignee_id'] ?? '', $r['assignee_name'] ?? '', $watchers,
+                    ccrm_ticket_stored_watcher_ids($pdo, $watchers, $r['watcher_ids_json'] ?? null)),
             ], $scope)) {
                 $visible[(string)$r['id']] = true;
             }

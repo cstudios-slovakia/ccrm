@@ -1367,7 +1367,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `reporter_phone` VARCHAR(50) NULL,
               `assignee_id` VARCHAR(50) NULL COMMENT 'References users.id',
               `assignee_name` VARCHAR(100) NULL COMMENT 'Assignee display name',
-              `watchers_json` TEXT NULL COMMENT 'JSON array of user IDs/names',
+              `watchers_json` TEXT NULL COMMENT 'JSON array of watcher names (labels; older rows may hold user ids)', `watcher_ids_json` TEXT NULL COMMENT 'JSON list aligned with watchers_json: users.id or null (the identity)',
               `tags_json` TEXT NULL COMMENT 'JSON array of tag strings',
               `metadata_json` LONGTEXT NULL COMMENT 'JSON: widget runtime errors, console logs, URL, userAgent, viewport, AI triage info',
               `attachments_json` LONGTEXT NULL COMMENT 'JSON array of {name, size, path, type}',

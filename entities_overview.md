@@ -968,9 +968,10 @@ Support tickets, bug reports, and client inquiries attached to projects and clie
 * `reporter_name` VARCHAR(200) [NULLable]
 * `reporter_email` VARCHAR(255) [NULLable]
 * `reporter_phone` VARCHAR(50) [NULLable]
-* `assignee_id` VARCHAR(50) [NULLable]
-* `assignee_name` VARCHAR(100) [NULLable]
-* `watchers_json` TEXT [NULLable]
+* `assignee_id` VARCHAR(50) [NULLable] — **identity**: `users.id` of the assignee (rows written before 2026-12 may hold a name; it is resolved by name then)
+* `assignee_name` VARCHAR(100) [NULLable] — **label**: last known name; the app shows the user's current name
+* `watchers_json` TEXT [NULLable] — **label**: JSON list of watcher names (older rows may hold user ids); kept for older backends and exports
+* `watcher_ids_json` TEXT [NULLable] — **identity**: JSON list aligned with `watchers_json`, a `users.id` or null where no single user had the name. Decides who sees the ticket when `tickets.view_all` is off (`api/ticket_people.php`)
 * `tags_json` TEXT [NULLable]
 * `metadata_json` LONGTEXT [NULLable] (Widget runtime errors, console logs, URL, userAgent, viewport, AI triage info)
 * `attachments_json` LONGTEXT [NULLable]

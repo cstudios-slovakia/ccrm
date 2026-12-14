@@ -96,6 +96,9 @@ if (!function_exists('ccrm_task_people_add_columns')) {
         if ($tableExists('task_assignees') && !$has('task_assignees', 'user_id')) {
             $pdo->exec("ALTER TABLE `task_assignees` ADD COLUMN `user_id` VARCHAR(50) NULL COMMENT 'users.id; user_name is its label (last known name)' AFTER `user_name`, ADD INDEX `idx_task_assignees_user` (`user_id`)");
         }
+        if ($tableExists('tickets') && !$has('tickets', 'watcher_ids_json')) {
+            $pdo->exec("ALTER TABLE `tickets` ADD COLUMN `watcher_ids_json` TEXT NULL COMMENT 'JSON list aligned with watchers_json: users.id or null; watchers_json holds the labels' AFTER `watchers_json`");
+        }
         if ($tableExists('task_reminder_log') && !$has('task_reminder_log', 'user_id')) {
             $pdo->exec("ALTER TABLE `task_reminder_log` ADD COLUMN `user_id` VARCHAR(50) NULL COMMENT 'users.id of the recipient; user_name is its label' AFTER `user_name`");
         }
@@ -157,11 +160,40 @@ if (!function_exists('ccrm_task_people_add_columns')) {
         return array_values($report);
     }
 
+    /**
+     * tickets.watcher_ids_json for rows that have none yet: a stored user id, or the one user
+     * whose name is exactly the stored name; anything else null (resolved at read time).
+     * Idempotent: only rows with watcher_ids_json IS NULL are touched. Returns rows written.
+     */
+    function ccrm_ticket_watcher_ids_backfill(\PDO $pdo): int {
+        $byId = []; $byName = [];
+        foreach ($pdo->query("SELECT `id`, `name` FROM `users`")->fetchAll(\PDO::FETCH_ASSOC) as $u) {
+            $byId[(string)$u['id']] = true;
+            $byName[(string)$u['name']][] = (string)$u['id'];
+        }
+        $rows = $pdo->query("SELECT `id`, `watchers_json` FROM `tickets` WHERE `watcher_ids_json` IS NULL AND `watchers_json` IS NOT NULL AND `watchers_json` NOT IN ('', '[]')")->fetchAll(\PDO::FETCH_ASSOC);
+        $upd = $pdo->prepare("UPDATE `tickets` SET `watcher_ids_json` = ? WHERE `id` = ? AND `watcher_ids_json` IS NULL");
+        $n = 0;
+        foreach ($rows as $r) {
+            $list = json_decode((string)$r['watchers_json'], true);
+            if (!is_array($list)) continue;
+            $ids = [];
+            foreach (array_values($list) as $w) {
+                $w = is_scalar($w) ? (string)$w : '';
+                $ids[] = isset($byId[$w]) ? $w : ((isset($byName[$w]) && count($byName[$w]) === 1) ? $byName[$w][0] : null);
+            }
+            $upd->execute([json_encode($ids), $r['id']]);
+            $n += $upd->rowCount();
+        }
+        return $n;
+    }
+
     /** Migration step: columns, then the exact-match backfill. Never blocks a sync. */
     function ccrm_migrate_task_people_ids(\PDO $pdo): void {
         try {
             ccrm_task_people_add_columns($pdo);
             ccrm_task_people_backfill($pdo, ['exact'], true);
+            ccrm_ticket_watcher_ids_backfill($pdo);
         } catch (\Throwable $e) {
             error_log('[ccrm schema] task people ids skipped: ' . $e->getMessage());
         }

@@ -2365,8 +2365,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $tStmt = $pdo->query("SELECT * FROM `tickets` ORDER BY `created_at` DESC, `id` DESC");
             while ($row = $tStmt->fetch(PDO::FETCH_ASSOC)) {
                 $tid = $row['id'];
-                // assignee_id is the identity (older rows may hold a name there), names are labels shown as the user's current one (api/user_refs.php)
-                $watchers = array_map(static fn($w) => is_string($w) ? ccrm_user_ref_label($pdo, ccrm_user_ref_exists($pdo, $w) ? $w : ccrm_user_ref_match($pdo, $w)[0], $w) : $w, (!empty($row['watchers_json'])) ? (json_decode($row['watchers_json'], true) ?: []) : []);
+                // assignee_id and watcher_ids_json are the identity (api/ticket_people.php); names are labels, shown as the user's current one
+                $watcherRaw = ccrm_ticket_json_list($row['watchers_json'] ?? null);
+                $watcherIds = ccrm_ticket_stored_watcher_ids($pdo, $watcherRaw, $row['watcher_ids_json'] ?? null);
+                $watchers = array_map(static fn($w, $id) => is_scalar($w) ? ccrm_user_ref_label($pdo, $id, (string)$w) : $w, $watcherRaw, $watcherIds);
+                $ticketScopePeople[$tid] = ccrm_ticket_scope_people($pdo, $row['assignee_id'] ?? '', $row['assignee_name'] ?? '', $watcherRaw, $watcherIds);
                 $assigneeId = $row['assignee_id'] ?? null;
                 $assigneeName = ccrm_user_ref_exists($pdo, $assigneeId) ? ccrm_user_ref_label($pdo, $assigneeId, $row['assignee_name'] ?? null) : ($row['assignee_name'] ?? null);
                 $assignedUser = $assigneeName ?: $assigneeId;
@@ -2399,7 +2402,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'assignedUsers' => $assignedUsers,
                     'assigneeId' => $assigneeId,
                     'assigneeName' => $assigneeName,
-                    'watchers' => $watchers,
+                    'watchers' => $watchers, 'watcherIds' => $watcherIds,
                     'tags' => (!empty($row['tags_json'])) ? (json_decode($row['tags_json'], true) ?: []) : [],
                     'metadata' => (!empty($row['metadata_json'])) ? (json_decode($row['metadata_json'], true) ?: null) : null,
                     'attachments' => (!empty($row['attachments_json'])) ? (json_decode($row['attachments_json'], true) ?: []) : [],
@@ -2429,7 +2432,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'timeEntries' => [],
                 ];
             }
-            $tickets = ccrm_filter_tickets_by_scope($tickets, $scope);
+            $tickets = ccrm_filter_tickets_by_scope($tickets, $scope, $ticketScopePeople ?? []);
         }
     } catch (\Throwable $e) {
         error_log('[ccrm sync] tickets fetch error: ' . $e->getMessage());
@@ -3389,6 +3392,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!ccrm_task_people_ready($pdo)) { require_once __DIR__ . '/api/task_people_migrations.php'; ccrm_task_people_add_columns($pdo); } // user ids beside the task names
             if (!ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) { $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL"); } // the task upsert below names it
         }
+        if (!empty($payload['tickets']) && !ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json')) { require_once __DIR__ . '/api/task_people_migrations.php'; ccrm_task_people_add_columns($pdo); } // watcher user ids
 
         if (isset($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
             if (ccrm_table_exists($pdo, 'tickets')) {
@@ -7442,6 +7446,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ON DUPLICATE KEY UPDATE `sync_mode` = VALUES(`sync_mode`)
                     ");
 
+                    $prevTicketWatchers = []; // what each ticket's watchers were, so a renamed watcher keeps their id
+                    if ($hasWatcherIds = ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json')) {
+                        foreach ($pdo->query("SELECT `id`, `watchers_json`, `watcher_ids_json` FROM `tickets`")->fetchAll(PDO::FETCH_ASSOC) as $pw) $prevTicketWatchers[(string)$pw['id']] = $pw;
+                    }
                     foreach ($payload['tickets'] as $tck) {
                         $tckId = (string)($tck['id'] ?? '');
                         if ($tckId === '') continue;
@@ -7511,6 +7519,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $updatedAt,
                         ]);
                         $processedTicketIds[] = $tckId;
+                        if ($hasWatcherIds) { // the watchers' user ids beside their names (api/ticket_people.php)
+                            $prevW = $prevTicketWatchers[$tckId] ?? ['watchers_json' => null, 'watcher_ids_json' => null];
+                            $pdo->prepare("UPDATE `tickets` SET `watcher_ids_json` = ? WHERE `id` = ?")->execute([json_encode(ccrm_ticket_watcher_ids($pdo, $watchersArr,
+                                ccrm_ticket_json_list($prevW['watchers_json']), ccrm_ticket_json_list($prevW['watcher_ids_json']))), $tckId]);
+                        }
                         $nextTicketStatus = (string)($tck['status'] ?? 'new');
                         $prevTicketStatus = $existingTicketStatuses[$tckId] ?? null;
                         if ($prevTicketStatus !== null && in_array($prevTicketStatus, $terminalTicketKeys, true) && !in_array($nextTicketStatus, $terminalTicketKeys, true)) {
