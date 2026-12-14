@@ -444,15 +444,24 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
         ?array $harnessScope = null
     ): array {
         $trimmedPreferred = preg_replace('#^models/#', '', trim($preferredModel));
-        $candidateModels = array_values(array_unique(array_filter([
+        $rawCandidates = array_filter([
             ($trimmedPreferred !== '' && str_starts_with($trimmedPreferred, 'gemini-')) ? $trimmedPreferred : '',
-            'gemini-4-neon:medium',
-            'gemini-4-hydrogen:medium',
-            'gemini-3.8-flash',
             'gemini-2.5-flash',
-        ])));
+            'gemini-3.8-flash',
+            'gemini-4-hydrogen:low',
+        ]);
+        // Deduplicate by base model so a 503/429 on `gemini-4-hydrogen:low` never wastes time retrying `gemini-4-hydrogen:medium`
+        $candidateModels = [];
+        $seenBase = [];
+        foreach ($rawCandidates as $cand) {
+            $baseKey = ccrm_marveen_parse_gemini_model($cand)['model'] ?: $cand;
+            if (!isset($seenBase[$baseKey])) {
+                $seenBase[$baseKey] = true;
+                $candidateModels[] = $cand;
+            }
+        }
         $modelIdx = 0;
-        $model = $candidateModels[0] ?? 'gemini-4-neon:medium';
+        $model = $candidateModels[0] ?? 'gemini-2.5-flash';
         $lastTurnToolSig = '';
         $repeatToolSigCount = 0;
         $forceNoToolsNext = false;
@@ -538,7 +547,7 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                 curl_setopt_array($ch, [
                     CURLOPT_POST => true,
                     CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 45 : 30,
+                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 45 : 20,
                     CURLOPT_HTTPHEADER => [
                         'Content-Type: application/json',
                         'x-goog-api-key: ' . $apiKey,
@@ -638,6 +647,25 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                             'result' => mb_substr(trim($toolText), 0, 16000, 'UTF-8'),
                         ],
                     ],
+                ];
+            }
+
+            // Fast-path: in caller_isolated mode, once `reply_to_current_chat` has delivered/captured the reply
+            // (alongside any CRM upserts/tasks in the same turn), return immediately instead of spending a 2nd LLM round-trip.
+            if (
+                $harnessScope !== null &&
+                (!empty($sentReplyTargets) || !empty($harnessScope['sandboxReplies']))
+            ) {
+                $capturedText = !empty($harnessScope['sandboxReplies'])
+                    ? implode("\n\n", array_values(array_filter(array_map('trim', $harnessScope['sandboxReplies']))))
+                    : trim(implode("\n", $textParts));
+                return [
+                    'ok' => true,
+                    'text' => $capturedText !== '' ? $capturedText : 'Replied to caller.',
+                    'mode' => 'gemini_mcp',
+                    'model' => $model,
+                    'steps' => $steps,
+                    'harnessScope' => $harnessScope,
                 ];
             }
 
