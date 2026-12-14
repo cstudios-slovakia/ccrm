@@ -2365,9 +2365,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $tStmt = $pdo->query("SELECT * FROM `tickets` ORDER BY `created_at` DESC, `id` DESC");
             while ($row = $tStmt->fetch(PDO::FETCH_ASSOC)) {
                 $tid = $row['id'];
-                $watchers = (!empty($row['watchers_json'])) ? (json_decode($row['watchers_json'], true) ?: []) : [];
-                $assigneeName = $row['assignee_name'] ?? null;
+                // assignee_id is the identity (older rows may hold a name there), names are labels shown as the user's current one (api/user_refs.php)
+                $watchers = array_map(static fn($w) => is_string($w) ? ccrm_user_ref_label($pdo, ccrm_user_ref_exists($pdo, $w) ? $w : ccrm_user_ref_match($pdo, $w)[0], $w) : $w, (!empty($row['watchers_json'])) ? (json_decode($row['watchers_json'], true) ?: []) : []);
                 $assigneeId = $row['assignee_id'] ?? null;
+                $assigneeName = ccrm_user_ref_exists($pdo, $assigneeId) ? ccrm_user_ref_label($pdo, $assigneeId, $row['assignee_name'] ?? null) : ($row['assignee_name'] ?? null);
                 $assignedUser = $assigneeName ?: $assigneeId;
                 $assignedUsers = !empty($watchers) ? $watchers : ($assignedUser ? [$assignedUser] : []);
                 $loggedMins = $minutesByTicket[$tid] ?? 0;
@@ -7453,7 +7454,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $sourceVal = !empty($tck['channel']) ? (string)$tck['channel'] : (string)($tck['source'] ?? 'manual');
                         $clientIdVal = !empty($tck['leadId']) ? (string)$tck['leadId'] : (!empty($tck['clientId']) ? (string)$tck['clientId'] : null);
                         $assigneeNameVal = !empty($tck['assignedUser']) ? (string)$tck['assignedUser'] : (!empty($tck['assigneeName']) ? (string)$tck['assigneeName'] : null);
-                        $assigneeIdVal = !empty($tck['assigneeId']) ? (string)$tck['assigneeId'] : $assigneeNameVal;
+                        // The id that goes with the name (a stale id left on the ticket by a name-only picker is not trusted); unresolved: as before.
+                        $assigneeIdVal = ccrm_user_ref_resolve($pdo, $assigneeNameVal, [], [is_string($tck['assigneeId'] ?? null) ? $tck['assigneeId'] : '']) ?? (!empty($tck['assigneeId']) ? (string)$tck['assigneeId'] : $assigneeNameVal);
                         $watchersArr = isset($tck['assignedUsers']) && is_array($tck['assignedUsers'])
                             ? array_values($tck['assignedUsers'])
                             : (isset($tck['watchers']) && is_array($tck['watchers']) ? array_values($tck['watchers']) : ($assigneeNameVal ? [$assigneeNameVal] : []));
