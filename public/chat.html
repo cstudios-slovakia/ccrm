@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Chat</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --visitor-bg: #4f46e5;
+      --bot-bg: #f1f5f9;
+      --human-bg: #ecfdf5;
+      --human-border: #a7f3d0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .shell {
+      width: 100%;
+      max-width: 720px;
+      height: min(86vh, 760px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, rgba(79,70,229,0.08), transparent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; background: #10b981; flex-shrink: 0; }
+    .title { font-weight: 700; font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subtitle { font-size: 12px; color: var(--muted); }
+    .btn-ghost {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #334155;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { background: #f8fafc; }
+    .onboarding {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card h2 { margin: 0; font-size: 18px; }
+    .card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #334155; }
+    input[type="text"], input[type="tel"], input[type="email"] {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }
+    input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,70,229,0.12); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #fafbfd;
+    }
+    .row { display: flex; flex-direction: column; max-width: 82%; }
+    .row.visitor { align-self: flex-end; align-items: flex-end; }
+    .row.other { align-self: flex-start; align-items: flex-start; }
+    .meta { font-size: 11px; color: var(--muted); margin-bottom: 3px; padding: 0 4px; }
+    .bubble {
+      padding: 10px 13px;
+      border-radius: 13px;
+      font-size: 14px;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .row.visitor .bubble {
+      background: var(--visitor-bg);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .row.assistant .bubble {
+      background: var(--bot-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+    .row.coordinator .bubble {
+      background: var(--human-bg);
+      color: var(--text);
+      border: 1px solid var(--human-border);
+      border-bottom-left-radius: 4px;
+    }
+    .att-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .att-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      background: rgba(255,255,255,0.88);
+      color: #1e293b;
+      border: 1px solid var(--border);
+      text-decoration: none;
+    }
+    .att-img { max-width: 220px; max-height: 160px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--border); }
+    .composer-wrap {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pending-atts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pending-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #eef2ff;
+      color: #3730a3;
+      border: 1px solid #c7d2fe;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .pending-chip button {
+      border: none;
+      background: transparent;
+      color: #4338ca;
+      cursor: pointer;
+      font-weight: 700;
+      padding: 0 2px;
+    }
+    .composer { display: flex; align-items: flex-end; gap: 8px; }
+    textarea {
+      flex: 1;
+      resize: none;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      max-height: 120px;
+      outline: none;
+    }
+    textarea:focus { border-color: var(--accent); }
+    .error-banner {
+      padding: 10px 14px;
+      background: #fff1f2;
+      color: #be123c;
+      font-size: 13px;
+      border-bottom: 1px solid #fecdd3;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="header">
+      <div class="title-wrap">
+        <span class="dot"></span>
+        <div style="min-width:0">
+          <h1 class="title" id="channelTitle">Live Chat</h1>
+          <div class="subtitle" id="channelSubtitle">Connecting…</div>
+        </div>
+      </div>
+      <button type="button" id="newChatBtn" class="btn-ghost hidden">New Chat</button>
+    </div>
+
+    <div id="errorBox" class="error-banner hidden"></div>
+
+    <div id="onboardingView" class="onboarding hidden">
+      <form id="startForm" class="card">
+        <h2 id="welcomeHeading">Start Conversation</h2>
+        <p id="welcomeText">Please enter your name so our team can assist you.</p>
+        <label>
+          Your Name *
+          <input type="text" id="visitorName" required placeholder="e.g. Maria Santos" />
+        </label>
+        <label>
+          Phone Number (optional)
+          <input type="tel" id="visitorPhone" placeholder="+421 900 123 456" />
+        </label>
+        <label>
+          Email (optional)
+          <input type="email" id="visitorEmail" placeholder="you@example.com" />
+        </label>
+        <button type="submit" id="startBtn" class="btn-primary">Start Chat</button>
+      </form>
+    </div>
+
+    <div id="chatView" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+      <div id="messagesList" class="messages"></div>
+      <div class="composer-wrap">
+        <div id="pendingAtts" class="pending-atts hidden"></div>
+        <div class="composer">
+          <input type="file" id="fileInput" class="hidden" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.txt" />
+          <button type="button" id="attachBtn" class="btn-ghost" title="Attach file (PDF, image, DOCX)">📎</button>
+          <textarea id="msgInput" rows="1" placeholder="Type your message… (Enter to send)"></textarea>
+          <button type="button" id="sendBtn" class="btn-primary">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var token = new URLSearchParams(window.location.search).get('token') || '';
+      var storageKey = 'ccrm_ci_session_' + token;
+      var apiBase = '/api/chat_interface_public.php';
+
+      var channelTitle = document.getElementById('channelTitle');
+      var channelSubtitle = document.getElementById('channelSubtitle');
+      var errorBox = document.getElementById('errorBox');
+      var onboardingView = document.getElementById('onboardingView');
+      var chatView = document.getElementById('chatView');
+      var newChatBtn = document.getElementById('newChatBtn');
+      var startForm = document.getElementById('startForm');
+      var welcomeText = document.getElementById('welcomeText');
+      var messagesList = document.getElementById('messagesList');
+      var msgInput = document.getElementById('msgInput');
+      var sendBtn = document.getElementById('sendBtn');
+      var attachBtn = document.getElementById('attachBtn');
+      var fileInput = document.getElementById('fileInput');
+      var pendingAtts = document.getElementById('pendingAtts');
+
+      var session = null;
+      var pendingFiles = [];
+      var sending = false;
+      var pollTimer = null;
+
+      function showError(msg) {
+        if (!msg) {
+          errorBox.classList.add('hidden');
+          errorBox.textContent = '';
+        } else {
+          errorBox.textContent = msg;
+          errorBox.classList.remove('hidden');
+        }
+      }
+
+      function saveSession(s) {
+        session = s;
+        try { localStorage.setItem(storageKey, JSON.stringify(s)); } catch (e) {}
+      }
+
+      function clearSession() {
+        session = null;
+        pendingFiles = [];
+        renderPending();
+        try { localStorage.removeItem(storageKey); } catch (e) {}
+      }
+
+      function loadSession() {
+        try {
+          var raw = localStorage.getItem(storageKey);
+          return raw ? JSON.parse(raw) : null;
+        } catch (e) { return null; }
+      }
+
+      function renderPending() {
+        pendingAtts.innerHTML = '';
+        if (!pendingFiles.length) {
+          pendingAtts.classList.add('hidden');
+          return;
+        }
+        pendingAtts.classList.remove('hidden');
+        pendingFiles.forEach(function (att, idx) {
+          var chip = document.createElement('span');
+          chip.className = 'pending-chip';
+          chip.textContent = '📎 ' + att.fileName + ' ';
+          var rm = document.createElement('button');
+          rm.type = 'button';
+          rm.textContent = '×';
+          rm.onclick = function () {
+            pendingFiles.splice(idx, 1);
+            renderPending();
+          };
+          chip.appendChild(rm);
+          pendingAtts.appendChild(chip);
+        });
+      }
+
+      function renderMessages(msgs) {
+        var wasNearBottom = messagesList.scrollHeight - messagesList.scrollTop - messagesList.clientHeight < 60;
+        messagesList.innerHTML = '';
+        if (!msgs || !msgs.length) {
+          var empty = document.createElement('div');
+          empty.style.cssText = 'text-align:center;color:#94a3b8;font-size:13px;margin-top:24px;';
+          empty.textContent = 'Send a message to begin.';
+          messagesList.appendChild(empty);
+          return;
+        }
+        msgs.forEach(function (m) {
+          var isVisitor = m.role === 'visitor';
+          var row = document.createElement('div');
+          row.className = 'row ' + (isVisitor ? 'visitor' : ('other ' + (m.role || 'assistant')));
+
+          var meta = document.createElement('div');
+          meta.className = 'meta';
+          meta.textContent = (m.author || (isVisitor ? 'You' : 'Support')) + (m.timestamp ? ' · ' + m.timestamp : '');
+          row.appendChild(meta);
+
+          if (m.text) {
+            var bubble = document.createElement('div');
+            bubble.className = 'bubble';
+            bubble.textContent = m.text;
+            row.appendChild(bubble);
+          }
+
+          if (m.attachments && m.attachments.length) {
+            var attWrap = document.createElement('div');
+            attWrap.className = 'att-list';
+            m.attachments.forEach(function (att) {
+              if (att.mimeType && att.mimeType.indexOf('image/') === 0 && att.url) {
+                var imgLink = document.createElement('a');
+                imgLink.href = att.url;
+                imgLink.target = '_blank';
+                imgLink.rel = 'noopener noreferrer';
+                var img = document.createElement('img');
+                img.src = att.url;
+                img.alt = att.fileName;
+                img.className = 'att-img';
+                imgLink.appendChild(img);
+                row.appendChild(imgLink);
+              } else if (att.url) {
+                var link = document.createElement('a');
+                link.href = att.url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'att-chip';
+                link.textContent = '📎 ' + att.fileName;
+                attWrap.appendChild(link);
+              }
+            });
+            if (attWrap.childNodes.length) row.appendChild(attWrap);
+          }
+
+          messagesList.appendChild(row);
+        });
+        if (wasNearBottom || msgs.length <= 2) {
+          messagesList.scrollTop = messagesList.scrollHeight;
+        }
+      }
+
+      async function pollState() {
+        if (!session || sending) return;
+        try {
+          var url = apiBase + '?action=state&token=' + encodeURIComponent(token)
+            + '&threadId=' + encodeURIComponent(session.threadId)
+            + '&sessionToken=' + encodeURIComponent(session.sessionToken);
+          var res = await fetch(url);
+          var data = await res.json();
+          if (res.status === 403 || res.status === 404) {
+            clearSession();
+            showOnboarding();
+            return;
+          }
+          if (data && data.ok) {
+            renderMessages(data.messages || []);
+          }
+        } catch (e) {}
+      }
+
+      function showOnboarding() {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        chatView.classList.add('hidden');
+        newChatBtn.classList.add('hidden');
+        onboardingView.classList.remove('hidden');
+      }
+
+      function showChat(msgs) {
+        onboardingView.classList.add('hidden');
+        chatView.classList.remove('hidden');
+        newChatBtn.classList.remove('hidden');
+        channelSubtitle.textContent = 'Chatting as ' + (session.name || 'Visitor');
+        renderMessages(msgs || []);
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(pollState, 2500);
+      }
+
+      async function sendMsg() {
+        if (sending || !session) return;
+        var text = msgInput.value.trim();
+        if (!text && !pendingFiles.length) return;
+        sending = true;
+        sendBtn.disabled = true;
+        showError('');
+        try {
+          var res = await fetch(apiBase + '?action=send&token=' + encodeURIComponent(token), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              threadId: session.threadId,
+              sessionToken: session.sessionToken,
+              text: text,
+              attachments: pendingFiles
+            })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) {
+            throw new Error((data && data.error) || 'Failed to send message.');
+          }
+          msgInput.value = '';
+          pendingFiles = [];
+          renderPending();
+          renderMessages(data.messages || []);
+          messagesList.scrollTop = messagesList.scrollHeight;
+        } catch (err) {
+          showError(err.message || String(err));
+        } finally {
+          sending = false;
+          sendBtn.disabled = false;
+        }
+      }
+
+      startForm.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var name = document.getElementById('visitorName').value.trim();
+        if (!name) return;
+        var phone = document.getElementById('visitorPhone').value.trim();
+        var email = document.getElementById('visitorEmail').value.trim();
+        var startBtn = document.getElementById('startBtn');
+        startBtn.disabled = true;
+        showError('');
+        try {
+          var res = await fetch(apiBase + '?action=start&token=' + encodeURIComponent(token), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name, phone: phone, email: email })
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok) throw new Error((data && data.error) || 'Unable to start chat.');
+          saveSession({
+            threadId: data.threadId,
+            sessionToken: data.sessionToken,
+            name: name
+          });
+          showChat(data.messages || []);
+        } catch (err) {
+          showError(err.message || String(err));
+        } finally {
+          startBtn.disabled = false;
+        }
+      });
+
+      newChatBtn.addEventListener('click', function () {
+        clearSession();
+        showOnboarding();
+      });
+
+      sendBtn.addEventListener('click', sendMsg);
+      msgInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          sendMsg();
+        }
+      });
+
+      attachBtn.addEventListener('click', function () { fileInput.click(); });
+      fileInput.addEventListener('change', async function () {
+        var file = fileInput.files && fileInput.files[0];
+        fileInput.value = '';
+        if (!file || !session) return;
+        attachBtn.disabled = true;
+        showError('');
+        try {
+          var form = new FormData();
+          form.append('threadId', session.threadId);
+          form.append('sessionToken', session.sessionToken);
+          form.append('file', file);
+          var res = await fetch(apiBase + '?action=upload&token=' + encodeURIComponent(token), {
+            method: 'POST',
+            body: form
+          });
+          var data = await res.json();
+          if (!res.ok || !data.ok || !data.attachment) {
+            throw new Error((data && data.error) || 'Upload failed.');
+          }
+          pendingFiles.push(data.attachment);
+          renderPending();
+        } catch (err) {
+          showError(err.message || String(err));
+        } finally {
+          attachBtn.disabled = false;
+        }
+      });
+
+      async function init() {
+        if (!token) {
+          channelSubtitle.textContent = 'Unavailable';
+          showError('Missing chat link token.');
+          return;
+        }
+        try {
+          var res = await fetch(apiBase + '?action=info&token=' + encodeURIComponent(token));
+          var info = await res.json();
+          if (!res.ok || !info.ok) {
+            channelSubtitle.textContent = 'Offline';
+            showError((info && info.error) || 'This chat link is invalid or disabled.');
+            return;
+          }
+          channelTitle.textContent = info.channelName || 'Live Chat';
+          document.title = info.channelName || 'Live Chat';
+          if (info.welcomeMessage) welcomeText.textContent = info.welcomeMessage;
+          channelSubtitle.textContent = info.hasAgent && info.defaultMode === 'active'
+            ? 'Instant Assistant Online'
+            : 'Online';
+
+          var saved = loadSession();
+          if (saved && saved.threadId && saved.sessionToken) {
+            session = saved;
+            var stRes = await fetch(
+              apiBase + '?action=state&token=' + encodeURIComponent(token)
+              + '&threadId=' + encodeURIComponent(saved.threadId)
+              + '&sessionToken=' + encodeURIComponent(saved.sessionToken)
+            );
+            var stData = await stRes.json();
+            if (stRes.ok && stData && stData.ok) {
+              showChat(stData.messages || []);
+              return;
+            }
+            clearSession();
+          }
+          showOnboarding();
+        } catch (err) {
+          showError('Unable to reach chat server.');
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

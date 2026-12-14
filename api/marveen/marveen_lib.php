@@ -140,3 +140,4 @@ require_once __DIR__ . '/marveen_agent_run.php';
 require_once __DIR__ . '/marveen_autonomous.php';
 require_once __DIR__ . '/marveen_graph.php';
 require_once __DIR__ . '/marveen_waai.php';
+require_once __DIR__ . '/marveen_chat_interface.php';

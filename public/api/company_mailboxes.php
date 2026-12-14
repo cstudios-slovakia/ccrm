@@ -80,6 +80,14 @@ $sessionUser = in_array($action, [
     'wa_send',
     'wa_resync',
     'wa_agent_takeover',
+    'chat_interface_state',
+    'chat_interface_thread_create',
+    'chat_interface_send',
+    'chat_interface_upload',
+    'chat_interface_mode',
+    'chat_interface_thread_reset',
+    'chat_interface_thread_delete',
+    'chat_interface_media',
 ], true)
     ? ccrm_require_auth()
     : ccrm_require_admin();
@@ -97,7 +105,7 @@ try {
 ccrm_migrate_mail_filing($pdo);
 
 const CCRM_CONNECTOR_TYPES = [
-    'gmail', 'smtp', 'exchange', 'whatsapp',
+    'gmail', 'smtp', 'exchange', 'whatsapp', 'chat_interface',
     'telegram', 'messenger', 'slack', 'discord', 'teams', 'viber', 'twilio', 'webchat',
     'claude', 'antigravity', 'chatgpt',
     'claude_api', 'gemini_api', 'openai_api',
@@ -188,6 +196,18 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
         'agentModel' => $str('agentModel', 120),
         'agentEndpoint' => $str('agentEndpoint', 500),
         'skillPackId' => $str('skillPackId', 120),
+        // Chat Interface Connector fields
+        'linkedAgentId' => $str('linkedAgentId', 120),
+        'linkedSubagentId' => $str('linkedSubagentId', 120),
+        'chatDefaultMode' => in_array(($in['chatDefaultMode'] ?? ''), ['active', 'sentry', 'off'], true)
+            ? $in['chatDefaultMode']
+            : ($str('linkedAgentId', 120) !== '' ? 'active' : 'off'),
+        'chatDefaultProfile' => in_array(($in['chatDefaultProfile'] ?? ''), ['whatsapp', 'messenger', 'whatsapp_group_sentry', 'admin_full_crm'], true)
+            ? $in['chatDefaultProfile']
+            : 'whatsapp',
+        'chatPublicEnabled' => !array_key_exists('chatPublicEnabled', $in) || !empty($in['chatPublicEnabled']),
+        'chatPublicToken' => $str('chatPublicToken', 128),
+        'chatWelcomeMessage' => $str('chatWelcomeMessage', 500),
         // BotMan Multi-Channel Driver fields
         'botmanToken' => (string)($in['botmanToken'] ?? ''),
         'botmanAppId' => $str('botmanAppId', 160),
@@ -231,6 +251,10 @@ function ccrm_company_mailbox_clean(array $in, string $address = '', ?string $fa
             'chatgpt', 'openai_api' => 'gpt-6.1-terra',
             default => '',
         };
+    }
+
+    if ($connectorType === 'chat_interface' && $s['chatPublicToken'] === '') {
+        $s['chatPublicToken'] = bin2hex(random_bytes(16));
     }
 
     foreach (ccrm_email_secret_keys() as $k) {
@@ -515,6 +539,34 @@ try {
         exit;
     }
 
+    if ($method === 'GET' && $action === 'chat_interface_media') {
+        $cid = trim((string)($_GET['id'] ?? ''));
+        $file = trim((string)($_GET['file'] ?? ''));
+        if ($cid === '' || $file === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'id and file are required.']);
+            exit;
+        }
+        $q = $pdo->prepare("SELECT * FROM `company_mailboxes` WHERE `id` = ? LIMIT 1");
+        $q->execute([$cid]);
+        $row = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'error' => 'Connector not found.']);
+            exit;
+        }
+        $settings = ccrm_company_mailbox_settings($row);
+        $userIds = ccrm_normalize_user_ids($settings['userIds'] ?? null, $row['owner_user_id'] ?? null);
+        $callerId = (string)($sessionUser['id'] ?? '');
+        $isAdmin = strtolower((string)($sessionUser['role'] ?? '')) === 'admin';
+        if (!$isAdmin && !empty($userIds) && !in_array($callerId, $userIds, true)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'You are not assigned to this Chat Interface connector.']);
+            exit;
+        }
+        ccrm_marveen_chat_interface_stream_media($cid, $file);
+    }
+
     if ($method !== 'POST') {
         http_response_code(405);
         echo json_encode(['success' => false, 'error' => 'Method not allowed.']);
@@ -791,6 +843,109 @@ try {
         $author = (string)($sessionUser['name'] ?? 'User');
         $res = ccrm_waai_send_message($stored, $chatId, $text, $author);
         echo json_encode(array_merge(['success' => !empty($res['ok'])], $res));
+        exit;
+    }
+
+    if (in_array($action, [
+        'chat_interface_state',
+        'chat_interface_thread_create',
+        'chat_interface_send',
+        'chat_interface_upload',
+        'chat_interface_mode',
+        'chat_interface_thread_reset',
+        'chat_interface_thread_delete',
+    ], true)) {
+        if (!$stored) {
+            throw new \InvalidArgumentException('Chat Interface connector not found.');
+        }
+        $settings = ccrm_company_mailbox_settings($stored);
+        $userIds = ccrm_normalize_user_ids($settings['userIds'] ?? null, $stored['owner_user_id'] ?? null);
+        $callerId = (string)($sessionUser['id'] ?? '');
+        $callerName = (string)($sessionUser['name'] ?? 'Coordinator');
+        $isAdmin = strtolower((string)($sessionUser['role'] ?? '')) === 'admin';
+        if (!$isAdmin && !empty($userIds) && !in_array($callerId, $userIds, true)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'You are not assigned to this Chat Interface connector.']);
+            exit;
+        }
+        $stored['settings'] = $settings;
+
+        if ($action === 'chat_interface_upload') {
+            $threadId = trim((string)($input['threadId'] ?? ($_POST['threadId'] ?? '')));
+            if ($threadId === '' || empty($_FILES['file'])) {
+                throw new \InvalidArgumentException('threadId and file are required.');
+            }
+            $store = ccrm_marveen_chat_interface_store_read($id);
+            if (!isset($store['threads'][$threadId])) {
+                throw new \InvalidArgumentException('Chat thread not found.');
+            }
+            $att = ccrm_marveen_chat_interface_save_upload($id, $_FILES['file']);
+            $att['url'] = '/api/company_mailboxes.php?action=chat_interface_media&id='
+                . rawurlencode($id) . '&file=' . rawurlencode((string)$att['storageName']);
+            echo json_encode(['success' => true, 'attachment' => $att]);
+            exit;
+        }
+
+        if ($action === 'chat_interface_thread_create') {
+            $created = ccrm_marveen_chat_interface_create_thread($pdo, $stored, $input, 'simulator');
+            $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+            echo json_encode(array_merge([
+                'success' => true,
+                'threadId' => $created['thread']['id'],
+            ], $state));
+            exit;
+        }
+
+        if ($action === 'chat_interface_mode') {
+            $threadId = trim((string)($input['threadId'] ?? ''));
+            $mode = trim((string)($input['mode'] ?? ''));
+            ccrm_marveen_chat_interface_set_mode($id, $threadId, $mode);
+            $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+            echo json_encode(array_merge(['success' => true], $state));
+            exit;
+        }
+
+        if ($action === 'chat_interface_thread_reset') {
+            $threadId = trim((string)($input['threadId'] ?? ''));
+            ccrm_marveen_chat_interface_reset_thread($pdo, $stored, $threadId);
+            $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+            echo json_encode(array_merge(['success' => true], $state));
+            exit;
+        }
+
+        if ($action === 'chat_interface_thread_delete') {
+            $threadId = trim((string)($input['threadId'] ?? ''));
+            ccrm_marveen_chat_interface_delete_thread($pdo, $stored, $threadId);
+            $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+            echo json_encode(array_merge(['success' => true], $state));
+            exit;
+        }
+
+        if ($action === 'chat_interface_send') {
+            $threadId = trim((string)($input['threadId'] ?? ''));
+            $text = (string)($input['text'] ?? '');
+            $atts = is_array($input['attachments'] ?? null) ? $input['attachments'] : [];
+            $store = ccrm_marveen_chat_interface_store_read($id);
+            $targetThread = $store['threads'][$threadId] ?? null;
+            if (!is_array($targetThread)) {
+                throw new \InvalidArgumentException('Chat thread not found.');
+            }
+            // In Communications: replying to an external visitor thread acts as a Human Coordinator;
+            // posting in a simulator thread acts as the Visitor so the user can test the AI Agent cleanly.
+            $senderRole = (($targetThread['kind'] ?? 'simulator') === 'visitor') ? 'coordinator' : 'visitor';
+            $author = $senderRole === 'coordinator' ? $callerName : (string)($targetThread['name'] ?? $callerName);
+            $sendRes = ccrm_marveen_chat_interface_send($pdo, $stored, $threadId, $senderRole, $author, $text, $atts, $callerId);
+            $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+            echo json_encode(array_merge([
+                'success' => true,
+                'assistantMessage' => $sendRes['assistantMessage'] ?? null,
+            ], $state));
+            exit;
+        }
+
+        // $action === 'chat_interface_state'
+        $state = ccrm_marveen_chat_interface_get_state($pdo, $stored);
+        echo json_encode(array_merge(['success' => true], $state));
         exit;
     }
 
@@ -1325,6 +1480,47 @@ try {
                 ]);
                 exit;
             }
+            if ($connectorType === 'chat_interface') {
+                $linkedId = trim((string)($settings['linkedAgentId'] ?? ''));
+                $rowForCheck = ['id' => $id ?: 'draft', 'name' => (string)($input['name'] ?? 'Chat Interface'), 'settings' => $settings];
+                if ($linkedId !== '') {
+                    $resolved = ccrm_marveen_chat_interface_resolve_agent($pdo, $rowForCheck);
+                    if ($resolved === null) {
+                        echo json_encode([
+                            'success' => false,
+                            'imap' => ['ok' => false, 'error' => 'Selected Linked AI Agent was not found or is not an AI Agent connector.'],
+                            'smtp' => ['ok' => true, 'error' => null],
+                            'error' => 'Selected Linked AI Agent was not found or is not an AI Agent connector.',
+                        ]);
+                        exit;
+                    }
+                    $sum = $resolved['summary'];
+                    if (empty($sum['ready'])) {
+                        echo json_encode([
+                            'success' => false,
+                            'imap' => ['ok' => false, 'error' => 'Linked AI Agent "' . $sum['name'] . '" is inactive or missing API credentials.'],
+                            'smtp' => ['ok' => true, 'error' => null],
+                            'error' => 'Linked AI Agent "' . $sum['name'] . '" is inactive or missing API credentials.',
+                        ]);
+                        exit;
+                    }
+                    $detail = 'Connected to AI Agent "' . $sum['name'] . '" (' . ($sum['model'] ?: $sum['connectorType']) . ($sum['skillName'] ? ' · Skill: ' . $sum['skillName'] : '') . ')';
+                    echo json_encode([
+                        'success' => true,
+                        'imap' => ['ok' => true, 'error' => null],
+                        'smtp' => ['ok' => true, 'error' => null],
+                        'detail' => $detail,
+                    ]);
+                    exit;
+                }
+                echo json_encode([
+                    'success' => true,
+                    'imap' => ['ok' => true, 'error' => null],
+                    'smtp' => ['ok' => true, 'error' => null],
+                    'detail' => 'Human-only Live Chat Interface ready (no AI Agent linked).',
+                ]);
+                exit;
+            }
             if ($connectorType === 'whatsapp') {
                 $waOk = ($settings['waStatus'] ?? '') === 'connected' || ($settings['waAccountId'] ?? '') !== '';
                 echo json_encode([
@@ -1382,6 +1578,16 @@ try {
                 $address = $connectorType . ':' . $slug;
             } elseif (!str_contains($address, '@') && !str_starts_with($address, $connectorType . ':') && $connectorType !== 'whatsapp') {
                 $address = $connectorType . ':' . $address;
+            }
+        }
+        if ($connectorType === 'chat_interface' && trim((string)($settings['linkedAgentId'] ?? '')) !== '') {
+            $checkLinked = ccrm_marveen_chat_interface_resolve_agent($pdo, [
+                'id' => $id ?: 'draft',
+                'name' => $name,
+                'settings' => $settings,
+            ]);
+            if ($checkLinked === null) {
+                throw new \InvalidArgumentException('Selected Linked AI Agent was not found or is not a valid AI Agent connector.');
             }
         }
 

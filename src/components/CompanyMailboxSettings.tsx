@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   Bot,
@@ -65,6 +66,7 @@ export { PROVIDERS, ALL_PROVIDER_TYPES, ProviderLogo, type ProviderMeta } from "
 import { COPY } from "./companyMailboxCopy";
 import { AgentSkillsetPicker } from "./email/AgentSkillsetPicker";
 import { AgentModelSelector } from "./email/AgentModelSelector";
+import { ChatInterfaceConnectorFields } from "./email/ChatInterfaceConnectorFields";
 import {
   ALL_PROVIDER_TYPES,
   CONNECTOR_MENU_GROUPS,
@@ -643,6 +645,13 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     if (box.connectorType === "whatsapp") {
       return `WAAI QR Session · ${box.settings?.waAccountId || "Ready to pair"}`;
     }
+    if (box.connectorType === "chat_interface") {
+      const linked = connectors.find((c) => c.id === box.settings?.linkedAgentId);
+      const modeTag = (box.settings?.chatDefaultMode || "active").toUpperCase();
+      return linked
+        ? `Direct Chat → ${linked.name} (${modeTag})`
+        : "Direct Human Live Chat · Shareable Link";
+    }
     if (isBotManConnector(box.connectorType)) {
       const spec = BOTMAN_DRIVER_SPECS[box.connectorType];
       return `${spec.driverClass.replace("BotMan\\Drivers\\", "BotMan · ")} · ${spec.supportsLocalPolling ? "Webhook + Poll" : "Webhook"}`;
@@ -666,6 +675,26 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
         >
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate max-w-[24ch]">{err}</span>
+        </span>
+      );
+    }
+
+    if (box.connectorType === "chat_interface") {
+      const linkedId = (box.settings?.linkedAgentId || "").trim();
+      const linked = linkedId ? connectors.find((c) => c.id === linkedId) : null;
+      if (linkedId && !linked) {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-micro font-semibold text-amber-700">
+            <AlertCircle className="w-3.5 h-3.5" /> Linked Agent Missing
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-micro font-semibold text-emerald-700">
+          <CheckCircle2 className="w-3.5 h-3.5" />{" "}
+          {linked
+            ? `Linked (${(box.settings?.chatDefaultMode || "active").toUpperCase()})`
+            : "Live Chat Ready"}
         </span>
       );
     }
@@ -1113,16 +1142,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
       </SectionCard>
 
       {/* Color-Coded Bottom Slide-Up Popup Modal for Creating / Editing Credentials */}
-      {editing && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-end justify-center bg-gray-100 p-0 sm:p-4 animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setEditing(null);
-              setWaQrModalOpen(false);
-            }
-          }}
-        >
+      {editing &&
+        (typeof document !== "undefined" ? createPortal(
+          <div
+            data-testid="connector-modal-backdrop"
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-gray-900/45 backdrop-blur-[2px] p-0 sm:p-4 animate-fade-in"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setEditing(null);
+                setWaQrModalOpen(false);
+              }
+            }}
+          >
           <form
             data-testid="company-mailbox-form"
             onSubmit={onSave}
@@ -1946,6 +1977,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                 );
               })()}
 
+              {/* 4c. CHAT INTERFACE FORM */}
+              {editing.connectorType === "chat_interface" && (
+                <ChatInterfaceConnectorFields
+                  editing={editing}
+                  setSetting={setSetting}
+                  connectors={connectors}
+                  lang={lang}
+                  lbl={lbl}
+                  inp={inp}
+                />
+              )}
+
               {/* 5, 6, 7. AI AGENTS (SUBSCRIPTION OR DIRECT API KEY via PURE PHP HTTPS + CCRM MCP) */}
               {isAgentConnector(editing.connectorType) && (() => {
                 const isApiMode = isApiKeyAgentConnector(editing.connectorType);
@@ -2396,8 +2439,9 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
               </div>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+        document.body,
+      ) : null)}
     </div>
   );
 };

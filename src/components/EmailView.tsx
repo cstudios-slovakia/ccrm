@@ -6,6 +6,7 @@ import { Plus, CheckCircle2, CircleAlert, RefreshCw, Lock } from "lucide-react";
 import { useEmailPresentation } from "./email/useEmailPresentation";
 import { EmailAccountsSidebar } from "./email/EmailAccountsSidebar";
 import { EmailMessagingLayout } from "./email/EmailMessagingLayout";
+import { EmailChatInterfaceLayout } from "./email/EmailChatInterfaceLayout";
 import { EmailAgentLayout } from "./email/EmailAgentLayout";
 import { resolveAgentArtifactDraft } from "./email/agentArtifactDraft";
 import { EmailMailLayout } from "./email/EmailMailLayout";
@@ -36,6 +37,7 @@ import {
   getWhatsAppChats,
   inferConnectorType,
   isAgentConnector,
+  isChatInterfaceConnector,
   isEmailConnector,
   isMessagingConnector,
   listMyConnectors,
@@ -2304,7 +2306,14 @@ export const EmailView: React.FC<EmailViewProps> = ({
       />
 
       {/* RIGHT WORKSPACE: Dynamic Layout Depending on Selected Communication Channel */}
-      {isMessagingConnector(selectedChannelType) ? (
+      {isChatInterfaceConnector(selectedChannelType) ? (
+        <EmailChatInterfaceLayout
+          selectedAccount={selectedAccount}
+          currentUser={currentUser}
+          canEdit={canEdit}
+          t={t}
+        />
+      ) : isMessagingConnector(selectedChannelType) ? (
         /* WHATSAPP & BOTMAN MESSAGING LAYOUT */
         <EmailMessagingLayout
         waState={waState} selectedChannelType={selectedChannelType} leads={leads} waFilterType={waFilterType}

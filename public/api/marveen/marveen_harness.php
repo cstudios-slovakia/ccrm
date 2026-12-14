@@ -203,7 +203,16 @@ if (!function_exists('ccrm_marveen_harness_vault_attachments')) {
             return 0;
         }
         $waAccId = trim((string)($harnessScope['waAccountId'] ?? ''));
-        if ($waAccId === '' || !function_exists('ccrm_waai_storage_root')) {
+        $chatIfConnId = trim((string)($harnessScope['chatInterfaceConnectorId'] ?? ''));
+        $rawMediaDir = '';
+        if ($chatIfConnId !== '' && function_exists('ccrm_marveen_storage_root')) {
+            $safeCiId = preg_replace('/[^a-zA-Z0-9_-]/', '', $chatIfConnId);
+            $rawMediaDir = ccrm_marveen_storage_root() . '/chat_interfaces/' . $safeCiId . '/media';
+        } elseif ($waAccId !== '' && function_exists('ccrm_waai_storage_root')) {
+            $safeAccId = preg_replace('/[^a-zA-Z0-9_-]/', '', $waAccId);
+            $rawMediaDir = ccrm_waai_storage_root() . '/accounts/' . $safeAccId . '/media';
+        }
+        if ($rawMediaDir === '') {
             return 0;
         }
         require_once dirname(__DIR__) . '/agency_lib.php';
@@ -215,8 +224,7 @@ if (!function_exists('ccrm_marveen_harness_vault_attachments')) {
             $syncedIds = [];
         }
 
-        $safeAccId = preg_replace('/[^a-zA-Z0-9_-]/', '', $waAccId);
-        $allowedRoot = realpath(ccrm_waai_storage_root() . '/accounts/' . $safeAccId . '/media');
+        $allowedRoot = realpath($rawMediaDir);
         if ($allowedRoot === false || !is_dir($allowedRoot)) {
             return 0;
         }
@@ -379,8 +387,8 @@ if (!function_exists('ccrm_marveen_build_harness_scope')) {
         $zeroChannels = array_map('strtolower', is_array($skillHarness['zeroPiiOutChannels'] ?? null)
             ? $skillHarness['zeroPiiOutChannels']
             : ['messenger']);
-        // Facebook Messenger ALWAYS enforces zero-PII outbound disclosure even if no skill is attached.
-        $zeroPiiOut = ($sourceConnectorType === 'messenger') || in_array($sourceConnectorType, $zeroChannels, true);
+        // Facebook Messenger & Public Chat Interface ALWAYS enforce zero-PII outbound disclosure.
+        $zeroPiiOut = in_array($sourceConnectorType, ['messenger', 'chat_interface'], true) || in_array($sourceConnectorType, $zeroChannels, true);
 
         $verifiedPhoneDigits = null;
         if ($sourceConnectorType === 'whatsapp' && !$isGroup && preg_match('/^([0-9]{8,15})@s\.whatsapp\.net$/i', $chatId, $pm)) {
@@ -460,6 +468,7 @@ if (!function_exists('ccrm_marveen_build_harness_scope')) {
             'sourceConnectorId' => $sourceConnectorId,
             'sourceConnectorType' => $sourceConnectorType,
             'waAccountId' => (string)($eventContext['waAccountId'] ?? ''),
+            'chatInterfaceConnectorId' => (string)($eventContext['chatInterfaceConnectorId'] ?? ''),
             'chatId' => $chatId,
             'chatName' => $chatName,
             'verifiedPhoneDigits' => $verifiedPhoneDigits,

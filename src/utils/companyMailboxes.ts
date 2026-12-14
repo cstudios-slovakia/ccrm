@@ -26,6 +26,7 @@ export type ConnectorType =
   | "smtp"
   | "exchange"
   | "whatsapp"
+  | "chat_interface"
   | BotManConnectorType
   | "claude"
   | "antigravity"
@@ -64,6 +65,9 @@ export const isBotManConnector = (type?: string | null): type is BotManConnector
 
 export const isMessagingConnector = (type?: string | null): boolean =>
   type === "whatsapp" || isBotManConnector(type);
+
+export const isChatInterfaceConnector = (type?: string | null): boolean =>
+  type === "chat_interface";
 
 export const isAgentConnector = (type?: string | null): boolean =>
   Boolean(type && (AGENT_CONNECTOR_TYPES as readonly string[]).includes(type));
@@ -111,6 +115,14 @@ export interface MailboxSettings {
   agentModel?: string;
   agentEndpoint?: string;
   skillPackId?: string;
+  // Chat Interface (Direct CRM Chat + Shareable External Link) fields
+  linkedAgentId?: string;
+  linkedSubagentId?: string;
+  chatDefaultMode?: "active" | "sentry" | "off";
+  chatDefaultProfile?: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  chatPublicEnabled?: boolean;
+  chatPublicToken?: string;
+  chatWelcomeMessage?: string;
   // BotMan Multi-Channel Driver fields
   botmanToken?: string;
   botmanAppId?: string;
@@ -192,6 +204,7 @@ export const inferConnectorType = (
     explicit === "smtp" ||
     explicit === "exchange" ||
     explicit === "whatsapp" ||
+    explicit === "chat_interface" ||
     explicit === "claude" ||
     explicit === "antigravity" ||
     explicit === "chatgpt" ||
@@ -207,6 +220,7 @@ export const inferConnectorType = (
   if (host.includes("gmail.com") || host.includes("googlemail.com")) return "gmail";
   const addr = address.toLowerCase();
   if (addr.startsWith("whatsapp:")) return "whatsapp";
+  if (addr.startsWith("chat_interface:")) return "chat_interface";
   for (const bm of BOTMAN_CONNECTOR_TYPES) {
     if (addr.startsWith(`${bm}:`)) return bm;
   }
@@ -329,6 +343,13 @@ export const emptyMailboxDraft = (connectorType: ConnectorType = "smtp"): Mailbo
     agentModel: defaultAgentModelFor(connectorType),
     agentEndpoint: "",
     skillPackId: "",
+    linkedAgentId: "",
+    linkedSubagentId: "",
+    chatDefaultMode: "active",
+    chatDefaultProfile: "whatsapp",
+    chatPublicEnabled: true,
+    chatPublicToken: "",
+    chatWelcomeMessage: "",
     botmanToken: "",
     botmanAppId: "",
     botmanAppSecret: "",
@@ -1596,3 +1617,141 @@ export const registerBotManWebhook = (draft: MailboxDraft, webhookUrl?: string) 
     ...mailboxPayload(draft),
     webhookUrl,
   });
+
+// -----------------------------------------------------------------------------
+// Chat Interface Connector (`chat_interface`) — Direct CRM Chat + Public Link
+// -----------------------------------------------------------------------------
+
+export interface ChatInterfaceAttachment {
+  id: string;
+  fileName: string;
+  storageName?: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  vaulted?: boolean;
+}
+
+export interface ChatInterfaceMessage {
+  id: string;
+  role: "visitor" | "coordinator" | "assistant" | "system";
+  author: string;
+  text: string;
+  timestamp: string;
+  createdAt: string;
+  model?: string;
+  silentSentry?: boolean;
+  attachments?: ChatInterfaceAttachment[];
+  steps?: AgentStepTrace[];
+}
+
+export interface ChatInterfaceThread {
+  id: string;
+  chatId: string;
+  kind: "visitor" | "simulator";
+  name: string;
+  phone?: string;
+  email?: string;
+  mode: "active" | "sentry" | "off";
+  channelProfile: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm" | "chat_interface";
+  isGroup: boolean;
+  lastMessageText: string;
+  lastMessageTs: number;
+  createdAt: string;
+  messageCount: number;
+  boundEntityId?: string | null;
+}
+
+export interface ChatInterfaceLinkedAgent {
+  id: string;
+  name: string;
+  connectorType: ConnectorType;
+  model: string;
+  subagentId: string;
+  subagentName: string;
+  skillName: string;
+  skillVersion: string;
+  ready: boolean;
+}
+
+export interface ChatInterfaceState {
+  connectorId: string;
+  publicEnabled: boolean;
+  publicToken: string;
+  publicUrl: string;
+  defaultMode: "active" | "sentry" | "off";
+  defaultProfile: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  welcomeMessage: string;
+  linkedAgent: ChatInterfaceLinkedAgent | null;
+  threads: ChatInterfaceThread[];
+  messages: Record<string, ChatInterfaceMessage[]>;
+}
+
+export const getChatInterfacePublicUrl = (token?: string | null): string => {
+  const clean = (token || "").trim();
+  if (!clean) return "";
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}/chat.html?token=${encodeURIComponent(clean)}`;
+};
+
+export const getChatInterfaceState = (id: string) =>
+  call<ChatInterfaceState>("chat_interface_state", { id });
+
+export const createChatInterfaceThread = (params: {
+  id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  channelProfile?: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  mode?: "active" | "sentry" | "off";
+}) =>
+  call<ChatInterfaceState & { threadId: string }>("chat_interface_thread_create", params);
+
+export const sendChatInterfaceMessage = (params: {
+  id: string;
+  threadId: string;
+  text: string;
+  attachments?: ChatInterfaceAttachment[];
+}) =>
+  call<ChatInterfaceState & { assistantMessage?: ChatInterfaceMessage | null }>(
+    "chat_interface_send",
+    params,
+  );
+
+export const uploadChatInterfaceAttachment = async (
+  id: string,
+  threadId: string,
+  file: File,
+): Promise<ChatInterfaceAttachment> => {
+  const form = new FormData();
+  form.append("id", id);
+  form.append("threadId", threadId);
+  form.append("file", file);
+  const res = await fetch("/api/company_mailboxes.php?action=chat_interface_upload", {
+    method: "POST",
+    body: form,
+  });
+  let data: { success?: boolean; attachment?: ChatInterfaceAttachment; error?: string } | null = null;
+  try {
+    data = (await res.json()) as { success?: boolean; attachment?: ChatInterfaceAttachment; error?: string };
+  } catch {
+    /* handled below */
+  }
+  if (!res.ok || !data || data.success === false || !data.attachment) {
+    throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
+  }
+  return data.attachment;
+};
+
+export const setChatInterfaceThreadMode = (params: {
+  id: string;
+  threadId: string;
+  mode: "active" | "sentry" | "off";
+}) =>
+  call<ChatInterfaceState>("chat_interface_mode", params);
+
+export const resetChatInterfaceThread = (id: string, threadId: string) =>
+  call<ChatInterfaceState>("chat_interface_thread_reset", { id, threadId });
+
+export const deleteChatInterfaceThread = (id: string, threadId: string) =>
+  call<ChatInterfaceState>("chat_interface_thread_delete", { id, threadId });

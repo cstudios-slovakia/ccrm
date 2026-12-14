@@ -1,6 +1,6 @@
 import { Settings, Sparkles, Bot, Zap } from "lucide-react";
 import { PROVIDERS, ProviderLogo } from "../CompanyMailboxSettings";
-import { isAgentConnector, type ConnectorType, type CompanyMailbox, type AgentSubagent, type AgentEventTrigger, type AgentConnectorState } from "../../utils/companyMailboxes";
+import { isAgentConnector, isChatInterfaceConnector, type ConnectorType, type CompanyMailbox, type AgentSubagent, type AgentEventTrigger, type AgentConnectorState } from "../../utils/companyMailboxes";
 import React from "react";
 
 interface EmailAccountsSidebarProps {
@@ -68,6 +68,10 @@ export const EmailAccountsSidebar: React.FC<EmailAccountsSidebarProps> = ({
               const meta = PROVIDERS[acc.connectorType] ?? PROVIDERS.smtp;
               const isSelected = (selectedAccount?.id ?? "") === acc.id;
               const isAiConn = isAgentConnector(acc.connectorType);
+              const isChatConn = isChatInterfaceConnector(acc.connectorType);
+              const linkedAgentName = isChatConn && acc.settings?.linkedAgentId
+                ? (availableAccounts.find((x) => x.id === acc.settings?.linkedAgentId)?.name || "")
+                : "";
               const connSubagents = agentStates[acc.id]?.subagents ?? acc.subagents ?? [];
               const connTriggers = agentStates[acc.id]?.triggers ?? acc.triggers ?? [];
               const connHeartbeatOn = Boolean(agentStates[acc.id]?.autonomousMode?.enabled);
@@ -98,7 +102,7 @@ export const EmailAccountsSidebar: React.FC<EmailAccountsSidebarProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className={`px-1.5 py-0.5 rounded text-micro font-bold uppercase ${meta.badgeClass}`}>
-                          {meta.label.split(" ")[0]}
+                          {isChatConn ? "CHAT" : meta.label.split(" ")[0]}
                         </span>
                         {isAiConn ? (
                           <div className="flex items-center gap-1">
@@ -140,7 +144,11 @@ export const EmailAccountsSidebar: React.FC<EmailAccountsSidebarProps> = ({
                         )}
                       </div>
                       <div className="text-ui font-bold text-gray-900 truncate mt-0.5">{acc.name}</div>
-                      <div className="text-micro text-gray-500 font-mono truncate">{acc.address}</div>
+                      <div className="text-micro text-gray-500 font-mono truncate">
+                        {isChatConn
+                          ? (linkedAgentName ? `→ ${linkedAgentName}` : t("Live Chat", "Živý chat", "Élő chat"))
+                          : acc.address}
+                      </div>
                     </div>
                   </button>
 

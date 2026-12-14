@@ -549,6 +549,72 @@ assertTrue($gLegacy['model'] === 'gemini-2.5-flash' && $gLegacy['thinkingLevel']
 $gUrl = ccrm_marveen_build_api_url('gemini_api', '', 'gemini-4-carbon:high', 'AIzaTestKey');
 assertTrue(str_contains($gUrl, '/models/gemini-4-carbon:generateContent') && !str_contains($gUrl, ':high'), 'Gemini API URL must strip thinkingLevel suffix');
 
+// 9. Chat Interface connector runtime: Zero-PII public link, attachments vaulting, thread reset
+$pdo->exec("CREATE TABLE IF NOT EXISTS `company_mailboxes` (`id` TEXT PRIMARY KEY, `name` TEXT, `address` TEXT, `is_active` INTEGER DEFAULT 1, `owner_user_id` TEXT, `settings_json` TEXT)");
+$ciConn = [
+    'id' => 'ci-test-1',
+    'name' => 'Test Chat Interface',
+    'settings' => [
+        'connectorType' => 'chat_interface',
+        'linkedAgentId' => '',
+        'chatDefaultMode' => 'off',
+        'chatPublicEnabled' => true,
+        'chatPublicToken' => 'tok-test-1234567890abcdef',
+        'chatWelcomeMessage' => 'Welcome! Tell us your name.',
+    ],
+];
+$ciScope = ccrm_marveen_build_harness_scope($pdo, [
+    'id' => 'ci-trig',
+    'sourceType' => 'whatsapp',
+    'sourceConnectorId' => 'ci-test-1',
+    'autoReply' => true,
+], [
+    'sourceConnectorId' => 'ci-test-1',
+    'sourceConnectorType' => 'chat_interface',
+    'chatInterfaceConnectorId' => 'ci-test-1',
+    'chatId' => 'ci-vis-001',
+    'chatName' => 'Public Visitor',
+    'isGroup' => false,
+    'chatMode' => 'active',
+], $agencySkill);
+assertTrue($ciScope['zeroPiiOut'] === true, 'Public chat_interface must enforce zeroPiiOut === true');
+assertTrue(!in_array('get_caller_record', $ciScope['allowedTools'], true), 'Public chat_interface must strip get_caller_record');
+
+$visCreated = ccrm_marveen_chat_interface_create_thread($pdo, $ciConn, ['name' => 'Public Alice', 'phone' => '+421900111222'], 'visitor');
+assertTrue(($visCreated['thread']['kind'] ?? '') === 'visitor' && !empty($visCreated['thread']['sessionToken']), 'Visitor thread generates high-entropy sessionToken');
+assertTrue(($visCreated['messages'][0]['text'] ?? '') === 'Welcome! Tell us your name.', 'Visitor thread seeds welcome message');
+
+// Attachment vaulting inside chat_interfaces/<id>/media/ + traversal check
+$ciMediaDir = ccrm_marveen_chat_interface_dir('ci-test-1') . '/media';
+$ciAttName = 'att_' . bin2hex(random_bytes(4)) . '.pdf';
+file_put_contents($ciMediaDir . '/' . $ciAttName, '%PDF-1.4 chat interface cv');
+$ciUpsert = json_decode(ccrm_marveen_execute_harness_tool($pdo, $ciScope, $aiConnector, 'u-1', 'upsert_caller_agency_worker', [
+    'full_name' => 'Public Alice',
+    'nationality' => 'Filipino',
+], $steps, $sent), true);
+assertTrue(!empty($ciUpsert['ok']) && !empty($ciScope['boundEntityId']), 'Chat Interface creates isolated candidate record');
+$ciScope['incomingAttachments'] = [
+    ['messageId' => 'att-ci-1', 'mediaUrl' => $ciAttName, 'fileName' => 'passport_ci.pdf', 'mimeType' => 'application/pdf'],
+    ['messageId' => 'att-ci-trav', 'mediaUrl' => '../../etc/passwd', 'fileName' => 'passwd', 'mimeType' => 'text/plain'],
+];
+$ciVaulted = ccrm_marveen_harness_vault_attachments($pdo, $ciScope);
+assertTrue($ciVaulted === 1, 'Chat Interface attachment vaults valid media and blocks traversal');
+$ciStoredFile = (string)$pdo->query("SELECT storage_name FROM agency_worker_files WHERE worker_id = " . $pdo->quote((string)$ciScope['boundEntityId']) . " LIMIT 1")->fetchColumn();
+if ($ciStoredFile !== '') {
+    @unlink(dirname(__DIR__) . '/public/uploads/' . $ciStoredFile);
+}
+
+// Thread reset clears messages & removes agent_chat_bindings row
+ccrm_marveen_chat_interface_send($pdo, $ciConn, (string)$visCreated['thread']['id'], 'visitor', 'Public Alice', 'Hello team');
+$pdo->prepare("INSERT OR REPLACE INTO `agent_chat_bindings` (`connector_id`, `chat_id`, `entity_type`, `entity_id`) VALUES (?, ?, 'agency_worker', 'agw-dummy')")
+    ->execute(['ci-test-1', (string)$visCreated['thread']['chatId']]);
+ccrm_marveen_chat_interface_reset_thread($pdo, $ciConn, (string)$visCreated['thread']['id']);
+$afterReset = ccrm_marveen_chat_interface_get_state($pdo, $ciConn);
+assertTrue(count($afterReset['messages'][$visCreated['thread']['id']] ?? []) === 1, 'Reset keeps welcome message on visitor thread and clears chat history');
+$leftBinding = ccrm_marveen_harness_get_binding($pdo, 'ci-test-1', (string)$visCreated['thread']['chatId']);
+assertTrue($leftBinding === null, 'Reset deletes agent_chat_bindings row for fresh re-testing');
+@exec('rm -rf ' . escapeshellarg(dirname($ciMediaDir)));
+
 // Cleanup temp directory
 @exec('rm -rf ' . escapeshellarg($tmpUploads));
 
