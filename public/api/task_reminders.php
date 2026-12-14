@@ -2,7 +2,8 @@
 /**
  * "Remind me" reminders for tasks.
  *
- * A task carries `email_reminders_json` — `{"<user name>": <specs>}` — set from
+ * A task carries `email_reminders_json` — `{"<users.id>": <specs>}` (older rows are keyed by user name; both are read,
+ * see ccrm_task_reminder_key_user()) — set from
  * the task drawers. A user's value is a list of specs
  * (`{"kind":"morning"|"1h"|"1d","anchor":"start"|"deadline"}` or a custom
  * `{"kind":"custom","anchor","amount","unit","direction","time"?}`, see
@@ -30,6 +31,7 @@
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/task_done.php';
+require_once __DIR__ . '/task_people.php';
 require_once __DIR__ . '/mail_broker.php';
 require_once __DIR__ . '/notifications_lib.php';
 if (is_file(__DIR__ . '/task_notify.php')) {
@@ -354,11 +356,12 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
     if (!$tasks) return $summary;
 
     // Same shape as ccrm_notif_load_users() rows, which ccrm_task_notify_user() takes.
+    // Keyed by users.id: a stored reminder key is an id (or a legacy name that resolves to one).
     $users = [];
     foreach ($pdo->query("SELECT `id`, `name`, `email`, `metadata_json` FROM `users`") as $u) {
         $meta = json_decode((string)($u['metadata_json'] ?? ''), true);
         $lang = is_array($meta) ? ($meta['language'] ?? null) : null;
-        $users[$u['name']] = [
+        $users[(string)$u['id']] = [
             'id' => (string)$u['id'],
             'name' => (string)$u['name'],
             'email' => trim((string)$u['email']),
@@ -369,8 +372,19 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
     // Run from cron there is no request to read a host from; ccrm_app_base_url()
     // remembers the address users sign in through.
     $appUrl = ccrm_app_base_url($pdo);
-    $claim = $pdo->prepare("INSERT IGNORE INTO `task_reminder_log` (`task_id`, `user_name`, `scheduled_for`, `status`) VALUES (?, ?, ?, 'sending')");
-    $finish = $pdo->prepare("UPDATE `task_reminder_log` SET `status` = ?, `error` = ? WHERE `task_id` = ? AND `user_name` = ? AND `scheduled_for` = ?");
+    // The log row carries the recipient's id beside the name (the label) when the column exists.
+    $logHasUserId = false;
+    try { $logHasUserId = (bool)$pdo->query("SHOW COLUMNS FROM `task_reminder_log` LIKE 'user_id'")->fetch(); } catch (\Throwable $e) {}
+    $claim = $logHasUserId
+        ? $pdo->prepare("INSERT IGNORE INTO `task_reminder_log` (`task_id`, `user_name`, `user_id`, `scheduled_for`, `status`) VALUES (?, ?, ?, ?, 'sending')")
+        : $pdo->prepare("INSERT IGNORE INTO `task_reminder_log` (`task_id`, `user_name`, `scheduled_for`, `status`) VALUES (?, ?, ?, 'sending')");
+    // Already logged for this person (a rename between two runs changes the name, not the id).
+    $seen = $logHasUserId
+        ? $pdo->prepare("SELECT 1 FROM `task_reminder_log` WHERE `task_id` = ? AND `scheduled_for` = ? AND (`user_id` = ? OR (`user_id` IS NULL AND `user_name` = ?)) LIMIT 1")
+        : null;
+    $finish = $logHasUserId
+        ? $pdo->prepare("UPDATE `task_reminder_log` SET `status` = ?, `error` = ? WHERE `task_id` = ? AND `user_id` = ? AND `scheduled_for` = ?")
+        : $pdo->prepare("UPDATE `task_reminder_log` SET `status` = ?, `error` = ? WHERE `task_id` = ? AND `user_name` = ? AND `scheduled_for` = ?");
 
     foreach ($tasks as $task) {
         $status = (string)$task['status'];
@@ -378,9 +392,16 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
         $map = json_decode((string)$task['email_reminders_json'], true);
         if (!is_array($map)) continue;
 
-        foreach ($map as $userName => $value) {
-            $recipient = $users[$userName] ?? null;
-            if (!$recipient) continue;
+        $handled = [];
+        foreach ($map as $reminderKey => $value) {
+            // An id key, or a legacy name key that resolves to exactly one user; anything
+            // else (a deleted user, an ambiguous name) is skipped, never guessed.
+            $recipientId = ccrm_task_reminder_key_user($pdo, (string)$reminderKey);
+            $recipient = $recipientId !== null ? ($users[$recipientId] ?? null) : null;
+            if (!$recipient || isset($handled[$recipientId])) continue;
+            $handled[$recipientId] = true;
+            $userName = $recipient['name'];
+            $logWho = $logHasUserId ? $recipientId : $userName;
             $hasEmail = (bool)filter_var($recipient['email'], FILTER_VALIDATE_EMAIL);
             // Without the dispatcher, e-mail is the only way to reach the user.
             if (!$dispatch && !$hasEmail) continue;
@@ -392,7 +413,11 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
                 // (cron down, say), is noise, not help.
                 if (!$schedule || $now < $schedule['at'] || $now >= $schedule['until']) continue;
 
-                $claim->execute([$task['id'], $userName, $schedule['at']]);
+                if ($seen) {
+                    $seen->execute([$task['id'], $schedule['at'], $recipientId, $userName]);
+                    if ($seen->fetchColumn()) continue;
+                }
+                $claim->execute($logHasUserId ? [$task['id'], $userName, $recipientId, $schedule['at']] : [$task['id'], $userName, $schedule['at']]);
                 if ($claim->rowCount() === 0) continue; // already sent, or another run has it
 
                 try {
@@ -416,12 +441,12 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
                     } else {
                         ccrm_send_system_mail($config, $recipient['email'], $subject, $html);
                     }
-                    $finish->execute([$logStatus, null, $task['id'], $userName, $schedule['at']]);
+                    $finish->execute([$logStatus, null, $task['id'], $logWho, $schedule['at']]);
                     if ($logStatus === 'sent') $summary['sent']++;
                 } catch (\Throwable $e) {
                     // Kept as failed rather than retried every minute until the
                     // window closes, which would hammer a misconfigured server.
-                    $finish->execute(['failed', mb_substr($e->getMessage(), 0, 500), $task['id'], $userName, $schedule['at']]);
+                    $finish->execute(['failed', mb_substr($e->getMessage(), 0, 500), $task['id'], $logWho, $schedule['at']]);
                     $summary['failed']++;
                     error_log('[ccrm task reminders] ' . $task['id'] . ' → ' . $userName . ': ' . $e->getMessage());
                 }
@@ -507,16 +532,14 @@ function ccrm_notify_new_task_assignees(PDO $pdo, string $taskId, ?string $actor
         // `task_kind IS NULL` is ccrm_sql_real_tasks(), written out because not
         // every caller has recurring_tasks.php or schema.php loaded.
         $stmt = $pdo->prepare(
-            "SELECT `id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `owner`, `created_by`,
-                    `related_lead_id`, `completed_at`
+            "SELECT *
                FROM `tasks` WHERE `id` = ? AND `task_kind` IS NULL LIMIT 1" /* recurring-template: notify reads one just-created real task */
         );
         $stmt->execute([$taskId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row || !empty($row['completed_at'])) return;
 
-        $assStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-        $assStmt->execute([$taskId]);
+        $people = ccrm_task_people_item($pdo, $row, ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? []);
 
         ccrm_task_notify_task_created($pdo, [
             'id' => $row['id'],
@@ -525,11 +548,14 @@ function ccrm_notify_new_task_assignees(PDO $pdo, string $taskId, ?string $actor
             'priority' => $row['priority'],
             'deadline' => $row['deadline'],
             'deadlineTime' => $row['deadline_time'],
-            'owner' => $row['owner'],
-            'createdBy' => $row['created_by'],
+            'owner' => $people['owner'],
+            'ownerId' => $people['ownerId'],
+            'createdBy' => $people['createdBy'],
+            'createdById' => $people['createdById'],
             'relatedLeadId' => $row['related_lead_id'],
-            'assignedUsers' => $assStmt->fetchAll(PDO::FETCH_COLUMN) ?: [],
-        ], $actorName ?? $row['created_by']);
+            'assignedUsers' => $people['assignedUsers'],
+            'assigneeIds' => $people['assigneeIds'],
+        ], $actorName ?? $people['createdBy']);
     } catch (\Throwable $e) {
         error_log('[ccrm new task notification] ' . $taskId . ': ' . $e->getMessage());
     }

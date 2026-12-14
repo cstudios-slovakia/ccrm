@@ -16,6 +16,7 @@
 
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/task_done.php';
+require_once __DIR__ . '/task_people.php';
 require_once __DIR__ . '/task_activity_lib.php';
 require_once __DIR__ . '/recurring_tasks.php'; // ccrm_task_category_checked(), ccrm_tasks_have_category()
 
@@ -318,19 +319,31 @@ if (!function_exists('ccrm_int_handle_task_push')) {
      *
      * @return array<string, mixed>
      */
-    function ccrm_int_task_serialize(array $row, array $assigneeNames, ?array $ref, array $dir, array $states, string $baseUrl): array {
-        $names = [];
-        foreach (array_merge([(string)$row['owner']], $assigneeNames) as $n) {
-            if (trim((string)$n) !== '' && !in_array($n, $names, true)) {
-                $names[] = $n;
+    function ccrm_int_task_serialize(array $row, array $assigneeNames, ?array $ref, array $dir, array $states, string $baseUrl, ?array $people = null): array {
+        if ($people !== null) {
+            // By user id (ccrm_task_people_item): a renamed user is still the same id.
+            $assigneeIds = [];
+            foreach (array_merge([$people['ownerId'] ?? null], $people['assigneeIds'] ?? []) as $id) {
+                if ($id !== null && $id !== '' && !in_array($id, $assigneeIds, true)) {
+                    $assigneeIds[] = (string)$id;
+                }
             }
-        }
-        $assigneeIds = [];
-        foreach ($names as $n) {
-            $id = ccrm_int_user_id_for_name($dir, $n);
-            if ($id !== null && !in_array($id, $assigneeIds, true)) {
-                $assigneeIds[] = $id;
+            $createdBy = $people['createdById'] ?? null;
+        } else {
+            $names = [];
+            foreach (array_merge([(string)$row['owner']], $assigneeNames) as $n) {
+                if (trim((string)$n) !== '' && !in_array($n, $names, true)) {
+                    $names[] = $n;
+                }
             }
+            $assigneeIds = [];
+            foreach ($names as $n) {
+                $id = ccrm_int_user_id_for_name($dir, $n);
+                if ($id !== null && !in_array($id, $assigneeIds, true)) {
+                    $assigneeIds[] = $id;
+                }
+            }
+            $createdBy = ccrm_int_user_id_for_name($dir, $row['created_by'] ?? null);
         }
         $status = (string)$row['status'];
         return [
@@ -343,7 +356,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
             'state' => ['code' => $status, 'label' => $status],
             'done' => ccrm_int_task_is_done($status, $states),
             'due' => ['at' => ccrm_int_due_to_iso((string)$row['deadline'], $row['deadline_time'] ?? null), 'all_day' => ($row['deadline_time'] ?? null) === null],
-            'created_by' => ccrm_int_user_id_for_name($dir, $row['created_by'] ?? null),
+            'created_by' => $createdBy,
             'assignee_ids' => $assigneeIds,
             'is_automation' => ($row['workflow_id'] ?? null) !== null,
             'updated_at' => (int)$row['_ts'],
@@ -367,12 +380,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         $ids = array_map(static fn(array $r): string => (string)$r['id'], $rows);
         $in = implode(',', array_fill(0, count($ids), '?'));
 
-        $assignees = [];
-        $stmt = $pdo->prepare("SELECT `task_id`, `user_name` FROM `task_assignees` WHERE `task_id` IN ({$in}) ORDER BY `user_name`");
-        $stmt->execute($ids);
-        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $a) {
-            $assignees[$a['task_id']][] = $a['user_name'];
-        }
+        $assignees = ccrm_task_assignee_rows($pdo, $ids);
         $refs = [];
         $stmt = $pdo->prepare("SELECT * FROM `integration_refs` WHERE `client_id` = ? AND `kind` = 'task' AND `local_id` IN ({$in})");
         $stmt->execute(array_merge([$client['id']], $ids));
@@ -384,7 +392,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         $states = ccrm_int_task_states($pdo);
         $base = ccrm_int_base_url($pdo);
         return array_map(
-            static fn(array $r): array => ccrm_int_task_serialize($r, $assignees[$r['id']] ?? [], $refs[$r['id']] ?? null, $dir, $states, $base),
+            static fn(array $r): array => ccrm_int_task_serialize($r, [], $refs[$r['id']] ?? null, $dir, $states, $base, ccrm_task_people_item($pdo, $r, $assignees[(string)$r['id']] ?? [])),
             $rows
         );
     }
@@ -397,22 +405,27 @@ if (!function_exists('ccrm_int_handle_task_push')) {
      *
      * @return array{0: string, 1: list<string>}
      */
-    function ccrm_int_task_scope(array $client, array $dir): array {
+    function ccrm_int_task_scope(\PDO $pdo, array $client, array $dir): array {
         $where = ["NOT EXISTS (SELECT 1 FROM `integration_refs` xr WHERE xr.`kind` = 'task' AND xr.`local_id` = t.`id` AND xr.`client_id` <> ?)"];
         $params = [$client['id']];
         if ($client['feed_scope'] === 'owners') {
-            $names = [];
+            $owners = [];
             foreach ($client['owner_user_ids'] as $id) {
                 if (isset($dir['names'][$id])) {
-                    $names[] = $dir['names'][$id];
+                    $owners[(string)$id] = $dir['names'][$id];
                 }
             }
-            if ($names === []) {
+            if ($owners === []) {
                 return ['0 = 1', []];
             }
-            $in = implode(',', array_fill(0, count($names), '?'));
-            $where[] = "(t.`owner` IN ({$in}) OR t.`created_by` IN ({$in}) OR EXISTS (SELECT 1 FROM `task_assignees` fa WHERE fa.`task_id` = t.`id` AND fa.`user_name` IN ({$in})))";
-            $params = array_merge($params, $names, $names, $names);
+            // By user id; a row written before the ids existed (NULL id) is matched by name.
+            $or = [];
+            foreach ($owners as $uid => $uname) {
+                [$inv, $invParams] = ccrm_task_involves_sql($pdo, 't', (string)$uid, $uname);
+                $or[] = $inv;
+                $params = array_merge($params, $invParams);
+            }
+            $where[] = '(' . implode(' OR ', $or) . ')';
         }
         return [implode(' AND ', $where), $params];
     }
@@ -431,13 +444,9 @@ if (!function_exists('ccrm_int_handle_task_push')) {
 
     // ------------------------------------------------------------------ push
 
-    /** Replaces the assignee list of a task (names). */
-    function ccrm_int_task_write_assignees(\PDO $pdo, string $taskId, array $names): void {
-        $pdo->prepare("DELETE FROM `task_assignees` WHERE `task_id` = ?")->execute([$taskId]);
-        $ins = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
-        foreach (array_values(array_unique($names)) as $n) {
-            $ins->execute([$taskId, $n]);
-        }
+    /** Replaces the assignee list of a task: names are the labels, $ids (same order) the user ids. */
+    function ccrm_int_task_write_assignees(\PDO $pdo, string $taskId, array $names, array $ids = []): void {
+        ccrm_task_assignees_replace($pdo, $taskId, array_values(array_unique($names)), $ids);
     }
 
     /** A completion needs a conclusion when the task asks for one (the rule of src/utils/taskConclusion.ts). */
@@ -533,17 +542,13 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                     $created = true;
                     ccrm_record_task_created($pdo, (string)$row['id'], $ownerName);
                 } else {
-                    $oldAssStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-                    $oldAssStmt->execute([(string)$row['id']]);
-                    $oldAssigneesInt = $oldAssStmt->fetchAll(\PDO::FETCH_COLUMN) ?: [];
+                    $oldAssigneesInt = ccrm_task_assignee_labels($pdo, (string)$row['id']);
                     $applied = ccrm_int_task_merge($pdo, $client, $row, json_decode((string)$ref['applied_snapshot'], true) ?: [], $composed, $in, $meta, $ownerName, $assigneeNames, $states);
                     if (!empty($applied)) {
                         $afterStmt = $pdo->prepare("SELECT `status`, `priority`, `deadline`, `archived`, `conclusion` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
                         $afterStmt->execute([(string)$row['id']]);
                         $afterRow = $afterStmt->fetch(\PDO::FETCH_ASSOC);
-                        $newAssStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-                        $newAssStmt->execute([(string)$row['id']]);
-                        $newAssigneesInt = $newAssStmt->fetchAll(\PDO::FETCH_COLUMN) ?: [];
+                        $newAssigneesInt = ccrm_task_assignee_labels($pdo, (string)$row['id']);
                         if ($afterRow) {
                             ccrm_record_task_changes($pdo, (string)$row['id'], [
                                 'status' => $row['status'] ?? null,
@@ -620,7 +625,16 @@ if (!function_exists('ccrm_int_handle_task_push')) {
             $done ? $ownerName : null, $done ? date('Y-m-d H:i') : null,
             $client['code'], $in['context']['path'], json_encode($meta, JSON_UNESCAPED_UNICODE),
         ], $withCategory ? [$composed['category']] : []));
-        ccrm_int_task_write_assignees($pdo, $id, $assigneeNames);
+        ccrm_int_task_write_assignees($pdo, $id, $assigneeNames, $in['assignee_ids']);
+        ccrm_task_people_stamp($pdo, $id, [
+            'owner' => $assigneeNames[0],
+            'created_by' => $ownerName,
+            'completed_by' => $done ? $ownerName : null,
+        ], [
+            'owner' => $in['assignee_ids'][0] ?? null,
+            'created_by' => $in['owner_id'] ?? null,
+            'completed_by' => $done ? ($in['owner_id'] ?? null) : null,
+        ]);
         return ['id' => $id];
     }
 
@@ -642,6 +656,8 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         $sets = [];
         $params = [];
         $applied = [];
+        $stampPeople = [];
+        $stampOffered = [];
         $set = static function (string $column, $value) use (&$sets, &$params): void {
             $sets[] = "`{$column}` = ?";
             $params[] = $value;
@@ -683,6 +699,8 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                         break;
                     case 'assignee_ids':
                         $set('owner', $assigneeNames[0]);
+                        $stampPeople['owner'] = $assigneeNames[0];
+                        $stampOffered['owner'] = $in['assignee_ids'][0] ?? null;
                         break;
                     case 'status':
                         // Only completion is applied: `open` never moves a task between states or reopens it.
@@ -693,6 +711,8 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                         $set('status', ccrm_int_task_done_state($states));
                         $set('completed_by', $ownerName);
                         $set('completed_at', date('Y-m-d H:i'));
+                        $stampPeople['completed_by'] = $ownerName;
+                        $stampOffered['completed_by'] = $in['owner_id'] ?? null;
                         break;
                     case 'lead_id':
                         $set('related_lead_id', $composed['lead_id']);
@@ -707,7 +727,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                 $applied[] = $field;
             }
             if (in_array('assignee_ids', $applied, true)) {
-                ccrm_int_task_write_assignees($pdo, (string)$row['id'], $assigneeNames);
+                ccrm_int_task_write_assignees($pdo, (string)$row['id'], $assigneeNames, $in['assignee_ids']);
             }
         }
         // Server-owned columns follow the chat; they are only written when they differ.
@@ -722,6 +742,9 @@ if (!function_exists('ccrm_int_handle_task_push')) {
             $sets[] = '`updated_at` = NOW(3)';
             $params[] = (string)$row['id'];
             $pdo->prepare("UPDATE `tasks` SET " . implode(', ', $sets) . " WHERE `id` = ? AND " . ccrm_sql_real_tasks())->execute($params);
+            if ($stampPeople) {
+                ccrm_task_people_stamp($pdo, (string)$row['id'], $stampPeople, $stampOffered, $row);
+            }
         }
         return $applied;
     }
@@ -752,7 +775,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         $openOnly = filter_var($q['open_only'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         $dir = ccrm_int_user_directory($pdo);
-        [$scope, $params] = ccrm_int_task_scope($client, $dir);
+        [$scope, $params] = ccrm_int_task_scope($pdo, $client, $dir);
         $sec = "FLOOR(UNIX_TIMESTAMP(t.`updated_at`))";
         $where = [$scope, ccrm_sql_real_tasks('t')];
         if ($since > 0) {
@@ -831,7 +854,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         if ($taskIds !== []) {
             $visible = [];
             if ($canPull) {
-                [$scopeSql, $scopeParams] = ccrm_int_task_scope($client, $dir);
+                [$scopeSql, $scopeParams] = ccrm_int_task_scope($pdo, $client, $dir);
                 $visible = $fetch($taskIds, $scopeSql, $scopeParams);
             }
             $remaining = array_values(array_diff($taskIds, array_keys($visible)));
@@ -904,12 +927,14 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         $dir = ccrm_int_user_directory($pdo);
         $states = ccrm_int_task_states($pdo);
         if (array_key_exists('user_id', $body)) {
-            $byName = $dir['names'][ccrm_int_task_user($body['user_id'], 'user_id', $dir)];
+            $byId = ccrm_int_task_user($body['user_id'], 'user_id', $dir);
+            $byName = $dir['names'][$byId];
         } else {
+            $byId = isset($dir['names'][$client['owner_user_ids'][0] ?? '']) ? (string)$client['owner_user_ids'][0] : null;
             $byName = $dir['names'][$client['owner_user_ids'][0] ?? ''] ?? null;
         }
 
-        [$scopeSql, $scopeParams] = ccrm_int_task_scope($client, $dir);
+        [$scopeSql, $scopeParams] = ccrm_int_task_scope($pdo, $client, $dir);
         // Pre-transaction column healing: ensure external_* columns exist even if a stale worker stamped SCHEMA_FINGERPRINT.
         if (function_exists('ccrm_migrate_integration_tasks')) {
             ccrm_migrate_integration_tasks($pdo);
@@ -942,6 +967,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                 $pdo->prepare(
                     "UPDATE `tasks` SET `status` = ?, `completed_by` = ?, `completed_at` = ?, `conclusion` = COALESCE(?, `conclusion`)" . ($dropAiMark ? ", `conclusion_source` = NULL" : '') . ", `updated_at` = NOW(3) WHERE `id` = ? AND " . ccrm_sql_real_tasks()
                 )->execute([$doneState, $byName, date('Y-m-d H:i'), $conclusion === '' ? null : $conclusion, $id]);
+                ccrm_task_people_stamp($pdo, $id, ['completed_by' => $byName], ['completed_by' => $byId], $row);
                 ccrm_record_task_changes($pdo, $id, [
                     'status' => $row['status'] ?? null,
                     'conclusion' => $row['conclusion'] ?? null,

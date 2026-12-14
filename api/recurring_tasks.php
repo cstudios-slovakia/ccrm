@@ -670,8 +670,13 @@ function ccrm_process_recurring_tasks(PDO $pdo, ?string $onlyTemplateId = null):
 
             if ($insStmt->rowCount() === 1) {
                 // Copy assignees
-                $insAss = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) SELECT ?, `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-                $insAss->execute([$newTaskId, $tmplId]);
+                require_once __DIR__ . '/task_people.php';
+                ccrm_task_assignees_copy($pdo, $tmplId, $newTaskId);
+                // owner_id / created_by_id follow the template's (by user id; names are labels).
+                ccrm_task_people_stamp($pdo, $newTaskId, ['owner' => $tmpl['owner'] ?? '', 'created_by' => $tmpl['created_by'] ?? 'System'], [
+                    'owner' => $tmpl['owner_id'] ?? null,
+                    'created_by' => $tmpl['created_by_id'] ?? null,
+                ], $tmpl);
 
                 // Copy tags
                 $insTags = $pdo->prepare("INSERT IGNORE INTO `task_tags` (`task_id`, `tag_name`) SELECT ?, `tag_name` FROM `task_tags` WHERE `task_id` = ?");
@@ -721,6 +726,7 @@ function ccrm_process_recurring_tasks(PDO $pdo, ?string $onlyTemplateId = null):
                         'deadlineTime' => $tmpl['deadline_time'] ?? null,
                         'status' => $initialStatus,
                         'owner' => $tmpl['owner'] ?? '',
+                        'ownerId' => $tmpl['owner_id'] ?? null,
                         'relatedLeadId' => $tmpl['related_lead_id'] ?? null,
                         'relatedProjectId' => $tmpl['related_project_id'] ?? null,
                         'relatedAgencyWorkerId' => $tmpl['related_agency_worker_id'] ?? null,

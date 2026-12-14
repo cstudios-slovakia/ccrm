@@ -691,7 +691,16 @@ if (!function_exists('ccrm_trigger_workflow')) {
                     }
                 } elseif ($eventType === 'task_created') {
                     if (!empty($config['owner']) && isset($payload['owner'])) {
-                        if ($payload['owner'] !== $config['owner']) $matches = false;
+                        // By user id when both sides resolve (a renamed user still matches the
+                        // workflow saved under the old name); by the literal name otherwise.
+                        require_once __DIR__ . '/task_people.php';
+                        $cfgOwnerId = ccrm_user_ref_match($pdo, (string)$config['owner'])[0];
+                        $payOwnerId = !empty($payload['ownerId']) ? (string)$payload['ownerId'] : ccrm_user_ref_match($pdo, (string)$payload['owner'])[0];
+                        if ($cfgOwnerId !== null && $payOwnerId !== null) {
+                            if ($cfgOwnerId !== $payOwnerId) $matches = false;
+                        } elseif ($payload['owner'] !== $config['owner']) {
+                            $matches = false;
+                        }
                     }
                 } elseif ($eventType === 'task_status_changed') {
                     if (isset($payload['oldStatus']) && isset($payload['newStatus'])) {
@@ -986,10 +995,12 @@ if (!function_exists('ccrm_execute_workflow')) {
                             "); /* recurring-template: workflows create normal tasks */
                             $stmt->execute(array_merge([$taskId, $title, $desc, $priority, $deadline, $deadlineTime, $taskStatus, $owner, $relatedLeadId, $workflowId], $withCategory ? [$category] : []));
 
+                            require_once __DIR__ . '/task_people.php';
                             if (!empty($owner)) {
-                                $insAss = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
-                                $insAss->execute([$taskId, $owner]);
+                                ccrm_task_assignees_replace($pdo, $taskId, [$owner]);
                             }
+                            // created_by stays the literal 'Automation' (not a user).
+                            ccrm_task_people_stamp($pdo, $taskId, ['owner' => $owner]);
 
                             // The owner hears about it as if a colleague had assigned it.
                             require_once __DIR__ . '/task_reminders.php';

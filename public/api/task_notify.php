@@ -20,6 +20,7 @@
  */
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/notifications_lib.php';
+require_once __DIR__ . '/task_people.php';
 
 if (!defined('CCRM_TASK_NOTIFY_THROTTLE')) {
     /** Seconds between two opportunistic queue/daily runs triggered from sync.php. */
@@ -764,22 +765,19 @@ if (!function_exists('ccrm_task_notify_task_created')) {
             if ($taskId === '') return;
             $dir = ccrm_task_notify_directory($pdo);
             $actor = trim((string)($actorName ?: ($task['createdBy'] ?? '')));
-            $people = [];
-            if (!empty($task['owner'])) $people[] = trim((string)$task['owner']);
-            foreach ((is_array($task['assignedUsers'] ?? null) ? $task['assignedUsers'] : []) as $a) {
-                if (trim((string)$a) !== '') $people[] = trim((string)$a);
-            }
-            $creator = $actor !== '' ? ccrm_notif_resolve_user($dir, $actor) : null;
+            $assignedNames = is_array($task['assignedUsers'] ?? null) ? array_values($task['assignedUsers']) : [];
+            // Owner + assignees as users (by id where the task carries them), keyed by user id.
+            $peopleUsers = ccrm_task_notify_people_ids($pdo, (string)($task['owner'] ?? ''), $assignedNames, is_string($task['ownerId'] ?? null) ? $task['ownerId'] : null, is_array($task['assigneeIds'] ?? null) ? array_values($task['assigneeIds']) : []);
+            $people = array_keys($peopleUsers);
+            $creatorId = is_string($task['createdById'] ?? null) && $task['createdById'] !== '' ? $task['createdById'] : null;
+            $creator = $actor !== '' || $creatorId !== null ? ccrm_notif_resolve_ref($pdo, $dir, $creatorId, $actor) : null;
             if ($creator) {
                 $prefs = ccrm_task_notify_load_prefs($pdo, (string)$creator['id']);
                 if (!empty($prefs['options']['autoFollowCreated'])) {
                     ccrm_task_auto_follow($pdo, $taskId, (string)$creator['id']);
                 } else {
                     $isAssignee = false;
-                    foreach ($people as $p) {
-                        $pu = ccrm_notif_resolve_user($dir, $p);
-                        if ($pu && (string)$pu['id'] === (string)$creator['id']) { $isAssignee = true; break; }
-                    }
+                    $isAssignee = in_array((string)$creator['id'], array_map('strval', $people), true);
                     if (!$isAssignee) {
                         // created_by makes the creator an implicit follower; an explicit 0 opts out.
                         $pdo->prepare("INSERT IGNORE INTO `task_followers` (`task_id`, `user_id`, `following`) VALUES (?, ?, 0)")->execute([$taskId, (string)$creator['id']]);
@@ -794,12 +792,19 @@ if (!function_exists('ccrm_task_notify_task_created')) {
 }
 
 if (!function_exists('ccrm_task_notify_people_ids')) {
-    /** Resolve owner + assignee names to user ids (unknown names dropped). */
-    function ccrm_task_notify_people_ids(PDO $pdo, ?string $owner, array $assignees): array {
+    /**
+     * Resolve owner + assignees to users (unknown or ambiguous dropped), keyed by user id. Pass the
+     * ids beside the names ($assigneeIds is index-aligned with $assignees) where they are known: a
+     * name is only a label, and a renamed user's old spelling must not read as a different person.
+     */
+    function ccrm_task_notify_people_ids(PDO $pdo, ?string $owner, array $assignees, ?string $ownerId = null, array $assigneeIds = []): array {
         $dir = ccrm_task_notify_directory($pdo);
         $ids = [];
-        foreach (array_merge([(string)$owner], $assignees) as $n) {
-            $u = trim((string)$n) !== '' ? ccrm_notif_resolve_user($dir, (string)$n) : null;
+        $pairs = [[$ownerId, (string)$owner]];
+        $useIds = count($assigneeIds) === count($assignees);
+        foreach (array_values($assignees) as $i => $n) $pairs[] = [$useIds ? ($assigneeIds[$i] ?? null) : null, (string)$n];
+        foreach ($pairs as [$id, $n]) {
+            $u = ccrm_notif_resolve_ref($pdo, $dir, is_string($id) ? $id : null, $n);
             if ($u) $ids[(string)$u['id']] = $u;
         }
         return $ids;
@@ -840,7 +845,7 @@ if (!function_exists('ccrm_task_notify_after_save')) {
             $isDone = ccrm_task_notify_is_done_fn($pdo);
             $closedNow = $isDone($t['status'] ?? '') || !empty($t['completedAt']);
             $newAssignees = is_array($t['assignedUsers'] ?? null) ? $t['assignedUsers'] : [];
-            $after = ccrm_task_notify_people_ids($pdo, $t['owner'] ?? null, $newAssignees);
+            $after = ccrm_task_notify_people_ids($pdo, $t['owner'] ?? null, $newAssignees, is_string($t['ownerId'] ?? null) ? $t['ownerId'] : null, is_array($t['assigneeIds'] ?? null) ? array_values($t['assigneeIds']) : []);
             if ($isNew || $oldRow === null) {
                 // Owner + assignees of a new task get task_assigned instead of a mention.
                 ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow, $incomingConclusion, $isNew, $actorName, $isNew && !$closedNow ? $after : []);
@@ -850,7 +855,7 @@ if (!function_exists('ccrm_task_notify_after_save')) {
                 return;
             }
 
-            $before = ccrm_task_notify_people_ids($pdo, $oldRow['owner'] ?? null, $oldAssignees);
+            $before = ccrm_task_notify_people_ids($pdo, $oldRow['owner'] ?? null, $oldAssignees, is_string($oldRow['owner_id'] ?? null) ? $oldRow['owner_id'] : null);
             $added = array_diff_key($after, $before);
             $removed = array_diff_key($before, $after);
             ccrm_notif_sync_task_mentions($pdo, $taskId, $t, $oldRow, $incomingConclusion, $isNew, $actorName, $added);
@@ -1123,15 +1128,13 @@ if (!function_exists('ccrm_task_notify_daily')) {
             $isDone = ccrm_task_notify_is_done_fn($pdo);
             $base = "t.`archived` = 0 AND t.`task_kind` IS NULL AND IFNULL(t.`external_source`, '') <> 'clickup'"; /* recurring-template: real tasks only */
 
-            $stmt = $pdo->prepare("SELECT t.`id`, t.`title`, t.`status`, t.`priority`, t.`deadline`, t.`deadline_time`, t.`owner` FROM `tasks` t WHERE {$base} AND t.`deadline` BETWEEN ? AND ?"); /* recurring-template: due/overdue scan of real tasks */
+            $stmt = $pdo->prepare("SELECT t.`id`, t.`title`, t.`status`, t.`priority`, t.`deadline`, t.`deadline_time`, t.`owner`" . (ccrm_task_people_ready($pdo) ? ', t.`owner_id`' : '') . " FROM `tasks` t WHERE {$base} AND t.`deadline` BETWEEN ? AND ?"); /* recurring-template: due/overdue scan of real tasks */
             $stmt->execute([$yesterday, $today]);
             $tasks = array_values(array_filter($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [], static fn($r) => !$isDone($r['status'])));
             $assignees = [];
             if ($tasks) {
                 $ids = array_column($tasks, 'id');
-                $a = $pdo->prepare("SELECT `task_id`, `user_name` FROM `task_assignees` WHERE `task_id` IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
-                $a->execute($ids);
-                foreach ($a->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) $assignees[(string)$r['task_id']][] = (string)$r['user_name'];
+                $assignees = ccrm_task_assignee_rows($pdo, $ids); // task_id => [['id', 'name']]
             }
             // Once-keys already claimed, loaded in one SELECT so a run that has nothing new to send
             // does no INSERT IGNORE per task and person.
@@ -1140,7 +1143,7 @@ if (!function_exists('ccrm_task_notify_daily')) {
                 $tid = (string)$tk['id'];
                 $time = substr((string)($tk['deadline_time'] ?? ''), 0, 5);
                 $passed = $tk['deadline'] < $today || ($tk['deadline'] === $today && $time !== '' && $hm >= $time);
-                foreach (ccrm_task_notify_people_ids($pdo, $tk['owner'] ?? null, $assignees[$tid] ?? []) as $uid => $u) {
+                foreach (ccrm_task_notify_people_ids($pdo, $tk['owner'] ?? null, array_column($assignees[$tid] ?? [], 'name'), $tk['owner_id'] ?? null, array_column($assignees[$tid] ?? [], 'id')) as $uid => $u) {
                     $key = $passed ? 'overdue:' . $tid . ':' . $uid . ':' . $tk['deadline'] . ' ' . $time : 'due:' . $tid . ':' . $uid . ':' . $today;
                     $plan[$tid][$uid] = substr($key, 0, 191);
                 }
@@ -1155,7 +1158,7 @@ if (!function_exists('ccrm_task_notify_daily')) {
             foreach ($tasks as $tk) {
                 $tid = (string)$tk['id'];
                 $time = substr((string)($tk['deadline_time'] ?? ''), 0, 5);
-                $people = ccrm_task_notify_people_ids($pdo, $tk['owner'] ?? null, $assignees[$tid] ?? []);
+                $people = ccrm_task_notify_people_ids($pdo, $tk['owner'] ?? null, array_column($assignees[$tid] ?? [], 'name'), $tk['owner_id'] ?? null, array_column($assignees[$tid] ?? [], 'id'));
                 $passed = $tk['deadline'] < $today || ($tk['deadline'] === $today && $time !== '' && $hm >= $time);
                 $ev = ['taskId' => $tid, 'title' => (string)$tk['title'], 'priority' => (string)$tk['priority'], 'deadline' => (string)$tk['deadline'], 'deadlineTime' => $time];
                 foreach ($people as $uid => $u) {
@@ -1200,15 +1203,15 @@ if (!function_exists('ccrm_task_notify_daily')) {
                     if ($hm < $at || ($windowEnd > $at && $hm > $windowEnd)) continue;
                     $digestKey = 'digest:' . $uid . ':' . $today;
                     if (isset($claimedDigests[$digestKey])) continue;
-                    $names = array_values(array_filter([(string)$u['name'], (string)$u['email']], static fn($x) => $x !== ''));
-                    $ph = implode(',', array_fill(0, count($names), '?'));
+                    // The reader's tasks as owner or assignee, by user id (a name only for a row whose id is still NULL).
+                    [$mineSql, $mineParams] = ccrm_task_involves_sql($pdo, 't', $uid, (string)$u['name'], false);
                     $q = $pdo->prepare(
                         "SELECT DISTINCT t.`id`, t.`title`, t.`status`, t.`deadline`, t.`deadline_time`
-                           FROM `tasks` t LEFT JOIN `task_assignees` a ON a.`task_id` = t.`id` /* recurring-template: digest of real tasks */
-                          WHERE {$base} AND t.`deadline` <= ? AND (t.`owner` IN ({$ph}) OR a.`user_name` IN ({$ph}))
+                           FROM `tasks` t /* recurring-template: digest of real tasks */
+                          WHERE {$base} AND t.`deadline` <= ? AND {$mineSql}
                           ORDER BY t.`deadline`, t.`deadline_time`"
                     );
-                    $q->execute(array_merge([$today], $names, $names));
+                    $q->execute(array_merge([$today], $mineParams));
                     $overdue = [];
                     $due = [];
                     foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {

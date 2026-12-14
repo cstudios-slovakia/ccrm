@@ -109,7 +109,7 @@ function demo_seed_tickets(PDO $pdo): int {
         "INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" /* recurring-template: demo seed, plain tasks (task_kind stays NULL) */
     );
-    $insAssignee = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
+    require_once __DIR__ . '/../task_people.php';
     $insLink = $pdo->prepare("INSERT INTO `ticket_task_links` (`ticket_id`, `task_id`, `sync_mode`) VALUES (?, ?, 'auto_resolve')");
 
     $messageNo = 100;
@@ -176,7 +176,10 @@ function demo_seed_tickets(PDO $pdo): int {
                 demo_d((int)$k['deadlineDay']), $k['deadlineTime'], $taskStates[$k['status']], $owner['name'], $assignee['name'],
                 demo_row_exists($pdo, 'leads', $leadId) ? $leadId : null, demo_ref_id($t['project']),
             ]);
-            $insAssignee->execute([$taskId, $owner['name']]);
+            ccrm_task_people_stamp($pdo, $taskId, ['owner' => $owner['name'], 'created_by' => $assignee['name']], [
+                'owner' => (string)$owner['id'], 'created_by' => (string)$assignee['id'],
+            ]);
+            ccrm_task_assignee_insert($pdo, $taskId, $owner['name'], (string)$owner['id']);
             $insLink->execute([$ticketId, $taskId]);
             $rows += 3;
         }

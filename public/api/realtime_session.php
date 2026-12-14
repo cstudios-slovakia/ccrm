@@ -3,6 +3,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/contact_name.php';
 require_once __DIR__ . '/deleted_records.php';
+require_once __DIR__ . '/task_people.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('POST, OPTIONS');
@@ -328,9 +329,9 @@ if ($action === 'create_task') {
         $ins->execute([$taskId, $title, $description, $priority, $deadline, $deadlineTime, $owner, $creator]);
 
         if (!empty($owner)) {
-            $insAss = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `user_name` = VALUES(`user_name`)");
-            $insAss->execute([$taskId, $owner]);
+            ccrm_task_assignees_replace($pdo, $taskId, [$owner]);
         }
+        ccrm_task_people_stamp($pdo, $taskId, ['owner' => $owner, 'created_by' => $creator], ['created_by' => (string)($sessionUser['id'] ?? '')]);
         require_once __DIR__ . '/task_reminders.php';
         ccrm_notify_new_task_assignees($pdo, $taskId, $creator);
 
@@ -595,9 +596,9 @@ if ($action === 'add_project_task') {
         $ins->execute([$taskId, $title, $description, $priority, $deadline, $owner, $creator, $proj['id'], $proj['lead_id']]);
 
         if (!empty($owner)) {
-            $insAss = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `user_name` = VALUES(`user_name`)");
-            $insAss->execute([$taskId, $owner]);
+            ccrm_task_assignees_replace($pdo, $taskId, [$owner]);
         }
+        ccrm_task_people_stamp($pdo, $taskId, ['owner' => $owner, 'created_by' => $creator], ['created_by' => (string)($sessionUser['id'] ?? '')]);
         require_once __DIR__ . '/task_reminders.php';
         ccrm_notify_new_task_assignees($pdo, $taskId, $creator);
 

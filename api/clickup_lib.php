@@ -9,6 +9,7 @@
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/task_done.php';
+require_once __DIR__ . '/task_people.php';
 require_once __DIR__ . '/project_breakdown_migrations.php';
 
 if (!function_exists('ccrm_migrate_clickup')) {
@@ -752,8 +753,6 @@ if (!function_exists('ccrm_migrate_clickup')) {
               `external_meta_json` = VALUES(`external_meta_json`),
               `task_kind` = NULL"
         );
-        $delAss = $pdo->prepare("DELETE FROM `task_assignees` WHERE `task_id` = ?");
-        $insAss = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
         $delTags = $pdo->prepare("DELETE FROM `task_tags` WHERE `task_id` = ?");
         $insTagDef = $pdo->prepare("INSERT IGNORE INTO `tags` (`id`, `name`) VALUES (?, ?)");
         $insTaskTag = $pdo->prepare("INSERT IGNORE INTO `task_tags` (`task_id`, `tag_name`) VALUES (?, ?)");
@@ -844,10 +843,10 @@ if (!function_exists('ccrm_migrate_clickup')) {
                 $wasClosed = $oldRow !== null && (ccrm_task_status_is_done($oldStatus, $taskStates) || !empty($oldRow['completed_at']));
                 ccrm_stamp_task_breakdown_transition($pdo, $localId, $status, $oldStatus, $isDone, $wasClosed, $taskStates, 'ClickUp');
 
-                $delAss->execute([$localId]);
-                foreach ($assignees as $uName) {
-                    $insAss->execute([$localId, $uName]);
-                }
+                // People by user id: the names written above are labels; stamp the ids beside them.
+                // created_by stays the literal 'ClickUp' (not a user).
+                ccrm_task_people_stamp($pdo, $localId, ['owner' => $owner, 'completed_by' => $completedBy]);
+                ccrm_task_assignees_replace($pdo, $localId, $assignees);
 
                 $delTags->execute([$localId]);
                 if (is_array($cu['tags'] ?? null)) {

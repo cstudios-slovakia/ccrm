@@ -90,7 +90,7 @@ if (!function_exists('ccrm_toggle_reaction_map')) {
      *
      * @return array{json: ?string, map: array<string, list<string>>}
      */
-    function ccrm_toggle_reaction_map(?string $rawJson, string $emoji, string $userName): array {
+    function ccrm_toggle_reaction_map(?string $rawJson, string $emoji, string $userName, ?string $userId = null, ?\PDO $pdo = null): array {
         $e = trim($emoji);
         if ($e === '' || mb_strlen($e, 'UTF-8') > 16 || preg_match('/[\x00-\x1F\x7F\r\n\t ]/u', $e)) {
             throw new \InvalidArgumentException('Invalid emoji reaction.');
@@ -102,8 +102,23 @@ if (!function_exists('ccrm_toggle_reaction_map')) {
 
         $map = ccrm_normalize_reaction_map($rawJson);
         $current = $map[$e] ?? [];
-        if (in_array($actor, $current, true)) {
-            $next = array_values(array_filter($current, static fn($u) => $u !== $actor));
+        // With a user id (and a connection to resolve legacy entries) the reaction is stored as the
+        // id; an entry written as a NAME before (and still readable) that resolves to this user
+        // counts as the same person, so toggling removes it instead of adding a duplicate.
+        $isActor = static fn($u) => $u === $actor;
+        $actorRef = $actor;
+        if ($userId !== null && $userId !== '' && $pdo !== null) {
+            require_once __DIR__ . '/task_people.php';
+            $actorRef = $userId;
+            $isActor = static function ($u) use ($pdo, $userId, $actor): bool {
+                $u = (string)$u;
+                if ($u === $userId) return true;
+                if (ccrm_user_ref_exists($pdo, $u)) return false; // another user's id
+                return ccrm_user_ref_match($pdo, $u)[0] === $userId || $u === $actor;
+            };
+        }
+        if (array_filter($current, $isActor)) {
+            $next = array_values(array_filter($current, static fn($u) => !$isActor($u)));
             if (empty($next)) {
                 unset($map[$e]);
             } else {
@@ -113,7 +128,7 @@ if (!function_exists('ccrm_toggle_reaction_map')) {
             if (!isset($map[$e]) && count($map) >= 12) {
                 throw new \InvalidArgumentException('Maximum 12 reaction types per item reached.');
             }
-            $current[] = $actor;
+            $current[] = $actorRef;
             $map[$e] = $current;
         }
 
