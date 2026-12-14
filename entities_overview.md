@@ -228,9 +228,14 @@ General system and operational tasks.
 * `reopened_count` INT NOT NULL DEFAULT 0 (how many times the task was moved out of a done state back to an open status; server-maintained)
 * `category` VARCHAR(32) [NULLable] (task category slug: `NULL` = none, `'bug'` = Bug; a string so more categories need no migration. Written by the sync upsert for tasks and recurring templates (a client that omits the key leaves the stored value alone) and copied from a template to each occurrence; read by the dashboard's "Utilizácia · čas na bugoch" widget)
 * `conclusion_source` VARCHAR(20) [NULLable] (who stored the current `conclusion`: `'ai'` = through an AI assistant (the MCP tools `complete_task` / `update_task`), `NULL` = a person in the app, or no conclusion. The mark belongs to the text: the MCP sets it when it stores a new conclusion, the sync upsert clears it whenever the saved text differs from the stored one and never takes it from the client, and the machine API clears it when it stores a new conclusion. Rules in `api/task_conclusion.php`; sent to the app as `conclusionSource`, shown as "via AI assistant" next to the conclusion. A `conclusion` event in `task_activities` written by the MCP carries `"via": "ai"` in `meta_json`)
-* `reopens_json` TEXT [NULLable] (every reopening of a finished task as JSON `[{"at": "<UTC ISO 8601 with Z>", "by": "<user name or null>"}]`, oldest first; `NULL` = never reopened. Written only by the server through `ccrm_task_record_reopen()` in `api/task_done.php`, called from the sync upsert and MCP `update_task` when a finished task is saved with an open status; a client-sent value is ignored. Returned by the sync GET as `reopens`; series templates never carry one. Reopenings made before the column existed are not recorded)
-* `owner` VARCHAR(100) (primary assignee; empty when unassigned)
-* `created_by` VARCHAR(100) (immutable creator name; nullable for legacy rows)
+* `reopens_json` TEXT [NULLable] (every reopening of a finished task as JSON `[{"at": "<UTC ISO 8601 with Z>", "by": "<user name or null>", "byId": "<users.id or null>"}]`; `by` is a label, `byId` the identity (older entries have no `byId` and are matched by name), oldest first; `NULL` = never reopened. Written only by the server through `ccrm_task_record_reopen()` in `api/task_done.php`, called from the sync upsert and MCP `update_task` when a finished task is saved with an open status; a client-sent value is ignored. Returned by the sync GET as `reopens`; series templates never carry one. Reopenings made before the column existed are not recorded)
+* `owner` VARCHAR(100) (**label**: the primary assignee's name when it was written; empty when unassigned. Never used to identify the person; see `owner_id`)
+* `owner_id` VARCHAR(50) [NULLable] (**identity**: `users.id` of the primary assignee; indexed as `idx_task_owner_id`. NULL on rows written before the id columns existed until `php kprnq user-refs --apply`, and for a name no single user carries)
+* `created_by` VARCHAR(100) (**label**: immutable creator name; nullable for legacy rows)
+* `created_by_id` VARCHAR(50) [NULLable] (**identity**: `users.id` of the creator; indexed as `idx_task_created_by_id`)
+* `completed_by` VARCHAR(100) [NULLable] (**label**: who moved the task to a done state) / `completed_by_id` VARCHAR(50) [NULLable] (**identity**: their `users.id`)
+* `email_reminders_json` TEXT [NULLable] (per-user e-mail reminders, keyed by `users.id`; legacy keys are user names and are still understood. The app receives the map keyed by current names; `api/task_people.php`)
+* People on a task are written and read only through `api/task_people.php` (`api/user_refs.php` resolves a name: exact, then unique case/accent-insensitive, never a guess). The sync GET sends the current names plus `ownerId`, `createdById`, `completedById`, `assigneeIds`. Rules: `.agents/rules/identify-by-id.md`
 * `related_lead_id` VARCHAR(50)
 * `related_agency_worker_id` VARCHAR(64) [NULLable] (References `agency_workers.id`)
 * `is_locking` TINYINT(1)
@@ -245,7 +250,7 @@ General system and operational tasks.
 * `recurring_occurrence_date` DATE [NULLable] (Occurrence only: the unshifted scheduled date; `(recurring_source_id, recurring_occurrence_date)` unique)
 * `comment_count` INT UNSIGNED NOT NULL DEFAULT 0 (denormalized active comment count maintained by `api/task_activity.php` so list/board queries need no JOIN; does not bump `updated_at`)
 * `file_count` INT UNSIGNED NOT NULL DEFAULT 0 (denormalized active file count maintained by `api/task_files.php` so list/board queries need no JOIN; does not bump `updated_at`)
-* `reactions_json` VARCHAR(1000) [NULLable] (map `{ "<emoji>": ["User A", ...] }` for task-level reactions maintained by `api/task_activity.php`; does not bump `updated_at`)
+* `reactions_json` VARCHAR(1000) [NULLable] (map `{ "<emoji>": ["<users.id>", ...] }` for task-level reactions maintained by `api/task_activity.php` (legacy entries hold user names and are still understood; the app receives current names); does not bump `updated_at`)
 * `created_at` TIMESTAMP
 * `updated_at` TIMESTAMP(3) (indexed as `idx_task_updated`; the machine API's feed pages by it)
 
@@ -306,9 +311,19 @@ ClickUp-style chronological stream of chat messages (with optional WebP/image at
 ### `task_assignees`
 Junction table mapping users to tasks.
 * `task_id` VARCHAR(50)
-* `user_name` VARCHAR(100)
-* Primary Key: (`task_id`, `user_name`)
+* `user_name` VARCHAR(100) (**label**: the person's name when written; shown only when the account no longer exists)
+* `user_id` VARCHAR(50) [NULLable] (**identity**: `users.id`; indexed as `idx_task_assignees_user`. NULL for a legacy row not yet backfilled or a name no single user carries; such rows are matched by name)
+* Primary Key: (`task_id`, `user_name`) (kept for compatibility; the collation is case- and accent-insensitive, so two different users named "David" and "Dávid" cannot both be on one task, see docs/ID-REFERENCES-AUDIT.md)
 * `task_id` references `tasks.id` with cascading deletion.
+
+### `task_reminder_log`
+E-mail reminders already sent: one row per task, recipient and due moment (`api/task_reminders.php`).
+* `task_id` VARCHAR(50) (references `tasks.id`, cascading deletion)
+* `user_name` VARCHAR(100) (**label**: the recipient's name)
+* `user_id` VARCHAR(50) [NULLable] (**identity**: the recipient's `users.id`)
+* `scheduled_for` VARCHAR(16) (`YYYY-MM-DD HH:MM` local time the reminder was due)
+* `status` VARCHAR(10) (`sent` | `failed`), `error` VARCHAR(500) [NULLable], `created_at` TIMESTAMP
+* Primary Key: (`task_id`, `user_name`, `scheduled_for`)
 
 ---
 
