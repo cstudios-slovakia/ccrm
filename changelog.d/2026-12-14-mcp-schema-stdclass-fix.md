@@ -1,0 +1,2 @@
+- **MCP Tool Schema Fix (`ccrm_marveen_sanitize_json_schema`)** (`public/api/marveen/marveen_agent_prompt.php`): preserved `stdClass` `(object)` property maps when normalizing tool definitions to lowercase JSON Schema (fixing empty `properties: {}` on stdio MCP, Anthropic, and OpenAI tool schemas).
+- **Tests**: `scripts/test-marveen-harness.php` (`marveen_harness_mcp_stdio.php` asserts `reply_to_current_chat.inputSchema.properties.message` and `required` are preserved).

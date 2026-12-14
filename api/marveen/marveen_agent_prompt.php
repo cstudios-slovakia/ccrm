@@ -220,6 +220,9 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
             return $uppercaseTypes ? $upper : strtolower($upper);
         };
 
+        if (is_object($schema)) {
+            $schema = (array)$schema;
+        }
         if (!is_array($schema)) {
             $out = ['type' => $normType('OBJECT')];
             if (!$uppercaseTypes) {
@@ -239,8 +242,11 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
         $typeUpper = strtoupper($out['type']);
         if ($typeUpper === 'OBJECT') {
             $props = [];
-            if (!empty($schema['properties']) && is_array($schema['properties'])) {
-                foreach ($schema['properties'] as $k => $v) {
+            $rawProps = is_object($schema['properties'] ?? null)
+                ? (array)$schema['properties']
+                : ($schema['properties'] ?? null);
+            if (!empty($rawProps) && is_array($rawProps)) {
+                foreach ($rawProps as $k => $v) {
                     $props[$k] = ccrm_marveen_sanitize_json_schema($v, $uppercaseTypes);
                 }
             }
@@ -254,7 +260,7 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
                 }
             }
         } elseif ($typeUpper === 'ARRAY') {
-            $out['items'] = isset($schema['items']) && is_array($schema['items'])
+            $out['items'] = (isset($schema['items']) && (is_array($schema['items']) || is_object($schema['items'])))
                 ? ccrm_marveen_sanitize_json_schema($schema['items'], $uppercaseTypes)
                 : ['type' => $normType('STRING')];
         }

@@ -741,9 +741,19 @@ $stdioExit = proc_close($stdioProc);
 assertTrue($stdioExit === 0, 'Stdio MCP server exited cleanly: ' . $stdioErr);
 $stdioLines = array_values(array_filter(array_map(static fn($l) => json_decode($l, true), explode("\n", trim($stdioOut)))));
 assertTrue(count($stdioLines) === 5, 'Stdio MCP emitted 5 JSON-RPC responses (ignoring notification)');
-$listedNames = array_column($stdioLines[1]['result']['tools'] ?? [], 'name');
+$listedTools = $stdioLines[1]['result']['tools'] ?? [];
+$listedNames = array_column($listedTools, 'name');
 assertTrue(in_array('reply_to_current_chat', $listedNames, true), 'tools/list exposes reply_to_current_chat');
 assertTrue(!in_array('get_caller_record', $listedNames, true), 'tools/list withholds get_caller_record on zeroPiiOut channel');
+$replyToolDef = null;
+foreach ($listedTools as $lt) {
+    if (($lt['name'] ?? '') === 'reply_to_current_chat') {
+        $replyToolDef = $lt;
+        break;
+    }
+}
+assertTrue(isset($replyToolDef['inputSchema']['properties']['message']['type']) && $replyToolDef['inputSchema']['properties']['message']['type'] === 'string', 'reply_to_current_chat preserves message string property when sanitized to lowercase JSON Schema');
+assertTrue(in_array('message', $replyToolDef['inputSchema']['required'] ?? [], true), 'reply_to_current_chat preserves required=[message]');
 assertTrue(empty($stdioLines[2]['result']['isError']), 'upsert_caller_agency_worker succeeds via stdio MCP');
 assertTrue(empty($stdioLines[3]['result']['isError']), 'reply_to_current_chat succeeds via stdio MCP');
 assertTrue(!empty($stdioLines[4]['result']['isError']), 'Unauthorized get_caller_record denied by stdio MCP');
