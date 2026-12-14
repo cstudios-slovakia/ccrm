@@ -379,7 +379,10 @@
         }
       }
 
-      function renderMessages(msgs) {
+      function renderMessages(msgs, showTyping) {
+        if (!showTyping) {
+          currentMessages = msgs || [];
+        }
         var wasNearBottom = messagesList.scrollHeight - messagesList.scrollTop - messagesList.clientHeight < 60;
         messagesList.innerHTML = '';
         if (!msgs || !msgs.length) {
@@ -436,7 +439,17 @@
 
           messagesList.appendChild(row);
         });
-        if (wasNearBottom || msgs.length <= 2) {
+        if (showTyping) {
+          var typingRow = document.createElement('div');
+          typingRow.className = 'row other assistant';
+          var typingBubble = document.createElement('div');
+          typingBubble.className = 'bubble';
+          typingBubble.style.color = '#64748b';
+          typingBubble.textContent = 'Typing…';
+          typingRow.appendChild(typingBubble);
+          messagesList.appendChild(typingRow);
+        }
+        if (wasNearBottom || showTyping || msgs.length <= 2) {
           messagesList.scrollTop = messagesList.scrollHeight;
         }
       }
@@ -477,6 +490,8 @@
         pollTimer = setInterval(pollState, 2500);
       }
 
+      var currentMessages = [];
+
       async function sendMsg() {
         if (sending || !session) return;
         var text = msgInput.value.trim();
@@ -484,6 +499,24 @@
         sending = true;
         sendBtn.disabled = true;
         showError('');
+        var sentFiles = pendingFiles.slice();
+        msgInput.value = '';
+        pendingFiles = [];
+        renderPending();
+
+        // Optimistically show the visitor's message + a typing indicator immediately
+        var nowTime = new Date().toTimeString().slice(0, 5);
+        var optimistic = currentMessages.concat([{
+          id: 'opt-' + Date.now(),
+          role: 'visitor',
+          author: session.name || 'You',
+          text: text,
+          timestamp: nowTime,
+          attachments: sentFiles
+        }]);
+        renderMessages(optimistic, true);
+        messagesList.scrollTop = messagesList.scrollHeight;
+
         try {
           var res = await fetch(apiBase + '?action=send&token=' + encodeURIComponent(token), {
             method: 'POST',
@@ -492,23 +525,26 @@
               threadId: session.threadId,
               sessionToken: session.sessionToken,
               text: text,
-              attachments: pendingFiles
+              attachments: sentFiles
             })
           });
           var data = await res.json();
           if (!res.ok || !data.ok) {
             throw new Error((data && data.error) || 'Failed to send message.');
           }
-          msgInput.value = '';
-          pendingFiles = [];
-          renderPending();
-          renderMessages(data.messages || []);
+          currentMessages = data.messages || [];
+          renderMessages(currentMessages, false);
           messagesList.scrollTop = messagesList.scrollHeight;
         } catch (err) {
+          msgInput.value = text;
+          pendingFiles = sentFiles;
+          renderPending();
+          renderMessages(currentMessages, false);
           showError(err.message || String(err));
         } finally {
           sending = false;
           sendBtn.disabled = false;
+          msgInput.focus();
         }
       }
 

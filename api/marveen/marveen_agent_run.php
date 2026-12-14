@@ -546,7 +546,8 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                 curl_setopt_array($ch, [
                     CURLOPT_POST => true,
                     CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 45 : 20,
+                    CURLOPT_CONNECTTIMEOUT => 6,
+                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 50 : 35,
                     CURLOPT_HTTPHEADER => [
                         'Content-Type: application/json',
                         'x-goog-api-key: ' . $apiKey,
