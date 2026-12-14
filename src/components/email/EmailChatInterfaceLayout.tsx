@@ -34,6 +34,7 @@ import {
   type ConnectorType,
 } from "../../utils/companyMailboxes";
 import { ProviderLogo } from "../CompanyMailboxSettings";
+import { formatMessengerText } from "../../utils/formatChatText";
 
 interface EmailChatInterfaceLayoutProps {
   selectedAccount: {
@@ -727,7 +728,7 @@ export const EmailChatInterfaceLayout: React.FC<EmailChatInterfaceLayoutProps> =
                               : "bg-white border border-indigo-200/80 text-gray-900"
                         }`}
                       >
-                        {msg.text}
+                        {formatMessengerText(msg.text)}
 
                         {msg.attachments && msg.attachments.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-2">

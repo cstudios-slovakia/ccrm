@@ -1,0 +1,1 @@
+- **Messenger-style text formatting in Chat Interface** (`src/utils/formatChatText.tsx`, `src/components/email/EmailChatInterfaceLayout.tsx`, `public/chat.html`): renders `**bold**` / `*bold*`, `_italic_`, `~~strike~~` / `~strike~`, inline `` `code` ``, and clickable URLs safely in both the Communications Chat Interface and the shareable public chat page.
