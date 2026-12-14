@@ -250,8 +250,7 @@ export const AGENT_PROVIDER_MODELS: Record<"gemini" | "claude" | "openai", Agent
     { id: "gemini-4-carbon:medium", label: "Gemini 4 Carbon (Medium · Deep Reasoning)" },
     { id: "gemini-4-carbon:high", label: "Gemini 4 Carbon (High · Max Reasoning)" },
     { id: "gemini-4-argon:medium", label: "Gemini 4 Argon (Flagship)" },
-    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Legacy)" },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Fast)" },
   ],
   claude: [
     { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Recommended)" },

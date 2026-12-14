@@ -207,7 +207,7 @@ if (!function_exists('ccrm_marveen_live_probe')) {
                 $cleanModel = preg_replace('#^models/#', '', $agentModel);
                 $probeModels = $cleanModel !== ''
                     ? [$cleanModel]
-                    : ['gemini-4-neon:medium', 'gemini-4-hydrogen:medium', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+                    : ['gemini-4-hydrogen:low', 'gemini-4-neon:medium', 'gemini-3.8-flash'];
                 $lastErr = 'Gemini API probe failed';
                 foreach ($probeModels as $idx => $tryModel) {
                     $parsedTry = ccrm_marveen_parse_gemini_model($tryModel);

@@ -446,9 +446,8 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
         $trimmedPreferred = preg_replace('#^models/#', '', trim($preferredModel));
         $rawCandidates = array_filter([
             ($trimmedPreferred !== '' && str_starts_with($trimmedPreferred, 'gemini-')) ? $trimmedPreferred : '',
-            'gemini-2.5-flash',
-            'gemini-3.8-flash',
             'gemini-4-hydrogen:low',
+            'gemini-3.8-flash',
         ]);
         // Deduplicate by base model so a 503/429 on `gemini-4-hydrogen:low` never wastes time retrying `gemini-4-hydrogen:medium`
         $candidateModels = [];
@@ -461,7 +460,7 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
             }
         }
         $modelIdx = 0;
-        $model = $candidateModels[0] ?? 'gemini-2.5-flash';
+        $model = $candidateModels[0] ?? 'gemini-4-hydrogen:low';
         $lastTurnToolSig = '';
         $repeatToolSigCount = 0;
         $forceNoToolsNext = false;
