@@ -134,6 +134,28 @@ if (!function_exists('ccrm_user_ref_norm')) {
         return ccrm_user_ref_match($pdo, $n)[0];
     }
 
+    /**
+     * The last name a deleted user had, from a label stored beside their id (task assignees,
+     * task owners), for a reference that kept only the id (a reaction, a reminder key). Null when
+     * nothing records it. Indexed lookups, cached per request; only asked for unknown ids.
+     */
+    function ccrm_user_ref_last_known(\PDO $pdo, string $id): ?string {
+        if ($id === '') return null;
+        $cache = &$GLOBALS['__ccrm_user_ref_last'];
+        if (is_array($cache) && array_key_exists($id, $cache)) return $cache[$id];
+        $name = null;
+        foreach (["SELECT `user_name` FROM `task_assignees` WHERE `user_id` = ? AND `user_name` <> '' LIMIT 1",
+                  "SELECT `owner` FROM `tasks` /* recurring-template: any row that kept the name is a source of the label */ WHERE `owner_id` = ? AND `owner` <> '' LIMIT 1"] as $sql) {
+            try {
+                $st = $pdo->prepare($sql);
+                $st->execute([$id]);
+                $v = $st->fetchColumn();
+                if (is_string($v) && $v !== '') { $name = $v; break; }
+            } catch (\Throwable $e) { /* id columns not migrated yet */ }
+        }
+        return $cache[$id] = $name;
+    }
+
     /** The name to show for a reference: the user's current name, else the stored label. */
     function ccrm_user_ref_label(\PDO $pdo, ?string $id, ?string $stored): string {
         if ($id !== null && $id !== '') {

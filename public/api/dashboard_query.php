@@ -438,7 +438,7 @@ try {
             if (ccrm_task_people_ready($pdo)) {
                 // One group per person: by user id, so a renamed user is not split in two
                 // (rows from before the ids resolve their stored name), shown by current name.
-                $stmt = $pdo->prepare("SELECT `owner`, `owner_id`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via $ownerWhere ccrm_sql_real_tasks */{$ownerWhere} GROUP BY `owner`, `owner_id`");
+                $stmt = $pdo->prepare("SELECT `owner`, `owner_id`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner`, `owner_id`");
                 $stmt->execute($taskScopeBind);
                 $groups = [];
                 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -452,7 +452,7 @@ try {
                 $result = array_values($groups);
                 usort($result, static fn($a, $b) => $b['count'] <=> $a['count']);
             } else {
-                $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via $ownerWhere ccrm_sql_real_tasks */{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC");
+                $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC");
                 $stmt->execute($taskScopeBind);
                 $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
             }

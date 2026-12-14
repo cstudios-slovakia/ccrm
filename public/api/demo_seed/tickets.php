@@ -156,6 +156,7 @@ function demo_seed_tickets(PDO $pdo): int {
             $rows++;
         }
 
+        ccrm_user_ref_forget(); // demo users may have been created earlier in this request
         foreach ($t['time'] as $e) {
             $who = $users[$e['user']];
             $insTime->execute([

@@ -45,6 +45,13 @@ $pdo->exec("UPDATE users SET name = 'Dávid K' WHERE id = 'u1'"); ccrm_user_ref_
 ccrm_process_task_reminders($pdo, $today . ' 23:00');
 check('cron: rename between runs does not duplicate the reminder', (int)$pdo->query("SELECT COUNT(*) FROM task_reminder_log")->fetchColumn() === count($logs));
 $pdo->exec("UPDATE users SET name = 'Dávid' WHERE id = 'u1'"); ccrm_user_ref_forget();
+// two people whose names the collation calls equal ("Dávid" u1, "David" u5), same task, same minute: both get it
+$pdo->exec("INSERT INTO users (id,name,email,password_hash,role) VALUES ('u5','David','dd@x.test','x','Employee')"); ccrm_user_ref_forget();
+$mk->execute(['r4','Namesakes',$today,'Erik','u2','Erik','u2','{"u1":["morning"],"u5":["morning"]}']);
+ccrm_process_task_reminders($pdo, $today . ' 23:00');
+$r4 = $pdo->query("SELECT user_id FROM task_reminder_log WHERE task_id = 'r4' ORDER BY user_id")->fetchAll(PDO::FETCH_COLUMN);
+check('cron: collation-equal namesakes each get their reminder', $r4 === ['u1', 'u5']);
+$pdo->exec("DELETE FROM users WHERE id = 'u5'"); $pdo->exec("DELETE FROM tasks WHERE id = 'r4'"); ccrm_user_ref_forget();
 
 // ---- reactions
 require_once $api . '/task_activity_lib.php';

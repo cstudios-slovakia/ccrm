@@ -193,12 +193,12 @@ function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames,
         foreach ($stored as $row) {
             $rowId = ccrm_user_ref_id_or_resolve($pdo, $row['id'], $row['name']);
             // By id when this person has one; by the stored name only for one that resolves to nobody.
-            if (!(($uid !== null && $rowId === $uid) || ($uid === null && $rowId === null && $row['name'] === (string)$n))) continue;
+            if (!(($uid !== null && $rowId === $uid) || ($uid === null && $rowId === null && ccrm_user_ref_norm($row['name']) === ccrm_user_ref_norm((string)$n)))) continue; // unresolved: as loose as the old SQL match
             $del->execute([$taskId, $row['name']]);
             if ($del->rowCount() > 0) $hit = true;
         }
         if ($hit) $removed[] = $n;
-        if ($ownerName !== '' && ($uid !== null && $ownerId !== null ? $uid === $ownerId : ($ownerName === (string)$n))) $ownerRemoved = true;
+        if ($ownerName !== '' && ($uid !== null && $ownerId !== null ? $uid === $ownerId : (ccrm_user_ref_norm($ownerName) === ccrm_user_ref_norm((string)$n)))) $ownerRemoved = true;
     }
     if ($ownerRemoved) ccrm_task_promote_next_owner($pdo, $taskId);
     // Assignees are not a column of tasks, so mark the task as changed by hand.

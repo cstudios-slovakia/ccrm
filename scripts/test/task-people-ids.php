@@ -147,6 +147,15 @@ function check($label, $cond) { global $ok, $bad; if ($cond) { $ok++; echo "PASS
     echo "  stored reminders $json\n";
     check('reminders stored by id, unknown names kept', $json === '{"u1":"morning","Ghost":"1h"}');
     check('reminders read under current names', array_keys((array)ccrm_task_reminders_for_client($pdo, $json)) === ['Dave', 'Ghost']);
+    // A deleted user's reaction or reminder shows their last name (kept beside their id on a task), not the id.
+    $pdo->exec("INSERT INTO task_assignees (task_id,user_name,user_id) VALUES ('t1','Zoe','u9')");
+    check('a deleted user reacts under their last name', ccrm_task_reactions_for_client($pdo, '{"👍":["u9","u1"]}') === ['👍' => ['Zoe', 'Dave']]);
+    check('a deleted user reminder key under their last name', array_keys((array)ccrm_task_reminders_for_client($pdo, '{"u9":"1h"}')) === ['Zoe']);
+    // Watchers: a renamed watcher keeps the id, a namesake gets their own, an unknown name stays null.
+    require_once $api . '/ticket_people.php';
+    check('ticket watcher ids follow a rename', ccrm_ticket_watcher_ids($pdo, ['Dave', 'Nobody'], ['David'], ['u1']) === ['u1', null]);
+    $sp = ccrm_ticket_scope_people($pdo, 'u1', 'David', ['David', 'Nobody'], ['u1', null]);
+    check('ticket scope: ids decide, names only for the unknown', $sp === ['ids' => ['u1'], 'names' => ['Nobody']]);
 }
 echo "\n$ok passed, $bad failed\n";
 exit($bad > 0 ? 1 : 0);

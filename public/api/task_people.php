@@ -285,7 +285,7 @@ if (!function_exists('ccrm_task_people_ready')) {
         foreach ($map as $key => $value) {
             $key = (string)$key;
             $id = ccrm_user_ref_exists($pdo, $key) ? $key : ccrm_user_ref_match($pdo, $key)[0];
-            $out[ccrm_user_ref_label($pdo, $id, $key)] = $value;
+            $out[$id === null ? (ccrm_user_ref_last_known($pdo, $key) ?? $key) : ccrm_user_ref_label($pdo, $id, $key)] = $value; // a deleted user: their last name, not their id
         }
         return (object)$out;
     }
@@ -308,7 +308,7 @@ if (!function_exists('ccrm_task_people_ready')) {
             foreach ($people as $p) {
                 $p = (string)$p;
                 $id = ccrm_user_ref_exists($pdo, $p) ? $p : ccrm_user_ref_match($pdo, $p)[0];
-                $labels[] = ccrm_user_ref_label($pdo, $id, $p);
+                $labels[] = $id === null ? (ccrm_user_ref_last_known($pdo, $p) ?? $p) : ccrm_user_ref_label($pdo, $id, $p); // a deleted user: their last name
             }
             $labels = array_values(array_unique($labels));
             if ($labels) $out[(string)$emoji] = $labels;

@@ -24,6 +24,7 @@ require_once __DIR__ . '/lookup.php';
 if (!function_exists('demo_seed_tasks')) {
 
     function demo_seed_tasks(PDO $pdo): int {
+        ccrm_user_ref_forget(); // the demo users were created in this request: no cached user directory
         $pack = demo_pack($pdo, 'tasks');
         $users = demo_users($pdo);
         $states = demo_task_states($pdo);

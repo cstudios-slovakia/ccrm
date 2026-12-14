@@ -193,6 +193,7 @@ function demo_seed_whatsapp(PDO $pdo): int {
             $rows++;
         }
 
+        ccrm_user_ref_forget(); // demo users may have been created earlier in this request
         foreach ($chat['tasks'] as $t) {
             $src = $messages[$t['sourceMessage']];
             $createdAt = demo_dt((int)$src['day'], $src['time']);

@@ -324,11 +324,12 @@ if (!function_exists('ccrm_int_handle_task_push')) {
             // By user id (ccrm_task_people_item): a renamed user is still the same id.
             $assigneeIds = [];
             foreach (array_merge([$people['ownerId'] ?? null], $people['assigneeIds'] ?? []) as $id) {
-                if ($id !== null && $id !== '' && !in_array($id, $assigneeIds, true)) {
+                // Only users that still exist, as the name lookup below gives (a deleted user's id is no one to sync to).
+                if ($id !== null && $id !== '' && isset($dir['names'][(string)$id]) && !in_array($id, $assigneeIds, true)) {
                     $assigneeIds[] = (string)$id;
                 }
             }
-            $createdBy = $people['createdById'] ?? null;
+            $createdBy = isset($dir['names'][(string)($people['createdById'] ?? '')]) ? (string)$people['createdById'] : null;
         } else {
             $names = [];
             foreach (array_merge([(string)$row['owner']], $assigneeNames) as $n) {

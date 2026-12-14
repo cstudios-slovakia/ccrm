@@ -418,6 +418,11 @@ function ccrm_process_task_reminders(PDO $pdo, ?string $now = null): array {
                     if ($seen->fetchColumn()) continue;
                 }
                 $claim->execute($logHasUserId ? [$task['id'], $userName, $recipientId, $schedule['at']] : [$task['id'], $userName, $schedule['at']]);
+                if ($claim->rowCount() === 0 && $logHasUserId) {
+                    // Nothing is logged for this person (checked above), so the key (task, name, time) is held by
+                    // someone whose name the collation calls equal ("David" / "Dávid"): claim under a distinct label.
+                    $claim->execute([$task['id'], mb_substr($userName . ' #' . $recipientId, 0, 100), $recipientId, $schedule['at']]);
+                }
                 if ($claim->rowCount() === 0) continue; // already sent, or another run has it
 
                 try {

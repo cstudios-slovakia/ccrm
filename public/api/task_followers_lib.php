@@ -34,14 +34,21 @@ if (!function_exists('ccrm_task_followers_load_task')) {
         if (!$row) return null;
         // Names are the users' current labels; the ids are what identifies them (read_scope.php reads both).
         $people = ccrm_task_people_item($pdo, $row, ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? []);
+        // Drop blank names together with their ids, so each name keeps its own id.
+        $names = []; $ids = [];
+        foreach ($people['assignedUsers'] as $i => $n) {
+            $n = trim((string)$n);
+            if ($n === '') continue;
+            $names[] = $n; $ids[] = $people['assigneeIds'][$i] ?? null;
+        }
         return [
             'id' => (string)$row['id'],
             'owner' => trim((string)$people['owner']),
             'ownerId' => $people['ownerId'],
             'createdBy' => trim((string)($people['createdBy'] ?? '')),
             'createdById' => $people['createdById'],
-            'assignedUsers' => array_values(array_filter(array_map('trim', $people['assignedUsers']), static fn($n) => $n !== '')),
-            'assigneeIds' => $people['assigneeIds'],
+            'assignedUsers' => $names,
+            'assigneeIds' => $ids,
         ];
     }
 }
