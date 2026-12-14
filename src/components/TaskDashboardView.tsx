@@ -602,11 +602,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // from a lead profile, where the assignee defaults to the lead's owner. That
     // rule left work you scheduled yourself in no calendar you could reach, and
     // it applies to tasks already in the database, not only to new ones.
-    const isMyTask = (task: Task) => isOnPersonalDashboard(task, myName);
+    const myRef = currentUser ?? myName; // by user id when signed in (taskSelectors isSamePerson)
+    const isMyTask = (task: Task) => isOnPersonalDashboard(task, myRef);
     // Someone else does the work, you only opened it — worth marking on the card
     // so a delegated task is not mistaken for your own.
     const isDelegatedByMe = (task: Task) =>
-        !isTaskAssignedTo(task, myName) && isTaskCreatedBy(task, myName);
+        !isTaskAssignedTo(task, myRef) && isTaskCreatedBy(task, myRef);
     const mayEditTask = (task: Task) =>
         userCanEditTask(task, currentUser, taskAccess);
     const mayDeleteTask = (task: Task) =>
@@ -3253,14 +3254,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         // Order inside the workload cards: by deadline, or the flat list's sort.
         const orderMemberTasks = isFlatList ? compareTasks(taskSort) : byDeadline;
 
-        const tasksForMember = (userName: string) =>
-            filteredTasks
+        const tasksForMember = (userName: string) => {
+            const member = users.find((u) => u.name === userName) ?? userName; // by id when the member is a user
+            return filteredTasks
                 .filter((task) =>
                     canSeeAllTasks
-                        ? Boolean(task.assignedUsers?.includes(userName))
-                        : isOnPersonalDashboard(task, userName),
+                        ? isTaskAssignedTo(task, member)
+                        : isOnPersonalDashboard(task, member),
                 )
                 .sort(orderMemberTasks);
+        };
 
         const memberColor = (userName: string) =>
             users.find((u) => u.name === userName)?.color || "#6366f1";
@@ -4056,8 +4059,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
         // Only include tasks which I assigned or I was assigned to
         const relevantTasks = listTasks.filter((task) => {
-            const createdByMe = isTaskCreatedBy(task, myName);
-            const assignedToMe = isTaskAssignedTo(task, myName);
+            const createdByMe = isTaskCreatedBy(task, myRef);
+            const assignedToMe = isTaskAssignedTo(task, myRef);
             return createdByMe || assignedToMe;
         });
 

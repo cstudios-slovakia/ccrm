@@ -10,6 +10,7 @@ import {
   isOnPersonalDashboard,
   isTaskAssignedTo,
   resolveAssigneeName,
+  keepTaskPeopleIds,
   resolveTaskViewAll,
 } from "./taskSelectors.ts";
 
@@ -119,4 +120,62 @@ test("an assignee is resolved to a real user so a task never lands in nobody's c
   // assignee list, which no view can surface.
   assert.equal(resolveAssigneeName("Old Owner", "", users), "Ada");
   assert.equal(resolveAssigneeName("Old Owner", undefined, []), "");
+});
+
+// identify-by-id (.agents/rules/identify-by-id.md): the incident on 2026-12-02. A task assigned to
+// "David" by name; the same account was renamed "Dávid" and could see the task but not edit it.
+const david: UserProfile = { id: "u-44f", name: "Dávid", email: "david@example.com", role: "Account manager", color: "#333" };
+const byIdTask: Task = {
+  ...task,
+  owner: "David",
+  ownerId: "u-44f",
+  createdBy: "Roli",
+  createdById: "u-roli",
+  assignedUsers: ["David"],
+  assigneeIds: ["u-44f"],
+};
+const noViewAll = { ...normalAccess, viewAll: false };
+
+test("a renamed user keeps their tasks: ids decide, not the name label", () => {
+  assert.equal(isTaskAssignedTo(byIdTask, david), true);
+  assert.equal(canEditTask(byIdTask, david, noViewAll), true);
+  assert.equal(canViewTask(byIdTask, david, false), true);
+  assert.equal(isOnPersonalDashboard(byIdTask, david), true);
+  // Renamed again: still one field, still theirs.
+  assert.equal(canEditTask(byIdTask, { ...david, name: "Dave" }, noViewAll), true);
+});
+
+test("a namesake inherits nothing once ids are known", () => {
+  const newDavid: UserProfile = { id: "u-new", name: "David", email: "new@example.com", role: "Employee", color: "#444" };
+  assert.equal(isTaskAssignedTo(byIdTask, newDavid), false);
+  assert.equal(canEditTask(byIdTask, newDavid, noViewAll), false);
+  assert.equal(canArchiveTask(byIdTask, { ...newDavid, name: "Roli" }), false);
+  assert.equal(canArchiveTask(byIdTask, { id: "u-roli", name: "Roland", email: "r@x", role: "Employee", color: "#555" }), true);
+});
+
+test("without ids (an older backend, a task not yet saved) names still decide", () => {
+  const legacy: Task = { ...task, assignedUsers: ["Sam"], assigneeIds: undefined, ownerId: undefined };
+  assert.equal(isTaskAssignedTo(legacy, sam), true);
+  assert.equal(isTaskAssignedTo(legacy, { ...sam, id: "u-sam" }), true);
+  // A null id (a name that matched no single user) falls back to the name.
+  assert.equal(isTaskAssignedTo({ ...legacy, assigneeIds: [null] }, { ...sam, id: "u-sam" }), true);
+  // Ids out of step with the names are ignored rather than misattributed.
+  assert.equal(isTaskAssignedTo({ ...legacy, assignedUsers: ["Sam", "Alex"], assigneeIds: ["u-x"] }, { ...alex, id: "u-x" }), true);
+});
+
+test("keepTaskPeopleIds re-derives ids when an editor changed only the names", () => {
+  const users = [{ id: "u-44f", name: "Dávid" }, { id: "u-erik", name: "Erik" }, { id: "u-a", name: "Twin" }, { id: "u-b", name: "Twin" }];
+  const before: Task = { ...byIdTask, assignedUsers: ["Dávid"], assigneeIds: ["u-44f"], owner: "Dávid", ownerId: "u-44f" };
+  // Replace the main person by name (the picker), keep a co-assignee by name.
+  const edited: Task = { ...before, assignedUsers: ["Erik", "Dávid", "Twin", "Ghost"], owner: "Erik" };
+  const [out] = keepTaskPeopleIds([before], [edited], users);
+  assert.deepEqual(out.assigneeIds, ["u-erik", "u-44f", null, null]);
+  assert.equal(out.ownerId, "u-erik");
+  assert.equal(canEditTask(out, { ...david, name: "Dávid" }, noViewAll), true);
+  // Untouched lists come back as the same array (no re-render, no spurious save).
+  const same = [before];
+  assert.equal(keepTaskPeopleIds([before], same, users), same);
+  // An editor that set the ids itself is trusted.
+  const explicit: Task = { ...before, assignedUsers: ["Twin"], assigneeIds: ["u-b"], owner: "Twin", ownerId: "u-b" };
+  assert.deepEqual(keepTaskPeopleIds([before], [explicit], users)[0].assigneeIds, ["u-b"]);
 });

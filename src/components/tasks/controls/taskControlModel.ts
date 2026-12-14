@@ -60,9 +60,13 @@ export const assigneeOptions = ({
       searchText: `${u.name} ${u.role ?? ""}`.trim(),
     });
   }
-  if (value && !users.some((u) => u.name === value)) options.push({ value, label: value });
+  // A person no longer in the user list (a deleted account): the last known name, marked as such.
+  if (value && !users.some((u) => u.name === value)) options.push({ value, label: `${value} (${deletedUserLabel(t)})` });
   return options;
 };
+
+/** Suffix for a task person whose account no longer exists (the task keeps their last known name). */
+export const deletedUserLabel = (t: Translate): string => t("deleted user", "zmazaný používateľ", "törölt felhasználó");
 
 /** The tooltip / accessible texts of the round complete check. */
 export const completeCheckTexts = (

@@ -59,7 +59,7 @@ test("me goes first with a suffix, the other users keep their order", () => {
 
 test("an assignee who is not in the user list stays selectable", () => {
   const options = assigneeOptions({ users, value: "Former Employee", t: en });
-  assert.deepEqual(options.at(-1), { value: "Former Employee", label: "Former Employee" });
+  assert.deepEqual(options.at(-1), { value: "Former Employee", label: "Former Employee (deleted user)" });
 });
 
 test("the complete check explains why it is disabled", () => {

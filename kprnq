@@ -37,6 +37,9 @@ switch ($command) {
     case 'backfill-clients':
         ccrm_backfill_clients_cli(in_array('--dry-run', $args, true));
         break;
+    case 'user-refs':
+        ccrm_user_refs_cli(array_slice($args, 2));
+        break;
     case 'adjustment-clients':
         ccrm_adjustment_clients_cli(in_array('--apply', $args, true), in_array('--undo', $args, true));
         break;
@@ -62,6 +65,7 @@ function ccrm_help() {
     echo "  php kprnq update            - Pulls latest code, runs composer install, publishes assets, and migrates DB\n";
     echo "  php kprnq migrate           - Runs database migrations manually\n";
     echo "  php kprnq backfill-clients [--dry-run] - Links leads to their client record by id and lists the ones it could not\n";
+    echo "  php kprnq user-refs [--apply] [--exclude=\"Name,Name\"] - Lists how task people stored by name map to user ids; --apply writes the exact and accent/case-insensitive matches\n";
     echo "  php kprnq adjustment-clients [--apply] [--undo] - Gives clients that exist only through an adjustment a real client row; without --apply it only reports
 ";
     echo "  php kprnq demo:seed [--lang=sk|hu|en] [--currency=EUR|HUF|CZK|PLN|USD|GBP] [--keep-company] [--only=module,...] [--force]\n";
@@ -290,6 +294,58 @@ function ccrm_backfill_clients_cli($dryRun) {
  * is given; --undo reverses a previous --apply. Totals are checked per name and a
  * client whose total would change is rolled back.
  */
+/**
+ * People stored by name get their users.id (identify-by-id, api/task_people_migrations.php).
+ * Without --apply it only reports how every stored name resolves: exact (one user with exactly
+ * that name; the automatic migration already wrote these), normalized (one user once case,
+ * accents and spacing are ignored, e.g. "David" -> "Dávid"), ambiguous or unmatched (never
+ * written; the name stays and keeps being shown). --apply writes exact and normalized matches;
+ * --exclude="Name 1,Name 2" leaves those names alone. Rows that already have an id are never
+ * touched, so running it twice changes nothing the second time.
+ */
+function ccrm_user_refs_cli(array $opts) {
+    $apply = in_array('--apply', $opts, true);
+    $exclude = [];
+    foreach ($opts as $o) {
+        if (strpos($o, '--exclude=') === 0) {
+            $exclude = array_values(array_filter(array_map('trim', explode(',', substr($o, 10))), 'strlen'));
+        }
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        echo "Error: " . KOPERNIQ_PRODUCT_NAME . " is not installed here (no config.php), or the database is unreachable.\n";
+        exit(1);
+    }
+    foreach (['/api', '/dist/api', '/public/api'] as $dir) {
+        if (file_exists(__DIR__ . $dir . '/task_people_migrations.php')) {
+            require_once __DIR__ . $dir . '/task_people_migrations.php';
+            break;
+        }
+    }
+    if (!function_exists('ccrm_task_people_backfill')) {
+        echo "Error: api/task_people_migrations.php was not found in this checkout.\n";
+        exit(1);
+    }
+    ccrm_task_people_add_columns($pdo);
+    $report = ccrm_task_people_backfill($pdo, ['exact', 'normalized'], $apply, $exclude);
+    echo ($apply ? "Applied (exact and normalized matches).\n" : "Report only - nothing was written. Add --apply to write the exact and normalized matches.\n");
+    if (!$report) {
+        echo "  Every stored name already has its user id.\n";
+        return;
+    }
+    $count = ['exact' => 0, 'normalized' => 0, 'ambiguous' => 0, 'unmatched' => 0];
+    foreach ($report as $e) {
+        $where = [];
+        foreach ($e['where'] as $label => $n) $where[] = "$label: $n";
+        $target = $e['userId'] !== null ? "-> " . $e['userName'] . " (" . $e['userId'] . ")" : "-> (stays a name)";
+        $skip = in_array($e['name'], $exclude, true) ? "  [excluded]" : '';
+        echo sprintf("  %-28s %-10s %s  [%s]%s%s\n", '"' . $e['name'] . '"', $e['how'], $target, implode(', ', $where), $apply ? "  written: " . $e['written'] : '', $skip);
+        $count[$e['how']] = ($count[$e['how']] ?? 0) + 1;
+    }
+    echo "\n  Names: exact " . $count['exact'] . ", normalized " . $count['normalized'] . ", ambiguous " . $count['ambiguous'] . ", unmatched " . $count['unmatched'] . "\n";
+    echo "  Ambiguous and unmatched names are never written: two users share the name, or no user has it (a deleted account).\n";
+}
+
 function ccrm_adjustment_clients_cli($apply, $undo) {
     $pdo = ccrm_cli_pdo();
     if ($pdo === null) {

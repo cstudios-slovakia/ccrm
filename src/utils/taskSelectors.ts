@@ -35,12 +35,49 @@ export const resolveTaskViewAll = (
   return value === "edit" || value === "view";
 };
 
-export const isTaskAssignedTo = (task: Task, userName: string): boolean =>
-  Boolean(
-    userName &&
-      Array.isArray(task.assignedUsers) &&
-      task.assignedUsers.includes(userName),
-  );
+/**
+ * A person a task is checked against: a user (compared by id, which survives a rename and is
+ * never shared by a namesake) or, where only a name is at hand, the name.
+ */
+export type TaskPersonRef = string | Pick<UserProfile, "name"> & { id?: string };
+
+const refId = (ref: TaskPersonRef | undefined): string =>
+  ref && typeof ref === "object" ? (ref.id ?? "") : "";
+const refName = (ref: TaskPersonRef | undefined): string =>
+  !ref ? "" : typeof ref === "string" ? ref : ref.name ?? "";
+
+/**
+ * Whether one stored person (its id, if the server sent one, and its name label) is `ref`.
+ * With both ids at hand only the ids count: a rename changes the label, not the person, and
+ * a namesake is somebody else. Without an id on either side the name decides, as before.
+ */
+export const isSamePerson = (
+  id: string | null | undefined,
+  name: string | null | undefined,
+  ref: TaskPersonRef | undefined,
+): boolean => {
+  const rid = refId(ref);
+  if (id && rid) return id === rid;
+  const rname = refName(ref);
+  return Boolean(rname && name && name === rname);
+};
+
+/**
+ * `assigneeIds` lines up with `assignedUsers` (the same person at the same index) only while
+ * both have the same length; an edit that changed one list without the other (an older code
+ * path) leaves the ids out of the decision rather than misattributing them.
+ */
+export const alignedAssigneeIds = (task: Pick<Task, "assignedUsers" | "assigneeIds">): (string | null)[] | null =>
+  Array.isArray(task.assigneeIds) && Array.isArray(task.assignedUsers) && task.assigneeIds.length === task.assignedUsers.length
+    ? task.assigneeIds
+    : null;
+
+export const isTaskAssignedTo = (task: Task, user: TaskPersonRef): boolean => {
+  if (!refName(user) && !refId(user)) return false;
+  if (!Array.isArray(task.assignedUsers)) return false;
+  const ids = alignedAssigneeIds(task);
+  return task.assignedUsers.some((name, i) => isSamePerson(ids?.[i], name, user));
+};
 
 /**
  * The assignee list is the only thing that puts a task on a calendar (see
@@ -60,8 +97,8 @@ export const resolveAssigneeName = (
   return currentUserName || knownUsers[0] || "";
 };
 
-export const isTaskCreatedBy = (task: Task, userName: string): boolean =>
-  Boolean(task.createdBy && userName && task.createdBy === userName);
+export const isTaskCreatedBy = (task: Task, user: TaskPersonRef): boolean =>
+  Boolean(task.createdBy || task.createdById) && isSamePerson(task.createdById, task.createdBy, user);
 
 /**
  * Membership of a user's personal dashboard — the calendar and the
@@ -73,8 +110,8 @@ export const isTaskCreatedBy = (task: Task, userName: string): boolean =>
  * — a gate task, a booked appointment — landed in no calendar its author could
  * reach, while still showing on the lead itself.
  */
-export const isOnPersonalDashboard = (task: Task, userName: string): boolean =>
-  isTaskAssignedTo(task, userName) || isTaskCreatedBy(task, userName);
+export const isOnPersonalDashboard = (task: Task, user: TaskPersonRef): boolean =>
+  isTaskAssignedTo(task, user) || isTaskCreatedBy(task, user);
 
 export const isActiveTask = (
   task: Task,
@@ -86,7 +123,7 @@ export const canViewTask = (
   user: UserProfile | undefined,
   canSeeAllTasks: boolean,
 ): boolean =>
-  Boolean(user && (canSeeAllTasks || isTaskAssignedTo(task, user.name)));
+  Boolean(user && (canSeeAllTasks || isTaskAssignedTo(task, user)));
 
 export const canEditTask = (
   task: Task,
@@ -97,8 +134,8 @@ export const canEditTask = (
     user &&
       access.edit &&
       (user.role.toLowerCase() === "admin" ||
-        isTaskAssignedTo(task, user.name) ||
-        isTaskCreatedBy(task, user.name)),
+        isTaskAssignedTo(task, user) ||
+        isTaskCreatedBy(task, user)),
   );
 
 /**
@@ -116,8 +153,8 @@ export const canArchiveTask = (
 ): boolean =>
   Boolean(
     user &&
-      (isTaskCreatedBy(task, user.name) ||
-        (!task.createdBy && isTaskAssignedTo(task, user.name))),
+      (isTaskCreatedBy(task, user) ||
+        (!task.createdBy && !task.createdById && isTaskAssignedTo(task, user))),
   );
 
 export const canDeleteTask = (
@@ -129,6 +166,49 @@ export const canDeleteTask = (
     user &&
       (user.role.toLowerCase() === "admin" ||
         access.delete ||
-        isTaskCreatedBy(task, user.name) ||
-        (!task.createdBy && isTaskAssignedTo(task, user.name))),
+        isTaskCreatedBy(task, user) ||
+        (!task.createdBy && !task.createdById && isTaskAssignedTo(task, user))),
   );
+
+type PeopleUser = Pick<UserProfile, "name"> & { id?: string };
+
+/**
+ * Keep the id fields of edited tasks in step with their names. Most editors change
+ * `assignedUsers` / `owner` / `completedBy` only (the pickers work with names), which would leave
+ * the server's ids pointing at the previous people. For every task whose names changed while its
+ * ids did not, the ids are re-derived: a name that was already on the task keeps its id, a name
+ * that exactly one user carries gets that user's id, anything else gets null (the server resolves
+ * it, see api/task_people.php). An editor that set the ids itself is trusted. Returns `next`
+ * itself when nothing needed fixing, so callers can compare by reference.
+ */
+export function keepTaskPeopleIds(prev: readonly Task[], next: Task[], users: readonly PeopleUser[] = []): Task[] {
+  const before = new Map(prev.map((t) => [t.id, t]));
+  const byName = new Map<string, string | null>();
+  for (const u of users) {
+    if (!u.id || !u.name) continue;
+    byName.set(u.name, byName.has(u.name) ? null : u.id); // a shared name resolves to nobody
+  }
+  let changed = false;
+  const out = next.map((task) => {
+    const old = before.get(task.id);
+    if (!old || old === task) return task;
+    const known = new Map<string, string | null>();
+    const oldIds = alignedAssigneeIds(old);
+    old.assignedUsers?.forEach((n, i) => oldIds?.[i] && known.set(n, oldIds[i]));
+    if (old.owner && old.ownerId) known.set(old.owner, old.ownerId);
+    const idOf = (name: string): string | null => known.get(name) ?? byName.get(name) ?? null;
+    let fixed = task;
+    if (task.assignedUsers !== old.assignedUsers && task.assigneeIds === old.assigneeIds && old.assigneeIds !== undefined) {
+      fixed = { ...fixed, assigneeIds: (task.assignedUsers ?? []).map(idOf) };
+    }
+    if (task.owner !== old.owner && task.ownerId === old.ownerId && old.ownerId !== undefined) {
+      fixed = { ...fixed, ownerId: task.owner ? idOf(task.owner) : null };
+    }
+    if (task.completedBy !== old.completedBy && task.completedById === old.completedById && old.completedById !== undefined) {
+      fixed = { ...fixed, completedById: task.completedBy ? (byName.get(task.completedBy) ?? null) : null };
+    }
+    if (fixed !== task) changed = true;
+    return fixed;
+  });
+  return changed ? out : next;
+}

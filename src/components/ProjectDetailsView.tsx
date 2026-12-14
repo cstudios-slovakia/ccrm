@@ -1380,7 +1380,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
         tk.relatedProjectId === project?.id &&
         !tk.archived &&
         !isDoneTaskState(tk.status, taskStates) &&
-        (taskAccess.viewAll || isOnPersonalDashboard(tk, currentUser?.name || ""))
+        (taskAccess.viewAll || isOnPersonalDashboard(tk, currentUser ?? ""))
       ).length
     : 0;
 

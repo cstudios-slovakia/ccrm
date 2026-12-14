@@ -15,7 +15,7 @@ import { PresenceDialog } from "./components/timeTracking/PresenceDialog";
 import { TaskStatusTimerBridge } from "./components/timeTracking/TaskStatusTimerBridge";
 import { reportLocalTaskEdit } from "./utils/taskStatusTimerHook";
 import type { TimeDeps } from "./components/timeTracking/shared";
-import { canEditTask as userMayEditTask } from "./utils/taskSelectors";
+import { canEditTask as userMayEditTask, keepTaskPeopleIds } from "./utils/taskSelectors";
 import { QuickTaskModal, composerOriginFrom, type ComposerOrigin } from "./components/QuickTaskModal";
 import { TableFullscreenEnhancer } from "./components/ui/TableFullscreenEnhancer";
 import type { Lead, UserProfile, RolePermission, Task, RecurringTaskTemplate, UnifiedEntryRegistry, UnifiedEntryRow, CustomDashboard, TaskSettings, ProjectType, ProjectAttribute, Project, Warehouse, Supplier, WarehouseItem, WarehouseStock, WarehouseBatch, WarehouseMovement, FinancialCategory, ClientCategory, ClientContact, OfferCategory, FinancialRecord, FinancialOperatingMode, FinancialSimplifiedTable, InvoiceOffer, CompanyBillingSettings, ExternalInvoicingConfig, AiCustomTemplate, LeadAssignmentSettings, ProjectAutoCreateSettings, Employee, EmployeeSalary, EmployeeVacation, EmployeeSettings, Order, Ticket, SupportContract, TicketStatusDef, TicketSystemSettings } from "./types";
@@ -1928,7 +1928,7 @@ ${log.payload || ''}
 
   const updateTasksAndSync = (newTasks: Task[] | ((prev: Task[]) => Task[])) => {
     setTasks(prev => {
-      const nextTasks = typeof newTasks === "function" ? newTasks(prev) : newTasks;
+      const nextTasks = keepTaskPeopleIds(prev, typeof newTasks === "function" ? newTasks(prev) : newTasks, usersRef.current); // ids follow edited names
       tasksRef.current = nextTasks;
       reportLocalTaskEdit(prev, nextTasks); // D10.2: status -> the current user's own timer
       pushStateToServer(undefined, nextTasks);
@@ -3494,7 +3494,7 @@ ${log.payload || ''}
       setBadgeCount(null);
       return;
     }
-    const update = () => setBadgeCount(countBadgeTasks(tasks, currentUser.name, taskStates).total);
+    const update = () => setBadgeCount(countBadgeTasks(tasks, currentUser, taskStates).total);
     update();
     const timer = window.setInterval(update, 60000);
     return () => window.clearInterval(timer);
