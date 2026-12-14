@@ -272,9 +272,10 @@ function ccrm_project_employee_row(array $row, array $scope): ?array {
         $projected['salaryAmount'] = isset($row['salaryAmount'])
             ? (float)$row['salaryAmount']
             : (float)($row['salary_amount'] ?? 0);
+        // A row in the app's shape has salaryDueDay (null when unset) and no salary_due_day: reading the latter warned on every sync.
         $projected['salaryDueDay'] = isset($row['salaryDueDay'])
             ? $row['salaryDueDay']
-            : ($row['salary_due_day'] !== null ? (int)$row['salary_due_day'] : null);
+            : (isset($row['salary_due_day']) ? (int)$row['salary_due_day'] : null);
         $projected['autoExpense'] = isset($row['autoExpense'])
             ? (bool)$row['autoExpense']
             : ((int)($row['auto_expense'] ?? 0) === 1);
