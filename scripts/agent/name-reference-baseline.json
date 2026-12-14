@@ -1,0 +1,233 @@
+{
+  "_readme": "Reviewed columns that hold a name with no id column beside them. Class A must become an id (planned in docs/ID-REFERENCES-AUDIT.md); B is a snapshot that should get its id when the table is next touched; C enum; D free text; ID already holds an id. Remove an entry once the column has an id (the guard fails on stale entries). Rule: .agents/rules/identify-by-id.md",
+  "entries": [
+    {
+      "column": "agency_shifts.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever logged the shift, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "agency_timeline_events.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever wrote the timeline entry, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "agency_worker_files.uploaded_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever uploaded the file (upload.php), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "agency_workers.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever created the worker, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "custom_calendar_events.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever created the event, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "custom_calendar_events.owner",
+      "class": "A",
+      "severity": "low",
+      "reason": "Event owner as typed text (custom_calendars.php:252); shown and filtered on, not used for access. Audit: ID-REFERENCES-AUDIT.md, root cause \"people by name outside tasks\"."
+    },
+    {
+      "column": "custom_calendars.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever created the calendar, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "deleted_records.deleted_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever deleted the record (recycle bin), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "document_index.uploaded_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever uploaded the document, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "employee_salaries.closed_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever closed the payroll month, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "employee_vacations.approved_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever approved the leave, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "financial_records.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever entered the movement, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "invoices_offers.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever issued the invoice or offer, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "leads.assigned_employees",
+      "class": "A",
+      "severity": "medium",
+      "reason": "JSON list of user names working on the lead; workflows notify them (workflows_engine.php ~1176). A rename drops the person from the lead. Audit: root cause \"people by name outside tasks\", planned fix leads.assigned_employee_ids_json."
+    },
+    {
+      "column": "leads.owner",
+      "class": "A",
+      "severity": "medium",
+      "reason": "Lead owner (project manager) by name: per-owner dashboards (Dashboard.tsx ~600), \"my leads\" facets, workflow owner trigger, MCP owner filter compare names. Not used for access. Audit: planned fix leads.owner_id."
+    },
+    {
+      "column": "licenses.activated_by",
+      "class": "ID",
+      "severity": "low",
+      "reason": "Already stores users.id (license_client.php:515); flagged only for its name."
+    },
+    {
+      "column": "meeting_tasks.assigned_user",
+      "class": "A",
+      "severity": "medium",
+      "reason": "Meeting action item assignee by name (mcp_ext_crm_plus.php:791, sync.php meeting tasks). A rename orphans the item. Audit: planned fix meeting_tasks.assigned_user_id."
+    },
+    {
+      "column": "newsletter_campaigns.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever created the campaign (newsletter.php:269), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "newsletter_campaigns.updated_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever last edited the campaign, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "newsletter_suppressions.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Who added the suppression by hand; NULL for unsubscribe/bounce. Display only."
+    },
+    {
+      "column": "notes.author",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever wrote the note (mentions in the body notify, not this column), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "orders.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever created the order, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "projects.scope_approved_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever approved the project scope (project_scope.php), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "rag_decisions.owner",
+      "class": "D",
+      "severity": "low",
+      "reason": "Free text the AI assistant records as the owner of a decision; rag_decisions.user_id is the identity."
+    },
+    {
+      "column": "role_permissions.role",
+      "class": "A",
+      "severity": "medium",
+      "reason": "Roles are identified by their name everywhere (users.role, ROLES_RBAC). Changing that is a product decision: see ID-REFERENCES-AUDIT.md \"Roles by name\"."
+    },
+    {
+      "column": "room_reservations.external_user_name",
+      "class": "D",
+      "severity": "low",
+      "reason": "A partner's person as free text; room_reservations.user_id is the identity for our own users."
+    },
+    {
+      "column": "rooms.created_by",
+      "class": "ID",
+      "severity": "low",
+      "reason": "Already stores users.id (rooms_lib.php:939); flagged only for its name."
+    },
+    {
+      "column": "task_activities.author_name",
+      "class": "A",
+      "severity": "medium",
+      "reason": "Comment author by name; comment edit/delete rights compare names (task_activity.php ~416), so a renamed author loses them. Audit: planned fix task_activities.author_id."
+    },
+    {
+      "column": "task_files.uploaded_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever uploaded the task file, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "task_tags.tag_name",
+      "class": "A",
+      "severity": "low",
+      "reason": "Tags are linked by label (tags has a UNIQUE name, no rename in the UI). A tag id link is planned with the tags root cause in ID-REFERENCES-AUDIT.md."
+    },
+    {
+      "column": "ticket_messages.author_name",
+      "class": "D",
+      "severity": "low",
+      "reason": "Name from the mail header or widget; ticket_messages.author_user_id is the identity for our users."
+    },
+    {
+      "column": "tickets.reporter_name",
+      "class": "D",
+      "severity": "low",
+      "reason": "An outside reporter as typed or from the mail header; reporter_email is the link key."
+    },
+    {
+      "column": "tickets.tags_json",
+      "class": "A",
+      "severity": "low",
+      "reason": "Ticket tags as labels (same root cause as task_tags.tag_name)."
+    },
+    {
+      "column": "timeline_events.author",
+      "class": "B",
+      "severity": "low",
+      "reason": "Who produced the timeline entry; display only."
+    },
+    {
+      "column": "users.role",
+      "class": "A",
+      "severity": "high",
+      "reason": "A user's role by role name; permissions resolve by that name and \"admin\" literals compare it. The app blocks deleting a role in use and has no rename. Changing it is a product decision: see ID-REFERENCES-AUDIT.md \"Roles by name\"."
+    },
+    {
+      "column": "warehouse_movements.created_by",
+      "class": "B",
+      "severity": "low",
+      "reason": "Audit snapshot: the name of whoever booked the stock movement, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
+    },
+    {
+      "column": "weekly_plan_cards.created_by",
+      "class": "ID",
+      "severity": "low",
+      "reason": "Already stores users.id (weekly_plan.php:175, e-mail only without an id); flagged only for its name."
+    },
+    {
+      "column": "weekly_plan_day_notes.updated_by",
+      "class": "ID",
+      "severity": "low",
+      "reason": "Already stores users.id (weekly_plan.php:175); flagged only for its name."
+    }
+  ]
+}

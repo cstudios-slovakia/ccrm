@@ -88,6 +88,10 @@ These live in `.agents/rules/` and apply to every change:
   `SUMMABLE_PROJECT_COLUMNS` so it is totalled automatically.
 - [`licensing.md`](.agents/rules/licensing.md) — a licence gates updates and
   nothing else; never let one disable part of the running app.
+- [`identify-by-id.md`](.agents/rules/identify-by-id.md) — a reference to a person, role, client,
+  status or tag is its **id**; a name is a label looked up when shown. A new name-only column fails
+  `npm run check` (`scripts/agent/name-reference-baseline.json`); inventory in
+  [`docs/ID-REFERENCES-AUDIT.md`](docs/ID-REFERENCES-AUDIT.md).
 - [`database-schema-and-sync.md`](.agents/rules/database-schema-and-sync.md) —
   **4-place rule for every new DB column**: add to `CREATE TABLE` in
   `schema.php`, add an idempotent migration in `ccrm_apply_migrations()`, add

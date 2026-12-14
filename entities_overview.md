@@ -2,6 +2,148 @@
 
 This file serves as a comprehensive reference of the CCRM database schema. When adding or modifying database tables, columns, or types (e.g., in `api/schema.php` or `sync.php`), update this document accordingly.
 
+## 0. Identity and labels
+
+Rule: [`.agents/rules/identify-by-id.md`](.agents/rules/identify-by-id.md). A reference to another record is its
+**id** (identity); a name stored beside it is a **label** (last known name, shown when the record is gone) and
+never decides anything. Columns that still hold a name with no id are listed with their class from
+[`scripts/agent/name-reference-baseline.json`](scripts/agent/name-reference-baseline.json): **A** a reference by
+name that must become an id, **B** an audit snapshot (the name of who did it), **D** free text, **ID** already an
+id. Full inventory and plan: [`docs/ID-REFERENCES-AUDIT.md`](docs/ID-REFERENCES-AUDIT.md). Generated from
+`public/api/schema.php` by the guard's scanner; settings-held lists (roles, lead states, task states) are covered
+in the audit.
+
+| Table | Identity | References by id | Names: label of an id, or class |
+|---|---|---|---|
+| `agency_payments` | `id` | `worker_id`, `placement_id`, `company_client_id`, `financial_record_id` | — |
+| `agency_placements` | `id` | `worker_id`, `company_client_id`, `workplace_id`, `contact_lead_id` | — |
+| `agency_shifts` | `id` | `worker_id`, `placement_id`, `company_client_id`, `workplace_id`, `shift_template_id` | `created_by` (B) |
+| `agency_timeline_events` | `id` | `worker_id` | `created_by` (B) |
+| `agency_worker_checklists` | `id` | `worker_id`, `file_id` | — |
+| `agency_worker_files` | `id` | `worker_id`, `checklist_item_id` | `uploaded_by` (B) |
+| `agency_workers` | `id` | `stage_id` | `created_by` (B) |
+| `agency_workplaces` | `id` | `company_client_id`, `contact_lead_id` | — |
+| `ai_custom_templates` | `id` | — | — |
+| `ai_usage` | `id` | — | — |
+| `audit_log` | `id` | `actor_id` | — |
+| `chat_history` | `id` | `user_id`, `agent_id` | — |
+| `client_adjustment_migration` | (composite) | `client_id` | — |
+| `client_categories` | `id` | `parent_id` | — |
+| `client_contacts` | `id` | `company_client_id` | — |
+| `company_mailboxes` | `id` | `owner_user_id` | — |
+| `custom_calendar_events` | `id` | `calendar_id`, `related_lead_id`, `related_project_id` | `owner` (A), `created_by` (B) |
+| `custom_calendars` | `id` | — | `created_by` (B) |
+| `custom_dashboards` | `id` | — | — |
+| `deleted_records` | `id` | `entity_id` | `deleted_by` (B) |
+| `demo_mail_messages` | `id` | `message_id` | — |
+| `document_index` | (composite) | — | `uploaded_by` (B) |
+| `document_views` | `id` | `owner_user_id` | — |
+| `email_summaries` | (composite) | — | — |
+| `employee_salaries` | `id` | `employee_id`, `financial_record_id` | `closed_by` (B) |
+| `employee_vacations` | `id` | `employee_id`, `vacation_type_id` | `approved_by` (B) |
+| `employees` | `id` | `company_id`, `tax_id`, `vat_id`, `user_id`, `time_tracking_user_id`, `expense_category_id` | — |
+| `error_logs` | `id` | — | — |
+| `filed_mail_bodies` | (composite) | `event_id` | — |
+| `financial_categories` | `id` | `parent_id` | — |
+| `financial_records` | `id` | `category_id`, `recurring_source_id`, `project_id`, `client_id` | `created_by` (B) |
+| `integration_clients` | `id` | — | — |
+| `integration_rate` | (composite) | — | — |
+| `integration_refs` | `id` | `client_id`, `external_id`, `local_id` | — |
+| `integration_tokens` | `id` | `client_id` | — |
+| `invoice_offer_items` | `id` | `invoice_offer_id`, `warehouse_item_id` | — |
+| `invoices_offers` | `id` | `external_id`, `lead_id`, `client_id`, `custom_template_id`, `category_id` | `created_by` (B) |
+| `lead_categories` | (composite) | `lead_id` | — |
+| `leads` | `id` | `company_id`, `tax_id`, `vat_id`, `referral_lead_id`, `client_id`, `recurring_source_id`, `client_category_id`, `company_client_id`, `price_level_id` | `assigned_employees` (A), `owner` (A) |
+| `license_attempts` | `id` | `user_id` | — |
+| `licenses` | `id` | `instance_id` | `activated_by` (ID) |
+| `login_attempts` | `id` | — | — |
+| `mail_envelopes` | (composite) | `event_id`, `message_id` | — |
+| `mail_sync_state` | (composite) | — | — |
+| `mcp_keys` | `id` | `user_id` | — |
+| `meeting_notes` | `id` | `lead_id` | — |
+| `meeting_room_partners` | (composite) | `room_id`, `partner_id` | — |
+| `meeting_tasks` | `id` | `meeting_id` | `assigned_user` (A) |
+| `newsletter_campaigns` | `id` | — | `created_by` (B), `updated_by` (B) |
+| `newsletter_recipients` | `id` | `campaign_id`, `lead_id`, `employee_id` | — |
+| `newsletter_suppressions` | (composite) | `campaign_id` | `created_by` (B) |
+| `notes` | `id` | `entity_id` | `author` (B) |
+| `notification_email_queue` | `id` | `user_id`, `entity_id`, `notification_id` | — |
+| `notification_event_log` | (composite) | — | — |
+| `notification_prefs` | (composite) | `user_id` | — |
+| `notifications` | `id` | `user_id`, `entity_id` | — |
+| `oauth_clients` | (composite) | `client_id` | — |
+| `oauth_codes` | (composite) | `client_id`, `user_id`, `grant_id` | — |
+| `oauth_grants` | `id` | `user_id`, `client_id` | — |
+| `oauth_tokens` | (composite) | `grant_id` | — |
+| `offer_categories` | `id` | `parent_id` | — |
+| `order_items` | `id` | `order_id`, `item_id` | — |
+| `orders` | `id` | `client_id`, `supplier_id`, `project_id`, `shipping_pickup_point_id`, `invoice_id`, `warehouse_id` | `created_by` (B) |
+| `password_reset_attempts` | `id` | — | — |
+| `password_resets` | (composite) | `user_id` | — |
+| `permissions` | `id` | — | — |
+| `plugins` | `id` | — | — |
+| `project_employees` | (composite) | `project_id`, `user_id` | — |
+| `project_labour_exclusions` | (composite) | `project_id`, `user_id` | — |
+| `project_managers` | (composite) | `project_id`, `user_id` | — |
+| `project_pushes` | (composite) | `delivery_id`, `project_id` | — |
+| `project_types` | `id` | — | — |
+| `projects` | `id` | `project_type_id`, `lead_id`, `client_id`, `referral_lead_id` | `scope_approved_by` (B) |
+| `public_holidays` | (composite) | — | — |
+| `push_subscriptions` | `id` | `user_id` | `user_name` (label of `user_id`) |
+| `rag_agents` | `id` | — | — |
+| `rag_chunks` | `id` | — | — |
+| `rag_decisions` | `id` | `user_id` | `owner` (D) |
+| `rag_emails` | (composite) | — | — |
+| `rag_index_queue` | (composite) | `source_id` | — |
+| `rag_index_state` | (composite) | — | — |
+| `rate_limits` | `id` | — | — |
+| `role_permissions` | (composite) | — | `role` (A) |
+| `room_remote_cache` | (composite) | `room_id` | — |
+| `room_reservation_attendees` | (composite) | `reservation_id`, `user_id` | — |
+| `room_reservations` | `id` | `room_id`, `user_id`, `meeting_id`, `series_id`, `partner_id`, `remote_id` | `external_user_name` (D) |
+| `rooms` | `id` | — | `created_by` (ID) |
+| `suppliers` | `id` | `company_id`, `tax_id`, `vat_id` | — |
+| `support_contracts` | `id` | `client_id`, `project_id` | — |
+| `system_settings` | (composite) | — | — |
+| `tags` | `id` | — | — |
+| `task_activities` | `id` | `task_id` | `author_name` (A) |
+| `task_assignees` | (composite) | `task_id`, `user_id` | `user_name` (label of `user_id`) |
+| `task_files` | `id` | `task_id` | `uploaded_by` (B) |
+| `task_followers` | (composite) | `task_id`, `user_id` | — |
+| `task_reminder_log` | (composite) | `task_id`, `user_id` | `user_name` (label of `user_id`) |
+| `task_tags` | (composite) | `task_id` | `tag_name` (A) |
+| `tasks` | `id` | `parent_task_id`, `owner_id`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_agency_worker_id`, `workflow_id`, `completed_by_id`, `recurring_source_id`, `related_ticket_id` | `owner` (label of `owner_id`), `created_by` (label of `created_by_id`), `completed_by` (label of `completed_by_id`) |
+| `ticket_messages` | `id` | `ticket_id`, `author_user_id`, `email_message_id` | `author_name` (D) |
+| `ticket_task_links` | (composite) | `ticket_id`, `task_id` | — |
+| `ticket_time_entries` | `id` | `ticket_id`, `user_id` | `user_name` (label of `user_id`) |
+| `tickets` | `id` | `project_id`, `client_id`, `agency_worker_id`, `assignee_id`, `watcher_ids_json`, `email_message_id` | `assignee_name` (label of `assignee_id`), `watchers_json` (label of `watcher_ids_json`), `reporter_name` (D), `tags_json` (A) |
+| `time_activity` | `id` | `user_id`, `device_id`, `suggested_project_id`, `entry_id` | — |
+| `time_entries` | `id` | `user_id`, `recorded_by_user_id`, `employee_id`, `project_id`, `task_id`, `ticket_id`, `continues_id`, `origin_id`, `device_id`, `external_id` | — |
+| `time_presence` | (composite) | `user_id` | — |
+| `time_rate_months` | (composite) | `employee_id` | — |
+| `time_tracker_devices` | `id` | `user_id` | — |
+| `time_tracker_pairing_codes` | (composite) | `user_id` | — |
+| `timeline_events` | `id` | `lead_id`, `task_id` | `author` (B) |
+| `unified_entries` | `id` | — | — |
+| `user_passkeys` | `id` | `user_id`, `credential_id` | — |
+| `user_remember_tokens` | `id` | `user_id` | — |
+| `users` | `id` | `recurring_source_id` | `role` (A) |
+| `warehouse_batches` | `id` | `item_id`, `warehouse_id` | — |
+| `warehouse_item_prices` | (composite) | `item_id`, `price_level_id` | — |
+| `warehouse_items` | `id` | — | — |
+| `warehouse_movement_items` | `id` | `movement_id`, `item_id`, `batch_id` | — |
+| `warehouse_movements` | `id` | `warehouse_id`, `target_warehouse_id`, `supplier_id`, `lead_id` | `created_by` (B) |
+| `warehouse_stock` | (composite) | `warehouse_id`, `item_id` | — |
+| `warehouses` | `id` | `manager_user_id` | — |
+| `webhook_events` | (composite) | `lead_id` | — |
+| `weekly_plan_cards` | `id` | — | `created_by` (ID) |
+| `weekly_plan_day_notes` | (composite) | — | `updated_by` (ID) |
+| `whatsapp_links` | `id` | `client_id`, `entity_id`, `owner_user_id` | — |
+| `whatsapp_numbers` | (composite) | — | — |
+| `workflow_logs` | `id` | `workflow_id`, `queue_id` | — |
+| `workflow_queue` | `id` | `workflow_id` | — |
+| `workflows` | `id` | — | — |
+
 ---
 
 ## 1. System & Authentication
