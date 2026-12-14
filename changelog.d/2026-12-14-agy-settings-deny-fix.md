@@ -1,1 +1,0 @@
-- **Antigravity CLI (`agy`) Settings Schema Alignment** (`public/api/marveen/marveen_agy_runner.php`): removed invalid `edit_file(*)` resource entry from `permissions.deny` (covered by `write_file(*)` and the `PreToolUse` harness gate).
