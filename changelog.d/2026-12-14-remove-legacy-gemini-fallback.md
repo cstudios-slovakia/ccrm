@@ -1,1 +1,0 @@
-- **Removed legacy Gemini 2.5 Flash from model catalog & fallbacks** (`src/utils/companyMailboxes.ts`, `public/api/marveen/marveen_agent_run.php`, `public/api/marveen/marveen_probe.php`): Gemini agents now stick strictly to modern Gemini 4 (`hydrogen`, `neon`, `carbon`, `argon`) and `gemini-3.8-flash` as the fast fallback when a model hits temporary high-demand 503s.
