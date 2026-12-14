@@ -4,6 +4,8 @@
  * See docs/audits/mcp-change-visibility-audit.md. Filled by the change-visibility work packages.
  */
 
+require_once __DIR__ . '/mcp_task_people.php'; // people by users.id
+
 // ============================================================================
 // Scope helpers (the module split and the task scope, as the app's reads apply them)
 // ============================================================================
@@ -27,18 +29,29 @@ function mcp_lead_scope_sql(array $user, string $alias): string {
 }
 
 /**
- * Tasks the caller may see without tasks.view_all: owner, creator or assignee, by name or e-mail
- * (the same rule as ccrm_task_scope_sql). Returns [sqlFragment, params] to AND onto a query on `tasks` (alias optional).
+ * Tasks the caller may see without tasks.view_all: owner, creator or assignee, by user id (a name or e-mail
+ * only where a column's id is still NULL), the same rule as ccrm_task_scope_sql in read_scope.php.
+ * Returns [sqlFragment, params] to AND onto a query on `tasks` (alias optional).
  */
 function mcp_task_scope_for(array $user, string $alias = ''): array {
     if (mcp_can('tasks.view_all')) return ['', []];
     $a = $alias === '' ? '' : $alias . '.';
     $names = array_values(array_unique(array_filter([trim((string)($user['name'] ?? '')), trim((string)($user['email'] ?? ''))], fn($v) => $v !== '')));
-    if (!$names) return ['0 = 1', []];
-    $in = implode(',', array_fill(0, count($names), '?'));
+    $userId = trim((string)($user['id'] ?? ''));
+    if (!$names && $userId === '') return ['0 = 1', []];
+    $pdo = $GLOBALS['pdo'] ?? null;
+    $in = $names ? implode(',', array_fill(0, count($names), '?')) : "''";
+    if (!$pdo instanceof \PDO || $userId === '' || !ccrm_task_people_ready($pdo)) {
+        return [
+            "({$a}owner IN ($in) OR {$a}created_by IN ($in) OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = {$a}id AND ta.user_name IN ($in)))",
+            array_merge($names, $names, $names),
+        ];
+    }
     return [
-        "({$a}owner IN ($in) OR {$a}created_by IN ($in) OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = {$a}id AND ta.user_name IN ($in)))",
-        array_merge($names, $names, $names),
+        "({$a}owner_id = ? OR ({$a}owner_id IS NULL AND {$a}owner IN ($in))"
+        . " OR {$a}created_by_id = ? OR ({$a}created_by_id IS NULL AND {$a}created_by IN ($in))"
+        . " OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = {$a}id AND (ta.user_id = ? OR (ta.user_id IS NULL AND ta.user_name IN ($in)))))",
+        array_merge([$userId], $names, [$userId], $names, [$userId], $names),
     ];
 }
 
@@ -754,9 +767,11 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
         if (!empty($args[$key])) { $where[] = "$col = ?"; $params[] = $args[$key]; }
     }
     // A task belongs to its owner and to every co-assignee (task_assignees), as the task panel shows both.
-    if (!empty($args['owner'])) {
-        $where[] = '(owner = ? OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ta.user_name = ?))';
-        array_push($params, $args['owner'], $args['owner']);
+    // The person is a name (owner) or a user id (owner_id); the id wins and an ambiguous name is refused.
+    if (($ownF = mcp_task_person_filter($pdo, 'owner_id', 'owner', $args['owner'] ?? null, $args['owner_id'] ?? null)) !== null) {
+        $asgF = mcp_task_person_filter($pdo, 'ta.user_id', 'ta.user_name', $args['owner'] ?? null, $args['owner_id'] ?? null);
+        $where[] = '(' . $ownF[0] . ' OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = tasks.id AND ' . $asgF[0] . '))';
+        $params = array_merge($params, $ownF[1], $asgF[1]);
     }
     if (array_key_exists('has_conclusion', $args)) {
         $want = filter_var($args['has_conclusion'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -782,13 +797,16 @@ function mcp_list_tasks(\PDO $pdo, array $user, array $args): array {
     $params = array_merge($params, $win['params'], $bParams, $dParams, $aParams);
     $stmt = $pdo->prepare(
         'SELECT id, title, description, priority, deadline, deadline_time, original_deadline, deadline_moves, status, owner, created_by, related_lead_id, related_project_id,
-                completed_by, completed_at, requires_conclusion, conclusion, comment_count, file_count, archived, ' . (ccrm_tasks_have_category($pdo) ? 'category, ' : '') . (ccrm_tasks_have_conclusion_source($pdo) ? 'conclusion_source, ' : '') . mcp_moment_select('created_at', 'created_at') . ', ' . mcp_moment_select('updated_at', 'updated_at')
+                completed_by' . mcp_task_people_cols($pdo) . ', completed_at, requires_conclusion, conclusion, comment_count, file_count, archived, ' . (ccrm_tasks_have_category($pdo) ? 'category, ' : '') . (ccrm_tasks_have_conclusion_source($pdo) ? 'conclusion_source, ' : '') . mcp_moment_select('created_at', 'created_at') . ', ' . mcp_moment_select('updated_at', 'updated_at')
         . ' FROM tasks /* recurring-template: where holds ccrm_sql_real_tasks */ WHERE ' . implode(' AND ', $where) . ' ' . $win['tail']
     );
     $stmt->execute($params);
     $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
     $latest = mcp_task_activity_latest($pdo, $user, array_column($rows, 'id'));
-    return array_map(function ($t) use ($latest) {
+    $assRows = ccrm_task_assignee_rows($pdo, array_column($rows, 'id'));
+    return array_map(function ($t) use ($latest, $pdo, $assRows) {
+        // Current names plus ids (owner_id, created_by_id, completed_by_id, assignee_ids); the names keep their keys.
+        $t = mcp_task_people_out($pdo, $t, $assRows[(string)$t['id']] ?? []) + $t;
         $t['archived'] = (int)$t['archived'] === 1;
         $t['requires_conclusion'] = (int)($t['requires_conclusion'] ?? 0) === 1;
         $t['conclusion'] = $t['conclusion'] ?? null;
@@ -823,9 +841,8 @@ function mcp_get_task(\PDO $pdo, array $user, array $args): array {
     $task['last_activity_at'] = mcp_format_moment($lastActivityTs);
     // completed_at is a local "YYYY-MM-DD HH:MM" string; the same moment with the offset sits beside it.
     $task['completed_at_iso'] = mcp_local_iso($task['completed_at'] ?? null);
-    $as = $pdo->prepare('SELECT user_name FROM task_assignees WHERE task_id = ?');
-    $as->execute([$args['id']]);
-    $task['assignees'] = $as->fetchAll(\PDO::FETCH_COLUMN);
+    // Current names plus ids (owner_id, created_by_id, completed_by_id, assignee_ids).
+    $task = mcp_task_people_out($pdo, $task, ccrm_task_assignee_rows($pdo, [(string)$args['id']])[(string)$args['id']] ?? []) + $task;
     $tg = $pdo->prepare('SELECT tag_name FROM task_tags WHERE task_id = ?');
     $tg->execute([$args['id']]);
     $task['tags'] = $tg->fetchAll(\PDO::FETCH_COLUMN);
@@ -974,13 +991,15 @@ function mcp_crm_defs(): array {
                 . 'Archived tasks are left out unless include_archived=true (each row says archived), so an archive can be found with include_archived + updated_from. '
                 . 'deadline_from/deadline_to take a deadline range (inclusive dates); original_deadline is the deadline the task was first given and deadline_moves how many times it was pushed later. '
                 . 'completed_at is a local "YYYY-MM-DD HH:MM" string; completed_at_iso is the same moment with the offset. category is "bug" for a task marked as a Bug, otherwise null. '
+                . 'People are identified by user id: each task carries owner / created_by / completed_by (the person\'s current name) with owner_id, created_by_id, completed_by_id, and assignees (names, owner first) with assignee_ids in the same order. A person may be given by name or by user id; a name that two users share is refused. '
                 . mcp_window_doc('tasks', MCP_TASK_WINDOW),
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'status' => $s('Filter by a configured task status'),
                     'priority' => $s('Filter by priority: low, medium, high'),
-                    'owner' => $s('Filter by assignee name: the task owner or any co-assignee, as the full name is written in the team list'),
+                    'owner' => $s('Filter by assignee name: the task owner or any co-assignee, as the full name is written in the team list. A name two users share is refused: pass owner_id'),
+                    'owner_id' => $s('Filter by assignee user id (list_team_members): the task owner or any co-assignee. Wins over owner'),
                     'project_id' => $s('Filter by related project ID'),
                     'client_id' => $s('Filter by related client ID'),
                     'search' => $s('Search task titles, descriptions, and conclusions'),

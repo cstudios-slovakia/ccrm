@@ -192,8 +192,8 @@ function mcp_ext_ops_tool_definitions(): array {
         ],
         [
             'name' => 'set_task_assignees',
-            'description' => 'Add people to a task. Names must be existing users. Adds only; to take someone off, use remove_task_assignees. The task owner is always kept as an assignee so the task stays visible on their calendar. Ask before assigning anyone the user did not name explicitly, and if they used a nickname or part of a name, confirm which registered user they mean first.',
-            'inputSchema' => ['type' => 'object', 'properties' => ['task_id' => $id('Task ID'), 'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names to add']], 'required' => ['task_id', 'assignees']],
+            'description' => 'Add people to a task. A person is given by name (assignees) or by user id (assignee_ids, from list_team_members); an id is exact, a name that two users share is refused, so pass the id then. Adds only; to take someone off, use remove_task_assignees. The task owner is always kept as an assignee so the task stays visible on their calendar. Ask before assigning anyone the user did not name explicitly, and if they used a nickname or part of a name, confirm which registered user they mean first.',
+            'inputSchema' => ['type' => 'object', 'properties' => ['task_id' => $id('Task ID'), 'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User names to add'], 'assignee_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'User ids to add (use instead of, or with, names)']], 'required' => ['task_id']],
         ],
         [
             'name' => 'set_task_tags',
@@ -416,33 +416,34 @@ function mcp_ext_ops_execute(\PDO $pdo, array $user, string $tool, array $args) 
 
         case 'set_task_assignees': {
             $taskId = mcp_require_string($args, 'task_id');
-            if (!is_array($args['assignees'] ?? null) || !$args['assignees']) throw new \InvalidArgumentException("'assignees' must be a non-empty list of user names.");
+            // People by name (assignees) or by user id (assignee_ids); an ambiguous name is refused, the id is the way out.
+            $people = mcp_people($pdo, $args['assignees'] ?? [], $args['assignee_ids'] ?? []);
+            if (!$people) throw new \InvalidArgumentException("'assignees' (user names) or 'assignee_ids' (user ids) must be a non-empty list.");
             // Adding an assignee also grants visibility of the task, so the stored
             // row must already be visible to this caller (same rule as sync.php).
             [$scopeSql, $scopeParams] = mcp_task_scope($user);
-            $stmt = $pdo->prepare("SELECT id, owner FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+            $stmt = $pdo->prepare("SELECT id, owner" . mcp_task_people_cols($pdo) . " FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
             $stmt->execute(array_merge([$taskId], $scopeParams));
             $task = $stmt->fetch(\PDO::FETCH_ASSOC);
             if (!$task) throw new \Exception("Task not found with ID: {$taskId}");
-            $users = $pdo->query("SELECT name FROM users")->fetchAll(\PDO::FETCH_COLUMN);
-            $canon = [];
-            foreach ($users as $n) { $canon[strtolower(trim($n))] = $n; }
-            $names = [];
-            foreach ($args['assignees'] as $a) {
-                $k = strtolower(trim((string)$a));
-                if (!isset($canon[$k])) throw new \InvalidArgumentException("'" . $a . "' is not a registered user.");
-                $names[$canon[$k]] = true;
+            // The owner stays on the list (the people's ids resolve by the stored id, else by the name).
+            $ownerId = ccrm_user_ref_id_or_resolve($pdo, $task['owner_id'] ?? null, (string)($task['owner'] ?? ''));
+            if ($ownerId !== null) {
+                $people[] = ['id' => $ownerId, 'name' => ccrm_user_ref_label($pdo, $ownerId, (string)$task['owner'])];
+            } elseif ($task['owner'] !== null && $task['owner'] !== '') {
+                ccrm_task_assignee_add($pdo, $taskId, (string)$task['owner']);
             }
-            if ($task['owner'] !== null && $task['owner'] !== '') $names[$task['owner']] = true;
-            $ins = $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)");
-            $addedAny = false;
-            foreach (array_keys($names) as $n) { $ins->execute([$taskId, $n]); $addedAny = $addedAny || $ins->rowCount() > 0; }
+            $addedAny = false; $added = [];
+            foreach ($people as $p) {
+                $w = ccrm_task_assignee_add($pdo, $taskId, $p['name'], $p['id']);
+                if ($w !== null) { $addedAny = true; }
+                $added[] = $p['name'];
+            }
             // Assignees are not a column of tasks, so mark the task as changed by hand.
             if ($addedAny) $pdo->prepare("UPDATE tasks SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$taskId]); /* recurring-template: by-id touch, any task kind */
-            mcp_audit($pdo, $user, 'task_assignees_add', "Task {$taskId}: assignees " . implode(', ', array_keys($names)));
-            $cur = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ? ORDER BY user_name");
-            $cur->execute([$taskId]);
-            return ['success' => true, 'task_id' => $taskId, 'assignees' => $cur->fetchAll(\PDO::FETCH_COLUMN)];
+            mcp_audit($pdo, $user, 'task_assignees_add', "Task {$taskId}: assignees " . implode(', ', array_values(array_unique($added))));
+            $now = mcp_task_assignees_now($pdo, $taskId, (string)($task['owner'] ?? ''));
+            return ['success' => true, 'task_id' => $taskId, 'assignees' => $now['names'], 'assignee_ids' => $now['ids']];
         }
 
         case 'set_task_tags': {

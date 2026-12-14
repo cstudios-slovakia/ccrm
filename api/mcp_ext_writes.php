@@ -24,12 +24,11 @@ require_once __DIR__ . '/payroll_lib.php';
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
+require_once __DIR__ . '/mcp_task_people.php'; // people by users.id (mcp_person, mcp_people)
+
+/** A registered user's current name from a name (ambiguous names are refused; see mcp_person). */
 function mcp_user_exists(\PDO $pdo, string $name): string {
-    $stmt = $pdo->prepare("SELECT name FROM users WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1");
-    $stmt->execute([$name]);
-    $canon = $stmt->fetchColumn();
-    if (!$canon) throw new \InvalidArgumentException("'{$name}' is not a registered user.");
-    return (string)$canon;
+    return mcp_person($pdo, $name)['name'];
 }
 
 function mcp_row_exists(\PDO $pdo, string $table, string $id, string $label): void {
@@ -402,7 +401,8 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     $priority = mcp_enum($args, 'priority', ['low', 'medium', 'high'], 'medium');
     $states = mcp_config_json($pdo, 'TASK_STATES', []);
     $status = isset($args['status']) && $args['status'] !== '' ? mcp_task_state_check($pdo, (string)$args['status']) : ((is_array($states) && $states) ? (string)$states[0] : 'todo');
-    $owner = isset($args['owner']) && $args['owner'] !== '' ? mcp_user_exists($pdo, (string)$args['owner']) : $user['name'];
+    $ownerP = mcp_person_given($args, 'owner', 'owner_id') ? mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null) : ['id' => (string)($user['id'] ?? ''), 'name' => (string)$user['name']];
+    $owner = $ownerP['name'];
     $projId = !empty($args['project_id']) ? (string)$args['project_id'] : null;
     $leadId = !empty($args['client_id']) ? (string)$args['client_id'] : null;
     $agencyWorkerId = !empty($args['related_agency_worker_id']) ? (string)$args['related_agency_worker_id'] : null;
@@ -414,21 +414,24 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     if ($agencyWorkerId !== null) mcp_row_exists($pdo, 'agency_workers', $agencyWorkerId, 'Agency worker');
     if ($ticketId !== null) mcp_row_exists($pdo, 'tickets', $ticketId, 'Ticket');
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
-    $assignees = [$owner];
-    if (is_array($args['assignees'] ?? null)) {
-        foreach ($args['assignees'] as $a) { if (trim((string)$a) !== '') $assignees[] = mcp_user_exists($pdo, (string)$a); }
+    // The owner first, then the named and the id-given co-assignees, once per person.
+    $people = [$ownerP];
+    $seenP = [$ownerP['id'] => true];
+    foreach (mcp_people($pdo, $args['assignees'] ?? [], $args['assignee_ids'] ?? []) as $p) {
+        if (!isset($seenP[$p['id']])) { $seenP[$p['id']] = true; $people[] = $p; }
     }
+    $assignees = array_map(static fn($p) => $p['name'], $people);
 
     $id = 'tsk_' . bin2hex(random_bytes(8));
-    mcp_tx($pdo, function () use ($pdo, $id, $title, $args, $priority, $startDate, $deadline, $time, $status, $owner, $user, $projId, $leadId, $agencyWorkerId, $ticketId, $isLocking, $requiresConclusion, $assignees, $catWrite, $category) {
+    mcp_tx($pdo, function () use ($pdo, $id, $title, $args, $priority, $startDate, $deadline, $time, $status, $owner, $user, $projId, $leadId, $agencyWorkerId, $ticketId, $isLocking, $requiresConclusion, $assignees, $catWrite, $category, $ownerP, $people) {
         // The category column is named only when the database has it (mcp_task_category_arg checked).
         $pdo->prepare(
             "INSERT INTO tasks (id, title, description, priority, start_date, deadline, deadline_time, status, owner, created_by, related_project_id, related_lead_id, related_agency_worker_id, is_locking, requires_conclusion"
             . ($catWrite ? ', category' : '') . ")
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($catWrite ? ', ?' : '') . ")" /* recurring-template: mcp creates normal tasks */
         )->execute(array_merge([$id, $title, $args['description'] ?? null, $priority, $startDate, $deadline, $time, $status, $owner, $user['name'], $projId, $leadId, $agencyWorkerId, $isLocking, $requiresConclusion], $catWrite ? [$category] : []));
-        $ins = $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)");
-        foreach (array_unique($assignees) as $a) $ins->execute([$id, $a]);
+        foreach ($people as $p) ccrm_task_assignee_insert($pdo, $id, $p['name'], $p['id']);
+        ccrm_task_people_stamp($pdo, $id, ['owner' => $owner, 'created_by' => (string)$user['name']], ['owner' => $ownerP['id'], 'created_by' => (string)($user['id'] ?? '')]);
         if (!empty($args['tags']) && is_array($args['tags'])) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");
             $insLink = $pdo->prepare("INSERT IGNORE INTO task_tags (task_id, tag_name) VALUES (?, ?)");
@@ -452,7 +455,7 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     // After the commit, so a rolled-back create never mails anyone.
     require_once __DIR__ . '/task_reminders.php';
     ccrm_notify_new_task_assignees($pdo, $id, $user['name']);
-    return ['success' => true, 'id' => $id, 'title' => $title, 'status' => $status, 'deadline' => $deadline, 'assignees' => array_values(array_unique($assignees)), 'category' => $catWrite ? $category : null];
+    return ['success' => true, 'id' => $id, 'title' => $title, 'status' => $status, 'deadline' => $deadline, 'assignees' => array_values(array_unique($assignees)), 'owner' => $owner, 'owner_id' => $ownerP['id'], 'assignee_ids' => array_map(static fn($p) => $p['id'], $people), 'category' => $catWrite ? $category : null];
 }
 
 /**
@@ -487,11 +490,9 @@ function mcp_task_status_timer(\PDO $pdo, array $user, string $taskId, string $o
 
 /** Names currently on a task's assignee list and tag list (the "before" half of the save notifications). */
 function mcp_task_people_and_tags(\PDO $pdo, string $id): array {
-    $a = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?");
-    $a->execute([$id]);
     $t = $pdo->prepare("SELECT tag_name FROM task_tags WHERE task_id = ?");
     $t->execute([$id]);
-    return [$a->fetchAll(\PDO::FETCH_COLUMN) ?: [], $t->fetchAll(\PDO::FETCH_COLUMN) ?: []];
+    return [ccrm_task_assignee_labels($pdo, $id), $t->fetchAll(\PDO::FETCH_COLUMN) ?: []];
 }
 
 /** Closing an occurrence of a recurring template makes the engine create the next one (sync.php does this after the save). */
@@ -551,17 +552,15 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     // like sync.php's visibleTaskIds check).
     [$scopeSql, $scopeParams] = mcp_task_scope($user);
     require_once __DIR__ . '/task_conclusion.php';
-    $cur = $pdo->prepare("SELECT title, description, owner, start_date, deadline_time, recurring_source_id, status, priority, deadline, archived, completed_at, requires_conclusion, conclusion" . (ccrm_tasks_have_conclusion_source($pdo) ? ', conclusion_source' : '') . " FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
+    $cur = $pdo->prepare("SELECT title, description, owner" . mcp_task_people_cols($pdo) . ", start_date, deadline_time, recurring_source_id, status, priority, deadline, archived, completed_at, requires_conclusion, conclusion" . (ccrm_tasks_have_conclusion_source($pdo) ? ', conclusion_source' : '') . " FROM tasks WHERE id = ? AND " . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : ''));
     $cur->execute(array_merge([$id], $scopeParams));
     $row = $cur->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
 
-    $assStmtBefore = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?");
-    $assStmtBefore->execute([$id]);
-    $oldAssMcp = $assStmtBefore->fetchAll(\PDO::FETCH_COLUMN) ?: [];
+    $oldAssMcp = ccrm_task_assignee_labels($pdo, $id);
     [, $oldTagsMcp] = mcp_task_people_and_tags($pdo, $id);
 
-    $sets = []; $params = []; $newOwner = null; $becameDone = false; $reopened = false;
+    $sets = []; $params = []; $newOwner = null; $ownerP = null; $stampFields = []; $stampOffered = []; $becameDone = false; $reopened = false;
     $add = function (string $col, $val) use (&$sets, &$params) { $sets[] = "`{$col}` = ?"; $params[] = $val; };
     if (array_key_exists('title', $args)) $add('title', mcp_require_string($args, 'title'));
     if (array_key_exists('description', $args)) $add('description', $args['description']);
@@ -598,10 +597,12 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             }
             mcp_require_conclusion_to_finish($effectiveRow, $args['conclusion'] ?? null);
             $add('completed_by', $user['name']); $add('completed_at', date('Y-m-d H:i'));
+            $stampFields['completed_by'] = (string)$user['name']; $stampOffered['completed_by'] = (string)($user['id'] ?? '');
             $becameDone = true;
         }
         if (!$isDone && $wasDone) {
             $add('completed_by', null); $add('completed_at', null);
+            $stampFields['completed_by'] = null;
         }
         require_once __DIR__ . '/project_breakdown_migrations.php';
         $taskStates = (array)mcp_config_json($pdo, 'TASK_STATES', []);
@@ -624,8 +625,13 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         }
     }
     // An empty owner unassigns, as the app's "Unassigned" pick does (ccrm_task_unassign_owner, inside the transaction).
-    $unassignOwner = array_key_exists('owner', $args) && trim((string)($args['owner'] ?? '')) === '';
-    if (array_key_exists('owner', $args) && !$unassignOwner) { $newOwner = mcp_user_exists($pdo, mcp_require_string($args, 'owner')); $add('owner', $newOwner); }
+    // A person is given as `owner` (name) or `owner_id` (user id); the id wins.
+    $unassignOwner = (array_key_exists('owner', $args) || array_key_exists('owner_id', $args)) && !mcp_person_given($args, 'owner', 'owner_id');
+    if (mcp_person_given($args, 'owner', 'owner_id')) {
+        $ownerP = mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null);
+        $newOwner = $ownerP['name']; $add('owner', $newOwner);
+        $stampFields['owner'] = $newOwner; $stampOffered['owner'] = $ownerP['id'];
+    }
     foreach (['related_project_id' => 'project_id', 'related_lead_id' => 'client_id', 'related_agency_worker_id' => 'related_agency_worker_id'] as $col => $arg) {
         foreach ($col === $arg ? [$col] : [$col, $arg] as $k) {
             if (array_key_exists($k, $args)) {
@@ -654,9 +660,10 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
-    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $unassignOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $conclusionVia) {
+    mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $newOwner, $ownerP, $stampFields, $stampOffered, $unassignOwner, $becameDone, $reopened, $ticketId, $args, $hasTags, $row, $oldAssMcp, $user, $conclusionVia) {
         if ($sets) {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
+            if ($stampFields) ccrm_task_people_stamp($pdo, $id, $stampFields, $stampOffered, $row);
         }
         if ($reopened) {
             try { ccrm_task_record_reopen($pdo, $id, (string)($user['name'] ?? ''), null, isset($user['id']) ? (string)$user['id'] : null); }
@@ -667,8 +674,8 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         }
         // The assignee list is the visibility rule, so a new owner must be on it. The previous owner stays
         // on as an assignee; remove_task_assignees takes them off when the user asks for that.
-        if ($newOwner !== null) $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $newOwner]);
-        if ($unassignOwner) { require_once __DIR__ . '/record_delete_lib.php'; ccrm_task_unassign_owner($pdo, $id); }
+        if ($newOwner !== null) ccrm_task_assignee_add($pdo, $id, $newOwner, $ownerP['id']);
+        if ($unassignOwner) { require_once __DIR__ . '/record_delete_lib.php'; ccrm_task_unassign_owner($pdo, $id); mcp_task_restamp_owner($pdo, $id); }
         if ($hasTags) {
             $insTag = $pdo->prepare("INSERT IGNORE INTO tags (name) VALUES (?)");
             $insLink = $pdo->prepare("INSERT IGNORE INTO task_tags (task_id, tag_name) VALUES (?, ?)");
@@ -683,7 +690,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         }
         $afterAssMcp = $oldAssMcp;
         if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
-        if ($unassignOwner) { $q = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ?"); $q->execute([$id]); $afterAssMcp = $q->fetchAll(\PDO::FETCH_COLUMN) ?: []; }
+        if ($unassignOwner) $afterAssMcp = ccrm_task_assignee_labels($pdo, $id);
         ccrm_record_task_changes($pdo, $id, [
             'status' => $row['status'] ?? null,
             'priority' => $row['priority'] ?? null,
@@ -706,7 +713,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     mcp_audit($pdo, $user, 'task_update', "Updated task $id");
     if ($becameDone) mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssMcp, $oldTagsMcp, array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : trim((string)($row['conclusion'] ?? '')));
-    $out = ['success' => true, 'id' => $id];
+    $out = ['success' => true, 'id' => $id] + mcp_task_people_now($pdo, $id);
     // The stored conclusion goes back whenever this call wrote one or finished the task, so the
     // assistant has the exact text to show the user.
     if (array_key_exists('conclusion', $args) || $becameDone) {
@@ -749,6 +756,7 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     $markAi = $newConclusion && ccrm_tasks_have_conclusion_source($pdo);
     $stmt = $pdo->prepare("UPDATE tasks SET status = ?, completed_by = ?, completed_at = ?, first_started_at = COALESCE(first_started_at, NOW()), conclusion = COALESCE(?, conclusion)" . ($markAi ? ", conclusion_source = 'ai'" : '') . " WHERE id = ? AND " . ccrm_sql_real_tasks());
     $stmt->execute([$done, $user['name'], date('Y-m-d H:i'), $conclusion === '' ? null : mb_substr($conclusion, 0, 5000), $id]);
+    ccrm_task_people_stamp($pdo, $id, ['completed_by' => (string)$user['name']], ['completed_by' => (string)($user['id'] ?? '')]);
     ccrm_record_task_changes($pdo, $id, [
         'status' => $row['status'] ?? null,
         'conclusion' => $row['conclusion'] ?? null,
@@ -764,7 +772,7 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssC, $oldTagsC, $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? '')));
     // The stored conclusion goes back so the assistant has the exact text to show the user.
     $storedConc = $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? ''));
-    $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name'], 'conclusion' => $storedConc === '' ? null : $storedConc];
+    $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name'], 'completed_by_id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null, 'conclusion' => $storedConc === '' ? null : $storedConc];
     $timer = mcp_task_status_timer($pdo, $user, $id, (string)($row['status'] ?? ''), $done);
     if ($timer !== null) $out['timer'] = $timer;
     return $out;

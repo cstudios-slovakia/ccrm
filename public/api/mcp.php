@@ -707,7 +707,7 @@ function mcp_core_tool_definitions(): array {
         mcp_crm_defs()['get_task_chat'],
         [
             'name' => 'create_task',
-            'description' => 'Create a new task with assignees, dates, tags, blocking/conclusion flags, and project/client/ticket/agency links.',
+            'description' => 'Create a new task with assignees, dates, tags, blocking/conclusion flags, and project/client/ticket/agency links. A person is given by name or by user id (owner_id, assignee_ids); a name that two users share is refused. The result returns owner_id and assignee_ids.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -718,11 +718,17 @@ function mcp_core_tool_definitions(): array {
                     'deadline' => ['type' => 'string', 'description' => 'Deadline date in YYYY-MM-DD format'],
                     'deadline_time' => ['type' => 'string', 'description' => 'Optional deadline time in HH:MM format'],
                     'status' => ['type' => 'string', 'description' => 'A configured task status (default: the first one)'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name (default: the active user). A name that two users share is refused: pass owner_id instead'],
+                    'owner_id' => ['type' => 'string', 'description' => 'Primary assignee as a user id (from list_team_members). Wins over owner'],
                     'assignees' => [
                         'type' => 'array',
                         'items' => ['type' => 'string'],
                         'description' => 'List of team member names to assign'
+                    ],
+                    'assignee_ids' => [
+                        'type' => 'array',
+                        'items' => ['type' => 'string'],
+                        'description' => 'Team members to assign as user ids (from list_team_members); use with or instead of assignees'
                     ],
                     'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tags to attach'],
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID'],
@@ -739,6 +745,7 @@ function mcp_core_tool_definitions(): array {
         [
             'name' => 'update_task',
             'description' => 'Update an existing task: title, description, priority, dates, status, owner, category, links, flags, tags, or archive / restore it. '
+                . 'A person is given by name (owner) or by user id (owner_id); the result carries the owner, assignees and who created / finished the task as current names plus ids (owner_id, created_by_id, completed_by_id, assignee_ids). '
                 . 'Only the fields you pass change; pass an empty string for project_id, client_id, or related_agency_worker_id to unlink. Tasks are never deleted through MCP: archive one instead (archived=true); '
                 . 'list_tasks hides it unless include_archived=true, and archived=false restores it.',
             'inputSchema' => [
@@ -755,7 +762,8 @@ function mcp_core_tool_definitions(): array {
                     'conclusion' => ['type' => 'string', 'description' => 'How the task was finished. Required when moving a task that has "requires conclusion" set (requires_conclusion = true in get_task and list_tasks) to a done status: write it yourself when you know how the task ended, otherwise ask the user for it first. The answer returns the stored conclusion: when you wrote it yourself, tell the user the exact text. Never add a conclusion silently.'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name. The new owner is added to the assignee list; nobody is removed from it. An empty string unassigns the task, like picking "Unassigned" in the app: the owner comes off the task and the next remaining assignee becomes the owner, or the task is left with nobody assigned.'],
+                    'owner_id' => ['type' => 'string', 'description' => 'Primary assignee as a user id (from list_team_members). Wins over owner; an empty string unassigns, like an empty owner'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name (a name that two users share is refused: pass owner_id). The new owner is added to the assignee list; nobody is removed from it. An empty string unassigns the task, like picking "Unassigned" in the app: the owner comes off the task and the next remaining assignee becomes the owner, or the task is left with nobody assigned.'],
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID; empty string unlinks'],
                     'client_id' => ['type' => 'string', 'description' => 'Linked client / lead ID (from list_clients, list_leads or search_entities); empty string unlinks'],
                     'related_agency_worker_id' => ['type' => 'string', 'description' => 'Linked agency worker ID; empty string unlinks'],
@@ -1583,7 +1591,7 @@ function mcp_project_employee(array $row): array {
  * Returns [sqlFragment, params] to AND onto a query on `tasks` (alias optional).
  */
 function mcp_task_scope(array $user, string $alias = ''): array {
-    return mcp_task_scope_for($user, $alias); // name or e-mail, like ccrm_task_scope_sql (mcp_lists_crm.php)
+    return mcp_task_scope_for($user, $alias); // user id first, a name or e-mail only for a column whose id is NULL, like ccrm_task_scope_sql (mcp_lists_crm.php)
 }
 
 // ============================================================================
