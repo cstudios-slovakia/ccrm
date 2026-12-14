@@ -489,7 +489,6 @@ if (!function_exists('ccrm_marveen_run_agy_agent')) {
                         'unsandboxed(*)',
                         'read_file(*)',
                         'write_file(*)',
-                        'edit_file(*)',
                         'read_url(*)',
                         'execute_url(*)',
                         'download_url(*)',
