@@ -57,8 +57,8 @@ The harness runs `sync.php` in the CLI with a forged session (`EXP_UID`), so it 
 | **Employee** "Jana Nová" → "Jana Stará" | Salaries, leave and time are linked by `employee_id`. | Same: already by id. |
 
 Migration evidence:
-- `scripts/test/task-people-ids.php`: 34/34 pass. It covers old-format rows, an idempotent second run, an old client
-  sending names only, renames, a namesake, a deleted user, and watchers.
+- `scripts/test/task-people-ids.php`: 38/38 pass. It covers old-format rows, an idempotent second run, an old client
+  sending names only, renames, a namesake, a deleted user, watchers, and two users with the same name.
 - `scripts/test/task-people-server-paths.php`: 24/24 pass.
 - The MCP probe script: 32/32 pass.
 - `php kprnq user-refs` on old-format rows:

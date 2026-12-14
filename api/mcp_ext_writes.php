@@ -401,7 +401,7 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     $priority = mcp_enum($args, 'priority', ['low', 'medium', 'high'], 'medium');
     $states = mcp_config_json($pdo, 'TASK_STATES', []);
     $status = isset($args['status']) && $args['status'] !== '' ? mcp_task_state_check($pdo, (string)$args['status']) : ((is_array($states) && $states) ? (string)$states[0] : 'todo');
-    $ownerP = mcp_person_given($args, 'owner', 'owner_id') ? mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null) : ['id' => (string)($user['id'] ?? ''), 'name' => (string)$user['name']];
+    $ownerP = mcp_person_given($args, 'owner', 'owner_id') ? mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null) : ['id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null, 'name' => (string)$user['name']];
     $owner = $ownerP['name'];
     $projId = !empty($args['project_id']) ? (string)$args['project_id'] : null;
     $leadId = !empty($args['client_id']) ? (string)$args['client_id'] : null;

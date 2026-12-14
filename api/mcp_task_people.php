@@ -54,10 +54,10 @@ if (!function_exists('mcp_person')) {
             $out[] = $p;
         };
         if (is_array($names)) {
-            foreach ($names as $n) { if (trim((string)$n) !== '') $add(mcp_person($pdo, $n)); }
+            foreach ($names as $n) { if (is_scalar($n) && trim((string)$n) !== '') $add(mcp_person($pdo, (string)$n)); }
         }
         if (is_array($ids)) {
-            foreach ($ids as $i) { if (trim((string)$i) !== '') $add(mcp_person($pdo, null, $i)); }
+            foreach ($ids as $i) { if (is_scalar($i) && trim((string)$i) !== '') $add(mcp_person($pdo, null, (string)$i)); }
         }
         return $out;
     }

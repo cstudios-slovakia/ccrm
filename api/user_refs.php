@@ -111,6 +111,11 @@ if (!function_exists('ccrm_user_ref_norm')) {
         $n = trim((string)$name);
         if ($n === '') return null;
         $dir = ccrm_user_ref_directory($pdo);
+        // An id the caller chose explicitly wins, as long as that user really carries the name
+        // (two people called "Ján Novák": the one picked, not the one stored before).
+        foreach ($offered as $id) {
+            if (is_string($id) && $id !== '' && ($dir['byId'][$id] ?? null) === $n) return $id;
+        }
         if (isset($trusted[$n]) && $trusted[$n] !== '' && $trusted[$n] !== null) {
             // The stored id for this very name, unless somebody else now carries the name
             // (the old holder was renamed and a new account took it).
@@ -127,9 +132,6 @@ if (!function_exists('ccrm_user_ref_norm')) {
                 && !array_diff($dir['byNorm'][$norm] ?? [], [(string)$id])) {
                 return (string)$id;
             }
-        }
-        foreach ($offered as $id) {
-            if (is_string($id) && $id !== '' && ($dir['byId'][$id] ?? null) === $n) return $id;
         }
         return ccrm_user_ref_match($pdo, $n)[0];
     }

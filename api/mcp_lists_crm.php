@@ -42,6 +42,11 @@ function mcp_task_scope_for(array $user, string $alias = ''): array {
     $pdo = $GLOBALS['pdo'] ?? null;
     $in = $names ? implode(',', array_fill(0, count($names), '?')) : "''";
     if (!$pdo instanceof \PDO || $userId === '' || !ccrm_task_people_ready($pdo)) {
+        // By name only: the database has no id columns yet (or no connection/id reached here). Say so once.
+        if ($userId !== '' && empty($GLOBALS['__mcp_scope_name_fallback_logged'])) {
+            $GLOBALS['__mcp_scope_name_fallback_logged'] = true;
+            error_log('[ccrm mcp] task scope by name only: ' . (!$pdo instanceof \PDO ? 'no database connection' : 'task people id columns missing'));
+        }
         return [
             "({$a}owner IN ($in) OR {$a}created_by IN ($in) OR EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id = {$a}id AND ta.user_name IN ($in)))",
             array_merge($names, $names, $names),

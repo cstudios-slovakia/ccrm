@@ -166,10 +166,18 @@ if (!function_exists('ccrm_task_people_ready')) {
         return $p['name'];
     }
 
-    /** One task_assignees row. INSERT IGNORE: the key is (task_id, user_name) under a case- and accent-insensitive collation. */
+    /** One task_assignees row. INSERT IGNORE: the key is (task_id, user_name) under a case- and accent-insensitive collation; the label is only a label, the id decides. */
     function ccrm_task_assignee_insert(\PDO $pdo, string $taskId, string $name, ?string $id): void {
         if (ccrm_task_people_ready($pdo)) {
-            $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`, `user_id`) VALUES (?, ?, ?)")->execute([$taskId, $name, $id]);
+            $ins = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`, `user_id`) VALUES (?, ?, ?)");
+            $ins->execute([$taskId, $name, $id]);
+            if ($ins->rowCount() === 0 && $id !== null && $id !== '') {
+                // The key is held by another person whose name the collation calls equal ("David" / "Dávid",
+                // or two "Ján Novák"): unless this one is already on the task, store them under a distinct label.
+                $on = $pdo->prepare("SELECT 1 FROM `task_assignees` WHERE `task_id` = ? AND `user_id` = ? LIMIT 1");
+                $on->execute([$taskId, $id]);
+                if (!$on->fetchColumn()) $ins->execute([$taskId, mb_substr($name . ' #' . $id, 0, 100), $id]);
+            }
         } else {
             $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)")->execute([$taskId, $name]);
         }

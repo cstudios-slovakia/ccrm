@@ -156,6 +156,19 @@ function check($label, $cond) { global $ok, $bad; if ($cond) { $ok++; echo "PASS
     check('ticket watcher ids follow a rename', ccrm_ticket_watcher_ids($pdo, ['Dave', 'Nobody'], ['David'], ['u1']) === ['u1', null]);
     $sp = ccrm_ticket_scope_people($pdo, 'u1', 'David', ['David', 'Nobody'], ['u1', null]);
     check('ticket scope: ids decide, names only for the unknown', $sp === ['ids' => ['u1'], 'names' => ['Nobody']]);
+    // Two users with the very same name: the one picked by id wins over the one stored before, and both can be on a task.
+    $pdo->exec("INSERT INTO users (id,name,email,password_hash,role) VALUES ('ja','Ján Novák','ja@x','x','Employee'),('jb','Ján Novák','jb@x','x','Employee')");
+    ccrm_user_ref_forget();
+    check('explicit id beats the stored namesake', ccrm_user_ref_resolve($pdo, 'Ján Novák', ['Ján Novák' => 'ja'], ['jb']) === 'jb');
+    $pdo->exec("INSERT INTO tasks (id,title,deadline,status,owner,owner_id) VALUES ('tj','Two Jáns','2026-12-31','New','Ján Novák','ja')");
+    ccrm_task_people_stamp($pdo, 'tj', ['owner' => 'Ján Novák'], ['owner' => 'jb'], ccrm_task_people_previous($pdo, 'tj'));
+    check('stamp: owner_id becomes the picked namesake', $pdo->query("SELECT owner_id FROM tasks WHERE id='tj'")->fetchColumn() === 'jb');
+    ccrm_task_assignee_insert($pdo, 'tj', 'Ján Novák', 'ja');
+    ccrm_task_assignee_insert($pdo, 'tj', 'Ján Novák', 'jb');
+    ccrm_task_assignee_insert($pdo, 'tj', 'Ján Novák', 'jb');
+    $ids = $pdo->query("SELECT user_id FROM task_assignees WHERE task_id='tj' ORDER BY user_id")->fetchAll(PDO::FETCH_COLUMN);
+    check('two namesakes can share a task (once each)', $ids === ['ja', 'jb']);
+    check('both show under their current name', ccrm_task_people_item($pdo, $pdo->query("SELECT * FROM tasks WHERE id='tj'")->fetch(), ccrm_task_assignee_rows($pdo, ['tj'])['tj'])['assignedUsers'] === ['Ján Novák', 'Ján Novák']);
 }
 echo "\n$ok passed, $bad failed\n";
 exit($bad > 0 ? 1 : 0);
