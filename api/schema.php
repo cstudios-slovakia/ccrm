@@ -181,17 +181,17 @@ if (!function_exists('ccrm_schema_statements')) {
               `deadline` DATE NOT NULL,
               `deadline_time` VARCHAR(5) NULL COMMENT 'HH:MM deadline/overdue time',
               `status` VARCHAR(50) NOT NULL DEFAULT 'todo' COMMENT 'User-customizable task state',
-              `owner` VARCHAR(100) NOT NULL COMMENT 'Primary assignee name; empty when unassigned',
-              `created_by` VARCHAR(100) NULL COMMENT 'Immutable task creator name; NULL for legacy rows',
+              `owner` VARCHAR(100) NOT NULL COMMENT 'Primary assignee label (last known name); empty when unassigned', `owner_id` VARCHAR(50) NULL COMMENT 'users.id of the primary assignee; owner is its label',
+              `created_by` VARCHAR(100) NULL COMMENT 'Immutable task creator label (last known name); NULL for legacy rows', `created_by_id` VARCHAR(50) NULL COMMENT 'users.id of the creator; created_by is its label',
               `related_lead_id` VARCHAR(50) NULL,
               `related_project_id` VARCHAR(50) NULL COMMENT 'Project the task belongs to; NULL when it has none',
               `related_agency_worker_id` VARCHAR(64) NULL COMMENT 'Points to agency_workers.id (no foreign key)',
               `workflow_id` VARCHAR(50) NULL COMMENT 'Automation that created this task; NULL for hand-made ones',
               `is_locking` TINYINT(1) NOT NULL DEFAULT 0,
               `archived` TINYINT(1) NOT NULL DEFAULT 0,
-              `completed_by` VARCHAR(100) NULL COMMENT 'Name of the user who moved the task to a done state; NULL for legacy rows',
+              `completed_by` VARCHAR(100) NULL COMMENT 'Label (last known name) of the user who moved the task to a done state; NULL for legacy rows', `completed_by_id` VARCHAR(50) NULL COMMENT 'users.id of who finished it; completed_by is its label',
               `completed_at` VARCHAR(16) NULL COMMENT 'YYYY-MM-DD HH:MM local completion timestamp; NULL for legacy rows',
-              `email_reminders_json` TEXT NULL COMMENT 'Per-user e-mail reminder choice, JSON: user name to morning, 1h or 1d',
+              `email_reminders_json` TEXT NULL COMMENT 'Per-user e-mail reminder choice, JSON keyed by users.id (legacy rows: by user name), see task_people.php',
               `requires_conclusion` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the task cannot be completed until conclusion is written',
               `conclusion` TEXT NULL COMMENT 'How the task was finished; written when it is completed',
               `conclusion_source` VARCHAR(20) NULL COMMENT 'Who stored the conclusion: ai = through an AI assistant (MCP); NULL = a person in the app (api/task_conclusion.php)',
@@ -209,9 +209,9 @@ if (!function_exists('ccrm_schema_statements')) {
               `reopened_count` INT NOT NULL DEFAULT 0 COMMENT 'How many times task was reopened from a done state',
               `comment_count` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Denormalized active comment count in task_activities',
               `file_count` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Denormalized active file count in task_files',
-              `reactions_json` VARCHAR(1000) NULL COMMENT 'Task emoji reactions map {emoji: [userName]}',
+              `reactions_json` VARCHAR(1000) NULL COMMENT 'Task emoji reactions map {emoji: [users.id]} (legacy entries: user names)',
               `category` VARCHAR(32) NULL COMMENT 'Task category; NULL = none, bug = Bug (a string so more categories need no migration)',
-              `reopens_json` TEXT NULL COMMENT 'Every reopening of a finished task, JSON [{at: UTC ISO, by: name|null}] oldest first; NULL = never reopened; written only by the server',
+              `reopens_json` TEXT NULL COMMENT 'Every reopening of a finished task, JSON [{at: UTC ISO, by: label|null, byId: users.id|null}] oldest first; NULL = never reopened; written only by the server',
               `parent_task_id` VARCHAR(50) NULL COMMENT 'Parent task id for external subtasks (e.g. ClickUp)',
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -220,7 +220,7 @@ if (!function_exists('ccrm_schema_statements')) {
               INDEX idx_task_status (`status`),
               INDEX idx_task_deadline (`deadline`),
               INDEX idx_task_project (`related_project_id`),
-              INDEX idx_task_parent (`parent_task_id`),
+              INDEX idx_task_parent (`parent_task_id`), INDEX idx_task_owner_id (`owner_id`), INDEX idx_task_created_by_id (`created_by_id`),
               INDEX idx_task_agency_worker (`related_agency_worker_id`),
               INDEX idx_task_kind (`task_kind`),
               INDEX idx_task_recurring_source (`recurring_source_id`),
@@ -230,8 +230,8 @@ if (!function_exists('ccrm_schema_statements')) {
             // Task Assignees
             "CREATE TABLE IF NOT EXISTS `task_assignees` (
               `task_id` VARCHAR(50) NOT NULL,
-              `user_name` VARCHAR(100) NOT NULL,
-              PRIMARY KEY (`task_id`, `user_name`),
+              `user_name` VARCHAR(100) NOT NULL COMMENT 'Label (last known name); user_id is the reference', `user_id` VARCHAR(50) NULL COMMENT 'users.id; user_name is its label (last known name)',
+              PRIMARY KEY (`task_id`, `user_name`), INDEX `idx_task_assignees_user` (`user_id`),
               FOREIGN KEY (`task_id`) REFERENCES `tasks` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
@@ -240,7 +240,7 @@ if (!function_exists('ccrm_schema_statements')) {
             // reminder while a repeated cron run never sends the same one twice.
             "CREATE TABLE IF NOT EXISTS `task_reminder_log` (
               `task_id` VARCHAR(50) NOT NULL,
-              `user_name` VARCHAR(100) NOT NULL,
+              `user_name` VARCHAR(100) NOT NULL, `user_id` VARCHAR(50) NULL COMMENT 'users.id of the recipient; user_name is its label',
               `scheduled_for` VARCHAR(16) NOT NULL COMMENT 'YYYY-MM-DD HH:MM local time the reminder was due',
               `status` VARCHAR(10) NOT NULL DEFAULT 'sent' COMMENT 'sent | failed',
               `error` VARCHAR(500) NULL,
@@ -2539,7 +2539,7 @@ if (!function_exists('ccrm_schema_statements')) {
         require_once __DIR__ . '/lead_save_guards.php';
         ccrm_ensure_timeline_written_at($pdo);
         ccrm_migrate_quantity_precision($pdo);
-        ccrm_backfill_task_completion_attribution($pdo);
+        ccrm_backfill_task_completion_attribution($pdo); ccrm_migrate_task_people_ids($pdo); // user ids beside the task name columns (task_people_migrations.php)
         // The ENUM must be widened before anything inserts a 'pending' vacation.
         ccrm_migrate_vacation_status_pending($pdo);
         ccrm_migrate_user_role_varchar($pdo);
@@ -3858,7 +3858,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

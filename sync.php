@@ -22,7 +22,7 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
-require_once __DIR__ . '/api/record_delete_lib.php';
+require_once __DIR__ . '/api/record_delete_lib.php'; require_once __DIR__ . '/api/task_people.php'; // people on a task by users.id
 require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/lead_quiet_lib.php';
 require_once __DIR__ . '/api/project_scope.php';
@@ -979,11 +979,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $recurringTasks = [];
     $allKnownTags = [];
     if ($canTasks) {
-        $assigneesByTask = [];
-        $assBulk = $pdo->query("SELECT `task_id`, `user_name` FROM `task_assignees`");
-        while ($a = $assBulk->fetch()) {
-            $assigneesByTask[$a['task_id']][] = $a['user_name'];
-        }
+        $assigneesByTask = ccrm_task_assignee_rows($pdo); // task_id => [{id, name}]; labels are re-read from users below
 
         $tagsByTask = [];
         try {
@@ -1003,7 +999,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $tasksStmt = $pdo->query("SELECT *, UNIX_TIMESTAMP(`created_at`) AS `created_ts` FROM `tasks` WHERE " . ccrm_sql_real_tasks() . " ORDER BY `created_at` DESC");
         while ($row = $tasksStmt->fetch()) {
             $taskId = $row['id'];
-            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$taskId] ?? [], $row['owner'] ?? ''); // the app reads [0] as the main person
+            $people = ccrm_task_people_item($pdo, $row, $assigneesByTask[$taskId] ?? []); // current names + ids; owner first, the app reads [0] as the main person
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id'])
                 ? $row['related_ticket_id']
                 : ($ticketByTask[$taskId] ?? null));
@@ -1022,8 +1018,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'deadline' => $row['deadline'],
                 'deadlineTime' => $row['deadline_time'] ?? null,
                 'status' => $row['status'],
-                'owner' => $row['owner'],
-                'createdBy' => $row['created_by'] ?? null,
+                'owner' => $people['owner'], 'ownerId' => $people['ownerId'],
+                'createdBy' => $people['createdBy'], 'createdById' => $people['createdById'],
                 // UTC with a "Z": `created_at` is stamped by the database clock, and a bare DATETIME
                 // is read as browser-local time (the activity timeline showed a fresh task 1h old).
                 'createdAt' => isset($row['created_ts']) && $row['created_ts'] !== null
@@ -1035,15 +1031,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'relatedAgencyWorkerId' => $relAgencyWorkerId,
                 'isLocking' => intval($row['is_locking']) === 1,
                 'archived' => intval($row['archived'] ?? 0) === 1,
-                'completedBy' => $row['completed_by'] ?? null,
+                'completedBy' => $people['completedBy'], 'completedById' => $people['completedById'],
                 'completedAt' => $row['completed_at'] ?? null,
-                'emailReminders' => ccrm_decode_task_reminders($row['email_reminders_json'] ?? null),
+                'emailReminders' => ccrm_task_reminders_for_client($pdo, $row['email_reminders_json'] ?? null),
                 'requiresConclusion' => intval($row['requires_conclusion'] ?? 0) === 1,
                 'conclusion' => $row['conclusion'] ?? null,
                 'conclusionSource' => (($row['conclusion_source'] ?? '') === 'ai') ? 'ai' : null, // read-only for clients (api/task_conclusion.php)
                 'estimateMinutes' => isset($row['estimate_minutes']) ? (int)$row['estimate_minutes'] : null,
                 'category' => $row['category'] ?? null,
-                'reopens' => ccrm_task_reopens_decode($row['reopens_json'] ?? null), // read-only for clients (api/task_done.php)
+                'reopens' => ccrm_task_reopens_for_client($pdo, ccrm_task_reopens_decode($row['reopens_json'] ?? null)), // read-only for clients (api/task_done.php)
                 // Deadline history: kept by the server on every save (see the tasks upsert), read-only for clients.
                 'originalDeadline' => $row['original_deadline'] ?? null,
                 'deadlineMoves' => (int)($row['deadline_moves'] ?? 0),
@@ -1059,8 +1055,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'recurringOccurrenceDate' => $row['recurring_occurrence_date'] ?? null,
                 'commentCount' => (int)($row['comment_count'] ?? 0),
                 'fileCount' => (int)($row['file_count'] ?? 0),
-                'reactions' => (!empty($row['reactions_json']) && is_array($rx = json_decode((string)$row['reactions_json'], true))) ? $rx : null,
-                'assignedUsers' => $assignedUsers,
+                'reactions' => ccrm_task_reactions_for_client($pdo, $row['reactions_json'] ?? null),
+                'assignedUsers' => $people['assignedUsers'], 'assigneeIds' => $people['assigneeIds'],
                 'tags' => $tagsByTask[$taskId] ?? []
             ];
 
@@ -1072,7 +1068,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $recStmt = $pdo->query("SELECT * FROM `tasks` WHERE `task_kind` = 'recurring' ORDER BY `created_at` DESC"); /* recurring-template: fetch recurring task templates */
         while ($row = $recStmt->fetch()) {
             $rId = $row['id'];
-            $assignedUsers = ccrm_task_assignees_owner_first($assigneesByTask[$rId] ?? [], $row['owner'] ?? '');
+            $people = ccrm_task_people_item($pdo, $row, $assigneesByTask[$rId] ?? []);
             $relTicketId = !$canTickets ? null : (!empty($row['related_ticket_id']) ? $row['related_ticket_id'] : ($ticketByTask[$rId] ?? null));
             $relAgencyWorkerId = ($canAgency && !empty($row['related_agency_worker_id'])) ? (string)$row['related_agency_worker_id'] : null;
             if ($relAgencyWorkerId !== null) {
@@ -1086,20 +1082,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'startDate' => $row['start_date'] ?? null,
                 'deadline' => $row['deadline'],
                 'deadlineTime' => $row['deadline_time'] ?? null,
-                'owner' => $row['owner'],
-                'createdBy' => $row['created_by'] ?? null,
+                'owner' => $people['owner'], 'ownerId' => $people['ownerId'],
+                'createdBy' => $people['createdBy'], 'createdById' => $people['createdById'],
                 'createdAt' => $row['created_at'] ?? null,
                 'relatedLeadId' => $row['related_lead_id'] ?? null,
                 'relatedProjectId' => $row['related_project_id'] ?? null,
                 'relatedTicketId' => $relTicketId,
                 'relatedAgencyWorkerId' => $relAgencyWorkerId,
                 'isLocking' => intval($row['is_locking']) === 1,
-                'emailReminders' => ccrm_decode_task_reminders($row['email_reminders_json'] ?? null),
+                'emailReminders' => ccrm_task_reminders_for_client($pdo, $row['email_reminders_json'] ?? null),
                 'requiresConclusion' => intval($row['requires_conclusion'] ?? 0) === 1,
                 'estimateMinutes' => isset($row['estimate_minutes']) ? (int)$row['estimate_minutes'] : null,
                 'category' => $row['category'] ?? null,
                 'recurrence' => ccrm_recurring_validate_json(json_decode($row['recurrence_json'] ?? '[]', true) ?: []),
-                'assignedUsers' => $assignedUsers,
+                'assignedUsers' => $people['assignedUsers'], 'assigneeIds' => $people['assigneeIds'],
                 'tags' => $tagsByTask[$rId] ?? []
             ];
             if ($canTasksViewAll || ccrm_can_view_task($recItem, $scope)) {
@@ -3389,6 +3385,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!ccrm_column_exists($pdo, 'tasks', 'reopens_json')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `reopens_json` TEXT NULL");
             }
+            if (!ccrm_task_people_ready($pdo)) { require_once __DIR__ . '/api/task_people_migrations.php'; ccrm_task_people_add_columns($pdo); } // user ids beside the task names
             if (!ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) { $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL"); } // the task upsert below names it
         }
 
@@ -5150,7 +5147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
             // updated_at comes along so the conflict guard below can tell a stale
             // re-send apart from a genuine edit.
-            $dbTasks = [];
+            $dbTasks = []; ccrm_user_ref_forget(); // users saved earlier in this request resolve by their new names
             $stmt = $pdo->query("SELECT `id`, `updated_at` FROM `tasks` WHERE " . ccrm_sql_real_tasks());
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $dbTasks[$row['id']] = $row;
@@ -5285,6 +5282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 [$catVal, $catFlag] = ccrm_task_category_write($t); // api/recurring_tasks.php
+                $prevPeople = $isNewTask ? [] : ccrm_task_people_previous($pdo, $taskId); // ids already stored, trusted for their names (api/task_people.php)
                 $insTask->execute([
                     $taskId,
                     $t['title'],
@@ -5304,7 +5302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ($t['archived'] ?? false) ? 1 : 0,
                     (isset($t['completedBy']) && $t['completedBy'] !== '') ? $t['completedBy'] : null,
                     (isset($t['completedAt']) && $t['completedAt'] !== '') ? substr($t['completedAt'], 0, 16) : null,
-                    ccrm_encode_task_reminders($t['emailReminders'] ?? null),
+                    ccrm_task_reminders_to_store($pdo, json_decode((string)ccrm_encode_task_reminders($t['emailReminders'] ?? null), true), $prevPeople['email_reminders_json'] ?? null),
                     !empty($t['requiresConclusion']) ? 1 : 0,
                     $incomingConclusion !== '' ? mb_substr($incomingConclusion, 0, 5000) : null,
                     (array_key_exists('estimateMinutes', $t) && is_numeric($t['estimateMinutes'])) ? max(0, (int)$t['estimateMinutes']) : null,
@@ -5441,23 +5439,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // Sync assignees (Delete & Insert list)
-                $oldAssignees = [];
-                if (!$isNewTask) {
-                    $oldAssStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-                    $oldAssStmt->execute([$taskId]);
-                    $oldAssignees = $oldAssStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
-                }
-
-                $delAss = $pdo->prepare("DELETE FROM `task_assignees` WHERE `task_id` = ?");
-                $delAss->execute([$taskId]);
-
-                if (isset($t['assignedUsers']) && is_array($t['assignedUsers'])) {
-                    $insAss = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
-                    foreach ($t['assignedUsers'] as $user_name) {
-                        $insAss->execute([$taskId, $user_name]);
-                    }
-                }
+                // Sync assignees (Delete & Insert list) and the owner/creator/completer ids, by users.id with
+                // the names as labels (api/task_people.php). Both lists are current names, so a renamed
+                // user does not look unassigned and reassigned.
+                $oldAssignees = $isNewTask ? [] : ccrm_task_assignee_labels($pdo, $taskId);
+                $t['assignedUsers'] = ccrm_task_people_save_from_client($pdo, $taskId, $t, $isNewTask, $sessionUserName, isset($sessionUser['id']) ? (string)$sessionUser['id'] : null, $prevPeople);
 
                 // Record task creation or field diffs into the lightweight ClickUp-style activity timeline
                 require_once __DIR__ . '/api/task_activity_lib.php';
@@ -5586,6 +5572,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     : (!empty($storedRow['related_agency_worker_id']) ? (string)$storedRow['related_agency_worker_id'] : null);
 
                 [$catVal, $catFlag] = ccrm_task_category_write($rt);
+                $prevTplPeople = ccrm_task_people_previous($pdo, $templateId); // [] for a new template
                 $insRecTemplate->execute([
                     $templateId,
                     $rt['title'],
@@ -5601,7 +5588,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     !empty($rt['relatedTicketId']) ? $rt['relatedTicketId'] : null,
                     $recAgencyWorkerVal,
                     !empty($rt['isLocking']) ? 1 : 0,
-                    !empty($rt['emailReminders']) ? json_encode($rt['emailReminders']) : null,
+                    !empty($rt['emailReminders']) ? ccrm_task_reminders_to_store($pdo, $rt['emailReminders'], $prevTplPeople['email_reminders_json'] ?? null) : null,
                     !empty($rt['requiresConclusion']) ? 1 : 0,
                     isset($rt['estimateMinutes']) ? (int)$rt['estimateMinutes'] : null,
                     $recJson,
@@ -5609,14 +5596,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $catFlag,
                 ]);
 
-                $delAss = $pdo->prepare("DELETE FROM `task_assignees` WHERE `task_id` = ?");
-                $delAss->execute([$templateId]);
-                if (isset($rt['assignedUsers']) && is_array($rt['assignedUsers'])) {
-                    $insAss = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
-                    foreach ($rt['assignedUsers'] as $un) {
-                        $insAss->execute([$templateId, $un]);
-                    }
-                }
+                $rtNames = isset($rt['assignedUsers']) && is_array($rt['assignedUsers']) ? array_values($rt['assignedUsers']) : [];
+                ccrm_task_assignees_replace($pdo, $templateId, $rtNames, is_array($rt['assigneeIds'] ?? null) && count($rt['assigneeIds']) === count($rtNames) ? array_values($rt['assigneeIds']) : []);
+                ccrm_task_people_stamp($pdo, $templateId, ['owner' => $rt['owner'] ?? ''] + ($prevTplPeople ? [] : ['created_by' => $rt['createdBy'] ?? null]), ['owner' => $rt['ownerId'] ?? null, 'created_by' => $rt['createdById'] ?? null], $prevTplPeople);
 
                 try {
                     $delTags = $pdo->prepare("DELETE FROM `task_tags` WHERE `task_id` = ?");

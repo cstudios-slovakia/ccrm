@@ -275,7 +275,7 @@ if (isset($ccrmPresetModules[$action])) {
 $leadScope = ccrm_lead_scope_sql($scope);
 $leadScopeAnd = $leadScope === '' ? '' : " AND {$leadScope}";
 $leadScopeWhere = $leadScope === '' ? '' : " WHERE {$leadScope}";
-[$taskScope, $taskScopeBind] = ccrm_task_scope_sql($scope, 't');
+[$taskScope, $taskScopeBind] = ccrm_task_scope_sql($scope, 't', $pdo);
 
 try {
     $result = [];

@@ -62,3 +62,108 @@ if (!function_exists('ccrm_backfill_task_completion_attribution')) {
         }
     }
 }
+
+require_once __DIR__ . '/user_refs.php';
+
+if (!function_exists('ccrm_task_people_add_columns')) {
+    /**
+     * The users.id columns beside the name columns of the task family. Idempotent; no data
+     * is changed. Called by ccrm_apply_migrations() and, before its transaction, by sync.php
+     * (column healing: a worker holding an old schema.php can stamp the fingerprint first).
+     */
+    function ccrm_task_people_add_columns(\PDO $pdo): void {
+        $has = static function (string $table, string $column) use ($pdo): bool {
+            $s = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
+            $s->execute([$table, $column]);
+            return (int)$s->fetchColumn() > 0;
+        };
+        $tableExists = static function (string $table) use ($pdo): bool {
+            $s = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?");
+            $s->execute([$table]);
+            return (int)$s->fetchColumn() > 0;
+        };
+        if ($tableExists('tasks')) {
+            if (!$has('tasks', 'owner_id')) {
+                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `owner_id` VARCHAR(50) NULL COMMENT 'users.id of the primary assignee; owner is its label' AFTER `owner`, ADD INDEX `idx_task_owner_id` (`owner_id`)");
+            }
+            if (!$has('tasks', 'created_by_id')) {
+                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `created_by_id` VARCHAR(50) NULL COMMENT 'users.id of the creator; created_by is its label' AFTER `created_by`, ADD INDEX `idx_task_created_by_id` (`created_by_id`)");
+            }
+            if (!$has('tasks', 'completed_by_id')) {
+                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `completed_by_id` VARCHAR(50) NULL COMMENT 'users.id of who finished it; completed_by is its label' AFTER `completed_by`");
+            }
+        }
+        if ($tableExists('task_assignees') && !$has('task_assignees', 'user_id')) {
+            $pdo->exec("ALTER TABLE `task_assignees` ADD COLUMN `user_id` VARCHAR(50) NULL COMMENT 'users.id; user_name is its label (last known name)' AFTER `user_name`, ADD INDEX `idx_task_assignees_user` (`user_id`)");
+        }
+        if ($tableExists('task_reminder_log') && !$has('task_reminder_log', 'user_id')) {
+            $pdo->exec("ALTER TABLE `task_reminder_log` ADD COLUMN `user_id` VARCHAR(50) NULL COMMENT 'users.id of the recipient; user_name is its label' AFTER `user_name`");
+        }
+        unset($GLOBALS['__ccrm_task_people_ready']);
+    }
+
+    /** The name columns the backfill resolves: [table, name column, id column, label]. */
+    function ccrm_task_people_backfill_targets(): array {
+        return [
+            ['task_assignees', 'user_name', 'user_id', 'task assignee'],
+            ['tasks', 'owner', 'owner_id', 'task owner'],
+            ['tasks', 'created_by', 'created_by_id', 'task creator'],
+            ['tasks', 'completed_by', 'completed_by_id', 'task completed by'],
+            ['task_reminder_log', 'user_name', 'user_id', 'reminder log'],
+        ];
+    }
+
+    /**
+     * Fill the id columns from the stored names where the id is still NULL. Idempotent: a row
+     * that already has an id is never touched, so a second run changes nothing.
+     *
+     * $accept lists the match kinds written: ['exact'] (one user with exactly that name; what the
+     * automatic migration does) or ['exact', 'normalized'] (also one user once case, accents and
+     * spacing are ignored, e.g. "David" -> "Dávid"; `php kprnq user-refs --apply` after the report
+     * was read). Ambiguous and unmatched names are never written; they stay NULL with their name.
+     * $exclude lists names to leave alone. With $apply false nothing is written (the report).
+     *
+     * @return array list of ['name', 'how', 'userId', 'userName', 'where' => [label => rows], 'written' => rows]
+     */
+    function ccrm_task_people_backfill(\PDO $pdo, array $accept = ['exact'], bool $apply = true, array $exclude = []): array {
+        ccrm_user_ref_forget();
+        $report = [];
+        foreach (ccrm_task_people_backfill_targets() as [$table, $nameCol, $idCol, $label]) {
+            try {
+                $rows = $pdo->query("SELECT BINARY `$nameCol` AS `n`, COUNT(*) AS `c` FROM `$table` WHERE `$idCol` IS NULL AND `$nameCol` IS NOT NULL AND `$nameCol` <> '' GROUP BY BINARY `$nameCol`")->fetchAll(\PDO::FETCH_ASSOC); /* recurring-template: backfill covers templates and tasks alike */
+            } catch (\Throwable $e) {
+                continue; // table or column missing on this install
+            }
+            foreach ($rows as $r) {
+                $name = (string)$r['n'];
+                if (!isset($report[$name])) {
+                    [$id, $how] = ccrm_user_ref_match($pdo, $name);
+                    $report[$name] = [
+                        'name' => $name, 'how' => $how, 'userId' => $id,
+                        'userName' => $id !== null ? ccrm_user_ref_label($pdo, $id, null) : null,
+                        'where' => [], 'written' => 0,
+                    ];
+                }
+                $report[$name]['where'][$label] = ($report[$name]['where'][$label] ?? 0) + (int)$r['c'];
+                $entry = $report[$name];
+                if ($apply && $entry['userId'] !== null && in_array($entry['how'], $accept, true) && !in_array($name, $exclude, true)) {
+                    $u = $pdo->prepare("UPDATE `$table` SET `$idCol` = ? WHERE `$idCol` IS NULL AND BINARY `$nameCol` = BINARY ?"); /* recurring-template: backfill covers templates and tasks alike */
+                    $u->execute([$entry['userId'], $name]);
+                    $report[$name]['written'] += $u->rowCount();
+                }
+            }
+        }
+        ksort($report);
+        return array_values($report);
+    }
+
+    /** Migration step: columns, then the exact-match backfill. Never blocks a sync. */
+    function ccrm_migrate_task_people_ids(\PDO $pdo): void {
+        try {
+            ccrm_task_people_add_columns($pdo);
+            ccrm_task_people_backfill($pdo, ['exact'], true);
+        } catch (\Throwable $e) {
+            error_log('[ccrm schema] task people ids skipped: ' . $e->getMessage());
+        }
+    }
+}

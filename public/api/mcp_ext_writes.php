@@ -659,7 +659,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $sets) . " WHERE id = ? AND " . ccrm_sql_real_tasks())->execute($params);
         }
         if ($reopened) {
-            try { ccrm_task_record_reopen($pdo, $id, (string)($user['name'] ?? '')); }
+            try { ccrm_task_record_reopen($pdo, $id, (string)($user['name'] ?? ''), null, isset($user['id']) ? (string)$user['id'] : null); }
             catch (\PDOException $e) { // only a column not migrated yet is tolerated (the update stands); a deadlock must roll back
                 if (stripos($e->getMessage(), 'Unknown column') === false) throw $e;
                 if (function_exists('ccrm_log_exception')) ccrm_log_exception($e);

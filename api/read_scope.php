@@ -17,6 +17,7 @@ require_once __DIR__ . '/auth.php';
 // includes this file) calls. Only sync.php used to load it, so any other endpoint died
 // with "Call to undefined function ccrm_sql_real_tasks()".
 require_once __DIR__ . '/recurring_tasks.php';
+require_once __DIR__ . '/task_people.php'; // the people on a task by users.id (task scope below)
 
 /**
  * Resolve read scope for the given session user.
@@ -186,30 +187,35 @@ function ccrm_can_view_task(array $task, array $scope): bool {
     if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all')) {
         return true;
     }
+    $userId = trim((string)($scope['sessionUserId'] ?? ''));
     $userName = trim((string)($scope['sessionUserName'] ?? ''));
     $userEmail = trim((string)($scope['sessionUserEmail'] ?? ''));
 
-    $owner = trim((string)($task['owner'] ?? ''));
-    $createdBy = trim((string)($task['createdBy'] ?? $task['created_by'] ?? ''));
-    $assignees = (array)($task['assignedUsers'] ?? []);
-
-    if ($userName !== '') {
-        if ($owner === $userName || $createdBy === $userName) {
-            return true;
+    // (id, name) per person on the task. A person with an id is that user and nobody else
+    // (a rename or a namesake changes nothing); only a person without one (a row from before
+    // the ids, an unknown name) is matched by name or e-mail, as before. api/task_people.php.
+    $people = [
+        [$task['ownerId'] ?? null, $task['owner'] ?? ''],
+        [$task['createdById'] ?? null, $task['createdBy'] ?? $task['created_by'] ?? ''],
+    ];
+    $names = array_values((array)($task['assignedUsers'] ?? []));
+    $ids = isset($task['assigneeIds']) && is_array($task['assigneeIds']) && count($task['assigneeIds']) === count($names)
+        ? array_values($task['assigneeIds']) : [];
+    foreach ($names as $i => $n) {
+        $people[] = [$ids[$i] ?? null, $n];
+    }
+    foreach ($people as [$id, $name]) {
+        $id = trim((string)($id ?? ''));
+        if ($id !== '') {
+            if ($userId !== '' && $id === $userId) return true;
+            if ($userId !== '') continue;
         }
-        if (in_array($userName, $assignees, true)) {
+        $name = trim((string)$name);
+        if ($name === '') continue;
+        if (($userName !== '' && $name === $userName) || ($userEmail !== '' && $name === $userEmail)) {
             return true;
         }
     }
-    if ($userEmail !== '') {
-        if ($owner === $userEmail || $createdBy === $userEmail) {
-            return true;
-        }
-        if (in_array($userEmail, $assignees, true)) {
-            return true;
-        }
-    }
-
     return false;
 }
 
@@ -459,7 +465,7 @@ function ccrm_lead_scope_sql(?array $scope, string $alias = ''): string {
  *
  * @return array{0:string,1:array<int,string>}
  */
-function ccrm_task_scope_sql(?array $scope, string $alias = 't'): array {
+function ccrm_task_scope_sql(?array $scope, string $alias = 't', ?\PDO $pdo = null): array {
     if ($scope === null || !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all')) {
         return ['', []];
     }
@@ -467,12 +473,21 @@ function ccrm_task_scope_sql(?array $scope, string $alias = 't'): array {
         trim((string)($scope['sessionUserName'] ?? '')),
         trim((string)($scope['sessionUserEmail'] ?? '')),
     ], fn($v) => $v !== ''));
-    if (!$names) {
+    $userId = trim((string)($scope['sessionUserId'] ?? ''));
+    if (!$names && $userId === '') {
         return ['0 = 1', []];
     }
-    $in = implode(',', array_fill(0, count($names), '?'));
-    $sql = "(`{$alias}`.`owner` IN ({$in}) OR `{$alias}`.`created_by` IN ({$in}) OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND `ta_s`.`user_name` IN ({$in})))";
-    return [$sql, array_merge($names, $names, $names)];
+    // By users.id; a name or e-mail only for a column whose id is still NULL (api/task_people.php).
+    $byId = $pdo !== null && $userId !== '' && function_exists('ccrm_task_people_ready') && ccrm_task_people_ready($pdo);
+    $in = $names ? implode(',', array_fill(0, count($names), '?')) : "''";
+    if (!$byId) {
+        $sql = "(`{$alias}`.`owner` IN ({$in}) OR `{$alias}`.`created_by` IN ({$in}) OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND `ta_s`.`user_name` IN ({$in})))";
+        return [$sql, array_merge($names, $names, $names)];
+    }
+    $sql = "(`{$alias}`.`owner_id` = ? OR (`{$alias}`.`owner_id` IS NULL AND `{$alias}`.`owner` IN ({$in}))"
+        . " OR `{$alias}`.`created_by_id` = ? OR (`{$alias}`.`created_by_id` IS NULL AND `{$alias}`.`created_by` IN ({$in}))"
+        . " OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND (`ta_s`.`user_id` = ? OR (`ta_s`.`user_id` IS NULL AND `ta_s`.`user_name` IN ({$in})))))";
+    return [$sql, array_merge([$userId], $names, [$userId], $names, [$userId], $names)];
 }
 
 /** A finance row that records an employee's pay (auto-expense of a payroll run). */
@@ -524,25 +539,18 @@ function ccrm_visible_task_ids(\PDO $pdo, array $scope, array $taskIds): array {
     }
     foreach (array_chunk($taskIds, 500) as $chunk) {
         $in = implode(',', array_fill(0, count($chunk), '?'));
-        $stmt = $pdo->prepare("SELECT `id`, `owner`, `created_by` FROM `tasks` WHERE `id` IN ($in) AND " . ccrm_sql_real_tasks());
+        $idCols = ccrm_task_people_ready($pdo) ? ", `owner_id`, `created_by_id`" : '';
+        $stmt = $pdo->prepare("SELECT `id`, `owner`, `created_by`{$idCols} FROM `tasks` WHERE `id` IN ($in) AND " . ccrm_sql_real_tasks());
         $stmt->execute($chunk);
         $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         if (!$rows) {
             continue;
         }
-        $assigned = [];
-        $aStmt = $pdo->prepare("SELECT `task_id`, `user_name` FROM `task_assignees` WHERE `task_id` IN ($in)");
-        $aStmt->execute($chunk);
-        while ($a = $aStmt->fetch(\PDO::FETCH_ASSOC)) {
-            $assigned[$a['task_id']][] = $a['user_name'];
-        }
+        $assigned = ccrm_task_assignee_rows($pdo, $chunk);
         foreach ($rows as $row) {
-            $task = [
-                'id' => $row['id'],
-                'owner' => $row['owner'],
-                'createdBy' => $row['created_by'],
-                'assignedUsers' => $assigned[$row['id']] ?? [],
-            ];
+            // Ids as stored, else the name resolved now (rows from before the ids); see ccrm_can_view_task().
+            $people = ccrm_task_people_item($pdo, $row, $assigned[$row['id']] ?? []);
+            $task = ['id' => $row['id']] + $people;
             if (ccrm_can_view_task($task, $scope)) {
                 $visible[(string)$row['id']] = true;
             }
@@ -690,7 +698,7 @@ function ccrm_workable_projects(\PDO $pdo, array $scope): array {
                 $ids[(string)$pid] = true;
             }
         }
-        [$taskCond, $taskBind] = ccrm_task_scope_sql($scope, 't');
+        [$taskCond, $taskBind] = ccrm_task_scope_sql($scope, 't', $pdo);
         // Real tasks only: a recurring-series template is not work anyone is doing.
         $realTasks = function_exists('ccrm_sql_real_tasks') ? ccrm_sql_real_tasks('t') : "(`t`.`task_kind` IS NULL)";
         $sql = "SELECT DISTINCT `t`.`related_project_id` FROM `tasks` `t` WHERE `t`.`related_project_id` IS NOT NULL AND `t`.`related_project_id` <> '' AND {$realTasks}"
