@@ -14,7 +14,6 @@ export const LeadDateBasisPicker: React.FC<{
     <span className="type-overline text-slate-400 pl-1">{t("Filter by date of", "Filtrovať podľa dátumu", "Szűrés dátum szerint")}</span>
     <CustomSelect
       size="sm"
-      fitLabel
       searchable={false}
       value={value}
       onChange={(v) => isLeadDateBasis(v) && onChange(v)}

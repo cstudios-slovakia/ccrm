@@ -1577,6 +1577,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (storedDateBasis === null) setStoredDateBasis(dateBasis);
     };
     const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+    // The month the date popup's calendar shows. Kept here because the popup is rebuilt when the
+    // filter moves between the toolbar rows, which would send the calendar back to this month.
+    const [dateCalView, setDateCalView] = useState<{ year: number; month: number } | null>(null);
 
     // Collapsed bar: search, lead state, PM, list/kanban, favorites, view.
     // The rest open from the chevron. Persisted per user; default is collapsed.
@@ -8007,11 +8010,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 <button
                                     type="button"
                                     title={`${t("Date filter", "Filter podľa dátumu", "Dátumszűrő")}: ${leadDateBasisLabel(dateBasis, t)}`}
-                                    onClick={() =>
-                                        setIsDatePickerOpen(
-                                            !isDatePickerOpen,
-                                        )
-                                    }
+                                    onClick={() => {
+                                        if (!isDatePickerOpen) setDateCalView(null);
+                                        setIsDatePickerOpen(!isDatePickerOpen);
+                                    }}
                                     className="w-max h-10 flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 text-left text-ui font-semibold text-slate-700 hover:border-slate-300 transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                     <div className="flex items-center gap-1.5 whitespace-nowrap">
@@ -8346,6 +8348,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             <div className="flex flex-col ws-sm:flex-row gap-4">
                                                 <DualMonthCalendars
                                                     className="contents"
+                                                    view={dateCalView ?? undefined}
+                                                    onViewChange={setDateCalView}
                                                     selectedStart={filterDateStart}
                                                     selectedEnd={filterDateEnd}
                                                     onSelect={(date) => {

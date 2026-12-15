@@ -241,11 +241,31 @@ export const DualMonthCalendars: React.FC<{
   onSelect: (date: Date) => void;
   systemLanguage: Language;
   className?: string;
-}> = ({ selectedStart, selectedEnd, onSelect, systemLanguage, className = "flex flex-col ws-sm:flex-row gap-6" }) => {
-  const [view, setView] = useState(() => {
+  /**
+   * The first pane's month, when the caller keeps it. A popup that its parent can rebuild (a toolbar
+   * filter that moves between rows) would otherwise fall back to the current month each time.
+   * Left out, the calendar keeps its own month; `onViewChange` reports every change either way.
+   */
+  view?: { year: number; month: number };
+  onViewChange?: (view: { year: number; month: number }) => void;
+}> = ({
+  selectedStart,
+  selectedEnd,
+  onSelect,
+  systemLanguage,
+  className = "flex flex-col ws-sm:flex-row gap-6",
+  view: givenView,
+  onViewChange,
+}) => {
+  const [ownView, setOwnView] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
+  const view = givenView ?? ownView;
+  const setView = (next: { year: number; month: number }) => {
+    setOwnView(next);
+    onViewChange?.(next);
+  };
   const next = shiftMonth(view.year, view.month, 1);
   const go = (delta: number) => setView(shiftMonth(view.year, view.month, delta));
 
