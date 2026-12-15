@@ -42,7 +42,7 @@ const activityLabel = (kind: string, t: QuietLeadsSectionProps["t"]): string => 
 
 /**
  * "Leads without movement (N)" at the top of My Tasks: open leads nobody has touched for the
- * configured number of days, each with a snooze of 7 / 14 / 21 / 28 days. The rule is
+ * configured number of days, each with a snooze of 7 / 14 / 21 / 28 days. Starts collapsed. The rule is
  * utils/quietLeads.ts; the setting is Settings -> Leads. Renders nothing while the feature is off
  * or the list is empty.
  */
@@ -55,7 +55,8 @@ export const QuietLeadsSection: React.FC<QuietLeadsSectionProps> = ({
   leadStateParents,
 }) => {
   const thresholdDays = useLeadQuietDays();
-  const [open, setOpen] = useState(true);
+  // Collapsed by default: the header and count say enough until someone opens it.
+  const [open, setOpen] = useState(false);
   // Snoozes just made here, until the next sync brings the stored value back: lead id -> first day it may return.
   const [snoozed, setSnoozed] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState(false);
