@@ -1,0 +1,1 @@
+var e={autoCorrect:`off`,autoCapitalize:`off`,autoComplete:`off`,spellCheck:!1};export{e as t};

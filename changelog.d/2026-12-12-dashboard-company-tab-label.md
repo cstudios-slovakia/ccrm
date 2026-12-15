@@ -1,1 +1,0 @@
-- **Dashboard tab says "Company Performance"** (`utils/translations.ts`): the English and Hungarian tab on the Performance Dashboard read "Koperniq Company Performance", putting the product name where the company's own results are meant (docs/BRANDING.md). It now reads "Company Performance" / "Vállalati teljesítmény", like the Slovak "Výkonnosť spoločnosti".

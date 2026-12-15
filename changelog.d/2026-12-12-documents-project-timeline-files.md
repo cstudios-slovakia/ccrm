@@ -1,2 +1,0 @@
-- **Documents registry lists files on project timeline entries** (`utils/projectDocuments.ts`, `FilesView.tsx`): a file attached to a project timeline entry (a "files" attribute of its event type, such as the photos of a site visit) never appeared in the registry. It is now a Project row dated by the entry and named by its title, and deleting it there removes it from the entry, with undo. Files whose event type was later removed stay listed.
-- **Tests**: `projectDocuments.test.ts` (collect, remove and restore timeline files).

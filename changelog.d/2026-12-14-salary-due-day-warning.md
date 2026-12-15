@@ -1,1 +1,0 @@
-- **No PHP warning per employee on every sync** (`api/read_scope.php`): an employee without a payout day made the employee list read a column name that is not on the row, so every sync logged "Undefined array key salary_due_day". The value sent to the app is unchanged (empty).
