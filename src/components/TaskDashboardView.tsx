@@ -47,7 +47,7 @@ import { useRoomsCalendarAvailable } from "./rooms/useRoomsCalendarLayer";
 import { deleteRecurringOccurrenceWithUndo, deleteRecurringSeriesWithUndo } from "../utils/recurringTaskActions";
 import { RecurringOccurrenceDeleteDialog } from "./RecurringOccurrenceDeleteDialog";
 import type { Language } from "../utils/translations";
-import { CalendarPane } from "./Dashboard";
+import { CalendarPane } from "./ui/RangeCalendar";
 import { CustomSelect } from "./ui/CustomSelect";
 import { FacetedMultiSelect } from "./ui/FacetedMultiSelect";
 import { PinnedFilterChips } from "./ui/PinnedFilterChips";
@@ -178,7 +178,6 @@ const DateRangeCalendarFilter: React.FC<{
     const year = viewDate.getFullYear();
     const month = viewDate.getMonth();
     const fmt = (d: Date | null) => (d ? toLocalDateStr(d) : "");
-    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB";
 
     const handleSelect = (date: Date) => {
         if (!start || (start && end)) {
@@ -225,29 +224,12 @@ const DateRangeCalendarFilter: React.FC<{
             </button>
             {open && (
                 <div className="absolute right-0 z-[999] mt-2 w-75 bg-white border border-gray-200 rounded-lg shadow-xl p-3 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between mb-2">
-                        <button
-                            type="button"
-                            onClick={() => setViewDate(new Date(year, month - 1, 1))}
-                            className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 cursor-pointer"
-                        >
-                            <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <span className="type-overline text-slate-700">
-                            {viewDate.toLocaleDateString(locale, { month: "long", year: "numeric" })}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => setViewDate(new Date(year, month + 1, 1))}
-                            className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 cursor-pointer"
-                        >
-                            <ChevronRight className="h-4 w-4" />
-                        </button>
-                    </div>
                     <CalendarPane
-                        title=""
                         year={year}
                         month={month}
+                        onPrev={() => setViewDate(new Date(year, month - 1, 1))}
+                        onNext={() => setViewDate(new Date(year, month + 1, 1))}
+                        onJump={(y, m) => setViewDate(new Date(y, m, 1))}
                         selectedStart={start}
                         selectedEnd={end}
                         onSelect={handleSelect}

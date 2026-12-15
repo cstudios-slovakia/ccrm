@@ -164,6 +164,7 @@ import { TimelineNoteContent } from "./TimelineNoteContent";
 import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
+import { DualMonthCalendars } from "./ui/RangeCalendar";
 import type { Language } from "../utils/translations";
 import {
     todayLocal,
@@ -370,188 +371,7 @@ const LeadStatusSelector: React.FC<LeadStatusSelectorProps> = ({
 // colours, and falls back to the raw line if someone edits the text by hand.
 const STATUS_CHANGE_ARROW = "→";
 
-const CalendarPane: React.FC<{
-    title: string;
-    year: number;
-    month: number;
-    selectedStart: Date | null;
-    selectedEnd: Date | null;
-    onSelect: (date: Date) => void;
-    systemLanguage: Language;
-}> = ({
-    title,
-    year,
-    month,
-    selectedStart,
-    selectedEnd,
-    onSelect,
-    systemLanguage,
-}) => {
-    // Get list of days in the month
-    const daysInMonth = useMemo(() => {
-        const date = new Date(year, month, 1);
-        const days: Date[] = [];
-        while (date.getMonth() === month) {
-            days.push(new Date(date));
-            date.setDate(date.getDate() + 1);
-        }
-        return days;
-    }, [year, month]);
 
-    // Determine starting weekday padding (Monday is 1st day of week)
-    const paddingDays = useMemo(() => {
-        const firstDay = new Date(year, month, 1).getDay(); // Sunday=0, Monday=1, ...
-        return (firstDay + 6) % 7;
-    }, [year, month]);
-
-    // Generate week annotations dynamically
-    const weekNumbers = useMemo(() => {
-        return Array.from({ length: 5 }, (_, weekIdx) => {
-            const dayOffset = weekIdx * 7 - paddingDays;
-            const targetDate = new Date(year, month, dayOffset + 1);
-
-            // Calculate ISO week number
-            const tempDate = new Date(targetDate.valueOf());
-            const dayNum = (targetDate.getDay() + 6) % 7;
-            tempDate.setDate(tempDate.getDate() - dayNum + 3);
-            const firstThursday = tempDate.valueOf();
-            tempDate.setMonth(0, 1);
-            if (tempDate.getDay() !== 4) {
-                tempDate.setMonth(0, 1 + ((4 - tempDate.getDay() + 7) % 7));
-            }
-            const weekNum =
-                1 + Math.ceil((firstThursday - tempDate.valueOf()) / 604800000);
-            return `W${weekNum}`;
-        });
-    }, [year, month, paddingDays]);
-
-    const getDayNames = () => {
-        if (systemLanguage === "sk")
-            return ["Po", "Ut", "St", "Št", "Pi", "So", "Ne"];
-        if (systemLanguage === "hu")
-            return ["H", "K", "Sze", "Cs", "P", "Szo", "V"];
-        return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    };
-
-    return (
-        <div className="flex-1 flex flex-col space-y-2 select-none text-left">
-            <div className="flex justify-between items-center px-1">
-                <span className="type-overline font-heading text-slate-800">
-                    {title}
-                </span>
-            </div>
-
-            <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-y-1 text-center items-center">
-                {/* Week column header */}
-                <span className="type-overline truncate text-slate-300" title={getTranslation(systemLanguage, "dashboard.picker.week_label")}>
-                    {systemLanguage === "sk"
-                        ? "Týž."
-                        : systemLanguage === "hu"
-                          ? "Hét"
-                          : "Wk"}
-                </span>
-                {getDayNames().map((d) => (
-                    <span
-                        key={d}
-                        className="type-overline text-slate-400"
-                    >
-                        {d}
-                    </span>
-                ))}
-
-                {/* Calendar Grid */}
-                {Array.from({ length: 5 }).map((_, weekIdx) => {
-                    return (
-                        <React.Fragment key={weekIdx}>
-                            {/* Week Number Label */}
-                            <span className="text-micro font-bold text-slate-400 py-1 bg-slate-50/50 rounded-lg">
-                                {weekNumbers[weekIdx]}
-                            </span>
-
-                            {/* 7 Days of the Week */}
-                            {Array.from({ length: 7 }).map((_, dayIdx) => {
-                                const dayOffset =
-                                    weekIdx * 7 + dayIdx - paddingDays;
-                                const dayDate = daysInMonth[dayOffset];
-
-                                if (!dayDate) {
-                                    return (
-                                        <span
-                                            key={dayIdx}
-                                            className="h-7 w-7"
-                                        />
-                                    );
-                                }
-
-                                // Check selection status
-                                const isStart =
-                                    selectedStart &&
-                                    dayDate.toDateString() ===
-                                        selectedStart.toDateString();
-                                const isEnd =
-                                    selectedEnd &&
-                                    dayDate.toDateString() ===
-                                        selectedEnd.toDateString();
-                                const inRange =
-                                    selectedStart &&
-                                    selectedEnd &&
-                                    dayDate > selectedStart &&
-                                    dayDate < selectedEnd;
-
-                                const realToday = new Date();
-                                const isToday =
-                                    dayDate &&
-                                    dayDate.getDate() === realToday.getDate() &&
-                                    dayDate.getMonth() ===
-                                        realToday.getMonth() &&
-                                    dayDate.getFullYear() ===
-                                        realToday.getFullYear();
-
-                                let dayClass =
-                                    "text-micro font-bold cursor-pointer hover:bg-purple-50 transition-colors h-7 w-7 rounded-full flex items-center justify-center relative ";
-                                if (isStart || isEnd) {
-                                    dayClass +=
-                                        "bg-purple-600 text-white shadow-md shadow-purple-600/25 scale-105";
-                                } else if (inRange) {
-                                    dayClass +=
-                                        "bg-purple-100/65 text-purple-800 rounded-none h-7 w-full";
-                                } else {
-                                    dayClass +=
-                                        "text-slate-700 hover:text-purple-600";
-                                }
-
-                                if (isToday && !isStart && !isEnd && !inRange) {
-                                    dayClass +=
-                                        " border-2 border-purple-600 bg-purple-50/50";
-                                }
-
-                                return (
-                                    <div
-                                        key={dayIdx}
-                                        className="flex justify-center items-center w-full"
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() => onSelect(dayDate)}
-                                            className={dayClass}
-                                        >
-                                            {dayDate.getDate()}
-                                            {isToday && (
-                                                <span
-                                                    className={`absolute bottom-0.5 h-1 w-1 rounded-full ${isStart || isEnd ? "bg-white" : "bg-purple-600"}`}
-                                                />
-                                            )}
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                        </React.Fragment>
-                    );
-                })}
-            </div>
-        </div>
-    );
-};
 const getPresetTranslationKey = (name: string) => {
     switch (name) {
         case "Today":
@@ -8495,152 +8315,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         {/* Right side: Dual calendars */}
                                         <div className="flex-1 flex flex-col space-y-3">
                                             <div className="flex flex-col ws-sm:flex-row gap-4">
-                                                {/* Calendar 1: Current Month */}
-                                                <CalendarPane
-                                                    title={(() => {
-                                                        const d = new Date();
-                                                        return d.toLocaleDateString(
-                                                            systemLanguage ===
-                                                                "sk"
-                                                                ? "sk-SK"
-                                                                : systemLanguage ===
-                                                                    "hu"
-                                                                  ? "hu-HU"
-                                                                  : "en-GB",
-                                                            {
-                                                                month: "long",
-                                                                year: "numeric",
-                                                            },
-                                                        );
-                                                    })()}
-                                                    year={new Date().getFullYear()}
-                                                    month={new Date().getMonth()}
-                                                    selectedStart={
-                                                        filterOfferStartDate
-                                                    }
-                                                    selectedEnd={
-                                                        filterOfferEndDate
-                                                    }
+                                                <DualMonthCalendars
+                                                    className="contents"
+                                                    selectedStart={filterOfferStartDate}
+                                                    selectedEnd={filterOfferEndDate}
                                                     onSelect={(date) => {
-                                                        if (
-                                                            !filterOfferStartDate ||
-                                                            (filterOfferStartDate &&
-                                                                filterOfferEndDate)
-                                                        ) {
-                                                            setFilterOfferStartDate(
-                                                                date,
-                                                            );
-                                                            setFilterOfferEndDate(
-                                                                null,
-                                                            );
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        } else if (
-                                                            filterOfferStartDate &&
-                                                            !filterOfferEndDate
-                                                        ) {
-                                                            if (
-                                                                date <
-                                                                filterOfferStartDate
-                                                            ) {
-                                                                setFilterOfferStartDate(
-                                                                    date,
-                                                                );
-                                                            } else {
-                                                                setFilterOfferEndDate(
-                                                                    date,
-                                                                );
-                                                            }
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
+                                                        if (!filterOfferStartDate || filterOfferEndDate) {
+                                                            setFilterOfferStartDate(date);
+                                                            setFilterOfferEndDate(null);
+                                                        } else if (date < filterOfferStartDate) {
+                                                            setFilterOfferStartDate(date);
+                                                        } else {
+                                                            setFilterOfferEndDate(date);
                                                         }
+                                                        setOfferPresetName("Custom Range");
                                                     }}
-                                                    systemLanguage={
-                                                        systemLanguage
-                                                    }
-                                                />
-                                                {/* Calendar 2: Next Month */}
-                                                <CalendarPane
-                                                    title={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.toLocaleDateString(
-                                                            systemLanguage ===
-                                                                "sk"
-                                                                ? "sk-SK"
-                                                                : systemLanguage ===
-                                                                    "hu"
-                                                                  ? "hu-HU"
-                                                                  : "en-GB",
-                                                            {
-                                                                month: "long",
-                                                                year: "numeric",
-                                                            },
-                                                        );
-                                                    })()}
-                                                    year={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.getFullYear();
-                                                    })()}
-                                                    month={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.getMonth();
-                                                    })()}
-                                                    selectedStart={
-                                                        filterOfferStartDate
-                                                    }
-                                                    selectedEnd={
-                                                        filterOfferEndDate
-                                                    }
-                                                    onSelect={(date) => {
-                                                        if (
-                                                            !filterOfferStartDate ||
-                                                            (filterOfferStartDate &&
-                                                                filterOfferEndDate)
-                                                        ) {
-                                                            setFilterOfferStartDate(
-                                                                date,
-                                                            );
-                                                            setFilterOfferEndDate(
-                                                                null,
-                                                            );
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        } else if (
-                                                            filterOfferStartDate &&
-                                                            !filterOfferEndDate
-                                                        ) {
-                                                            if (
-                                                                date <
-                                                                filterOfferStartDate
-                                                            ) {
-                                                                setFilterOfferStartDate(
-                                                                    date,
-                                                                );
-                                                            } else {
-                                                                setFilterOfferEndDate(
-                                                                    date,
-                                                                );
-                                                            }
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        }
-                                                    }}
-                                                    systemLanguage={
-                                                        systemLanguage
-                                                    }
+                                                    systemLanguage={systemLanguage}
                                                 />
                                             </div>
 
