@@ -1,0 +1,1 @@
+- **Settings tests follow the current categories** (`tests/e2e/settingsRedesign.spec.ts`): the spec still expected 14 settings tiles and 5 lead sections. Meeting rooms added a 15th category and lead custom fields a 6th section, so five tests failed for that reason alone. Tests only; the app does not change.
