@@ -1,0 +1,1 @@
+- **Date range calendar opens on the chosen range** (`src/components/ui/RangeCalendar.tsx`): the calendar of the overview, the leads date filter and the legacy dashboard now opens on the month where the selected range starts, not always on the current month. With no range it still opens on this month.

@@ -6,6 +6,19 @@ export const shiftMonth = (year: number, month: number, delta: number): { year: 
   return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
 };
 
+/**
+ * The month a range calendar opens on: where the chosen range starts (or ends, when only the end is
+ * set), so a range in October is not hidden behind the current month; the current month with no range.
+ */
+export const initialRangeView = (
+  start: Date | null,
+  end: Date | null,
+  now: Date = new Date(),
+): { year: number; month: number } => {
+  const base = start ?? end ?? now;
+  return { year: base.getFullYear(), month: base.getMonth() };
+};
+
 /** Week rows a Monday-first month grid needs: 4 to 6. */
 export const calendarRowCount = (year: number, month: number): number => {
   const padding = (new Date(year, month, 1).getDay() + 6) % 7;
