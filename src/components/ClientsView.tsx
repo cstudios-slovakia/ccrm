@@ -100,7 +100,8 @@ import { archiveLeadsWithUndo } from "../utils/leadActions";
 import { deleteRecordsWithUndo } from "../utils/recordActions";
 import { runUndoable } from "../utils/undoable";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
-import { detachTimelineFile, timelineEventFiles } from "../utils/timelineFiles";
+import { AttachmentDeletedBadge, AttachmentDeletedRow, EMPTIED_ATTACHMENT_CARD, EMPTIED_ATTACHMENT_TEXT } from "./timeline/AttachmentDeleted";
+import { attachmentTraceSuffix, buildAttachmentDeletedTrace, detachTimelineFileWithTrace, isAttachmentDeletedTrace, isEmptiedAttachmentEntry, timelineEventFiles } from "../utils/timelineFiles";
 import { uploadTimelineFiles } from "../utils/timelineUpload";
 import { TimelineAttachmentList, TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
 import { FinancialReportView } from "./clients/FinancialReportView";
@@ -4595,6 +4596,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                         {/* 3. PAST EVENTS (Rendered at bottom, most recent closest to line) */}
                         {pastEvents.map((event) => {
+                          if (isAttachmentDeletedTrace(event)) return <div key={event.id} className="ws-md:ml-33"><AttachmentDeletedRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
+                          const emptied = isEmptiedAttachmentEntry(event);
                           const colors = getEventColors(event.type);
                           const pmName = event.author || (event.type === "email"
                             ? (event.isOutgoing ? (currentUser?.name || projectManagers[0] || "") : (activeClient.owner || currentUser?.name || projectManagers[0] || ""))
@@ -4624,13 +4627,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               <div className="flex-1 min-w-0 pl-3 ws-md:pl-0">
                                 <div 
                                   onClick={() => event.type === "email" && handleTimelineEmailClick(event)}
-                                  className={`${event.type === "email" ? "cursor-pointer hover:border-indigo-400 active:scale-[0.99]" : ""} bg-slate-50/60 border rounded-2xl p-4 transition-all shadow-md hover:shadow-lg ${colors.cardBorder}`}
+                                  className={`${event.type === "email" ? "cursor-pointer hover:border-indigo-400 active:scale-[0.99]" : ""} ${emptied ? EMPTIED_ATTACHMENT_CARD : ""} bg-slate-50/60 border rounded-2xl p-4 transition-all shadow-md hover:shadow-lg ${colors.cardBorder}`}
                                 >
                                   <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b-2 border-slate-200/50 pb-2 mb-2.5">
-                                    <span className="type-overline text-slate-900 leading-snug break-words min-w-0 flex-1 basis-[55%] pt-0.5">
+                                    <span className={`type-overline text-slate-900 leading-snug break-words min-w-0 flex-1 basis-[55%] pt-0.5 ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`}>
                                       {event.title}
                                     </span>
                                     <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+                                      {emptied && <AttachmentDeletedBadge language={systemLanguage} />}
                                       {event.type === "email" ? (
                                         <>
                                           <span className={`type-overline px-2 py-0.5 rounded-full border shadow-inner ${colors.badgeBg} flex items-center gap-1.5`}>
@@ -4692,7 +4696,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     }
 
                                     return (
-                                      <p className="text-caption text-slate-700 font-bold select-text whitespace-pre-wrap" style={{ lineHeight: 1.35 }}>
+                                      <p className={`text-caption text-slate-700 font-bold select-text whitespace-pre-wrap ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`} style={{ lineHeight: 1.35 }}>
                                         {event.content}
                                       </p>
                                     );
@@ -4953,6 +4957,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       if (found) snapshots.set(lead.id, found);
                                     });
                                     const target = { path: href, name: attached.name };
+                                    // The timeline records the removal ("Attachment deleted"); Undo takes it away.
+                                    const trace = buildAttachmentDeletedTrace({
+                                      fileName: attached.name,
+                                      language: systemLanguage,
+                                      now: nowLocalStamp(),
+                                      suffix: attachmentTraceSuffix(),
+                                      author: currentUser?.name || "",
+                                    });
                                     runUndoable({
                                       message: singleMessage(systemLanguage, "file", "delete", attached.name || event.title),
                                       undoLabel: undoLabel(systemLanguage),
@@ -4960,9 +4972,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                         snapshots.has(lead.id)
                                           ? {
                                               ...lead,
-                                              timeline: (lead.timeline || []).map(evt =>
-                                                evt.id === event.id ? detachTimelineFile(evt, target) : evt
-                                              ),
+                                              timeline: detachTimelineFileWithTrace(lead.timeline || [], event.id, target, trace),
                                             }
                                           : lead
                                       )),
@@ -4971,7 +4981,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                         if (!snap) return lead;
                                         return {
                                           ...lead,
-                                          timeline: (lead.timeline || []).map(evt => evt.id === snap.id ? snap : evt),
+                                          timeline: (lead.timeline || [])
+                                            .filter(evt => evt.id !== trace.id)
+                                            .map(evt => evt.id === snap.id ? snap : evt),
                                         };
                                       })),
                                     });

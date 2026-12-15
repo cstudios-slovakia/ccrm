@@ -413,6 +413,23 @@ function ccrm_timeline_event_files(array $row): array {
 }
 
 /**
+ * The "Attachment deleted" trace on the lead's timeline, as buildAttachmentDeletedTrace() writes it in
+ * the app: title in the system language, the file name as content, the user who deleted it. Best
+ * effort: the file is already gone, so a failed trace is logged and never fails the deletion.
+ */
+function ccrm_log_attachment_deleted(\PDO $pdo, string $leadId, string $fileName, string $author): void {
+    $titles = ['en' => 'Attachment deleted', 'sk' => 'Príloha zmazaná', 'hu' => 'Melléklet törölve'];
+    try {
+        require_once __DIR__ . '/notifications_lib.php';
+        $lang = ccrm_notif_system_language($pdo);
+        $pdo->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`, `author`) VALUES (?, ?, 'attachment_deleted', ?, ?, ?, ?)")
+            ->execute(['ad-' . bin2hex(random_bytes(8)), $leadId, date('Y-m-d H:i:s'), $titles[$lang] ?? $titles['en'], $fileName, $author !== '' ? mb_substr($author, 0, 100, 'UTF-8') : null]);
+    } catch (\Throwable $e) {
+        error_log('[ccrm] attachment-deleted trace not written: ' . $e->getMessage());
+    }
+}
+
+/**
  * Take one file off a lead/client timeline event and delete it from uploads/ (detachTimelineFile()
  * plus delete_file.php, the two steps the app's Files screen does). The event stays. Returns the
  * ccrm_delete_upload_for_user() result, or a refusal: nothing is detached unless the file is gone.
@@ -437,6 +454,7 @@ function ccrm_delete_lead_event_file_for_user(\PDO $pdo, array $sessionUser, str
         $next ? $next['size'] : null,
         $eventId,
     ]);
+    ccrm_log_attachment_deleted($pdo, $leadId, $fileName, (string)($sessionUser['name'] ?? ''));
     return ccrm_delete_result(true, 200, 'Deleted.', ['id' => $eventId, 'name' => $fileName]);
 }
 

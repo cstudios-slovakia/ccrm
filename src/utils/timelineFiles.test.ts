@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TimelineEvent } from "../types/index.ts";
-import { collectLeadOfferFiles, detachTimelineFile, timelineEventFiles } from "./timelineFiles.ts";
+import {
+  buildAttachmentDeletedTrace,
+  collectLeadOfferFiles,
+  detachTimelineFile,
+  detachTimelineFileWithTrace,
+  isAttachmentDeletedTrace,
+  isEmptiedAttachmentEntry,
+  timelineEventFiles,
+} from "./timelineFiles.ts";
 
 const offer = (over: Partial<TimelineEvent> = {}): TimelineEvent => ({
   id: "evt_offer",
@@ -164,4 +172,43 @@ test("a file stored without a path is still the one that gets removed", () => {
 test("a file that is not on the offer is left untouched", () => {
   const original = offer();
   assert.equal(detachTimelineFile(original, { path: "/uploads/missing.png" }), original);
+});
+
+const attachmentEntry = (): TimelineEvent => ({
+  id: "evt_att",
+  type: "attachment",
+  timestamp: "2026-12-15 15:20",
+  title: "Pridaná príloha",
+  content: "vszp.png",
+  fileName: "vszp.png",
+  filePath: "/uploads/evt_att-0_vszp.png",
+  attachments: [{ name: "vszp.png", size: "12 KB", path: "/uploads/evt_att-0_vszp.png" }],
+});
+
+test("buildAttachmentDeletedTrace: title in the language, file name as content, author kept", () => {
+  const trace = buildAttachmentDeletedTrace({ fileName: "vszp.png", language: "sk", now: "2026-12-15T16:05:33", suffix: "k1", author: "Admin" });
+  assert.deepEqual(trace, { id: "ad-k1", type: "attachment_deleted", timestamp: "2026-12-15 16:05", title: "Príloha zmazaná", content: "vszp.png", author: "Admin" });
+  assert.equal(isAttachmentDeletedTrace(trace), true);
+  assert.equal("author" in buildAttachmentDeletedTrace({ fileName: "a", language: "xx", now: "2026-12-15 16:05", suffix: "k2" }), false);
+});
+
+test("detachTimelineFileWithTrace removes the file and puts the trace first; the emptied entry is recognised", () => {
+  const trace = buildAttachmentDeletedTrace({ fileName: "vszp.png", language: "en", now: "2026-12-15 16:05", suffix: "k3" });
+  const other = offer();
+  const next = detachTimelineFileWithTrace([attachmentEntry(), other], "evt_att", { path: "/uploads/evt_att-0_vszp.png" }, trace as TimelineEvent);
+  assert.equal(next.length, 3);
+  assert.equal(next[0].id, "ad-k3");
+  assert.equal(next[2], other);
+  assert.deepEqual(timelineEventFiles(next[1]), []);
+  assert.equal(isEmptiedAttachmentEntry(next[1]), true);
+  assert.equal(isEmptiedAttachmentEntry(attachmentEntry()), false);
+  // An offer without its file is still an offer, not a struck-out entry.
+  assert.equal(isEmptiedAttachmentEntry(detachTimelineFile(offer(), { name: "ponuka.pdf" })), false);
+});
+
+test("detachTimelineFileWithTrace adds no trace when the file is not on the entry", () => {
+  const timeline = [attachmentEntry()];
+  const trace = buildAttachmentDeletedTrace({ fileName: "x", language: "en", now: "2026-12-15 16:05", suffix: "k4" });
+  assert.equal(detachTimelineFileWithTrace(timeline, "evt_att", { path: "/uploads/missing.png" }, trace as TimelineEvent), timeline);
+  assert.equal(detachTimelineFileWithTrace(timeline, "evt_nope", { path: "/uploads/evt_att-0_vszp.png" }, trace as TimelineEvent), timeline);
 });

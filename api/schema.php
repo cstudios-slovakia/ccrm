@@ -130,7 +130,7 @@ if (!function_exists('ccrm_schema_statements')) {
             "CREATE TABLE IF NOT EXISTS `timeline_events` (
               `id` VARCHAR(50) NOT NULL,
               `lead_id` VARCHAR(50) NOT NULL,
-              `type` ENUM('phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment') NOT NULL DEFAULT 'note',
+              `type` ENUM('phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment', 'attachment_deleted') NOT NULL DEFAULT 'note',
               `timestamp` DATETIME NOT NULL,
               `title` VARCHAR(255) NOT NULL,
               `content` TEXT NULL,
@@ -3123,8 +3123,8 @@ if (!function_exists('ccrm_schema_statements')) {
     require_once __DIR__ . '/schema_defaults.php';
     /**
      * Widen `timeline_events`.`type` so it accepts the event types added after
-     * the initial release: business documents, `status_change` and `attachment`
-     * (Príloha). sync.php also runs it as pre-transaction healing (one cheap read).
+     * the initial release: business documents, `status_change`, `attachment`
+     * (Príloha) and `attachment_deleted` (the trace a deleted file leaves). sync.php also runs it as pre-transaction healing (one cheap read).
      * Idempotent: the ALTER only runs when one of the new names is
      * missing from the live ENUM definition.
      */
@@ -3136,12 +3136,12 @@ if (!function_exists('ccrm_schema_statements')) {
         if ($columnType === false || $columnType === null) {
             return; // timeline_events not provisioned yet — CREATE TABLE covers it.
         }
-        $required = ['order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment'];
+        $required = ['order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment', 'attachment_deleted'];
         foreach ($required as $value) {
             if (strpos($columnType, "'" . $value . "'") === false) {
                 $pdo->exec(
                     "ALTER TABLE `timeline_events` MODIFY COLUMN `type`
-                     ENUM('phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment')
+                     ENUM('phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment', 'attachment_deleted')
                      NOT NULL DEFAULT 'note'"
                 );
                 return;

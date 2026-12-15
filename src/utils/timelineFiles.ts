@@ -76,6 +76,83 @@ export const detachTimelineFile = <E extends TimelineFileCarrier>(
 };
 
 /**
+ * Deleting a file leaves a trace on the timeline: a read-only "Attachment deleted" entry with the
+ * file's name, at the moment of the deletion and by whoever did it. Without it the timeline kept
+ * saying "Attachment added" as if nothing had happened. The server writes the same entry when the
+ * MCP deletes a file (ccrm_delete_lead_event_file_for_user()).
+ */
+export const ATTACHMENT_DELETED_TYPE = "attachment_deleted";
+
+export const isAttachmentDeletedTrace = (event: { type: string }): boolean => event.type === ATTACHMENT_DELETED_TYPE;
+
+const DELETED_TITLES: Record<"en" | "sk" | "hu", string> = {
+  en: "Attachment deleted",
+  sk: "Príloha zmazaná",
+  hu: "Melléklet törölve",
+};
+
+export const attachmentDeletedTitle = (language: string): string =>
+  DELETED_TITLES[language as keyof typeof DELETED_TITLES] ?? DELETED_TITLES.en;
+
+export interface AttachmentDeletedTrace {
+  id: string;
+  type: typeof ATTACHMENT_DELETED_TYPE;
+  /** Local wall-clock "YYYY-MM-DD HH:MM". */
+  timestamp: string;
+  title: string;
+  /** The deleted file's name. */
+  content: string;
+  author?: string;
+}
+
+/** The trace for one deleted file. `now` and `suffix` are parameters so the result is deterministic under test. */
+export const buildAttachmentDeletedTrace = (input: {
+  fileName: string;
+  language: string;
+  now: string;
+  suffix: string;
+  author?: string;
+}): AttachmentDeletedTrace => ({
+  id: `ad-${input.suffix}`,
+  type: ATTACHMENT_DELETED_TYPE,
+  timestamp: input.now.replace("T", " ").slice(0, 16),
+  title: attachmentDeletedTitle(input.language),
+  content: input.fileName,
+  ...(input.author ? { author: input.author } : {}),
+});
+
+/** A unique enough id suffix for a trace written in the browser. */
+export const attachmentTraceSuffix = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/**
+ * True for an "Attachment added" entry whose files have all been deleted. The entry stays on the
+ * timeline (it records that something was attached), drawn as inactive and struck through. Only the
+ * "Príloha" entry, whose whole point is its files: an offer or a meeting stays what it was without them.
+ */
+export const isEmptiedAttachmentEntry = (event: TimelineFileCarrier & { type: string }): boolean =>
+  event.type === "attachment" && timelineEventFiles(event).length === 0;
+
+/**
+ * Detach one file from an entry of a timeline and put the deletion trace at the top (timelines are
+ * stored newest first). Nothing changes, trace included, when the entry or the file is not there.
+ */
+export const detachTimelineFileWithTrace = <E extends TimelineFileCarrier>(
+  timeline: E[],
+  eventId: string,
+  target: { path?: string; name?: string },
+  trace: E | AttachmentDeletedTrace,
+): E[] => {
+  let changed = false;
+  const next = timeline.map(event => {
+    if (event.id !== eventId) return event;
+    const detached = detachTimelineFile(event, target);
+    if (detached !== event) changed = true;
+    return detached;
+  });
+  return changed ? [trace as unknown as E, ...next] : timeline;
+};
+
+/**
  * The registry's coarse grouping of a timeline file. A price offer keeps the
  * category it was filed under; an invoice or advance receipt is an invoice;
  * every other entry (a "Príloha", a meeting, a call, an order, a delivery note)

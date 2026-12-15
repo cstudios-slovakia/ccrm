@@ -27,7 +27,7 @@ import {
   uploadDiskName,
   type RegistryFileType,
 } from "../utils/projectDocuments";
-import { collectLeadOfferFiles, detachTimelineFile } from "../utils/timelineFiles";
+import { attachmentTraceSuffix, buildAttachmentDeletedTrace, collectLeadOfferFiles, detachTimelineFileWithTrace } from "../utils/timelineFiles";
 import { PageHeader } from "./layout";
 import { EntityBadge } from "./tremor";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -456,11 +456,25 @@ export const FilesView: React.FC<FilesViewProps> = ({
     let revert: () => void;
     if (isProjectTimelineFile) {
       const snapshot = projects.find(p => p.id === file.projectId)?.timeline?.find(ev => ev.id === file.timelineEventId);
-      apply = () => setProjects!(prev => prev.map(p => p.id !== file.projectId ? p
-        : removeProjectTimelineFile(p, file.timelineEventId!, file.slotId!, file.filePath, file.fileName)));
+      // The project timeline table has no author column, so the trace carries the file name only.
+      const { author: _author, ...trace } = buildAttachmentDeletedTrace({
+        fileName: file.fileName,
+        language: systemLanguage,
+        now: nowLocalStamp(),
+        suffix: attachmentTraceSuffix(),
+      });
+      apply = () => setProjects!(prev => prev.map(p => {
+        if (p.id !== file.projectId) return p;
+        const removed = removeProjectTimelineFile(p, file.timelineEventId!, file.slotId!, file.filePath, file.fileName);
+        return { ...removed, timeline: [trace, ...(removed.timeline || [])] };
+      }));
       revert = () => {
         if (!snapshot) return;
-        setProjects!(prev => prev.map(p => p.id !== file.projectId ? p : restoreProjectTimelineEvent(p, snapshot)));
+        setProjects!(prev => prev.map(p => {
+          if (p.id !== file.projectId) return p;
+          const restored = restoreProjectTimelineEvent(p, snapshot);
+          return { ...restored, timeline: (restored.timeline || []).filter(ev => ev.id !== trace.id) };
+        }));
       };
     } else if (isProjectFile) {
       const project = projects.find(p => p.id === file.projectId);
@@ -485,13 +499,20 @@ export const FilesView: React.FC<FilesViewProps> = ({
         if (event) snapshots.set(lead.id, event);
       });
       const target = { path: file.filePath, name: file.fileName };
+      // The timeline says the file was deleted, and when and by whom (an "Attachment added"
+      // entry left with no file is drawn struck through). Undo takes the trace away again.
+      const trace = buildAttachmentDeletedTrace({
+        fileName: file.fileName,
+        language: systemLanguage,
+        now: nowLocalStamp(),
+        suffix: attachmentTraceSuffix(),
+        author: currentUser?.name || "",
+      });
       apply = () => setLeads((prevLeads: Lead[]) => prevLeads.map(lead => {
         if (!snapshots.has(lead.id) || !lead.timeline) return lead;
         return {
           ...lead,
-          timeline: lead.timeline.map(event =>
-            event.id === file.eventId ? detachTimelineFile(event, target) : event
-          ),
+          timeline: detachTimelineFileWithTrace(lead.timeline, file.eventId!, target, trace),
         };
       }));
       revert = () => setLeads((prevLeads: Lead[]) => prevLeads.map(lead => {
@@ -499,7 +520,9 @@ export const FilesView: React.FC<FilesViewProps> = ({
         if (!snap || !lead.timeline) return lead;
         return {
           ...lead,
-          timeline: lead.timeline.map(event => event.id === snap.id ? snap : event),
+          timeline: lead.timeline
+            .filter(event => event.id !== trace.id)
+            .map(event => event.id === snap.id ? snap : event),
         };
       }));
     } else {

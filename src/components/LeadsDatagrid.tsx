@@ -52,6 +52,8 @@ import { isLeadAttributeMissing } from "../utils/leadAttributes";
 import { EntityNotes } from "./notes/EntityNotes";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isNoteActivity } from "../utils/noteActivity";
+import { isAttachmentDeletedTrace, isEmptiedAttachmentEntry } from "../utils/timelineFiles";
+import { AttachmentDeletedBadge, AttachmentDeletedRow, EMPTIED_ATTACHMENT_CARD, EMPTIED_ATTACHMENT_TEXT } from "./timeline/AttachmentDeleted";
 import { NoteBlocksEditor } from "./notes/NoteBlocksEditor";
 import { EditorMentions } from "./notes/EditorMentions";
 import { NoteEditedMark } from "./notes/TimelineNote";
@@ -6784,6 +6786,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         {/* PAST EVENTS */}
                                         {shownPastEvents.map((event) => {
                                             if (isNoteActivity(event)) return <div key={event.id} className="ws-md:ml-33"><NoteActivityRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
+                                            if (isAttachmentDeletedTrace(event)) return <div key={event.id} className="ws-md:ml-33"><AttachmentDeletedRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
+                                            const emptied = isEmptiedAttachmentEntry(event);
                                             const colors = getEventColors(
                                                 event.type,
                                             );
@@ -6846,11 +6850,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         // ...along with the e-mail-only affordances on the box below:
                                                         // ${event.type === "email" ? "cursor-pointer hover:border-indigo-400 active:scale-[0.99]" : ""}
                                                     }
-                                                    <div className="flex-1 bg-white p-4.5 rounded-[22px] border-2 border-slate-200 shadow-md group-hover:shadow-lg transition-all duration-200 relative select-text">
+                                                    <div className={`flex-1 bg-white p-4.5 rounded-[22px] border-2 border-slate-200 shadow-md group-hover:shadow-lg transition-all duration-200 relative select-text ${emptied ? EMPTIED_ATTACHMENT_CARD : ""}`}>
                                                         <div className="absolute -left-1.75 top-3.5 w-3 h-3 bg-white border-l-2 border-b-2 border-slate-200 transform rotate-45 hidden ws-md:block"></div>
 
                                                         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b-2 border-slate-100 pb-2 mb-2.5">
-                                                            <h4 className="font-heading type-overline text-slate-800 leading-snug break-words min-w-0 flex-1 basis-[60%] pt-0.5">
+                                                            <h4 className={`font-heading type-overline text-slate-800 leading-snug break-words min-w-0 flex-1 basis-[60%] pt-0.5 ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`}>
                                                                 {event.title}
                                                             </h4>
                                                             {event.type ===
@@ -6944,6 +6948,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 </div>
                                                             ) : (
                                                                 <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+                                                                    {emptied && <AttachmentDeletedBadge language={systemLanguage} />}
                                                                     <TimelineAuthorBadge
                                                                         name={
                                                                             event.author
@@ -7136,7 +7141,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 }
 
                                                                 return (
-                                                                    <p className="text-caption text-slate-700 font-bold select-text whitespace-pre-wrap" style={{ lineHeight: 1.35 }}>
+                                                                    <p className={`text-caption text-slate-700 font-bold select-text whitespace-pre-wrap ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`} style={{ lineHeight: 1.35 }}>
                                                                         {
                                                                             event.content
                                                                         }

@@ -34,7 +34,8 @@ const activityLabel = (kind: string, t: QuietLeadsSectionProps["t"]): string => 
     case "delivery_note": return t("Document", "Doklad", "Dokumentum");
     case "status_change": return t("Stage change", "Zmena fázy", "Fázisváltás");
     case "whatsapp": return t("WhatsApp", "WhatsApp", "WhatsApp");
-    case "attachment": return t("Attachment", "Príloha", "Melléklet");
+    case "attachment":
+    case "attachment_deleted": return t("Attachment", "Príloha", "Melléklet");
     case "task": return t("Task", "Úloha", "Feladat");
     default: return t("Lead created", "Lead vytvorený", "Lead létrehozva");
   }

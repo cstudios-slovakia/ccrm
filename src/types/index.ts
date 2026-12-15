@@ -42,6 +42,10 @@ export type LeadEventType =
   // signed scan). Not business paperwork, so it is not in DOCUMENT_EVENT_TYPES and stays out
   // of the Business documents tab.
   | "attachment"
+  // The trace a deleted file leaves ("Attachment deleted" + the file name), read-only. Built by
+  // utils/timelineFiles.ts when a file is removed from an entry (documents registry, client Files
+  // tab, MCP delete_file).
+  | "attachment_deleted"
   | DocumentEventType;
 
 /** The kinds of record a note can be attached to. A new module adds its kind here and in api/notes.php. */
