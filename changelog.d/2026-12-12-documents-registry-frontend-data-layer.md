@@ -1,2 +1,0 @@
-- **Documents registry data layer** (`utils/documents/*`, `types/documents.ts`): internal groundwork for the registry rework, no visible change. One `RegistryDocument` shape with a collector per source (lead and client timelines, issued documents, project slots and timelines, financial records, tickets), filters, chips, counts, search, sort, pagination, grouping, the deal chain, the client folder checklist, sent state and validity reminders, and typed wrappers for `api/documents.php`.
-- **Tests**: `collect.test.ts`, `filter.test.ts`, `pure.test.ts` in `utils/documents/`.
