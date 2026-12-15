@@ -10,6 +10,7 @@ import {
   Clock 
 } from 'lucide-react';
 import { PRODUCT_NAME } from "../../utils/brand";
+import { backdropDismiss } from "../../hooks/useOutsideDismiss";
 
 export interface SimulationStepInfo {
   id: number;
@@ -371,7 +372,7 @@ export const SimulationStepsBar: React.FC<SimulationStepsBarProps> = ({
 
       {/* Step 1 Quick Scenario Review Modal */}
       {showScenarioModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60  p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60  p-4 animate-in fade-in duration-150" {...backdropDismiss(() => setShowScenarioModal(false))}>
           <div className="bg-white text-gray-900 rounded-lg max-w-lg w-full p-6 shadow-xl border border-gray-200 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">

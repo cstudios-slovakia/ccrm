@@ -6,6 +6,7 @@ import { Avatar } from "../Avatar";
 import { copyableText } from "./optimistic.ts";
 import { composerMessages, type ComposerMessages } from "./composerI18n.ts";
 import { NO_AUTOCORRECT } from "../../../../utils/noAutocorrect";
+import { backdropDismiss } from "../../../../hooks/useOutsideDismiss";
 
 export interface ForwardDialogProps {
   client: WaaiClient;
@@ -92,6 +93,7 @@ export const ForwardDialog: React.FC<ForwardDialogProps> = ({
       aria-label={t.forwardTitle}
       data-testid="wa-forward-dialog"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+      {...backdropDismiss(onClose)}
     >
       <div className="flex w-full max-w-md flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl">
         {/* Header */}

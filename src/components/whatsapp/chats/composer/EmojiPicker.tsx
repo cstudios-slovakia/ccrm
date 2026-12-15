@@ -18,6 +18,8 @@ import { composerMessages, type ComposerMessages } from "./composerI18n.ts";
 export interface EmojiPickerProps {
   onSelect: (emoji: string) => void;
   onClose: () => void;
+  /** The button that opens the picker: a press on it is not "outside" (its own click toggles the picker). */
+  triggerRef?: React.RefObject<HTMLElement | null>;
   t?: ComposerMessages;
   className?: string;
 }
@@ -49,6 +51,7 @@ const CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: string }>
 export const EmojiPicker: React.FC<EmojiPickerProps> = ({
   onSelect,
   onClose,
+  triggerRef,
   t: customT,
   className = "",
 }) => {
@@ -88,6 +91,7 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({
     };
 
     const handlePointerDown = (e: MouseEvent) => {
+      if (triggerRef?.current?.contains(e.target as Node)) return;
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         onClose();
       }

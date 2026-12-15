@@ -112,6 +112,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { useOutsideDismiss, backdropDismiss } from "../hooks/useOutsideDismiss";
 interface WarehouseViewProps {
   systemLanguage: Language;
   systemCurrency: string | null;
@@ -342,6 +343,8 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
   // Category Searchable Combobox State
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isCategoryDropdownOpen, categoryDropdownRef, () => setIsCategoryDropdownOpen(false));
   const [categorySearchQuery, setCategorySearchQuery] = useState("");
   const [customCategories, setCustomCategories] = useState<string[]>([]);
 
@@ -364,6 +367,8 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
   const [productPurchasePartnerId, setProductPurchasePartnerId] = useState<string>("");
   const [productPurchasePartnerSearch, setProductPurchasePartnerSearch] = useState<string>("");
   const [isProductPurchasePartnerOpen, setIsProductPurchasePartnerOpen] = useState(false);
+  const purchasePartnerRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isProductPurchasePartnerOpen, purchasePartnerRef, () => setIsProductPurchasePartnerOpen(false));
   const [productPurchaseWarehouseId, setProductPurchaseWarehouseId] = useState<string>("");
   const [productPurchaseAmount, setProductPurchaseAmount] = useState<number>(1);
   const [productPurchasePrice, setProductPurchasePrice] = useState<number>(0);
@@ -376,12 +381,16 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
   const [productSalePartnerId, setProductSalePartnerId] = useState<string>("");
   const [productSalePartnerSearch, setProductSalePartnerSearch] = useState<string>("");
   const [isProductSalePartnerOpen, setIsProductSalePartnerOpen] = useState(false);
+  const salePartnerRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isProductSalePartnerOpen, salePartnerRef, () => setIsProductSalePartnerOpen(false));
   const [productSaleWarehouseId, setProductSaleWarehouseId] = useState<string>("");
   const [productSaleAmount, setProductSaleAmount] = useState<number>(1);
   const [productSalePrice, setProductSalePrice] = useState<number>(0);
   const [productSaleBatchId, setProductSaleBatchId] = useState<string>("");
   const [productSaleExpirationSearch, setProductSaleExpirationSearch] = useState<string>("");
   const [isProductSaleExpirationOpen, setIsProductSaleExpirationOpen] = useState(false);
+  const saleExpirationRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isProductSaleExpirationOpen, saleExpirationRef, () => setIsProductSaleExpirationOpen(false));
   const [productSaleNote, setProductSaleNote] = useState<string>("");
 
   // Form states for Product Modal
@@ -3397,7 +3406,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </div>
 
               {/* 4. CATEGORIES (MULTI-SELECT SEARCHABLE LIST WITH POSSIBILITY TO ADD OPTIONS) */}
-              <div className="relative">
+              <div className="relative" ref={categoryDropdownRef}>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block type-overline text-gray-700">
                     {t("Categories", "Kategórie", "Kategóriák")}
@@ -4338,7 +4347,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </div>
 
               {/* JOINT PARTNER & CLIENT SELECTOR */}
-              <div className="relative">
+              <div className="relative" ref={purchasePartnerRef}>
                 <label className="block text-ui font-bold text-gray-700 mb-1">
                   {t("Supplier / Partner / Client", "Dodávateľ / Partner / Klient", "Beszállító / Partner")} *
                 </label>
@@ -4570,7 +4579,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </div>
 
               {/* JOINT PARTNER & CLIENT SELECTOR */}
-              <div className="relative">
+              <div className="relative" ref={salePartnerRef}>
                 <label className="block text-ui font-bold text-gray-700 mb-1">
                   {t("Client / Customer / Partner", "Klient / Odberateľ / Partner", "Ügyfél / Partner")} *
                 </label>
@@ -4710,7 +4719,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </div>
 
               {/* SEARCHABLE EXPIRATION DATE & BATCH SELECTOR (FEFO) */}
-              <div className="relative">
+              <div className="relative" ref={saleExpirationRef}>
                 <label className="block text-ui font-bold text-gray-700 mb-1">
                   {t("Select Expiration Date / Batch (FEFO)", "Dátum exspirácie / Šarža (FEFO výber)", "Lejárati dátum / Tétel kiválasztása (FEFO)")}
                 </label>
@@ -6817,7 +6826,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
       {/* MODAL 7: PRINT / VIEW DOCUMENT PREVIEW */}
       {/* ========================================================================= */}
       {selectedMovementForPrint && (
-        <div className="fixed inset-0 bg-gray-900/70  z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 bg-gray-900/70  z-50 flex items-center justify-center p-4 overflow-y-auto" {...backdropDismiss(() => setSelectedMovementForPrint(null))}>
           <div className="bg-white rounded-lg max-w-2xl w-full p-8 shadow-2xl border border-gray-100 my-8 text-gray-800">
             {/* Document Header */}
             <div className="flex items-start justify-between pb-6 border-b border-gray-200">

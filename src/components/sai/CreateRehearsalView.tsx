@@ -43,6 +43,7 @@ import type { UseCaseTemplate } from './useCasesCatalogue';
 import { initServerSimulation } from '../../utils/swarm/checkpointClient';
 import { formatBytes } from '../../utils/formatBytes';
 import { PRODUCT_NAME } from "../../utils/brand";
+import { backdropDismiss } from "../../hooks/useOutsideDismiss";
 
 export interface DraftData {
   id?: string;
@@ -1929,7 +1930,7 @@ export const CreateRehearsalView: React.FC<CreateRehearsalViewProps> = ({
 
       {/* Extracted Document Text Preview Modal */}
       {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-gray-900/60  flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-gray-900/60  flex items-center justify-center p-4 animate-in fade-in duration-150" {...backdropDismiss(() => setPreviewDoc(null))}>
           <div className="bg-white rounded-lg max-w-2xl w-full max-h-[85vh] flex flex-col shadow-xl border border-gray-200 overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">

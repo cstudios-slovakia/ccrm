@@ -5,6 +5,7 @@ import { TaskPillText, type MentionEntity } from "./TaskPillText";
 import { BlockNotesPreview } from "./BlockNotesPreview";
 import { isSerializedBlockArray, parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { viewSizeScale } from "../utils/viewSize";
+import { useOutsideDismiss } from "../hooks/useOutsideDismiss";
 
 /** Above the task drawer (z-[100000]) and the dropdown panels (100001). */
 const POPOVER_Z = 100002;
@@ -38,6 +39,7 @@ export const TaskDescriptionMark: React.FC<Props> = ({ description, label, onTag
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
   const markRef = useRef<HTMLSpanElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | null>(null);
 
   const cancelClose = () => {
@@ -89,6 +91,8 @@ export const TaskDescriptionMark: React.FC<Props> = ({ description, label, onTag
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
+  // A tap-opened popover (touch has no mouseleave) closes on a press outside the mark and the popover.
+  useOutsideDismiss(open, [markRef, popoverRef], () => setOpen(false), { escape: false });
 
   if (!hasContent) return null;
 
@@ -127,6 +131,7 @@ export const TaskDescriptionMark: React.FC<Props> = ({ description, label, onTag
         typeof document !== "undefined" &&
         createPortal(
           <div
+            ref={popoverRef}
             role="tooltip"
             data-testid="task-description-popover"
             onMouseEnter={cancelClose}

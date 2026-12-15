@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import type { MessageDto, ReactionResponse } from "../../api/contract.ts";
 import type { WaaiClient } from "../../api/waaiClient.ts";
@@ -29,6 +29,7 @@ export const ReactionBar: React.FC<ReactionBarProps> = ({
 }) => {
   const t = customT ?? composerMessages();
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const emojiTriggerRef = useRef<HTMLButtonElement>(null);
   const currentMine = ownReaction(message.reactions);
   const quickList = emojis && emojis.length > 0 ? emojis : QUICK_EMOJIS;
 
@@ -78,6 +79,7 @@ export const ReactionBar: React.FC<ReactionBarProps> = ({
         <div className="mx-0.5 h-4 w-px bg-slate-200" />
 
         <button
+          ref={emojiTriggerRef}
           type="button"
           onClick={() => setShowEmojiPicker((prev) => !prev)}
           title={t.emoji}
@@ -93,6 +95,7 @@ export const ReactionBar: React.FC<ReactionBarProps> = ({
           <EmojiPicker
             onSelect={handleSelectEmoji}
             onClose={() => setShowEmojiPicker(false)}
+            triggerRef={emojiTriggerRef}
             t={t}
           />
         </div>

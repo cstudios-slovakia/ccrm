@@ -216,6 +216,7 @@ const RagAiView = safeLazy(() => import("./components/RagAiView").then(m => ({ d
 const SaiModule = safeLazy(() => import("./components/sai/SaiModule").then(m => ({ default: m.SaiModule })));
 const ProjectsView = safeLazy(() => import("./components/ProjectsView").then(m => ({ default: m.ProjectsView })));
 import { RoomsDialogHost } from "./components/rooms/RoomsDialogHost";
+import { backdropDismiss } from "./hooks/useOutsideDismiss";
 const MeetingRoomView = safeLazy(() => import("./components/MeetingRoomView").then(m => ({ default: m.MeetingRoomView })));
 const UnifiedEntryView = safeLazy(() => import("./components/UnifiedEntryView").then(m => ({ default: m.UnifiedEntryView })));
 const DynamicDashboardView = safeLazy(() => import("./components/DynamicDashboardView").then(m => ({ default: m.DynamicDashboardView })));
@@ -5427,7 +5428,7 @@ ${log.payload || ''}
 
       {/* Exception Detail Popup Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" {...backdropDismiss(() => setSelectedLog(null))}>
           <div className="glass-panel w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] text-left">
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2 text-red-600">

@@ -30,6 +30,7 @@ import { useUserPref } from "../utils/userPrefs";
 import { PageHeader, Tabs } from "./layout";
 import { PRODUCT_NAME } from "../utils/brand";
 import { displayContactPerson } from "../utils/nameOrder";
+import { useOutsideDismiss } from "../hooks/useOutsideDismiss";
 
 interface DashboardProps {
   systemName: string;
@@ -370,6 +371,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [filterEndDate, setFilterEndDate] = useState<Date | null>(() => presetRange(initialPeriodPreset, new Date()).end);
   const [filterPresetName, setFilterPresetName] = useState<string>(() => presetNameOf(initialPeriodPreset));
   const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const datePickerRef = React.useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isDatePickerOpen, datePickerRef, () => setIsDatePickerOpen(false));
 
   // PM comparison aspect state
   const [compareAspect, setCompareAspect] = useState<"won" | "revenue" | "conversion">("revenue");
@@ -719,7 +722,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         subtitle={t("Finance, sales, projects, team and support for the selected period", "Financie, obchod, projekty, tím a podpora za zvolené obdobie", "Pénzügyek, értékesítés, projektek, csapat és támogatás a kiválasztott időszakra")}
         actions={<>
           {/* Period switch and date picker */}
-          <div className="relative">
+          <div className="relative" ref={datePickerRef}>
             <PeriodControl
               preset={periodPresetFromName(filterPresetName)}
               onPreset={(preset) => {

@@ -3,6 +3,7 @@ import { AI_MODEL_INPUT_USD_PER_M, AI_MODEL_LUNA, AI_MODEL_TERRA } from '../../u
 import { ShieldAlert, Zap, X, ArrowRight, Coins, FileText, Sparkles } from 'lucide-react';
 import type { SwarmContextDocument } from '../../utils/swarm/types';
 import { PRODUCT_NAME } from "../../utils/brand";
+import { backdropDismiss } from "../../hooks/useOutsideDismiss";
 
 interface PreflightEstimatorModalProps {
   isOpen: boolean;
@@ -80,7 +81,7 @@ export const PreflightEstimatorModal: React.FC<PreflightEstimatorModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-gray-900/60  p-4">
+    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-gray-900/60  p-4" {...backdropDismiss(onClose)}>
       <div className="bg-white rounded-lg shadow-xl border border-gray-200/90 max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Modal Header */}

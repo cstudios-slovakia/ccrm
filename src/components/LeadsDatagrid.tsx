@@ -170,6 +170,7 @@ import { DualMonthCalendars } from "./ui/RangeCalendar";
 import { LeadDateBasisPicker } from "./leads/LeadDateBasisPicker";
 import { isLeadDateBasis, leadDateBasisLabel, type LeadDateBasis } from "./leads/leadDateBasis";
 import { ViewportClampedPopover } from "./ui/ViewportClampedPopover";
+import { useOutsideDismiss } from "../hooks/useOutsideDismiss";
 import type { Language } from "../utils/translations";
 import {
     todayLocal,
@@ -1579,6 +1580,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (storedDateBasis === null) setStoredDateBasis(dateBasis);
     };
     const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+    const datePickerRef = useRef<HTMLDivElement>(null);
+    useOutsideDismiss(isDatePickerOpen, datePickerRef, () => setIsDatePickerOpen(false));
     // The month the date popup's calendar shows. Kept here because the popup is rebuilt when the
     // filter moves between the toolbar rows, which would send the calendar back to this month.
     const [dateCalView, setDateCalView] = useState<{ year: number; month: number } | null>(null);
@@ -1649,20 +1652,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const bulkToolbarRef = useRef<HTMLDivElement>(null);
 
     // Close bulk floating dropdowns on click outside
-    useEffect(() => {
-        const handleClickOutside = (e: MouseEvent) => {
-            if (bulkToolbarRef.current && !bulkToolbarRef.current.contains(e.target as Node)) {
-                setActiveBulkMenu(null);
-            }
-        };
-        if (activeBulkMenu) {
-            document.addEventListener("mousedown", handleClickOutside);
-        }
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, [activeBulkMenu]);
-
+    useOutsideDismiss(activeBulkMenu !== null, bulkToolbarRef, () => setActiveBulkMenu(null));
 
     const [collapsedGroups, setCollapsedGroups] = useState<
         Record<string, boolean>
@@ -1899,6 +1889,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const [isEditingLead, setIsEditingLead] = useState(false);
     const [isConvertDropdownOpen, setIsConvertDropdownOpen] = useState(false);
+    const convertDropdownRef = useRef<HTMLDivElement>(null);
+    useOutsideDismiss(isConvertDropdownOpen, convertDropdownRef, () => setIsConvertDropdownOpen(false));
 
     const handleConvertToProject = (type: ProjectType) => {
         if (!canEdit) return;
@@ -4729,7 +4721,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     projectTypes.length > 0 &&
                     setProjects &&
                     setActiveTab && (
-                        <div className="relative select-none inline-block">
+                        <div ref={convertDropdownRef} className="relative select-none inline-block">
                             <button
                                 onClick={() =>
                                     setIsConvertDropdownOpen(
@@ -8011,7 +8003,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 );
             case "time":
                 return (
-                        <div className="relative z-50 shrink-0 w-max">
+                        <div ref={interactive ? datePickerRef : undefined} className="relative z-50 shrink-0 w-max">
                                 <button
                                     type="button"
                                     title={`${t("Date filter", "Filter podľa dátumu", "Dátumszűrő")}: ${leadDateBasisLabel(dateBasis, t)}`}

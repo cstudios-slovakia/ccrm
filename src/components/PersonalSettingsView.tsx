@@ -28,6 +28,7 @@ import { PwaInstallCard } from "./PwaInstallCard";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { clearErrorLogsWithUndo } from "../utils/errorLogs";
 import { asLang } from "../utils/undoMessages";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 
 interface PersonalSettingsViewProps {
   currentUser: UserProfile;
@@ -1081,7 +1082,7 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
 
       {/* Exception Detail Popup Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4" {...backdropDismiss(() => setSelectedLog(null))}>
           <div className="w-full max-w-3xl bg-white rounded-lg shadow-xs border border-gray-200 overflow-hidden flex flex-col max-h-[85vh] text-left">
             <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50">
               <div className="flex items-center gap-2 text-red-600">

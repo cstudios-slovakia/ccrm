@@ -8,6 +8,7 @@ import { CustomAiOfferTemplate } from "./pdf/CustomAiOfferTemplate";
 import { OfferBlockDocument } from "./pdf/OfferBlockDocument";
 import { normalizeOfferDocument } from "../utils/offerDocument";
 import { entityAccentStyle } from "../utils/entityAccent";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 
 interface DocumentPreviewModalProps {
   document: InvoiceOffer;
@@ -43,7 +44,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
   // On <body> and above the sticky app header (z-50): inside the workspace the header cut the modal's top off.
   return createPortal(
-    <div style={entityAccentStyle("invoices")} className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in">
+    <div style={entityAccentStyle("invoices")} className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in" {...backdropDismiss(onClose)}>
       <div className="bg-white rounded-lg border border-gray-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="p-4 border-b border-gray-200 flex justify-between items-center gap-3 bg-gray-50">
           <div className="flex items-center gap-2 font-semibold text-body text-gray-900 min-w-0">

@@ -118,6 +118,7 @@ import { ResizableTh } from "./ui/ResizableTh";
 import { projectManagerPickerNames } from "../utils/projectEmployees";
 import { ProjectEmployeesField } from "./projects/ProjectEmployeesField";
 import { ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 export type ClientSortKey = "name" | "phone" | "email" | "city" | "clientType" | "owner" | "leadsCount" | "totalValue";
 export type ClientSortDirection = "asc" | "desc";
 
@@ -6519,7 +6520,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* TIMELINE EMAIL DETAIL SLIDEOUT OVERLAY */}
       {(selectedTimelineEmail || isClosingEmailDetail) && typeof document !== "undefined" && createPortal(
-        <div className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-[9999] flex flex-col justify-start ${isClosingEmailDetail ? "animate-fade-out" : "animate-fade-in"}`}>
+        <div className={`fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-[9999] flex flex-col justify-start ${isClosingEmailDetail ? "animate-fade-out" : "animate-fade-in"}`} {...backdropDismiss(closeEmailDetailSlideout)}>
           
           <div className={`w-full max-w-4xl mx-auto bg-white rounded-b-[28px] border-b-2 border-slate-200 shadow-2xl flex flex-col relative overflow-hidden h-[75vh] max-h-[80vh] ${isClosingEmailDetail ? "animate-slide-out-top" : "animate-slide-in-top"}`}>
             {/* Header */}

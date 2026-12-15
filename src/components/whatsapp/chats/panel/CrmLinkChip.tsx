@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AlertTriangle, Link2 } from "lucide-react";
 import type { ChatCrmEntity, ChatCrmLinks } from "../../api/contract.ts";
 import { CrmLinkPicker } from "./CrmLinkPicker.tsx";
@@ -33,6 +33,7 @@ export const CrmLinkChip = ({
 }: Props) => {
   const t = getPanelI18n(language).crmLink;
   const [pickerOpen, setPickerOpen] = useState(false);
+  const chipRef = useRef<HTMLButtonElement>(null);
 
   if (!crmLinks.supported) return null;
 
@@ -48,6 +49,7 @@ export const CrmLinkChip = ({
   return (
     <div className={`relative inline-block ${className}`}>
       <button
+        ref={chipRef}
         type="button"
         onClick={() => setPickerOpen((v) => !v)}
         aria-expanded={pickerOpen}
@@ -74,6 +76,7 @@ export const CrmLinkChip = ({
         crmLinks={crmLinks}
         isOpen={pickerOpen}
         onClose={() => setPickerOpen(false)}
+        triggerRef={chipRef}
         language={language}
         onLink={onLink}
         onUnlink={onUnlink}

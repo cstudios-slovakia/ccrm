@@ -26,6 +26,7 @@ import { StatGrid, PageHeader, Tabs } from "./layout";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { PRODUCT_NAME } from "../utils/brand";
 import { displayContactPerson } from "../utils/nameOrder";
+import { backdropDismiss, useOutsideDismiss } from "../hooks/useOutsideDismiss";
 
 interface DashboardProps {
   systemName: string;
@@ -344,6 +345,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [filterEndDate, setFilterEndDate] = useState<Date | null>(null);
   const [filterPresetName, setFilterPresetName] = useState<string>("All Time");
   const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const datePickerRef = React.useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isDatePickerOpen, datePickerRef, () => setIsDatePickerOpen(false));
 
   // PM comparison aspect state
   const [compareAspect, setCompareAspect] = useState<"won" | "revenue" | "conversion">("revenue");
@@ -812,7 +815,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         subtitle={<>{systemName} &bull; {getTranslation(systemLanguage, "dashboard.subtitle")}</>}
         actions={<>
           {/* Date Interval Selector Dropdown */}
-          <div className="relative">
+          <div className="relative" ref={datePickerRef}>
             <button
               type="button"
               onClick={() => setIsDatePickerOpen(!isDatePickerOpen)}
@@ -1864,7 +1867,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {inspectingChart && (
         <div className={`fixed inset-0 bg-gray-900/60  flex items-center justify-center p-4 ws-sm:p-6 z-[9999] transition-all duration-300 ${
           isClosingInspector ? "opacity-0 scale-95" : "opacity-100 scale-100 animate-in fade-in zoom-in-95 duration-200"
-        }`}>
+        }`} {...backdropDismiss(closeInspector)}>
           {/* Main Modal Container */}
           <div 
             className="w-full max-w-212.5 bg-white rounded-lg border-2 border-gray-100 shadow-xl p-6 ws-sm:p-8 flex flex-col space-y-6 overflow-hidden max-h-[90vh]"

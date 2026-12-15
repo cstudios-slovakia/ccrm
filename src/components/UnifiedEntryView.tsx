@@ -21,6 +21,7 @@ import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { skAccusative, skAdj, skGenitive } from "../utils/skNoun";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 
 interface UnifiedEntryViewProps {
   registry: UnifiedEntryRegistry;
@@ -1434,7 +1435,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
 
       {/* Move Item Folder Selection Modal Dialog */}
       {isMoving && canEdit && movingItem && (
-        <div className="fixed inset-0 bg-gray-900/40 flex items-center justify-center z-[2000] p-4 select-none">
+        <div className="fixed inset-0 bg-gray-900/40 flex items-center justify-center z-[2000] p-4 select-none" {...backdropDismiss(() => { setIsMoving(false); setMovingItem(null); })}>
           <div className="bg-white rounded-lg p-6 max-w-sm w-full border border-gray-100 shadow-xl animate-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4 text-left">
               <h3 className="text-body font-heading font-bold text-gray-800">

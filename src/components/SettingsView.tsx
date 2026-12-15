@@ -119,6 +119,7 @@ import { AiIntegrationSettings } from "./settings/AiIntegrationSettings";
 import { AgencySettingsSection } from "./agency/AgencySettingsSection";
 import { RoomsSettingsSection } from "./rooms/RoomsSettingsSection";
 import { listLlmSourceConnectors, type LlmSourceConnector } from "../utils/companyMailboxes";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 
 /** The billing fields the company forms own. Saving writes only these, so a payment or shipping edit made elsewhere is never overwritten. */
 const COMPANY_FORM_KEYS: Array<keyof CompanyBillingSettings> = [
@@ -7205,7 +7206,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Exception Detail Popup Modal */}
         {selectedLog && (
-          <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center p-4" {...backdropDismiss(() => setSelectedLog(null))}>
             <div className="w-full max-w-3xl bg-white rounded-lg shadow-xs border border-gray-200 overflow-hidden flex flex-col max-h-[85vh] text-left">
               <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50">
                 <div className="flex items-center gap-2 text-red-600">
@@ -7277,7 +7278,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       {/* Icon Picker Modal */}
       {isIconPickerOpen && (
-        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-gray-900/60 animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-gray-900/60 animate-in fade-in duration-200" {...backdropDismiss(() => setIsIconPickerOpen(false))}>
           <div className="bg-white rounded-lg border border-gray-200 shadow-xs w-full max-w-3xl max-h-[85vh] flex flex-col text-left overflow-hidden m-4 animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
             <div className="p-6 border-b border-gray-100 flex items-center justify-between">
