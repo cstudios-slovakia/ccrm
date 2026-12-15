@@ -1,0 +1,1 @@
+- **Offers date filter ran off the left edge** (`src/components/ui/ViewportClampedPopover.tsx`): on a narrow window the calendar popup of the leads time filter was pinned to its button and its left part was cut off. It now shifts sideways to stay inside the screen.

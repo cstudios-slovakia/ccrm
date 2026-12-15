@@ -165,6 +165,7 @@ import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNo
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
 import { DualMonthCalendars } from "./ui/RangeCalendar";
+import { ViewportClampedPopover } from "./ui/ViewportClampedPopover";
 import type { Language } from "../utils/translations";
 import {
     todayLocal,
@@ -8036,7 +8037,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 </button>
 
                                 {interactive && isOfferDatePickerOpen && (
-                                    <div className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
+                                    <ViewportClampedPopover className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
                                         {/* Left sidebar: Preset quick intervals */}
                                         <div className="w-full ws-md:w-45 border-r border-slate-100 pr-3 flex flex-col space-y-1 justify-start text-left shrink-0">
                                             <span className="type-overline text-slate-400 mb-1 pl-1">
@@ -8383,7 +8384,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
+                                    </ViewportClampedPopover>
                                 )}
                         </div>
 
