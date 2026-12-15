@@ -165,6 +165,8 @@ import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNo
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
 import { DualMonthCalendars } from "./ui/RangeCalendar";
+import { LeadDateBasisPicker } from "./leads/LeadDateBasisPicker";
+import { isLeadDateBasis, leadDateBasisLabel, type LeadDateBasis } from "./leads/leadDateBasis";
 import { ViewportClampedPopover } from "./ui/ViewportClampedPopover";
 import type { Language } from "../utils/translations";
 import {
@@ -1558,11 +1560,23 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Filters and Search
     const [searchQuery, setSearchQuery] = useState("");
-    // Offer date filter states
-    const [filterOfferStartDate, setFilterOfferStartDate] = useListDateFilter("leads.offerStart");
-    const [filterOfferEndDate, setFilterOfferEndDate] = useListDateFilter("leads.offerEnd");
-    const [offerPresetName, setOfferPresetName] = useListFilter<string>("leads.offerPreset", "All Time");
-    const [isOfferDatePickerOpen, setIsOfferDatePickerOpen] = useState(false);
+    // Date filter states. The three "leads.offer…" keys keep their old names: until the date
+    // could be chosen the filter only knew the last offer, and that is where a remembered range lives.
+    const [filterDateStart, setFilterDateStart] = useListDateFilter("leads.offerStart");
+    const [filterDateEnd, setFilterDateEnd] = useListDateFilter("leads.offerEnd");
+    const [datePresetName, setDatePresetName] = useListFilter<string>("leads.offerPreset", "All Time");
+    // null = never chosen: a range remembered from before the choice existed was an offer range,
+    // otherwise the creation date (the column next to it). Choosing, or setting a range, stores it.
+    const [storedDateBasis, setStoredDateBasis] = useListFilter<string | null>("leads.dateBasis", null);
+    const dateBasis: LeadDateBasis = isLeadDateBasis(storedDateBasis)
+        ? storedDateBasis
+        : datePresetName !== "All Time"
+          ? "offer"
+          : "created";
+    const pinDateBasis = () => {
+        if (storedDateBasis === null) setStoredDateBasis(dateBasis);
+    };
+    const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
 
     // Collapsed bar: search, lead state, PM, list/kanban, favorites, view.
     // The rest open from the chevron. Persisted per user; default is collapsed.
@@ -1570,7 +1584,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const showFilters = storedShowFilters ?? false;
     const setShowFilters = (v: boolean | ((prev: boolean) => boolean)) => {
         const next = typeof v === "function" ? v(showFilters) : v;
-        if (!next) setIsOfferDatePickerOpen(false);
+        if (!next) setIsDatePickerOpen(false);
         setStoredShowFilters(next);
     };
     const [selectedArchiveFilter, setSelectedArchiveFilter] = useListFilter<"active" | "archived" | "all">("leads.archive", "active");
@@ -1615,9 +1629,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         favoritesOnly: filterFavoritesOnly,
         isFavorite,
         archive: selectedArchiveFilter,
-        offerPreset: offerPresetName,
-        offerStart: filterOfferStartDate,
-        offerEnd: filterOfferEndDate,
+        dateBasis,
+        datePreset: datePresetName,
+        dateStart: filterDateStart,
+        dateEnd: filterDateEnd,
         t,
         systemLanguage,
     });
@@ -1656,7 +1671,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     };
 
     // Check if any filters are active
-    const hasActiveFilters = facets.anyActive || selectedArchiveFilter !== "active" || offerPresetName !== "All Time";
+    const hasActiveFilters = facets.anyActive || selectedArchiveFilter !== "active" || datePresetName !== "All Time";
 
     // How many of LEAD_OVERFLOW_FILTERS fit on the first row after search, stage, PM and the view controls.
     const [inlineFilterCount, setInlineFilterCount] = useState<number>(LEAD_OVERFLOW_FILTERS.length);
@@ -1714,7 +1729,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const leadFilterIsActive = (key: LeadOverflowFilter) => {
         switch (key) {
             case "time":
-                return offerPresetName !== "All Time";
+                return datePresetName !== "All Time";
             case "employees":
             case "type":
             case "division":
@@ -1738,10 +1753,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const clearLeadFilters = () => {
         facets.clearFacets();
         setSelectedArchiveFilter("active");
-        setFilterOfferStartDate(null);
-        setFilterOfferEndDate(null);
-        setOfferPresetName("All Time");
-        setIsOfferDatePickerOpen(false);
+        setFilterDateStart(null);
+        setFilterDateEnd(null);
+        setDatePresetName("All Time");
+        setStoredDateBasis(null);
+        setIsDatePickerOpen(false);
     };
 
     const renderLeadViewMenu = () => (
@@ -7990,22 +8006,27 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         <div className="relative z-50 shrink-0 w-max">
                                 <button
                                     type="button"
-                                    title={t("Last offer sent", "Posledná ponuka odoslaná", "Utolsó ajánlat elküldve")}
+                                    title={`${t("Date filter", "Filter podľa dátumu", "Dátumszűrő")}: ${leadDateBasisLabel(dateBasis, t)}`}
                                     onClick={() =>
-                                        setIsOfferDatePickerOpen(
-                                            !isOfferDatePickerOpen,
+                                        setIsDatePickerOpen(
+                                            !isDatePickerOpen,
                                         )
                                     }
                                     className="w-max h-10 flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 text-left text-ui font-semibold text-slate-700 hover:border-slate-300 transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                     <div className="flex items-center gap-1.5 whitespace-nowrap">
                                         <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                        {datePresetName !== "All Time" && (
+                                            <span className="whitespace-nowrap font-medium text-slate-400">
+                                                {leadDateBasisLabel(dateBasis, t, true)}:
+                                            </span>
+                                        )}
                                         <span className="whitespace-nowrap">
-                                            {offerPresetName ===
+                                            {datePresetName ===
                                                 "Custom Range" &&
-                                            filterOfferStartDate
-                                                ? `${filterOfferStartDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" })} - ${filterOfferEndDate ? filterOfferEndDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" }) : ""}`
-                                                : offerPresetName === "All Time"
+                                            filterDateStart
+                                                ? `${filterDateStart.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" })} - ${filterDateEnd ? filterDateEnd.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" }) : ""}`
+                                                : datePresetName === "All Time"
                                                   ? systemLanguage === "sk"
                                                       ? "Všetok čas"
                                                       : systemLanguage === "hu"
@@ -8014,20 +8035,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                   : getTranslation(
                                                         systemLanguage,
                                                         getPresetTranslationKey(
-                                                            offerPresetName,
+                                                            datePresetName,
                                                         ) as any,
-                                                    ) || offerPresetName}
+                                                    ) || datePresetName}
                                         </span>
                                     </div>
-                                    {offerPresetName !== "All Time" && (
+                                    {datePresetName !== "All Time" && (
                                         <button
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                setFilterOfferStartDate(null);
-                                                setFilterOfferEndDate(null);
-                                                setOfferPresetName("All Time");
-                                                setIsOfferDatePickerOpen(false);
+                                                setFilterDateStart(null);
+                                                setFilterDateEnd(null);
+                                                setDatePresetName("All Time");
+                                                setStoredDateBasis(null);
+                                                setIsDatePickerOpen(false);
                                             }}
                                             className="text-slate-400 hover:text-slate-600 rounded-full"
                                         >
@@ -8036,10 +8058,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     )}
                                 </button>
 
-                                {interactive && isOfferDatePickerOpen && (
+                                {interactive && isDatePickerOpen && (
                                     <ViewportClampedPopover className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
-                                        {/* Left sidebar: Preset quick intervals */}
+                                        {/* Left sidebar: which date to filter by, then the preset quick intervals */}
                                         <div className="w-full ws-md:w-45 border-r border-slate-100 pr-3 flex flex-col space-y-1 justify-start text-left shrink-0">
+                                            <LeadDateBasisPicker
+                                                value={dateBasis}
+                                                onChange={setStoredDateBasis}
+                                                t={t}
+                                            />
                                             <span className="type-overline text-slate-400 mb-1 pl-1">
                                                 {getTranslation(
                                                     systemLanguage,
@@ -8266,28 +8293,29 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     },
                                                 ].map((preset) => {
                                                     const isSelected =
-                                                        offerPresetName ===
+                                                        datePresetName ===
                                                         preset.name;
                                                     return (
                                                         <button
                                                             key={preset.name}
                                                             type="button"
                                                             onClick={() => {
+                                                                pinDateBasis();
                                                                 const {
                                                                     start,
                                                                     end,
                                                                 } =
                                                                     preset.getRange();
-                                                                setFilterOfferStartDate(
+                                                                setFilterDateStart(
                                                                     start,
                                                                 );
-                                                                setFilterOfferEndDate(
+                                                                setFilterDateEnd(
                                                                     end,
                                                                 );
-                                                                setOfferPresetName(
+                                                                setDatePresetName(
                                                                     preset.name,
                                                                 );
-                                                                setIsOfferDatePickerOpen(
+                                                                setIsDatePickerOpen(
                                                                     false,
                                                                 );
                                                             }}
@@ -8318,18 +8346,19 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             <div className="flex flex-col ws-sm:flex-row gap-4">
                                                 <DualMonthCalendars
                                                     className="contents"
-                                                    selectedStart={filterOfferStartDate}
-                                                    selectedEnd={filterOfferEndDate}
+                                                    selectedStart={filterDateStart}
+                                                    selectedEnd={filterDateEnd}
                                                     onSelect={(date) => {
-                                                        if (!filterOfferStartDate || filterOfferEndDate) {
-                                                            setFilterOfferStartDate(date);
-                                                            setFilterOfferEndDate(null);
-                                                        } else if (date < filterOfferStartDate) {
-                                                            setFilterOfferStartDate(date);
+                                                        pinDateBasis();
+                                                        if (!filterDateStart || filterDateEnd) {
+                                                            setFilterDateStart(date);
+                                                            setFilterDateEnd(null);
+                                                        } else if (date < filterDateStart) {
+                                                            setFilterDateStart(date);
                                                         } else {
-                                                            setFilterOfferEndDate(date);
+                                                            setFilterDateEnd(date);
                                                         }
-                                                        setOfferPresetName("Custom Range");
+                                                        setDatePresetName("Custom Range");
                                                     }}
                                                     systemLanguage={systemLanguage}
                                                 />
@@ -8347,16 +8376,17 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
-                                                            setFilterOfferStartDate(
+                                                            setFilterDateStart(
                                                                 null,
                                                             );
-                                                            setFilterOfferEndDate(
+                                                            setFilterDateEnd(
                                                                 null,
                                                             );
-                                                            setOfferPresetName(
+                                                            setDatePresetName(
                                                                 "All Time",
                                                             );
-                                                            setIsOfferDatePickerOpen(
+                                                            setStoredDateBasis(null);
+                                                            setIsDatePickerOpen(
                                                                 false,
                                                             );
                                                         }}
@@ -8370,7 +8400,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() =>
-                                                            setIsOfferDatePickerOpen(
+                                                            setIsDatePickerOpen(
                                                                 false,
                                                             )
                                                         }
