@@ -5,6 +5,7 @@ import type { WaaiClient } from "../../api/waaiClient.ts";
 import { Avatar } from "../Avatar";
 import { copyableText } from "./optimistic.ts";
 import { composerMessages, type ComposerMessages } from "./composerI18n.ts";
+import { NO_AUTOCORRECT } from "../../../../utils/noAutocorrect";
 
 export interface ForwardDialogProps {
   client: WaaiClient;
@@ -118,7 +119,7 @@ export const ForwardDialog: React.FC<ForwardDialogProps> = ({
           <Search className="pointer-events-none absolute left-3 size-4 text-slate-400" aria-hidden />
           <input
             type="text"
-            value={search}
+            value={search} {...NO_AUTOCORRECT}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.forwardSearch}
             className="type-body w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-9 text-slate-800 placeholder:text-slate-400 focus:border-green-500 focus:bg-white focus:outline-hidden"

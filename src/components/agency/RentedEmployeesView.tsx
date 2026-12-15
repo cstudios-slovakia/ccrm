@@ -13,6 +13,7 @@ import type { AgencyRights } from "../../utils/agencyRights";
 import { formatDateLocalized } from "../../utils/localTime";
 import { hasAiConfigured } from "../../utils/aiConfig";
 import { fetchWithTimeout } from "../../utils/fetchWithTimeout";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface RentedEmployeesViewProps {
   lang: Language;
@@ -366,7 +367,7 @@ export const RentedEmployeesView: React.FC<RentedEmployeesViewProps> = ({
             <Search className="size-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={search}
+              value={search} {...NO_AUTOCORRECT}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("Filter rented workers or companies…", "Filtrovať pracovníkov alebo firmy…", "Dolgozó vagy cég keresése…")}
               className="w-full pl-9 pr-3 py-2 rounded-md bg-white border border-gray-200 text-ui"

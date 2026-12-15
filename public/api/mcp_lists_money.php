@@ -380,9 +380,13 @@ function mcp_get_project(\PDO $pdo, array $user, array $args): array {
     // Linked tasks (only for callers who can see the tasks module, scoped by tasks.view_all)
     if (mcp_can('tasks')) {
         [$scopeSql, $scopeParams] = mcp_task_scope($user);
-        $tStmt = $pdo->prepare('SELECT id, title, priority, deadline, status, owner FROM tasks WHERE related_project_id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : '') . ' ORDER BY deadline ASC');
+        $tStmt = $pdo->prepare('SELECT id, title, priority, deadline, status, owner' . mcp_task_people_cols($pdo) . ' FROM tasks WHERE related_project_id = ? AND ' . ccrm_sql_real_tasks() . ($scopeSql !== '' ? " AND $scopeSql" : '') . ' ORDER BY deadline ASC');
         $tStmt->execute(array_merge([$args['id']], $scopeParams));
-        $proj['tasks'] = $tStmt->fetchAll(\PDO::FETCH_ASSOC);
+        $proj['tasks'] = array_map(static function ($t) use ($pdo) {
+            // Current name plus the id (owner_id), not the stored label alone.
+            $p = ccrm_task_people_item($pdo, $t, []);
+            return ['owner' => $p['owner'], 'owner_id' => $p['ownerId']] + array_diff_key($t, ['owner_id' => 1]);
+        }, $tStmt->fetchAll(\PDO::FETCH_ASSOC));
     }
     return $proj;
 }

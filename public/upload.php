@@ -4,6 +4,7 @@ require_once __DIR__ . '/api/auth.php';
 require_once __DIR__ . '/api/read_scope.php';
 require_once __DIR__ . '/api/employee_files.php';
 require_once __DIR__ . '/api/agency_lib.php';
+require_once __DIR__ . '/api/documents_lib.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('POST, OPTIONS');
@@ -188,7 +189,29 @@ if (php_sapi_name() !== 'cli') {
         // symbols" the user saw). Clamp what survives by BYTES (not characters)
         // so it can never overflow the timeline `content` TEXT column (65535
         // bytes) nor bloat the whole-dataset sync payload the client POSTs back.
-        $extractedText = ccrm_sanitize_upload_text($extractedText, 20000);
+        // Sanitize once at the registry's 1 MB cap; the 20 kB response copy is cut from that.
+        $fullExtractedText = ccrm_sanitize_upload_text($extractedText, 1000000);
+        $extractedText = $fullExtractedText;
+        if (strlen($extractedText) > 20000) {
+            $extractedText = (function_exists('mb_strcut') ? mb_strcut($extractedText, 0, 20000, 'UTF-8') : substr($extractedText, 0, 20000)) . "\n... [skrátené]";
+        }
+
+        // Documents registry: one index row per stored file, with the fuller text (cap 1 MB; the
+        // timeline entry keeps the 20 kB copy). Never fails the upload.
+        try {
+            if (isset($pdo) && $pdo instanceof \PDO) {
+                ccrm_documents_upsert_file(
+                    $pdo,
+                    $eventId . '_' . $fileName,
+                    $targetPath,
+                    $fileName,
+                    $fullExtractedText,
+                    (string)($sessionUser['name'] ?? $sessionUser['email'] ?? '')
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm documents] upload index skipped: ' . $e->getMessage());
+        }
 
         echo json_encode([
             'success' => true,
@@ -322,6 +345,23 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
     if (in_array($ext, ['jpg', 'jpeg', 'png', 'heic', 'heif'], true)) {
         $sourcePath = $filePath;
         $convertedTmp = null;
+        // escapeshellarg() drops non-ASCII bytes under the C locale, so an accented
+        // stored name ("Záručný list.jpg") would reach the tools as a path that does
+        // not exist. Hand them an ASCII-named copy instead.
+        $asciiCopy = null;
+        if (preg_match('/[^\x20-\x7E]/', $filePath)) {
+            $asciiCopy = tempnam(sys_get_temp_dir(), 'ocrsrc_');
+            if ($asciiCopy !== false && @copy($filePath, $asciiCopy . '.' . $ext)) {
+                @unlink($asciiCopy);
+                $asciiCopy .= '.' . $ext;
+                $filePath = $asciiCopy;
+                $sourcePath = $asciiCopy;
+            } else {
+                if ($asciiCopy) @unlink($asciiCopy);
+                $asciiCopy = null;
+            }
+        }
+        $cleanupAscii = function () use (&$asciiCopy) { if ($asciiCopy) { @unlink($asciiCopy); $asciiCopy = null; } };
 
         // Tesseract can't read HEIC/HEIF (the format iPhones save photos in by
         // default) directly, so convert to PNG first with whatever decoder the
@@ -338,6 +378,7 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
             }
             if (!file_exists($convertedTmp) || filesize($convertedTmp) === 0) {
                 @unlink($convertedTmp);
+                $cleanupAscii();
                 return '';
             }
             $sourcePath = $convertedTmp;
@@ -354,11 +395,13 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
                 @unlink($outputFile);
                 @unlink($txtPath);
                 if ($convertedTmp) @unlink($convertedTmp);
+                $cleanupAscii();
                 return $text;
             }
             @unlink($outputFile);
         }
         if ($convertedTmp) @unlink($convertedTmp);
+        $cleanupAscii();
     }
     
     return '';
@@ -503,6 +546,20 @@ function ccrm_extract_pdf_text($filePath) {
                 }
             }
             
+            // Only page content carries the document's words. A ToUnicode CMap
+            // ("/Registry (Adobe) /Ordering (UCS)") or an embedded font program
+            // ("... OpenType Layout logic copyright ...") also holds parenthesized
+            // strings, and those read as real words, so they slipped past the
+            // readability filter and filled timeline entries with "Adobe UCS Adobe
+            // UCS ...". Read strings only between the BT / ET text operators.
+            if (stripos($stream, 'begincmap') !== false) {
+                continue;
+            }
+            if (!preg_match_all('/(?:^|\s)BT\s(.*?)\sET(?=\s|$)/s', $stream, $blocks)) {
+                continue;
+            }
+            $stream = implode("\n", $blocks[1]);
+
             // Extract parenthesized strings inside Tj / TJ operators
             preg_match_all('/(?<=\()([^\)]*)(?=\))/s', $stream, $textMatches);
             if (!empty($textMatches[0])) {

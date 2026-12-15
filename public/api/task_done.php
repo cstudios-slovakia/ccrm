@@ -91,7 +91,7 @@ if (!function_exists('ccrm_task_reopens_decode')) {
         $out = [];
         foreach (is_array($list) ? $list : [] as $e) {
             if (!is_array($e) || !isset($e['at']) || !is_string($e['at']) || $e['at'] === '') continue;
-            $out[] = ['at' => $e['at'], 'by' => (isset($e['by']) && is_string($e['by']) && $e['by'] !== '') ? $e['by'] : null];
+            $out[] = ['at' => $e['at'], 'by' => (isset($e['by']) && is_string($e['by']) && $e['by'] !== '') ? $e['by'] : null, 'byId' => (isset($e['byId']) && is_string($e['byId']) && $e['byId'] !== '') ? $e['byId'] : null];
         }
         return $out;
     }
@@ -108,14 +108,16 @@ if (!function_exists('ccrm_task_record_reopen')) {
      * its old total and still goes up by one. A series template is refused. Needs both columns to exist
      * (no DDL here): a caller outside sync.php wraps it in try/catch. Returns whether a reopening was recorded.
      */
-    function ccrm_task_record_reopen(\PDO $pdo, string $taskId, ?string $by, ?string $atUtc = null): bool {
+    function ccrm_task_record_reopen(\PDO $pdo, string $taskId, ?string $by, ?string $atUtc = null, ?string $byId = null): bool {
         $stmt = $pdo->prepare("SELECT `task_kind`, `reopens_json`, `reopened_count` FROM `tasks` WHERE `id` = ? LIMIT 1 FOR UPDATE"); /* recurring-template: by-id read, a template is refused below */
         $stmt->execute([$taskId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         if (!$row || ($row['task_kind'] ?? null) === 'recurring') return false;
         $list = ccrm_task_reopens_decode($row['reopens_json'] ?? null);
         $count = max((int)($row['reopened_count'] ?? 0), count($list)) + 1;
-        $list[] = ['at' => $atUtc ?? gmdate('Y-m-d\TH:i:s\Z'), 'by' => ($by !== null && trim($by) !== '') ? mb_substr(trim($by), 0, 100) : null];
+        $byName = ($by !== null && trim($by) !== '') ? mb_substr(trim($by), 0, 100) : null;
+        require_once __DIR__ . '/user_refs.php'; // `by` is a label; byId is who it was (identify-by-id)
+        $list[] = ['at' => $atUtc ?? gmdate('Y-m-d\TH:i:s\Z'), 'by' => $byName, 'byId' => ($byId !== null && $byId !== '') ? $byId : ($byName !== null ? ccrm_user_ref_match($pdo, $byName)[0] : null)];
         $list = array_slice($list, -300);
         $pdo->prepare("UPDATE `tasks` SET `reopens_json` = ?, `reopened_count` = ? WHERE `id` = ?")->execute([json_encode($list, JSON_UNESCAPED_UNICODE), $count, $taskId]); /* recurring-template: by-id write, a template is refused above */
         return true;

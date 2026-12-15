@@ -69,6 +69,7 @@ import { PRODUCT_NAME, getSystemTitle } from "../utils/brand";
 import { OrderProjectBadge } from "./orders/OrderProjectLink";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 export interface OrdersViewProps {
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
@@ -765,7 +766,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           <input
             type="text"
             placeholder={t("Search order, client, tracking or city…", "Hľadať objednávku, klienta, trasovanie alebo mesto…", "Rendelés, ügyfél, szám keresése…")}
-            value={searchQuery}
+            value={searchQuery} {...NO_AUTOCORRECT}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-9 py-2 bg-white border border-gray-300 rounded-md text-ui text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid transition-all"
           />

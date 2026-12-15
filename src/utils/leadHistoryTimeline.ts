@@ -10,6 +10,7 @@
 
 import type { TimelineEvent } from "../types/index.ts";
 import { parseAppDate } from "./performance/period.ts";
+import { serializeBlocksToPlainText } from "./blockNotes.ts";
 
 export interface LeadHistoryItem {
   /** `lead:<event id>`, so it never collides with a project event id. */
@@ -58,7 +59,8 @@ export const leadEventText = (content: string | null | undefined): string => {
     if (!Array.isArray(blocks)) return raw;
     return blocks
       .map((b) => (b && typeof b === "object" ? String((b as { content?: unknown }).content ?? "") : ""))
-      .map((s) => s.replace(/<[^>]*>/g, "").trim())
+      // The shared serializer decodes entities and keeps line breaks apart; a bare tag strip printed "&amp;".
+      .map((s) => serializeBlocksToPlainText([{ id: "", type: "paragraph", content: s }]).replace(/\s*\n\s*/g, " "))
       .filter(Boolean)
       .join(" · ");
   } catch {

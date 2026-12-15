@@ -31,6 +31,7 @@ import { FinanceSettings } from "./FinanceSettings";
 import { MarketingRoiSettings } from "./settings/MarketingRoiSettings";
 import { GithubIntegrationSettings } from "./settings/GithubIntegrationSettings";
 import { ClickUpIntegrationSettings } from "./settings/ClickUpIntegrationSettings";
+import { LeadQuietSetting } from "./settings/LeadQuietSetting";
 import { LeadCustomFieldsSettings } from "./settings/LeadCustomFieldsSettings";
 import { PipelineAttachmentsGuide } from "./settings/PipelineAttachmentsGuide";
 import type { ProjectStatusDef } from "../utils/projects";
@@ -5317,6 +5318,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </table>
                       </ScrollFade>
         
+                      {/* Leads without movement: reminder threshold, next to the per-phase SLA limits above */}
+                      <LeadQuietSetting t={t} canEdit={getPermission("pipeline_stages") === "edit"} />
+
                       {/* Add Custom Stage */}
                       {getPermission("pipeline_stages") === "edit" && (
                         <form onSubmit={handleAddState} className="flex flex-wrap gap-2 max-w-lg pt-2 items-center">

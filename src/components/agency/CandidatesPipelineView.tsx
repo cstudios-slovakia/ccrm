@@ -12,6 +12,7 @@ import {
 } from "../../types/agency";
 import { summarizeWorkerCompliance } from "../../utils/agencyCalculations";
 import type { AgencyRights } from "../../utils/agencyRights";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface CandidatesPipelineViewProps {
   lang: Language;
@@ -272,7 +273,7 @@ export const CandidatesPipelineView: React.FC<CandidatesPipelineViewProps> = ({
             <Search className="size-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={search}
+              value={search} {...NO_AUTOCORRECT}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("Search candidate, code, company, nationality…", "Hľadať kandidáta, kód, firmu, štátnu príslušnosť…", "Keresés név, kód, cég, állampolgárság…")}
               className="w-full pl-9 pr-3 py-2 rounded-md bg-white border border-gray-200 text-ui text-gray-800 focus:border-[#5c6f28] focus:outline-none"

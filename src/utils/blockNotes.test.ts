@@ -71,6 +71,15 @@ test("blockNotesToPlainText extracts visible text including toggles without expo
   assert.equal(blockNotesToPlainText("Plain note"), "Plain note");
 });
 
+test("serializeBlocksToPlainText keeps pasted text readable: entities decoded, line breaks kept", () => {
+  // What the lead and client timelines feed it when a note is edited or transcribed.
+  const blocks: EditorBlock[] = [
+    { id: "b-1", type: "paragraph", content: "Novák &amp; syn<br>volať&nbsp;zajtra" },
+    { id: "b-2", type: "bullet", content: "cena &lt; 500 €" },
+  ];
+  assert.equal(serializeBlocksToPlainText(blocks), "Novák & syn\nvolať zajtra\ncena < 500 €");
+});
+
 test("removeTagFromDescription strips #tag from rich blocks without breaking HTML colors or JSON", () => {
   const blocks: EditorBlock[] = [
     { id: "b-1", type: "paragraph", content: '<span style="color: #ef4444">Check</span> #urgent task #urgent-2' },

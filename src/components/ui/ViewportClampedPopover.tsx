@@ -1,0 +1,41 @@
+import React, { useLayoutEffect, useRef } from "react";
+
+const MARGIN = 8;
+
+/**
+ * A positioned panel (give it its own `absolute …` classes) that never leaves the viewport.
+ * A popover pinned to its button's edge runs off the screen when the button sits near the
+ * opposite edge or the window is narrow; this nudges it sideways by exactly the overhang,
+ * on mount and whenever the window is resized. The shift uses the individual `translate`
+ * property, so it does not fight an `animate-in` slide that uses `transform`.
+ */
+export const ViewportClampedPopover: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
+  className = "",
+  children,
+  ...rest
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = ref.current;
+      if (!el) return;
+      el.style.translate = "";
+      const { left, right } = el.getBoundingClientRect();
+      const viewport = document.documentElement.clientWidth;
+      let dx = 0;
+      if (left < MARGIN) dx = MARGIN - left;
+      else if (right > viewport - MARGIN) dx = viewport - MARGIN - right;
+      if (dx) el.style.translate = `${Math.round(dx)}px 0`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
+  return (
+    <div ref={ref} className={`${className} max-w-[calc(100vw-1rem)]`} {...rest}>
+      {children}
+    </div>
+  );
+};

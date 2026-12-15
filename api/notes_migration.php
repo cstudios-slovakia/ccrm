@@ -19,6 +19,10 @@
  *
  * Runs from ccrm_apply_migrations, never from the probe path; listed in ccrm_schema_fingerprint().
  * Not written by sync.php (no column healing); api/notes.php heals the table itself.
+ *
+ * A note written in the rich editor of a timeline log form keeps its editor blocks in `notes.blocks`
+ * next to the plain text in `content`. The app writes such a note straight to api/notes.php; an entry a
+ * stale client still saves as a timeline `note` is converted here with its blocks kept.
  */
 
 if (!function_exists('ccrm_notes_lead_titles')) {
@@ -122,6 +126,10 @@ if (!function_exists('ccrm_notes_ensure_table')) {
     /** Creates `notes` when it is missing, from the same statement schema.php holds. Cheap when it exists. */
     function ccrm_notes_ensure_table(\PDO $pdo): void {
         if (ccrm_table_exists($pdo, 'notes')) {
+            // Column healing for the endpoint, which may run before the schema migration did.
+            if (!ccrm_column_exists($pdo, 'notes', 'blocks')) {
+                $pdo->exec("ALTER TABLE `notes` ADD COLUMN `blocks` MEDIUMTEXT NULL AFTER `content`");
+            }
             return;
         }
         foreach (ccrm_schema_statements() as $statement) {
@@ -133,6 +141,32 @@ if (!function_exists('ccrm_notes_ensure_table')) {
     }
 }
 
+if (!function_exists('ccrm_notes_valid_blocks')) {
+    /**
+     * The rich form of a note: a JSON list of editor blocks (each an object with a string `type`), at most
+     * 400 000 bytes. Returns the JSON as given when it is one, else null. Plain text is not blocks.
+     */
+    function ccrm_notes_valid_blocks($raw): ?string {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if ($trimmed === '' || $trimmed[0] !== '[' || strlen($trimmed) > 400000) {
+            return null;
+        }
+        $blocks = json_decode($trimmed, true);
+        if (!is_array($blocks) || $blocks === []) {
+            return null;
+        }
+        foreach ($blocks as $block) {
+            if (!is_array($block) || !isset($block['type']) || !is_string($block['type'])) {
+                return null;
+            }
+        }
+        return $trimmed;
+    }
+}
+
 if (!function_exists('ccrm_migrate_notes')) {
     function ccrm_migrate_notes(\PDO $pdo): void {
         ccrm_notes_ensure_table($pdo);
@@ -140,8 +174,8 @@ if (!function_exists('ccrm_migrate_notes')) {
             return;
         }
         $insert = $pdo->prepare(
-            "INSERT IGNORE INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `author`, `audio_file`, `created_at`, `updated_at`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT IGNORE INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `blocks`, `author`, `audio_file`, `created_at`, `updated_at`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         );
 
         // A failure here must not stop the rest of the schema from being applied: log it, the next run retries.
@@ -172,7 +206,7 @@ if (!function_exists('ccrm_notes_migrate_leads')) {
                 $audio = trim((string) $row['audio_file']);
                 if ($text !== '' || $audio !== '') {
                     $insert->execute([
-                        'note-' . $row['id'], 'lead', $row['lead_id'], $text,
+                        'note-' . $row['id'], 'lead', $row['lead_id'], $text, ccrm_notes_valid_blocks($row['content']),
                         trim((string) $row['author']) !== '' ? $row['author'] : null,
                         $audio !== '' ? $audio : null, $row['timestamp'], $row['timestamp'],
                     ]);
@@ -203,7 +237,7 @@ if (!function_exists('ccrm_notes_migrate_projects')) {
                 $lang = (string) (array_search(mb_strtolower((string) $row['title'], 'UTF-8'), ccrm_notes_project_labels(), true) ?: 'en');
                 $text = ccrm_notes_project_content($row['title'], $row['content']);
                 if ($text !== '') {
-                    $insert->execute(['note-' . $row['id'], 'project', $row['project_id'], $text, null, null, $row['timestamp'], $row['timestamp']]);
+                    $insert->execute(['note-' . $row['id'], 'project', $row['project_id'], $text, null, null, null, $row['timestamp'], $row['timestamp']]);
                 }
                 $convert->execute([ccrm_notes_activity_title('added', $lang), ccrm_notes_snippet($text), $row['id']]);
             }

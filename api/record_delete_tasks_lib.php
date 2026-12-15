@@ -297,6 +297,8 @@ function ccrm_delete_task_file_for_user(\PDO $pdo, array $sessionUser, string $t
     if ($path !== null) {
         @unlink($path);
     }
+    require_once __DIR__ . '/documents_lib.php';
+    ccrm_documents_forget($pdo, 'task:' . $fileId);
 
     try {
         ccrm_migrate_task_activities($pdo);

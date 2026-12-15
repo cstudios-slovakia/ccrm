@@ -160,7 +160,7 @@ function demo_seed_whatsapp(PDO $pdo): int {
             `external_source`, `external_url`, `external_meta_json`, `created_at`)
          VALUES (?, ?, ?, 'medium', ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 'waai', ?, ?, ?)" /* recurring-template: demo seed */
     );
-    $insAssignee = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
+    require_once __DIR__ . '/../task_people.php';
     $insEvent = $pdo->prepare(
         "INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`, `is_outgoing`, `author`, `external_url`)
          VALUES (?, ?, 'whatsapp', ?, ?, ?, 0, NULL, ?)"
@@ -193,6 +193,7 @@ function demo_seed_whatsapp(PDO $pdo): int {
             $rows++;
         }
 
+        ccrm_user_ref_forget(); // demo users may have been created earlier in this request
         foreach ($chat['tasks'] as $t) {
             $src = $messages[$t['sourceMessage']];
             $createdAt = demo_dt((int)$src['day'], $src['time']);
@@ -234,7 +235,11 @@ function demo_seed_whatsapp(PDO $pdo): int {
                 json_encode($meta, JSON_UNESCAPED_UNICODE),
                 $createdAt,
             ]);
-            $insAssignee->execute([$id, $assignee]);
+            $assigneeId = (string)$users[(string)$t['assignee']]['id'];
+            ccrm_task_people_stamp($pdo, $id, ['owner' => $assignee, 'created_by' => $ownerName, 'completed_by' => $done ? $ownerName : null], [
+                'owner' => $assigneeId, 'created_by' => $ownerId, 'completed_by' => $done ? $ownerId : null,
+            ]);
+            ccrm_task_assignee_insert($pdo, $id, $assignee, $assigneeId);
             $rows++;
 
             // task_created / task_done on the client's timeline; only for a chat linked to a client or lead.

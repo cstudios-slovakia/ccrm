@@ -6,6 +6,8 @@
  * (public/api vs api or schema migrations) never trigger fatal redeclarations.
  */
 
+require_once __DIR__ . '/task_people.php';
+
 if (!function_exists('ccrm_migrate_notifications')) {
     function ccrm_migrate_notifications(PDO $pdo): void {
         try {
@@ -151,6 +153,26 @@ if (!function_exists('ccrm_notif_resolve_user')) {
         if (isset($directory['byId'][$raw])) return $directory['byId'][$raw];
         $lower = mb_strtolower($raw, 'UTF-8');
         return $directory['byKey'][$lower] ?? null;
+    }
+}
+
+if (!function_exists('ccrm_notif_resolve_ref')) {
+    /**
+     * A stored person reference (user id beside a name label) to a directory entry. The id wins;
+     * a name resolves through the one rule of user_refs.php (a renamed user's old spelling still
+     * finds him), an ambiguous name resolves to nobody, never to a guess. A needle that is not a
+     * name at all (an e-mail) still goes through ccrm_notif_resolve_user().
+     */
+    function ccrm_notif_resolve_ref(PDO $pdo, array $directory, ?string $id, ?string $name): ?array {
+        $id = trim((string)($id ?? ''));
+        if ($id !== '' && isset($directory['byId'][$id])) return $directory['byId'][$id];
+        $n = trim((string)($name ?? ''));
+        if ($n === '') return null;
+        require_once __DIR__ . '/user_refs.php';
+        [$uid, $how] = ccrm_user_ref_match($pdo, $n);
+        if ($uid !== null && isset($directory['byId'][$uid])) return $directory['byId'][$uid];
+        if ($how === 'ambiguous') return null;
+        return ccrm_notif_resolve_user($directory, $n);
     }
 }
 
@@ -314,7 +336,7 @@ if (!function_exists('ccrm_task_auto_follow')) {
 if (!function_exists('ccrm_task_resolve_follower_ids')) {
     /**
      * Effective follower user IDs for a task:
-     * union of (owner, created_by, task_assignees, task_followers.following = 1)
+     * union of (owner, created_by, task_assignees, task_followers.following = 1; by user id)
      * minus (task_followers.following = 0).
      *
      * @return string[]
@@ -323,27 +345,27 @@ if (!function_exists('ccrm_task_resolve_follower_ids')) {
         if ($taskId === '') return [];
         $directory = $directory ?? ccrm_notif_load_users($pdo);
 
-        $implicitNames = [];
+        // [id|null, name] pairs: owner, creator and assignees, by user id where stored.
+        $implicit = [];
         try {
+            $ready = ccrm_task_people_ready($pdo);
             $tStmt = $pdo->prepare(
-                "SELECT `owner`, `created_by` FROM `tasks` WHERE `id` = ? AND `task_kind` IS NULL LIMIT 1" /* recurring-template: single real task */
+                "SELECT `owner`, `created_by`" . ($ready ? ", `owner_id`, `created_by_id`" : "") . " FROM `tasks` WHERE `id` = ? AND `task_kind` IS NULL LIMIT 1" /* recurring-template: single real task */
             );
             $tStmt->execute([$taskId]);
             $tRow = $tStmt->fetch(PDO::FETCH_ASSOC);
             if ($tRow) {
-                if (!empty($tRow['owner'])) $implicitNames[] = (string)$tRow['owner'];
-                if (!empty($tRow['created_by'])) $implicitNames[] = (string)$tRow['created_by'];
+                if (!empty($tRow['owner'])) $implicit[] = [$tRow['owner_id'] ?? null, (string)$tRow['owner']];
+                if (!empty($tRow['created_by'])) $implicit[] = [$tRow['created_by_id'] ?? null, (string)$tRow['created_by']];
             }
-            $aStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-            $aStmt->execute([$taskId]);
-            foreach ($aStmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $nm) {
-                if (trim((string)$nm) !== '') $implicitNames[] = (string)$nm;
+            foreach (ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? [] as $a) {
+                if (trim((string)$a['name']) !== '' || !empty($a['id'])) $implicit[] = [$a['id'], (string)$a['name']];
             }
         } catch (\Throwable $e) {}
 
         $followerMap = [];
-        foreach ($implicitNames as $nm) {
-            $u = ccrm_notif_resolve_user($directory, $nm);
+        foreach ($implicit as [$refId, $nm]) {
+            $u = ccrm_notif_resolve_ref($pdo, $directory, $refId, $nm);
             if ($u) {
                 $followerMap[$u['id']] = true;
             }
@@ -411,6 +433,7 @@ if (!function_exists('ccrm_notif_push_title')) {
             'task_due_today' => $t('Due today', 'Termín dnes', 'Ma esedékes'),
             'task_overdue' => $t('Overdue', 'Po termíne', 'Lejárt határidő'),
             'task_reminder' => $t('Reminder', 'Pripomienka', 'Emlékeztető'),
+            'lead_quiet' => $t('Lead without movement', 'Lead bez pohybu', 'Mozgás nélküli lead'),
             default => $t('You were mentioned', 'Spomenuli vás', 'Megemlítettek'),
         };
         return trim($entityTitle) !== '' ? ($prefix . ': ' . trim($entityTitle)) : $prefix;

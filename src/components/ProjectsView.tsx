@@ -81,6 +81,7 @@ import { useListFilter } from "../hooks/useListFilter";
 import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge } from "./referrals/ReferralsCard";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 /*
   The summary strip's chips. Each tone is written out in full because Tailwind
   only ships the class names it can literally see — a class assembled at runtime
@@ -231,6 +232,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   clickupConnected = false,
 }) => {
   const t = (en: string, sk: string, hu: string) => userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
+  // One list for both view switchers (header and compact bar), so their labels cannot drift apart.
+  const viewModeOptions = [
+    { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
+    { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
+    { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
+    { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozbor projektov", "Bontott nézet") },
+  ];
   const projectStatuses = useProjectStatuses();
   const timeTracking = useTimeTracking();
 
@@ -1839,7 +1847,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <input
-                  value={searchQuery}
+                  value={searchQuery} {...NO_AUTOCORRECT}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder={t("Search projects...", "Vyhľadať projekty...", "Projekt keresése...")}
                   className="w-full h-10 pl-9 pr-3 rounded-md border border-gray-300 focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid text-ui font-medium text-gray-900 bg-white"
@@ -1874,12 +1882,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 )}
 
                 <div className="flex items-center gap-0.5 p-1 rounded-md bg-gray-100 border border-gray-200 select-none shrink-0">
-                  {([
-                    { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
-                    { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
-                    { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
-                    { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozbor projektov", "Bontott nézet") },
-                  ]).map(({ mode, Icon, label }) => (
+                  {viewModeOptions.map(({ mode, Icon, label }) => (
                     <button
                       key={mode}
                       type="button"
@@ -1954,12 +1957,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
               {/* Structure, table, cards or breakdown. */}
               <div className="flex items-center gap-1 p-1 rounded-md bg-gray-100 border border-gray-200 select-none shrink-0">
-                {([
-                  { mode: "structure" as const, Icon: ListTree, label: t("Structure view", "Zobrazenie štruktúry", "Struktúra nézet") },
-                  { mode: "list" as const, Icon: Rows3, label: t("List view", "Zobrazenie zoznamu", "Lista nézet") },
-                  { mode: "grid" as const, Icon: LayoutGrid, label: t("Grid view", "Zobrazenie kariet", "Kártyás nézet") },
-                  { mode: "breakdown" as const, Icon: FolderTree, label: t("Breakdown view", "Rozpad projektov", "Bontott nézet") },
-                ]).map(({ mode, Icon, label }) => (
+                {viewModeOptions.map(({ mode, Icon, label }) => (
                   <button
                     key={mode}
                     type="button"

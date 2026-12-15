@@ -24,6 +24,7 @@ require_once __DIR__ . '/lookup.php';
 if (!function_exists('demo_seed_tasks')) {
 
     function demo_seed_tasks(PDO $pdo): int {
+        ccrm_user_ref_forget(); // the demo users were created in this request: no cached user directory
         $pack = demo_pack($pdo, 'tasks');
         $users = demo_users($pdo);
         $states = demo_task_states($pdo);
@@ -38,7 +39,7 @@ if (!function_exists('demo_seed_tasks')) {
                 `related_lead_id`, `related_project_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `created_at`)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)" /* recurring-template: demo seed */
         );
-        $insAss = $pdo->prepare("INSERT INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
+        require_once __DIR__ . '/../task_people.php';
 
         $n = 0;
         foreach ($pack['tasks'] as $t) {
@@ -69,8 +70,15 @@ if (!function_exists('demo_seed_tasks')) {
                 $done ? $owner : null, $done ? demo_d($day) . ' ' . $t['time'] : null, demo_dt(min($day, -1) - 6, '09:00'),
             ]);
             $rows++;
+            // People by user id (the names above are their labels).
+            ccrm_task_people_stamp($pdo, $id, [
+                'owner' => $owner, 'created_by' => $users[$t['createdBy']]['name'], 'completed_by' => $done ? $owner : null,
+            ], [
+                'owner' => (string)$users[$t['owner']]['id'], 'created_by' => (string)$users[$t['createdBy']]['id'],
+                'completed_by' => $done ? (string)$users[$t['owner']]['id'] : null,
+            ]);
             foreach (array_merge([$t['owner']], $t['assignees']) as $who) {
-                $insAss->execute([$id, $users[$who]['name']]);
+                ccrm_task_assignee_insert($pdo, $id, $users[$who]['name'], (string)$users[$who]['id']);
                 $rows++;
             }
         }

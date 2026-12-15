@@ -20,6 +20,7 @@ import { singleMessage } from "../utils/undoMessages";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { skAccusative, skAdj, skGenitive } from "../utils/skNoun";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 interface UnifiedEntryViewProps {
   registry: UnifiedEntryRegistry;
@@ -940,7 +941,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
         <div className="relative w-full ws-sm:w-64 select-none">
           <input
             type="text"
-            value={searchQuery}
+            value={searchQuery} {...NO_AUTOCORRECT}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-md border border-gray-200 text-ui font-semibold focus:outline-none focus:border-indigo-500 transition-all bg-white"
             placeholder={t("Search...", "Vyhľadať...", "Keresés...")}

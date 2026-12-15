@@ -69,6 +69,7 @@ import { getAvailableVatRates, getDefaultVatRate } from "../utils/vat";
 import { nextDocumentNumber } from "../utils/documentNumbering";
 import type { Language } from "../utils/translations";
 import { FULL_MODULE_ACCESS, type ModuleAccess } from "../utils/permissions";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 
 const formatCurrency = (val: number, lang: Language, currency?: string | null) =>
   formatMoney(val, currency, lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -2366,7 +2367,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                 <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  value={productSearchQuery}
+                  value={productSearchQuery} {...NO_AUTOCORRECT}
                   onChange={(e) => {
                     setProductSearchQuery(e.target.value);
                     setIsProductSearchDropdownOpen(true);
@@ -3464,7 +3465,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        value={categorySearchQuery}
+                        value={categorySearchQuery} {...NO_AUTOCORRECT}
                         onChange={(e) => setCategorySearchQuery(e.target.value)}
                         placeholder={t("Search or type new category...", "Hľadať alebo zadať novú...", "Keresés vagy új kategória...")}
                         className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-1 focus:ring-entity-ring"
@@ -4372,7 +4373,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        value={productPurchasePartnerSearch}
+                        value={productPurchasePartnerSearch} {...NO_AUTOCORRECT}
                         onChange={(e) => setProductPurchasePartnerSearch(e.target.value)}
                         placeholder={t("Search partner or client...", "Hľadať partnera alebo klienta...", "Keresés...")}
                         className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-1 focus:ring-emerald-600"
@@ -4604,7 +4605,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        value={productSalePartnerSearch}
+                        value={productSalePartnerSearch} {...NO_AUTOCORRECT}
                         onChange={(e) => setProductSalePartnerSearch(e.target.value)}
                         placeholder={t("Search client or partner...", "Hľadať klienta alebo partnera...", "Keresés...")}
                         className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-1 focus:ring-entity-ring"
@@ -4750,7 +4751,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        value={productSaleExpirationSearch}
+                        value={productSaleExpirationSearch} {...NO_AUTOCORRECT}
                         onChange={(e) => setProductSaleExpirationSearch(e.target.value)}
                         placeholder={t("Search by expiration date or lot number...", "Hľadať podľa dátumu exspirácie alebo šarže...", "Keresés dátum vagy szám szerint...")}
                         className="w-full pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-md text-ui text-gray-900 focus:outline-none focus:ring-1 focus:ring-entity-ring"
@@ -5051,7 +5052,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               <input
                 type="text"
                 placeholder={t("Search by product name, SKU, barcode or any other code...", "Hľadať podľa názvu, SKU, čiarového kódu alebo iného kódu...", "Keresés név, cikkszám, vonalkód vagy más kód alapján...")}
-                value={searchQuery}
+                value={searchQuery} {...NO_AUTOCORRECT}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-md text-ui text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-entity-ring"
               />

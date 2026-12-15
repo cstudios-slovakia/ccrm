@@ -8,15 +8,15 @@ import { ContactNameFields } from "./ui/ContactNameFields";
 import { contactNameFieldsOf, contactNameFromRegistry, contactNamePatch, contactNameShown, type ContactNameParts } from "../utils/contactName";
 import { createPortal } from "react-dom";
 import { 
-  Users, MapPin, Search, Clock, User, Briefcase, Handshake, 
+  Users, MapPin, Search, Clock, NotebookPen, User, Briefcase, Handshake, 
   Euro, UserCheck, Check, Layers, Phone, Mail, Globe, 
   Calendar, ArrowUp, ArrowDown, ArrowUpDown, Plus, TrendingUp, PencilLine, FileText,
   X, FolderOpen, Download, Trash2, SlidersHorizontal,
   CornerDownLeft, CornerLeftDown, Loader2, Brain,
   ChevronLeft, ChevronRight, Milestone, MessageCircle, Coins, Archive, ArchiveRestore, Settings,
-  AlertTriangle, CheckSquare, FileCheck, ExternalLink, Ticket as TicketIcon, Tag, Building2
+  AlertTriangle, CheckSquare, FileCheck, ExternalLink, Ticket as TicketIcon, Tag, Building2, Paperclip
 } from "lucide-react";
-import type { Lead, TimelineEvent, Task, FinancialRecord, FinancialCategory, FinancialStatus, ClientCategory, ClientContact, UserProfile, Project, Order, WarehouseItem, Warehouse, WarehouseMovement, InvoiceOffer, InvoiceOfferItem, CompanyBillingSettings, Ticket, TicketStatusDefinition } from "../types";
+import type { Lead, TimelineEvent, TimelineAttachment, Task, FinancialRecord, FinancialCategory, FinancialStatus, ClientCategory, ClientContact, UserProfile, Project, Order, WarehouseItem, Warehouse, WarehouseMovement, InvoiceOffer, InvoiceOfferItem, CompanyBillingSettings, Ticket, TicketStatusDefinition } from "../types";
 import { DEFAULT_TICKET_STATUSES, ticketStatusColor, ticketStatusLabel, ticketTypeColor, ticketTypeLabel, PRIORITY_COLORS } from "../utils/tickets";
 import { useOrderStatuses } from "../hooks/useOrderStatuses";
 import { orderStatusColor, orderStatusLabel, calculateOrderTotals } from "../utils/orders";
@@ -43,6 +43,13 @@ import { registryCountryOf, EUROPEAN_COUNTRIES, canonicalCountry, countryLabel }
 import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import type { EditorBlock } from "./BlockEditor";
+import { TimelineNoteContent } from "./TimelineNoteContent";
+import { useEntityNotes } from "../utils/useEntityNotes";
+import { mergeNotesIntoTimeline, noteFieldsFromBlocks, noteFilesEvent } from "../utils/noteTimeline";
+import { EntityNotes } from "./notes/EntityNotes";
+import { EditorMentions } from "./notes/EditorMentions";
+import { TimelineNoteBody } from "./notes/TimelineNote";
+import { serializeBlocksToPlainText } from "../utils/blockNotes";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
 import { AiKeyBanner } from "./ui/AiKeyBanner";
@@ -94,7 +101,10 @@ import { deleteRecordsWithUndo } from "../utils/recordActions";
 import { runUndoable } from "../utils/undoable";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
 import { detachTimelineFile, timelineEventFiles } from "../utils/timelineFiles";
+import { uploadTimelineFiles } from "../utils/timelineUpload";
+import { TimelineAttachmentList, TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
 import { FinancialReportView } from "./clients/FinancialReportView";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 export { FinancialReportView };
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
@@ -1294,16 +1304,29 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     fetchClientMails();
   }, [activeClient, userEmailSettings, currentUser]);
 
+  // The client's notes: the client record's own and those of its deals, one list for the timeline and the
+  // Notes tab. A new note belongs to the client record; a change is traced on the row the note belongs to.
+  const clientNotes = useEntityNotes({
+    entityType: "lead",
+    entityId: activeClient?.primaryId ?? "",
+    alsoEntityIds: activeClient?.associatedLeads.map((l: Lead) => l.id),
+    language: systemLanguage,
+    author: currentUser?.name,
+    canEdit,
+    canDelete,
+    onActivity: (trace, rowId) => setLeads(prev => prev.map(l => (l.id === rowId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
+  });
+
   const activeClientTimeline = useMemo(() => {
     if (!activeClient) return [];
     const standardEvents = activeClient.timeline || [];
     const emailIds = new Set(clientEmails.map(e => e.id));
     const merged = [
-      ...standardEvents.filter(e => !emailIds.has(e.id)),
+      ...mergeNotesIntoTimeline(standardEvents.filter(e => !emailIds.has(e.id)), clientNotes.status === "ready" ? clientNotes.notes : null, systemLanguage),
       ...clientEmails
     ];
     return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [activeClient, clientEmails]);
+  }, [activeClient, clientEmails, clientNotes.status, clientNotes.notes, systemLanguage]);
 
   // Group events into future and past relative to current timestamp
   const { futureEvents, pastEvents } = useMemo(() => {
@@ -1446,12 +1469,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   };
 
   // --- EVENT TIMELINE LOGGING STATES ---
-  const [logType, setLogType] = useState<"phone" | "email" | "note" | "offer" | "appointment" | null>(null);
+  const [logType, setLogType] = useState<"phone" | "email" | "note" | "offer" | "appointment" | "attachment" | null>(null);
   const [logContent, setLogContent] = useState("");
   const [logAmount, setLogAmount] = useState("");
   const [logTime, setLogTime] = useState("");
-  const [logFileName, setLogFileName] = useState("");
-  const [logFileSize, setLogFileSize] = useState("");
+  // Files on the entry being logged: any type can carry several, a Príloha needs at least one.
+  const [logFiles, setLogFiles] = useState<File[]>([]);
   const [logFileType, setLogFileType] = useState<"offer" | "contract" | "invoice">("offer");
   
   // Explicit Event Date/Time
@@ -1465,7 +1488,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   });
 
   // --- DETAIL TABS & DOCUMENT UPLOADER STATE WITH URL SYNC ---
-  type DetailTabKey = "timeline" | "tasks" | "time" | "orders" | "invoices" | "leads" | "contacts" | "agency_workers" | "financial_status" | "files" | "tickets";
+  type DetailTabKey = "timeline" | "notes" | "tasks" | "time" | "orders" | "invoices" | "leads" | "contacts" | "agency_workers" | "financial_status" | "files" | "tickets";
 
   const getInitialDetailTab = (): DetailTabKey => {
     const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
@@ -1479,6 +1502,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       tabParam === "agency_workers" ||
       tabParam === "financial_status" ||
       tabParam === "timeline" ||
+      tabParam === "notes" ||
       tabParam === "tasks" ||
       tabParam === "time" ||
       tabParam === "tickets"
@@ -2364,9 +2388,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
   const handleTranscribeMeeting = async () => {
     setIsTranscribing(true);
-    const serializeBlocksToPlainText = (blocks: EditorBlock[]): string => {
-      return blocks.map(b => b.content.replace(/<[^>]*>/g, "")).join("\n");
-    };
     const manualNotesText = serializeBlocksToPlainText(noteBlocks);
 
     const activeMeetingId = recordingMeetingId || `note_event_${Date.now()}`;
@@ -2528,7 +2549,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [isLoadingEmailDetail, setIsLoadingEmailDetail] = useState(false);
   const [timelineEmailDetailBody, setTimelineEmailDetailBody] = useState<any | null>(null);
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
-  const [selectedLogFile, setSelectedLogFile] = useState<File | null>(null);
 
   const handleTimelineEmailClick = async (event: any) => {
     if (event.type !== "email") return;
@@ -2651,15 +2671,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     }
   }, [activeClient, isEditingProfile]);
 
+  // Files dropped on the timeline go onto the entry being written; with no type
+  // chosen yet the form becomes a Príloha. Nothing is saved until Log is pressed.
+  const handleTimelineFilesDropped = (dropped: File[]) => {
+    setLogFiles(prev => addTimelineFiles(prev, dropped, t));
+    if (!logType) setLogType("attachment");
+  };
+
   /** Empties the "log an activity" form, including a recorded note. */
   const resetLogForm = () => {
     setLogContent("");
     setLogAmount("");
     setLogTime("");
-    setLogFileName("");
-    setLogFileSize("");
+    setLogFiles([]);
     setLogFileType("offer");
-    setSelectedLogFile(null);
     setLogType(null); // Reset selector so fields close smoothly
 
     // Reset audio and note editor states
@@ -2778,7 +2803,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         (window as any).showToast(t("Please write down some details or record audio for the note!", "Napíšte prosím nejaké detaily alebo nahrajte zvuk k poznámke!", "Kérjük, írjon le néhány részletet, vagy rögzítsen hangot a jegyzethez!"));
         return;
       }
-      contentString = JSON.stringify(noteBlocks);
+      // A note is its own record: saved through the notes endpoint, shown here and in the Notes tab.
+      const fields = noteFieldsFromBlocks(noteBlocks, systemLanguage, !!uploadedAudioFile);
+      if (!(await clientNotes.add(fields.content, { blocks: fields.blocks, audioFile: uploadedAudioFile, at: timestampStr }))) return;
+      contentString = fields.content;
     } else if (logType === "appointment") {
       titleString = t("Meeting Scheduled", "Naplánované stretnutie", "Találkozó ütemezve");
       if (!logTime.trim()) {
@@ -2795,32 +2823,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       }
       titleString = `Commercial Proposal Sent (${money(amt)})`;
       if (!contentString) contentString = `Submitted commercial proposal of ${money(amt)} to client.`;
+    } else if (logType === "attachment") {
+      // "Príloha": the files are the point of the entry, the text is optional.
+      if (logFiles.length === 0) {
+        (window as any).showToast(t("Please attach at least one file!", "Priložte aspoň jeden súbor!", "Csatoljon legalább egy fájlt!"));
+        return;
+      }
+      titleString = t("Attachment added", "Pridaná príloha", "Melléklet hozzáadva");
+      if (!contentString) contentString = logFiles.map(f => f.name).join(", ");
     }
 
     const eventId = `ev-${Date.now()}`;
-    let uploadedFilePath: string | undefined;
-
-    // Upload file if selected
-    if (logType === "offer" && selectedLogFile) {
-      const formData = new FormData();
-      formData.append("file", selectedLogFile);
-      formData.append("eventId", eventId);
-
+    let uploaded: TimelineAttachment[] = [];
+    if (logFiles.length > 0) {
       try {
-        const uploadRes = await fetch("/upload.php", {
-          method: "POST",
-          body: formData
-        });
-        const uploadData = await uploadRes.json();
-        if (!uploadData.success) {
-          (window as any).showToast(t("File upload failed:", "Nahrávanie súboru zlyhalo:", "A fájl feltöltése sikertelen:") + " " + (uploadData.error || ""));
-          return;
-        }
-        // Store the actual server path so the timeline link never depends on the event id
-        uploadedFilePath = uploadData.filePath;
-      } catch (err) {
+        uploaded = (await uploadTimelineFiles(logFiles, eventId, t("File upload failed", "Nahrávanie súboru zlyhalo", "A fájl feltöltése sikertelen"))).attachments;
+      } catch (err: any) {
         console.error("Error uploading file", err);
-        (window as any).showToast(t("Error uploading file to server.", "Chyba pri nahrávaní súboru na server.", "Hiba a fájl szerverre való feltöltése közben."));
+        (window as any).showToast(err?.message || t("Error uploading file to server.", "Chyba pri nahrávaní súboru na server.", "Hiba a fájl szerverre való feltöltése közben."));
         return;
       }
     }
@@ -2837,28 +2857,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       // The only e-mail this form can log is one we sent, but the flag was never
       // set, so a hand-logged mail rendered with the Incoming badge under an
       // outgoing title.
-      ...(logType === "email" ? { isOutgoing: true } : {})
+      ...(logType === "email" ? { isOutgoing: true } : {}),
+      // `filePath` has no column of its own: only attachments_json survives a sync
+      // round trip. The legacy single-file fields mirror the first file for old readers.
+      ...(uploaded.length > 0 ? {
+        attachments: uploaded,
+        fileName: uploaded[0].name,
+        fileSize: uploaded[0].size,
+        filePath: uploaded[0].path,
+        ...(logType === "offer" ? { fileType: logFileType } : {}),
+      } : {}),
     };
 
     const offerAmt = parseFloat(logAmount);
 
     if (logType === "offer") {
       if (!isNaN(offerAmt)) newEvent.amount = offerAmt;
-      if (logFileName) {
-        newEvent.fileName = logFileName;
-        newEvent.fileSize = logFileSize;
-        newEvent.fileType = logFileType;
-        if (uploadedFilePath) {
-          newEvent.filePath = uploadedFilePath;
-          // `filePath` has no column of its own — only attachments_json
-          // survives a sync round trip. Without this the stored path is
-          // lost on the next reload and the preview has to guess the URL
-          // back from the event id and the file name.
-          newEvent.attachments = [
-            { name: logFileName, size: logFileSize, path: uploadedFilePath }
-          ];
-        }
-      }
     } else if (logType === "appointment") {
       newEvent.extraTime = logTime;
     } else if (logType === "note") {
@@ -2868,13 +2882,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       }
     }
 
+    // The note itself is already saved as a note; only files picked with it still need an entry.
+    const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
     setLeads(prev => prev.map(lead => {
-      if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (stored && lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         const updatedLead = {
           ...lead,
-          timeline: [{ ...newEvent, id: uniqueEventId }, ...currentTimeline]
+          timeline: [{ ...stored, id: uniqueEventId }, ...currentTimeline]
         };
         if (logType === "offer" && !isNaN(offerAmt)) {
           updatedLead.value = offerAmt;
@@ -3189,6 +3205,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           cardBorder: "border-l-4 border-l-rose-500 border-y-slate-200 border-r-slate-200",
           badgeBg: "bg-rose-50 text-rose-700 border-rose-200"
         };
+      // "Príloha": neutral grey — the files it carries are the content.
+      case "attachment":
+        return {
+          dotBg: "bg-gray-500 border-gray-600 text-white shadow-md shadow-gray-500/20",
+          cardBorder: "border-l-4 border-l-gray-400 border-y-slate-200 border-r-slate-200",
+          badgeBg: "bg-gray-100 text-gray-700 border-gray-300"
+        };
       default:
         return {
           dotBg: "bg-slate-600 border-slate-700 text-white shadow-md",
@@ -3206,6 +3229,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       case "note": return <FileText className="h-3 w-3 stroke-[2.5]" />;
       case "offer": return <Euro className="h-3 w-3 stroke-[2.5]" />;
       case "appointment": return <Calendar className="h-3 w-3 stroke-[2.5]" />;
+      case "attachment": return <Paperclip className="h-3 w-3 stroke-[2.5]" />;
       // Automatic pipeline-state entry. It keeps the neutral slate default from
       // getEventColors — written by the system, not logged by a person.
       case "status_change": return <Milestone className="h-3 w-3 stroke-[2.5]" />;
@@ -4181,6 +4205,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 onChange={handleDetailTabChange}
                 items={[
                   { key: "timeline", icon: <Clock className="h-4.5 w-4.5" />, label: getTranslation(systemLanguage, "common.history_timeline") },
+                  { key: "notes", icon: <NotebookPen className="h-4.5 w-4.5" />, label: t("Notes", "Poznámky", "Jegyzetek"), count: clientNotes.notes.length || undefined },
                   { key: "tasks", entity: "tasks", icon: <CheckSquare className="h-4.5 w-4.5" />, label: t("Tasks", "Úlohy", "Feladatok"), count: clientOpenTasksCount },
                   { key: "time", entity: "time-tracking", hidden: !timeTracking.enabled, icon: <Clock className="h-4.5 w-4.5" />, label: t("Time", "Čas", "Idő"), badge: clientTrackedSeconds > 0 ? <span className="px-1.5 rounded-full text-micro font-semibold tabular-nums bg-teal-500/15 text-teal-700">{formatDuration(clientTrackedSeconds)}</span> : undefined },
                   { key: "orders", entity: "orders", icon: <SectionIcon id="orders" className="h-4.5 w-4.5" />, label: t("Orders", "Objednávky", "Rendelések"), count: clientOrders.length },
@@ -4216,8 +4241,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 ]}
               />
 
+              {activeDetailTab === "notes" && (
+                <EntityNotes entityType="lead" entityId={activeClient.primaryId} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} store={clientNotes} />
+              )}
+
               {activeDetailTab === "timeline" && (
-                <>
+                <TimelineDropZone enabled={canEdit} onFiles={handleTimelineFilesDropped} t={t}>
                   {/* Log event Form (New Event Bar) */}
                   <div>
                     <h3 className="text-ui font-semibold text-entity-text mb-4 flex items-center gap-1.5 border-b border-gray-200 pb-2">
@@ -4229,8 +4258,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       {/* Event Category Switcher */}
                       <div className="space-y-1">
                         <label className="type-overline text-slate-400">{getTranslation(systemLanguage, "common.event_type")}</label>
-                        <div className="grid grid-cols-3 ws-sm:grid-cols-5 gap-1.5 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
-                          {(["phone", "email", "note", "offer", "appointment"] as const).map(type => {
+                        <div className="grid grid-cols-3 ws-sm:grid-cols-6 gap-1.5 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
+                          {(["phone", "email", "note", "offer", "appointment", "attachment"] as const).map(type => {
                             const colors = getEventColors(type);
                             return (
                               <button
@@ -4250,6 +4279,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   {type === "note" && (systemLanguage === "sk" ? "Poznámka" : systemLanguage === "hu" ? "Jegyzet" : "Note")}
                                   {type === "offer" && (systemLanguage === "sk" ? "Ponuka" : systemLanguage === "hu" ? "Ajánlat" : "Offer")}
                                   {type === "appointment" && (systemLanguage === "sk" ? "Stretnutie" : systemLanguage === "hu" ? "Megbeszélés" : "Meeting")}
+                                  {type === "attachment" && t("Attachment", "Príloha", "Melléklet")}
                                 </span>
                               </button>
                             );
@@ -4300,56 +4330,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:bg-white focus:outline-none font-bold text-ui"
                                   />
                                 </div>
-                                <div className="space-y-1 animate-in slide-in-from-left duration-200">
-                                  <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.attach_doc")}</label>
-                                  <div className="flex items-center gap-2">
-                                    <label className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 text-amber-800 border-2 border-amber-300 transition-all cursor-pointer type-overline shadow-sm select-none shrink-0">
-                                      <FolderOpen className="h-4 w-4" />
-                                      <span>{getTranslation(systemLanguage, "logger.choose_file")}</span>
-                                      <input 
-                                        type="file" 
-                                        className="hidden" 
-                                        onChange={(e) => {
-                                          const file = e.target.files?.[0];
-                                          if (file) {
-                                            const MAX_MB = 64;
-                                            if (file.size > MAX_MB * 1024 * 1024) {
-                                              (window as any).showToast?.(t(
-                                                `File is too large (max ${MAX_MB} MB).`,
-                                                `Súbor je príliš veľký (max ${MAX_MB} MB).`,
-                                                `A fájl túl nagy (max ${MAX_MB} MB).`,
-                                              ));
-                                              e.target.value = "";
-                                              return;
-                                            }
-                                            setSelectedLogFile(file);
-                                            setLogFileName(file.name);
-                                            setLogFileSize((file.size / 1024 / 1024).toFixed(2) + " MB");
-                                          }
-                                        }}
-                                      />
-                                    </label>
-                                    <input
-                                      type="text"
-                                      placeholder={getTranslation(systemLanguage, "logger.no_file")}
-                                      value={logFileName ? `${logFileName} (${logFileSize})` : ""}
-                                      readOnly
-                                      className="flex-1 px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:outline-none text-micro text-slate-500 font-bold"
-                                    />
-                                    {logFileName && (
-                                      <button 
-                                        type="button" 
-                                        onClick={() => { setLogFileName(""); setLogFileSize(""); }} 
-                                        className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl animate-in fade-in"
-                                      >
-                                        <X className="h-4 w-4" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                                
                                 {/* Always-visible file type selection when a file is selected */}
-                                {logFileName && (
+                                {logFiles.length > 0 && (
                                   <div className="ws-md:col-span-2 space-y-1.5 animate-in slide-in-from-top-2 duration-200 border-t border-slate-100 pt-3">
                                     <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.specify_type")}</label>
                                     <div className="grid grid-cols-3 gap-2 bg-slate-100 p-1.5 rounded-xl border-2 border-slate-200">
@@ -4390,16 +4372,32 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                 />
                               </div>
                             )}
+
+                            {/* Every entry type can carry several files; for a Príloha they are the point. */}
+                            {logType && (
+                              <div className="ws-md:col-span-2">
+                                <TimelineFilePicker
+                                  files={logFiles}
+                                  onChange={setLogFiles}
+                                  label={logType === "attachment"
+                                    ? t("Attach files (several allowed, ZIP too)", "Priložiť súbory (viacero naraz, aj ZIP)", "Fájlok csatolása (több is, ZIP is)")
+                                    : t("Attach files (optional)", "Priložiť súbory (nepovinné)", "Fájlok csatolása (nem kötelező)")}
+                                  chooseLabel={getTranslation(systemLanguage, "logger.choose_file")}
+                                  emptyLabel={getTranslation(systemLanguage, "logger.no_file")}
+                                  t={t}
+                                />
+                              </div>
+                            )}
                           </div>
  
                           {/* Description details */}
                           <div className="space-y-1">
-                            <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.event_details")}</label>
+                            <label className="type-overline text-slate-500">{getTranslation(systemLanguage, "logger.event_details")}{logType !== "attachment" && " *"}</label>
                             {logType === "note" ? (
                               <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50 text-left">
                                 {renderCompactAudioRecorder()}
                                 <div className="flex flex-col border border-slate-200 rounded-xl bg-white p-3 min-h-45 max-h-80 overflow-y-auto outline-none text-ui cursor-text">
-                                  <BlockEditor
+                                  <EditorMentions users={users} language={systemLanguage}><BlockEditor
                                     key={editorKey}
                                     compact
                                     fillHeight
@@ -4407,18 +4405,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     initialBlocks={noteBlocks}
                                     onChange={(blocks) => {
                                       setNoteBlocks(blocks);
-                                      const serializeBlocksToPlainText = (blks: EditorBlock[]): string => {
-                                        return blks.map(b => b.content.replace(/<[^>]*>/g, "")).join("\n");
-                                      };
                                       setLogContent(serializeBlocksToPlainText(blocks));
                                     }}
                                     systemLanguage={systemLanguage}
-                                  />
+                                  /></EditorMentions>
                                 </div>
                               </div>
                             ) : (
                               <textarea
-                                required={!!logType}
+                                required={!!logType && logType !== "attachment"}
                                 rows={3}
                                 placeholder={logType ? getTranslation(systemLanguage, "logger.details_placeholder_log") : getTranslation(systemLanguage, "logger.details_placeholder_generic")}
                                 value={logContent}
@@ -4529,6 +4524,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </span>
                                   </div>
 
+                                  {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
+                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-white via-white/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4540,49 +4537,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       try {
                                         const blocks: EditorBlock[] = JSON.parse(event.content);
                                         return (
-                                          <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left mt-2">
-                                            {/* Audio file section */}
-                                            {event.audioFile && (
-                                              <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                <audio src={event.audioFile} controls className="h-6 max-w-45 text-micro" />
-                                                {event.transcription && (
-                                                  <details className="cursor-pointer">
-                                                    <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                      {t("Transcript", "Prepis", "Átirat")}
-                                                    </summary>
-                                                    <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                      {event.transcription}
-                                                    </div>
-                                                  </details>
-                                                )}
-                                              </div>
-                                            )}
-                                            
-                                            {/* Parse blocks */}
-                                            <div className="space-y-1.5">
-                                              {blocks.map((b) => {
-                                                if (b.type === "todo") {
-                                                  return (
-                                                    <div key={b.id} className="flex items-center gap-1.5">
-                                                      <input type="checkbox" checked={!!b.checked} readOnly className="rounded border-slate-300" />
-                                                      <span className={b.checked ? "line-through text-slate-400" : ""}>{b.content.replace(/<[^>]*>/g, "")}</span>
-                                                    </div>
-                                                  );
-                                                }
-                                                if (b.type === "bullet") {
-                                                  return (
-                                                    <ul key={b.id} className="list-disc pl-4 space-y-0.5 text-left">
-                                                      <li>{b.content.replace(/<[^>]*>/g, "")}</li>
-                                                    </ul>
-                                                  );
-                                                }
-                                                if (b.type.startsWith("h")) {
-                                                  return <div key={b.id} className="type-overline mt-1 text-slate-900 text-left">{b.content.replace(/<[^>]*>/g, "")}</div>;
-                                                }
-                                                return <p key={b.id} className="leading-normal text-left">{b.content.replace(/<[^>]*>/g, "")}</p>;
-                                              })}
-                                            </div>
-                                          </div>
+                                            <TimelineNoteContent
+                                                blocks={blocks}
+                                                audioFile={event.audioFile}
+                                                transcription={event.transcription}
+                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                className="mt-2"
+                                            />
                                         );
                                       } catch (e) {
                                         console.error("Failed to parse JSON note blocks in future event", e);
@@ -4595,7 +4556,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>
+                                  </TimelineCollapsible>)}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
 
                                   {/* Extra values */}
@@ -4611,25 +4572,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </div>
                                   )}
 
-                                  {/* File Attachment details */}
-                                  {event.fileName && (
-                                    <div className="mt-3 p-3 rounded-xl bg-amber-500/5 border border-amber-200 flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 type-overline text-amber-900">
-                                        <FileText className="h-4 w-4 text-amber-700 shrink-0" />
-                                        <span className="truncate max-w-37.5">{event.fileName}</span>
-                                        <span className="text-micro font-extrabold text-slate-400">({event.fileSize})</span>
-                                      </div>
-                                      <a 
-                                        href={event.attachments?.[0]?.path || event.filePath || `/uploads/${event.id}_${event.fileName}`}
-                                        download={event.fileName}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-2.5 py-1 rounded bg-amber-100 border border-amber-300 hover:bg-amber-200 transition-all type-overline text-amber-800 shadow-sm cursor-pointer"
-                                      >
-                                        {t("View File", "Zobraziť súbor", "Fájl megtekintése")}
-                                      </a>
-                                    </div>
-                                  )}
+                                  {/* Every attached file (a legacy entry has only fileName, folded in by timelineEventFiles) */}
+                                  <TimelineAttachmentList files={timelineEventFiles(event)} t={t} />
                                 </div>
                               </div>
                             </div>
@@ -4722,6 +4666,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </span>
                                   </div>
 
+                                  {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
+                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-slate-50 via-slate-50/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4733,49 +4679,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       try {
                                         const blocks: EditorBlock[] = JSON.parse(event.content);
                                         return (
-                                          <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left">
-                                            {/* Audio file section */}
-                                            {event.audioFile && (
-                                              <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                <audio src={event.audioFile} controls className="h-6 max-w-45 text-micro" />
-                                                {event.transcription && (
-                                                  <details className="cursor-pointer">
-                                                    <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                      {t("Transcript", "Prepis", "Átirat")}
-                                                    </summary>
-                                                    <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                      {event.transcription}
-                                                    </div>
-                                                  </details>
-                                                )}
-                                              </div>
-                                            )}
-                                            
-                                            {/* Parse blocks */}
-                                            <div className="space-y-1.5">
-                                              {blocks.map((b) => {
-                                                if (b.type === "todo") {
-                                                  return (
-                                                    <div key={b.id} className="flex items-center gap-1.5">
-                                                      <input type="checkbox" checked={!!b.checked} readOnly className="rounded border-slate-300" />
-                                                      <span className={b.checked ? "line-through text-slate-400" : ""}>{b.content.replace(/<[^>]*>/g, "")}</span>
-                                                    </div>
-                                                  );
-                                                }
-                                                if (b.type === "bullet") {
-                                                  return (
-                                                    <ul key={b.id} className="list-disc pl-4 space-y-0.5 text-left">
-                                                      <li>{b.content.replace(/<[^>]*>/g, "")}</li>
-                                                    </ul>
-                                                  );
-                                                }
-                                                if (b.type.startsWith("h")) {
-                                                  return <div key={b.id} className="type-overline mt-1 text-slate-900 text-left">{b.content.replace(/<[^>]*>/g, "")}</div>;
-                                                }
-                                                return <p key={b.id} className="leading-normal text-left">{b.content.replace(/<[^>]*>/g, "")}</p>;
-                                              })}
-                                            </div>
-                                          </div>
+                                            <TimelineNoteContent
+                                                blocks={blocks}
+                                                audioFile={event.audioFile}
+                                                transcription={event.transcription}
+                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                            />
                                         );
                                       } catch (e) {
                                         console.error("Failed to parse JSON note blocks in past event", e);
@@ -4788,7 +4697,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>
+                                  </TimelineCollapsible>)}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
                                   <FiledMailBody event={event} language={systemLanguage} />
 
@@ -4805,25 +4714,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     </div>
                                   )}
 
-                                  {/* File Attachment details */}
-                                  {event.fileName && (
-                                    <div className="mt-3 p-3 rounded-xl bg-amber-500/5 border border-amber-200 flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 type-overline text-amber-900">
-                                        <FileText className="h-4 w-4 text-amber-700 shrink-0" />
-                                        <span className="truncate max-w-37.5">{event.fileName}</span>
-                                        <span className="text-micro font-extrabold text-slate-400">({event.fileSize})</span>
-                                      </div>
-                                      <a 
-                                        href={event.attachments?.[0]?.path || event.filePath || `/uploads/${event.id}_${event.fileName}`}
-                                        download={event.fileName}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-2.5 py-1 rounded bg-amber-100 border border-amber-300 hover:bg-amber-200 transition-all type-overline text-amber-800 shadow-sm cursor-pointer"
-                                      >
-                                        {t("View File", "Zobraziť súbor", "Fájl megtekintése")}
-                                      </a>
-                                    </div>
-                                  )}
+                                  {/* Every attached file (a legacy entry has only fileName, folded in by timelineEventFiles) */}
+                                  <TimelineAttachmentList files={timelineEventFiles(event)} t={t} />
                                 </div>
                               </div>
                             </div>
@@ -4833,7 +4725,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       </div>
                     )}
                   </div>
-                </>
+                </TimelineDropZone>
               )}
 
               {activeDetailTab === "tasks" && (
@@ -6056,7 +5948,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input
               type="text"
-              value={searchQuery}
+              value={searchQuery} {...NO_AUTOCORRECT}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={getTranslation(systemLanguage, "clients.filter.search")}
               className="w-full h-10 pl-9 pr-3 rounded-md bg-white border border-gray-300 text-ui text-gray-900 placeholder:text-gray-400 font-medium focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring transition-all"

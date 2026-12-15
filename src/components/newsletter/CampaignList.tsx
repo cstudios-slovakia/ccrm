@@ -15,6 +15,7 @@ import {
   statusLabel,
   type NewsletterEnv,
 } from "./shared";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 /** C12 list, Campaigns tab. */
 export const CampaignList = ({ env, onCreate, creating }: { env: NewsletterEnv; onCreate: () => void; creating: boolean }) => {
@@ -84,7 +85,7 @@ export const CampaignList = ({ env, onCreate, creating }: { env: NewsletterEnv; 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
             <input
-              value={q}
+              value={q} {...NO_AUTOCORRECT}
               onChange={(e) => setQ(e.target.value)}
               placeholder={t("Search name or subject", "Hľadať názov alebo predmet", "Keresés névre vagy tárgyra")}
               className={`${FIELD} pl-9`}

@@ -19,6 +19,7 @@ const TYPE_LABELS: Record<string, [string, string, string]> = {
   proforma_invoice: ["Proforma", "Zálohová faktúra", "Előlegszámla"],
   advance_receipt: ["Advance receipt", "Doklad k záloze", "Előlegbizonylat"],
   delivery_note: ["Delivery note", "Dodací list", "Szállítólevél"],
+  attachment: ["Attachment", "Príloha", "Melléklet"],
 };
 
 /** One entry of the paired lead's history on the project timeline: read-only, marked "Lead". */

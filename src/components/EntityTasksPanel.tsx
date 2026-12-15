@@ -147,8 +147,8 @@ export const EntityTasksPanel: React.FC<EntityTasksPanelProps> = ({
 
   // Visibility based on task access permissions
   const visibleTasks = useMemo(() => {
-    return taskAccess.viewAll ? entityTasks : entityTasks.filter((task) => isOnPersonalDashboard(task, myName));
-  }, [entityTasks, taskAccess.viewAll, myName]);
+    return taskAccess.viewAll ? entityTasks : entityTasks.filter((task) => isOnPersonalDashboard(task, currentUser ?? myName));
+  }, [entityTasks, taskAccess.viewAll, myName, currentUser]);
 
   // Apply date interval filter and split into open and finished
   const { open, finished, allFiltered } = useMemo(() => {

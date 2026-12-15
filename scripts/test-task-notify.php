@@ -28,6 +28,20 @@ $check($def['events']['task_comment'] === ['inapp' => true, 'push' => true, 'ema
 $check(ccrm_task_notify_digest_counts(7, 0, 'en') === '7 overdue', 'digest subject leaves out an empty list');
 $check(ccrm_task_notify_digest_counts(0, 2, 'sk') === 'dnes 2', 'digest subject: only due today');
 $check(ccrm_task_notify_digest_counts(3, 1, 'hu') === '3 lejárt, 1 ma esedékes', 'digest subject: both lists');
+$check(ccrm_task_notify_digest_counts(1, 0, 'sk', 3) === 'po termíne 1, 3 leady bez pohybu', 'digest subject: own quiet leads');
+$check(ccrm_task_notify_digest_counts(0, 0, 'sk', 3, 2) === '3 leady bez pohybu, 2 bez vlastníka', 'digest subject: own quiet leads and the ones with no owner');
+$check(ccrm_task_notify_digest_counts(0, 0, 'en', 0, 1) === '1 lead without movement with no owner', 'digest subject: only quiet leads with no owner');
+$check(ccrm_task_notify_digest_counts(0, 0, 'hu', 0, 0) === '', 'digest subject: no quiet leads, no part');
+$check(strpos(ccrm_task_notify_digest_html([], [], 'sk', 'https://crm.example.test/', 0, 5), '5 leadov bez pohybu bez vlastníka') !== false, 'digest body has the line when only leads with no owner are quiet');
+require_once __DIR__ . '/../public/api/lead_quiet_lib.php';
+$quietRoles = [
+    ['name' => 'Sales', 'permissions' => ['leads' => 'view']],
+    ['name' => 'Warehouse', 'permissions' => ['leads' => 'nothing']],
+];
+$check(ccrm_lead_quiet_role_sees_leads($quietRoles, 'Admin') === true, 'quiet leads: Admin sees leads');
+$check(ccrm_lead_quiet_role_sees_leads($quietRoles, 'sales') === true, 'quiet leads: a role with leads view sees them');
+$check(ccrm_lead_quiet_role_sees_leads($quietRoles, 'Warehouse') === false, 'quiet leads: a role without the leads permission does not');
+$check(ccrm_lead_quiet_role_sees_leads($quietRoles, 'Gone') === false, 'quiet leads: an unknown role sees nothing');
 $check($def['events']['task_completed'] === ['inapp' => true, 'push' => true, 'email' => true], 'completion e-mail on by default');
 $check($def['events']['daily_digest'] === ['inapp' => false, 'push' => false, 'email' => true], 'digest is e-mail only');
 $check($def['options']['digestTime'] === '08:00' && $def['options']['smartEmail'] === true && $def['options']['emailLowPriorityAssigned'] === false, 'default options');

@@ -1,5 +1,5 @@
 import type { Task } from "../types";
-import { isOnPersonalDashboard } from "./taskSelectors.ts";
+import { isOnPersonalDashboard, type TaskPersonRef } from "./taskSelectors.ts";
 import { isDoneTaskState, isTaskOverdue, localDateStr, localStampStr } from "./projectTasks.ts";
 
 export interface TaskBadgeCounts {
@@ -16,7 +16,7 @@ export interface TaskBadgeCounts {
  */
 export const countBadgeTasks = (
   tasks: Task[],
-  userName: string,
+  user: TaskPersonRef,
   taskStates: string[],
   now: Date = new Date(),
 ): TaskBadgeCounts => {
@@ -27,7 +27,7 @@ export const countBadgeTasks = (
   for (const task of tasks) {
     if (task.externalSource === "clickup") continue;
     if (task.archived) continue;
-    if (!isOnPersonalDashboard(task, userName)) continue;
+    if (!isOnPersonalDashboard(task, user)) continue;
     if (isDoneTaskState(task.status, taskStates)) continue;
     if (isTaskOverdue(task, taskStates, stamp)) missed++;
     else if (task.deadline === todayStr) today++;

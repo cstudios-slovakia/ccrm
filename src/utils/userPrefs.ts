@@ -81,6 +81,10 @@ export interface UserPrefs {
    * applyManualOrder() in utils/projectSort.ts.
    */
   employeesOrder: string[];
+  /** Favorites drawer: compact cards or a one-line-per-item list. */
+  favoritesViewMode: "grid" | "list";
+  /** Favorites drawer: by the time each item was pinned (`addedAt`). */
+  favoritesSort: "newest" | "oldest";
   /** Leads screen: grouping / sorting. */
   leadsOrderingMode: "state" | "pm" | "created_newest" | "created_oldest" | "size" | "rating";
   /**
@@ -291,6 +295,8 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   projectsListColumns: null,
   employeesViewMode: "table",
   employeesOrder: [],
+  favoritesViewMode: "grid",
+  favoritesSort: "newest",
   leadsCompactMode: false,
   leadsOrderingMode: "state",
   leadsVisibleStates: null,

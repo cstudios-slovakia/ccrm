@@ -244,7 +244,16 @@ class ApiController extends Controller
         $asset = Asset::find()->folderId($folder->id)->filename($filename)->one();
         if ($asset) {
             // A re-run of the same release: replace the picture, keep the asset id.
+            // replaceAssetFile() saves the asset itself (title included). Saving it a
+            // second time would run in the replace scenario after the temp file has
+            // been moved, and fail with "tempFilePath must not be empty".
+            if ($title !== '') {
+                $asset->title = mb_substr($title, 0, 255);
+            }
             $assets->replaceAssetFile($asset, $tempPath, $filename);
+            if ($asset->hasErrors()) {
+                return $this->fail('asset_not_saved', 422, $asset->getErrors());
+            }
         } else {
             $asset = new Asset();
             $asset->tempFilePath = $tempPath;
@@ -253,12 +262,12 @@ class ApiController extends Controller
             $asset->setVolumeId($volume->id);
             $asset->avoidFilenameConflicts = false;
             $asset->setScenario(Asset::SCENARIO_CREATE);
-        }
-        if ($title !== '') {
-            $asset->title = mb_substr($title, 0, 255);
-        }
-        if (!Craft::$app->getElements()->saveElement($asset)) {
-            return $this->fail('asset_not_saved', 422, $asset->getErrors());
+            if ($title !== '') {
+                $asset->title = mb_substr($title, 0, 255);
+            }
+            if (!Craft::$app->getElements()->saveElement($asset)) {
+                return $this->fail('asset_not_saved', 422, $asset->getErrors());
+            }
         }
 
         return $this->asJson(['success' => true, 'assetId' => $asset->id, 'url' => $asset->getUrl()]);

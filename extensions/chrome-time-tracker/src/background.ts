@@ -11,6 +11,16 @@ const alarmName = "ccrm-tt";
 // One-shot alarm at the next presence instant (the question, then the deadline), so the badge turns on time.
 const presenceAlarm = "ccrm-tt-presence";
 const testAlertAlarm = "ccrm-tt-test-end";
+/**
+ * While the question is up, the answer may come from elsewhere (the app's tab, its notification,
+ * another device). The one-minute alarm would leave the icon pulsing for up to a minute after it,
+ * so the pulse re-asks the server this often.
+ */
+const QUESTION_RECHECK_MS = 5_000;
+let lastServerCheck = 0;
+let questionRecheck: Promise<unknown> | null = null;
+/** Bumped by every repaint from a server answer: a pulse frame computed before it must not paint over it. */
+let paintSeq = 0;
 const QUESTION_NOTIFICATION_ID = "ccrm-presence-question";
 const FEEDBACK_NOTIFICATION_ID = "ccrm-action-feedback";
 const CONTEXT_MENU_START_ID = "ccrm-start-page";
@@ -153,6 +163,7 @@ async function openAlertMiniWindow(): Promise<void> {
 }
 
 function paint(startedAt: string | null): void {
+  paintSeq++;
   if (!startedAt) {
     chrome.action.setBadgeText({ text: "" });
     void chrome.action.setIcon?.({ path: iconSetFor("icon") });
@@ -168,6 +179,7 @@ const elapsedLabel = (startedAt: string) => badgeLabel(Math.max(0, Math.floor((D
 
 /** Paint the badge & toolbar icon from the last server answer and idle state. */
 function paintSnapshot(snapshot: PresenceSnapshot | null, idle: IdleState): void {
+  paintSeq++;
   const phase = localPhase(snapshot, idle);
   const badge = badgeFor(snapshot, phase, elapsedLabel);
   chrome.action.setBadgeText({ text: badge.text });
@@ -431,28 +443,41 @@ async function tick(): Promise<void> {
   if (state.queue.length > 0) {
     paint(state.optimistic?.startedAt ?? null);
     await syncQuestionAlert(state, idle);
-  } else {
-    try {
-      const res = await trackerCall(state.ccrmUrl, state.deviceKey, "GET", "running");
-      const snapshot = snapshotFrom(res);
-      const nextState = await saveLocal({ snapshot });
-      paintSnapshot(snapshot, idle);
-      await armPresenceAlarm(snapshot);
-      await syncQuestionAlert(nextState, idle);
-    } catch (error) {
-      if (error instanceof TrackerError && error.code === "not_paired") {
-        const nextState = await saveLocal({ deviceKey: "", userName: "", optimistic: null, snapshot: null });
-        paint(null);
-        await syncQuestionAlert(nextState, idle);
-        return;
-      }
-      // Offline: the last answer and the clock (paused past the deadline while idle or locked).
-      if (state.optimistic) paint(state.optimistic.startedAt);
-      else paintSnapshot(state.snapshot, idle);
-      await syncQuestionAlert(state, idle);
-    }
+  } else if (!(await refreshSnapshot(state, idle))) {
+    return;
   }
   await sample();
+}
+
+/**
+ * Ask the server for the running set and presence, store it, repaint, re-arm. False when the device
+ * was unpaired. Offline: repaint from the last answer.
+ */
+async function refreshSnapshot(state: TrackerLocal, idle: IdleState, opts: { onlyIfAnswered?: boolean } = {}): Promise<boolean> {
+  lastServerCheck = Date.now();
+  try {
+    const res = await trackerCall(state.ccrmUrl, state.deviceKey, "GET", "running");
+    const snapshot = snapshotFrom(res);
+    // The pulse's re-check: still unanswered, leave the running alert alone (no new chime, no new notification).
+    if (opts.onlyIfAnswered && localPhase(snapshot, idle) === "question") return true;
+    const nextState = await saveLocal({ snapshot });
+    paintSnapshot(snapshot, idle);
+    await armPresenceAlarm(snapshot);
+    await syncQuestionAlert(nextState, idle);
+  } catch (error) {
+    if (error instanceof TrackerError && error.code === "not_paired") {
+      const nextState = await saveLocal({ deviceKey: "", userName: "", optimistic: null, snapshot: null });
+      paint(null);
+      await syncQuestionAlert(nextState, idle);
+      return false;
+    }
+    if (opts.onlyIfAnswered) return true; // offline: the running alert goes on as it is
+    // Offline: the last answer and the clock (paused past the deadline while idle or locked).
+    if (state.optimistic) paint(state.optimistic.startedAt);
+    else paintSnapshot(state.snapshot, idle);
+    await syncQuestionAlert(state, idle);
+  }
+  return true;
 }
 
 function registerContextMenus(): void {
@@ -639,12 +664,24 @@ chrome.runtime.onMessage.addListener((message: any, _sender: unknown, sendRespon
   }
   if (message?.type === "pulse-frame") {
     void (async () => {
+      const seq = paintSeq;
       const state = await loadLocal();
       const idle = await idleNow(state);
       const testActive = Boolean(state.testAlertUntil && state.testAlertUntil > Date.now());
       const phase = localPhase(state.snapshot, idle);
       if (!testActive && phase !== "question") {
         await syncQuestionAlert(state, idle);
+        sendResponse({ ok: false });
+        return;
+      }
+      if (!testActive && state.deviceKey && state.queue.length === 0 && !questionRecheck && Date.now() - lastServerCheck >= QUESTION_RECHECK_MS) {
+        // Answered elsewhere? The answer repaints and stops the pulse; this frame is then stale.
+        questionRecheck = refreshSnapshot(state, idle, { onlyIfAnswered: true }).catch(() => {}).finally(() => {
+          questionRecheck = null;
+        });
+      }
+      // A server answer repainted while this frame was being read: don't paint the alert back over it.
+      if (seq !== paintSeq) {
         sendResponse({ ok: false });
         return;
       }

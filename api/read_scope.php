@@ -17,6 +17,8 @@ require_once __DIR__ . '/auth.php';
 // includes this file) calls. Only sync.php used to load it, so any other endpoint died
 // with "Call to undefined function ccrm_sql_real_tasks()".
 require_once __DIR__ . '/recurring_tasks.php';
+require_once __DIR__ . '/task_people.php'; // the people on a task by users.id (task scope below)
+require_once __DIR__ . '/ticket_people.php'; // the people on a ticket by users.id (ticket scope below)
 
 /**
  * Resolve read scope for the given session user.
@@ -186,30 +188,35 @@ function ccrm_can_view_task(array $task, array $scope): bool {
     if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all')) {
         return true;
     }
+    $userId = trim((string)($scope['sessionUserId'] ?? ''));
     $userName = trim((string)($scope['sessionUserName'] ?? ''));
     $userEmail = trim((string)($scope['sessionUserEmail'] ?? ''));
 
-    $owner = trim((string)($task['owner'] ?? ''));
-    $createdBy = trim((string)($task['createdBy'] ?? $task['created_by'] ?? ''));
-    $assignees = (array)($task['assignedUsers'] ?? []);
-
-    if ($userName !== '') {
-        if ($owner === $userName || $createdBy === $userName) {
-            return true;
+    // (id, name) per person on the task. A person with an id is that user and nobody else
+    // (a rename or a namesake changes nothing); only a person without one (a row from before
+    // the ids, an unknown name) is matched by name or e-mail, as before. api/task_people.php.
+    $people = [
+        [$task['ownerId'] ?? null, $task['owner'] ?? ''],
+        [$task['createdById'] ?? null, $task['createdBy'] ?? $task['created_by'] ?? ''],
+    ];
+    $names = array_values((array)($task['assignedUsers'] ?? []));
+    $ids = isset($task['assigneeIds']) && is_array($task['assigneeIds']) && count($task['assigneeIds']) === count($names)
+        ? array_values($task['assigneeIds']) : [];
+    foreach ($names as $i => $n) {
+        $people[] = [$ids[$i] ?? null, $n];
+    }
+    foreach ($people as [$id, $name]) {
+        $id = trim((string)($id ?? ''));
+        if ($id !== '') {
+            if ($userId !== '' && $id === $userId) return true;
+            if ($userId !== '') continue;
         }
-        if (in_array($userName, $assignees, true)) {
+        $name = trim((string)$name);
+        if ($name === '') continue;
+        if (($userName !== '' && $name === $userName) || ($userEmail !== '' && $name === $userEmail)) {
             return true;
         }
     }
-    if ($userEmail !== '') {
-        if ($owner === $userEmail || $createdBy === $userEmail) {
-            return true;
-        }
-        if (in_array($userEmail, $assignees, true)) {
-            return true;
-        }
-    }
-
     return false;
 }
 
@@ -266,9 +273,10 @@ function ccrm_project_employee_row(array $row, array $scope): ?array {
         $projected['salaryAmount'] = isset($row['salaryAmount'])
             ? (float)$row['salaryAmount']
             : (float)($row['salary_amount'] ?? 0);
+        // A row in the app's shape has salaryDueDay (null when unset) and no salary_due_day: reading the latter warned on every sync.
         $projected['salaryDueDay'] = isset($row['salaryDueDay'])
             ? $row['salaryDueDay']
-            : ($row['salary_due_day'] !== null ? (int)$row['salary_due_day'] : null);
+            : (isset($row['salary_due_day']) ? (int)$row['salary_due_day'] : null);
         $projected['autoExpense'] = isset($row['autoExpense'])
             ? (bool)$row['autoExpense']
             : ((int)($row['auto_expense'] ?? 0) === 1);
@@ -459,7 +467,7 @@ function ccrm_lead_scope_sql(?array $scope, string $alias = ''): string {
  *
  * @return array{0:string,1:array<int,string>}
  */
-function ccrm_task_scope_sql(?array $scope, string $alias = 't'): array {
+function ccrm_task_scope_sql(?array $scope, string $alias = 't', ?\PDO $pdo = null): array {
     if ($scope === null || !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all')) {
         return ['', []];
     }
@@ -467,12 +475,21 @@ function ccrm_task_scope_sql(?array $scope, string $alias = 't'): array {
         trim((string)($scope['sessionUserName'] ?? '')),
         trim((string)($scope['sessionUserEmail'] ?? '')),
     ], fn($v) => $v !== ''));
-    if (!$names) {
+    $userId = trim((string)($scope['sessionUserId'] ?? ''));
+    if (!$names && $userId === '') {
         return ['0 = 1', []];
     }
-    $in = implode(',', array_fill(0, count($names), '?'));
-    $sql = "(`{$alias}`.`owner` IN ({$in}) OR `{$alias}`.`created_by` IN ({$in}) OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND `ta_s`.`user_name` IN ({$in})))";
-    return [$sql, array_merge($names, $names, $names)];
+    // By users.id; a name or e-mail only for a column whose id is still NULL (api/task_people.php).
+    $byId = $pdo !== null && $userId !== '' && function_exists('ccrm_task_people_ready') && ccrm_task_people_ready($pdo);
+    $in = $names ? implode(',', array_fill(0, count($names), '?')) : "''";
+    if (!$byId) {
+        $sql = "(`{$alias}`.`owner` IN ({$in}) OR `{$alias}`.`created_by` IN ({$in}) OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND `ta_s`.`user_name` IN ({$in})))";
+        return [$sql, array_merge($names, $names, $names)];
+    }
+    $sql = "(`{$alias}`.`owner_id` = ? OR (`{$alias}`.`owner_id` IS NULL AND `{$alias}`.`owner` IN ({$in}))"
+        . " OR `{$alias}`.`created_by_id` = ? OR (`{$alias}`.`created_by_id` IS NULL AND `{$alias}`.`created_by` IN ({$in}))"
+        . " OR EXISTS (SELECT 1 FROM `task_assignees` `ta_s` WHERE `ta_s`.`task_id` = `{$alias}`.`id` AND (`ta_s`.`user_id` = ? OR (`ta_s`.`user_id` IS NULL AND `ta_s`.`user_name` IN ({$in})))))";
+    return [$sql, array_merge([$userId], $names, [$userId], $names, [$userId], $names)];
 }
 
 /** A finance row that records an employee's pay (auto-expense of a payroll run). */
@@ -524,25 +541,18 @@ function ccrm_visible_task_ids(\PDO $pdo, array $scope, array $taskIds): array {
     }
     foreach (array_chunk($taskIds, 500) as $chunk) {
         $in = implode(',', array_fill(0, count($chunk), '?'));
-        $stmt = $pdo->prepare("SELECT `id`, `owner`, `created_by` FROM `tasks` WHERE `id` IN ($in) AND " . ccrm_sql_real_tasks());
+        $idCols = ccrm_task_people_ready($pdo) ? ", `owner_id`, `created_by_id`" : '';
+        $stmt = $pdo->prepare("SELECT `id`, `owner`, `created_by`{$idCols} FROM `tasks` WHERE `id` IN ($in) AND " . ccrm_sql_real_tasks());
         $stmt->execute($chunk);
         $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         if (!$rows) {
             continue;
         }
-        $assigned = [];
-        $aStmt = $pdo->prepare("SELECT `task_id`, `user_name` FROM `task_assignees` WHERE `task_id` IN ($in)");
-        $aStmt->execute($chunk);
-        while ($a = $aStmt->fetch(\PDO::FETCH_ASSOC)) {
-            $assigned[$a['task_id']][] = $a['user_name'];
-        }
+        $assigned = ccrm_task_assignee_rows($pdo, $chunk);
         foreach ($rows as $row) {
-            $task = [
-                'id' => $row['id'],
-                'owner' => $row['owner'],
-                'createdBy' => $row['created_by'],
-                'assignedUsers' => $assigned[$row['id']] ?? [],
-            ];
+            // Ids as stored, else the name resolved now (rows from before the ids); see ccrm_can_view_task().
+            $people = ccrm_task_people_item($pdo, $row, $assigned[$row['id']] ?? []);
+            $task = ['id' => $row['id']] + $people;
             if (ccrm_can_view_task($task, $scope)) {
                 $visible[(string)$row['id']] = true;
             }
@@ -621,6 +631,17 @@ function ccrm_can_view_ticket(array $ticket, array $scope): bool {
         trim((string)($scope['sessionUserEmail'] ?? '')),
     ], fn($v) => $v !== ''));
     if (!$needles) return false;
+    if (isset($ticket['scopePeople']) && is_array($ticket['scopePeople'])) {
+        // Id-aware shape (ccrm_ticket_scope_people): the user id decides; a name or e-mail only
+        // for a person no user could be found for. A renamed watcher keeps the ticket, a namesake does not get it.
+        $uid = trim((string)($scope['sessionUserId'] ?? ''));
+        if ($uid !== '' && in_array($uid, $ticket['scopePeople']['ids'] ?? [], true)) return true;
+        foreach ([$scope['sessionUserName'] ?? '', $scope['sessionUserEmail'] ?? ''] as $n) {
+            $n = trim((string)$n);
+            if ($n !== '' && in_array($n, $ticket['scopePeople']['names'] ?? [], true)) return true;
+        }
+        return false;
+    }
     $pool = array_merge(
         [(string)($ticket['assigneeId'] ?? ''), (string)($ticket['assigneeName'] ?? ''), (string)($ticket['assignedUser'] ?? '')],
         array_map('strval', (array)($ticket['assignedUsers'] ?? [])),
@@ -632,12 +653,16 @@ function ccrm_can_view_ticket(array $ticket, array $scope): bool {
     return false;
 }
 
-/** Filter fetched tickets list when tickets.view_all is revoked. */
-function ccrm_filter_tickets_by_scope(array $tickets, array $scope): array {
+/**
+ * Filter fetched tickets list when tickets.view_all is revoked. $people (ticket id =>
+ * ccrm_ticket_scope_people()) makes the check id-aware; without it the stored names decide.
+ */
+function ccrm_filter_tickets_by_scope(array $tickets, array $scope, array $people = []): array {
     if (!empty($scope['isAdmin']) || ccrm_can($scope, 'tickets.view_all')) {
         return $tickets;
     }
-    return array_values(array_filter($tickets, fn($tk) => ccrm_can_view_ticket($tk, $scope)));
+    return array_values(array_filter($tickets, fn($tk) => ccrm_can_view_ticket(
+        isset($people[(string)($tk['id'] ?? '')]) ? $tk + ['scopePeople' => $people[(string)$tk['id']]] : $tk, $scope)));
 }
 
 /** Stored ticket ids visible to the caller (for POST write/delete scope checks). */
@@ -647,14 +672,18 @@ function ccrm_visible_ticket_ids(\PDO $pdo, array $scope, array $ticketIds): arr
     if (!$ids) return $visible;
     foreach (array_chunk($ids, 500) as $chunk) {
         $in = implode(',', array_fill(0, count($chunk), '?'));
-        $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json` FROM `tickets` WHERE `id` IN ($in)");
-        $stmt->execute($chunk);
+        try {
+            $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json`, `watcher_ids_json` FROM `tickets` WHERE `id` IN ($in)");
+            $stmt->execute($chunk);
+        } catch (\PDOException $e) { // a database before the watcher_ids_json migration
+            $stmt = $pdo->prepare("SELECT `id`, `assignee_id`, `assignee_name`, `watchers_json` FROM `tickets` WHERE `id` IN ($in)");
+            $stmt->execute($chunk);
+        }
         while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-            $watchers = !empty($r['watchers_json']) ? (json_decode((string)$r['watchers_json'], true) ?: []) : [];
+            $watchers = ccrm_ticket_json_list($r['watchers_json'] ?? null);
             if (ccrm_can_view_ticket([
-                'assigneeId' => $r['assignee_id'] ?? '',
-                'assigneeName' => $r['assignee_name'] ?? '',
-                'watchers' => $watchers,
+                'scopePeople' => ccrm_ticket_scope_people($pdo, $r['assignee_id'] ?? '', $r['assignee_name'] ?? '', $watchers,
+                    ccrm_ticket_stored_watcher_ids($pdo, $watchers, $r['watcher_ids_json'] ?? null)),
             ], $scope)) {
                 $visible[(string)$r['id']] = true;
             }
@@ -690,7 +719,7 @@ function ccrm_workable_projects(\PDO $pdo, array $scope): array {
                 $ids[(string)$pid] = true;
             }
         }
-        [$taskCond, $taskBind] = ccrm_task_scope_sql($scope, 't');
+        [$taskCond, $taskBind] = ccrm_task_scope_sql($scope, 't', $pdo);
         // Real tasks only: a recurring-series template is not work anyone is doing.
         $realTasks = function_exists('ccrm_sql_real_tasks') ? ccrm_sql_real_tasks('t') : "(`t`.`task_kind` IS NULL)";
         $sql = "SELECT DISTINCT `t`.`related_project_id` FROM `tasks` `t` WHERE `t`.`related_project_id` IS NOT NULL AND `t`.`related_project_id` <> '' AND {$realTasks}"

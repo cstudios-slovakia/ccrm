@@ -3,6 +3,7 @@ import { Check, Link2, Search, Ticket as TicketIcon, X } from "lucide-react";
 import type { Ticket, TicketStatusDef } from "../../types";
 import { isClosedTicketStatus } from "../../utils/tickets";
 import { buildTicketHash } from "../../utils/ticketEmailLinks";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface EmailTicketLinkerProps {
   tickets: Ticket[];
@@ -129,7 +130,7 @@ export const EmailTicketLinker: React.FC<EmailTicketLinkerProps> = ({
                   <input
                     ref={inputRef}
                     type="text"
-                    value={query}
+                    value={query} {...NO_AUTOCORRECT}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t("Search ticket # or subject...", "Hľadať tiket alebo predmet...", "Jegy # vagy tárgy keresése...")}
                     className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-gray-200 bg-gray-50 text-caption font-medium text-gray-800 focus:outline-none focus:border-violet-400 focus:bg-white"

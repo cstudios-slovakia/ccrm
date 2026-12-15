@@ -47,7 +47,7 @@ import { useRoomsCalendarAvailable } from "./rooms/useRoomsCalendarLayer";
 import { deleteRecurringOccurrenceWithUndo, deleteRecurringSeriesWithUndo } from "../utils/recurringTaskActions";
 import { RecurringOccurrenceDeleteDialog } from "./RecurringOccurrenceDeleteDialog";
 import type { Language } from "../utils/translations";
-import { CalendarPane } from "./Dashboard";
+import { CalendarPane } from "./ui/RangeCalendar";
 import { CustomSelect } from "./ui/CustomSelect";
 import { FacetedMultiSelect } from "./ui/FacetedMultiSelect";
 import { PinnedFilterChips } from "./ui/PinnedFilterChips";
@@ -112,6 +112,8 @@ import { blockNotesToPlainText } from "../utils/blockNotes";
 import { formatLateness, minutesLate } from "../utils/taskLateness";
 
 import { ResizableTh } from "./ui/ResizableTh";
+import { QuietLeadsSection } from "./leads/QuietLeadsSection";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
 // as plain local date strings, so we must NOT go through toISOString() (which
 // converts to UTC and, in timezones ahead of UTC, shifts the day back by one —
@@ -176,7 +178,6 @@ const DateRangeCalendarFilter: React.FC<{
     const year = viewDate.getFullYear();
     const month = viewDate.getMonth();
     const fmt = (d: Date | null) => (d ? toLocalDateStr(d) : "");
-    const locale = systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB";
 
     const handleSelect = (date: Date) => {
         if (!start || (start && end)) {
@@ -223,29 +224,12 @@ const DateRangeCalendarFilter: React.FC<{
             </button>
             {open && (
                 <div className="absolute right-0 z-[999] mt-2 w-75 bg-white border border-gray-200 rounded-lg shadow-xl p-3 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between mb-2">
-                        <button
-                            type="button"
-                            onClick={() => setViewDate(new Date(year, month - 1, 1))}
-                            className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 cursor-pointer"
-                        >
-                            <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <span className="type-overline text-slate-700">
-                            {viewDate.toLocaleDateString(locale, { month: "long", year: "numeric" })}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => setViewDate(new Date(year, month + 1, 1))}
-                            className="p-1 hover:bg-slate-100 rounded-lg text-slate-600 cursor-pointer"
-                        >
-                            <ChevronRight className="h-4 w-4" />
-                        </button>
-                    </div>
                     <CalendarPane
-                        title=""
                         year={year}
                         month={month}
+                        onPrev={() => setViewDate(new Date(year, month - 1, 1))}
+                        onNext={() => setViewDate(new Date(year, month + 1, 1))}
+                        onJump={(y, m) => setViewDate(new Date(y, m, 1))}
                         selectedStart={start}
                         selectedEnd={end}
                         onSelect={handleSelect}
@@ -600,11 +584,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // from a lead profile, where the assignee defaults to the lead's owner. That
     // rule left work you scheduled yourself in no calendar you could reach, and
     // it applies to tasks already in the database, not only to new ones.
-    const isMyTask = (task: Task) => isOnPersonalDashboard(task, myName);
+    const myRef = currentUser ?? myName; // by user id when signed in (taskSelectors isSamePerson)
+    const isMyTask = (task: Task) => isOnPersonalDashboard(task, myRef);
     // Someone else does the work, you only opened it — worth marking on the card
     // so a delegated task is not mistaken for your own.
     const isDelegatedByMe = (task: Task) =>
-        !isTaskAssignedTo(task, myName) && isTaskCreatedBy(task, myName);
+        !isTaskAssignedTo(task, myRef) && isTaskCreatedBy(task, myRef);
     const mayEditTask = (task: Task) =>
         userCanEditTask(task, currentUser, taskAccess);
     const mayDeleteTask = (task: Task) =>
@@ -3251,14 +3236,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         // Order inside the workload cards: by deadline, or the flat list's sort.
         const orderMemberTasks = isFlatList ? compareTasks(taskSort) : byDeadline;
 
-        const tasksForMember = (userName: string) =>
-            filteredTasks
+        const tasksForMember = (userName: string) => {
+            const member = users.find((u) => u.name === userName) ?? userName; // by id when the member is a user
+            return filteredTasks
                 .filter((task) =>
                     canSeeAllTasks
-                        ? Boolean(task.assignedUsers?.includes(userName))
-                        : isOnPersonalDashboard(task, userName),
+                        ? isTaskAssignedTo(task, member)
+                        : isOnPersonalDashboard(task, member),
                 )
                 .sort(orderMemberTasks);
+        };
 
         const memberColor = (userName: string) =>
             users.find((u) => u.name === userName)?.color || "#6366f1";
@@ -3938,6 +3925,16 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     className: "px-4 py-2 border-b border-slate-100",
                 })}
 
+                {/* Open leads nobody has touched for N days (Settings -> Leads); renders nothing when off or empty. */}
+                <QuietLeadsSection
+                    leads={leads}
+                    userName={myName}
+                    systemLanguage={systemLanguage}
+                    t={t}
+                    leadStageGroups={leadStageGroups}
+                    leadStateParents={leadStateParents}
+                />
+
                 {isFlatList ? (
                     renderFlatTaskList([
                         ...overdueTasks,
@@ -4044,8 +4041,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
         // Only include tasks which I assigned or I was assigned to
         const relevantTasks = listTasks.filter((task) => {
-            const createdByMe = isTaskCreatedBy(task, myName);
-            const assignedToMe = isTaskAssignedTo(task, myName);
+            const createdByMe = isTaskCreatedBy(task, myRef);
+            const assignedToMe = isTaskAssignedTo(task, myRef);
             return createdByMe || assignedToMe;
         });
 
@@ -4226,7 +4223,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                             <input
                                 type="text"
-                                value={timelineSearch}
+                                value={timelineSearch} {...NO_AUTOCORRECT}
                                 onChange={(e) => setTimelineSearch(e.target.value)}
                                 placeholder={t("Search timeline activity, users...", "Hľadať v záznamoch aktivity, používateľoch...", "Keresés a naplóban, felhasználók között...")}
                                 className="w-full pl-8.5 pr-3 py-1.5 bg-white border border-gray-200 rounded-md text-ui font-medium text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-entity-solid transition-all"
@@ -4525,7 +4522,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                         <input
                             type="text"
-                            value={recurringSearch}
+                            value={recurringSearch} {...NO_AUTOCORRECT}
                             onChange={(e) => setRecurringSearch(e.target.value)}
                             placeholder={t("Search recurring tasks...", "Hľadať opakované úlohy...", "Ismétlődő feladatok keresése...")}
                             className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-md text-ui font-medium placeholder:text-gray-400 focus:outline-none focus:border-entity-solid focus:bg-white transition-all"
@@ -5146,7 +5143,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                     "Filtrovať podľa názvu...",
                                     "Szűrés cím alapján...",
                                 )}
-                                value={archiveSearchQuery}
+                                value={archiveSearchQuery} {...NO_AUTOCORRECT}
                                 onChange={(e) =>
                                     setArchiveSearchQuery(e.target.value)
                                 }

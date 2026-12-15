@@ -532,7 +532,8 @@ function mcp_get_module_tool_definitions(): array {
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
-                    'owner' => ['type' => 'string', 'description' => 'Filter by owner name'],
+                    'owner' => ['type' => 'string', 'description' => 'Filter by owner name (a name two users share is refused: pass owner_id)'],
+                    'owner_id' => ['type' => 'string', 'description' => 'Filter by owner as a user id (wins over owner)'],
                     'search' => ['type' => 'string', 'description' => 'Search template title or description'],
                     'active_only' => ['type' => 'boolean', 'description' => 'Only non-paused series (default false)'],
                     'limit' => ['type' => 'integer', 'description' => 'Max rows (default 50, max 100)'],
@@ -558,8 +559,10 @@ function mcp_get_module_tool_definitions(): array {
                     'day_of_week' => ['type' => 'integer', 'description' => '0 (Sun) to 6 (Sat) for weekly schedules'],
                     'day_of_month' => ['type' => 'integer', 'description' => '1 to 31 for monthly/yearly schedules'],
                     'month' => ['type' => 'integer', 'description' => '1 to 12 for yearly schedules'],
-                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name (default active user)'],
+                    'owner' => ['type' => 'string', 'description' => 'Primary assignee name (default active user; a name two users share is refused: pass owner_id)'],
+                    'owner_id' => ['type' => 'string', 'description' => 'Primary assignee as a user id (wins over owner)'],
                     'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Additional assignee names'],
+                    'assignee_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Additional assignees as user ids'],
                     'project_id' => ['type' => 'string', 'description' => 'Optional linked project ID'],
                     'client_id' => ['type' => 'string', 'description' => 'Optional linked client/lead ID'],
                 ],
@@ -1824,7 +1827,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $where = ["t.task_kind = 'recurring'"];
             $params = [];
             if ($scopeSql !== '') { $where[] = $scopeSql; $params = array_merge($params, $scopeParams); }
-            if (!empty($args['owner'])) { $where[] = 't.owner = ?'; $params[] = trim((string)$args['owner']); }
+            if (($of = mcp_task_person_filter($pdo, 't.owner_id', 't.owner', $args['owner'] ?? null, $args['owner_id'] ?? null)) !== null) { $where[] = $of[0]; $params = array_merge($params, $of[1]); }
             if (!empty($args['search'])) {
                 $q = '%' . trim((string)$args['search']) . '%';
                 $where[] = '(t.title LIKE ? OR t.description LIKE ?)';
@@ -1838,7 +1841,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $where = array_merge($where, $win['where']);
             $params = array_merge($params, $win['params']);
             $stmt = $pdo->prepare(
-                "SELECT t.id, t.title, t.description, t.priority, t.owner, t.related_project_id, t.related_lead_id, t.recurrence_json, t.archived
+                "SELECT t.id, t.title, t.description, t.priority, t.owner, t.created_by, t.completed_by" . mcp_task_people_cols($pdo, 't') . ", t.related_project_id, t.related_lead_id, t.recurrence_json, t.archived
                  FROM tasks t /* recurring-template: mcp lists recurring task templates */
                  WHERE " . implode(' AND ', $where) . "
                  {$win['tail']}"
@@ -1846,13 +1849,16 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $stmt->execute($params);
             $out = [];
             $activeOnly = !empty($args['active_only']);
-            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $recRows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            $recAss = ccrm_task_assignee_rows($pdo, array_column($recRows, 'id'));
+            foreach ($recRows as $r) {
                 $rec = json_decode((string)($r['recurrence_json'] ?? '{}'), true) ?: [];
                 $isPaused = !empty($rec['paused']) || (array_key_exists('active', $rec) && !$rec['active']);
                 if ($activeOnly && ($isPaused || !empty($r['archived']))) continue;
                 $out[] = [
                     'id' => $r['id'], 'title' => $r['title'], 'description' => $r['description'],
-                    'priority' => $r['priority'], 'owner' => $r['owner'], 'archived' => (bool)$r['archived'],
+                    'priority' => $r['priority'], 'archived' => (bool)$r['archived'],
+                ] + mcp_task_people_out($pdo, $r, $recAss[(string)$r['id']] ?? []) + [
                     'project_id' => $r['related_project_id'], 'client_id' => $r['related_lead_id'],
                     'recurrence' => $rec,
                     'next_occurrence' => !$isPaused ? ccrm_recurring_next_occurrence($rec) : null,
@@ -1865,17 +1871,18 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $title = mcp_require_string($args, 'title');
             $freq = mcp_enum($args, 'frequency', ['daily', 'weekly', 'monthly', 'yearly'], 'monthly');
             $priority = mcp_enum($args, 'priority', ['low', 'medium', 'high'], 'medium');
-            $owner = !empty($args['owner']) ? mcp_user_exists($pdo, (string)$args['owner']) : $user['name'];
+            $ownerP = mcp_person_given($args, 'owner', 'owner_id') ? mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null) : ['id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null, 'name' => (string)$user['name']];
+            $owner = $ownerP['name'];
             $projId = !empty($args['project_id']) ? (string)$args['project_id'] : null;
             $leadId = !empty($args['client_id']) ? (string)$args['client_id'] : null;
             if ($projId !== null) mcp_row_exists($pdo, 'projects', $projId, 'Project');
             if ($leadId !== null) mcp_row_exists($pdo, 'leads', $leadId, 'Client/lead');
 
-            $assignees = [$owner];
-            if (is_array($args['assignees'] ?? null)) {
-                foreach ($args['assignees'] as $a) {
-                    if (trim((string)$a) !== '') $assignees[] = mcp_user_exists($pdo, (string)$a);
-                }
+            // The owner first, then the named and the id-given co-assignees, once per person.
+            $people = [$ownerP];
+            $seenP = [$ownerP['id'] => true];
+            foreach (mcp_people($pdo, $args['assignees'] ?? [], $args['assignee_ids'] ?? []) as $p) {
+                if (!isset($seenP[$p['id']])) { $seenP[$p['id']] = true; $people[] = $p; }
             }
 
             $cfg = [];
@@ -1898,7 +1905,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             $status = (is_array($states) && $states) ? (string)$states[0] : 'todo';
             $id = 'tsk_rec_' . bin2hex(random_bytes(6));
 
-            mcp_tx($pdo, function () use ($pdo, $id, $title, $args, $priority, $rec, $status, $owner, $user, $projId, $leadId, $assignees) {
+            mcp_tx($pdo, function () use ($pdo, $id, $title, $args, $priority, $rec, $status, $owner, $user, $projId, $leadId, $ownerP, $people) {
                 $pdo->prepare(
                     "INSERT INTO tasks (id, title, description, priority, deadline, status, owner, created_by, related_project_id, related_lead_id, task_kind, recurrence_json) /* recurring-template: mcp creates recurring task template */
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'recurring', ?)"
@@ -1906,13 +1913,13 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                     $id, $title, $args['description'] ?? null, $priority, $rec['startsOn'], $status,
                     $owner, $user['name'], $projId, $leadId, json_encode($rec, JSON_UNESCAPED_UNICODE),
                 ]);
-                $ins = $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)");
-                foreach (array_unique($assignees) as $a) $ins->execute([$id, $a]);
+                foreach ($people as $p) ccrm_task_assignee_insert($pdo, $id, $p['name'], $p['id']);
+                ccrm_task_people_stamp($pdo, $id, ['owner' => $owner, 'created_by' => (string)$user['name']], ['owner' => $ownerP['id'], 'created_by' => (string)($user['id'] ?? '')]);
             });
 
             ccrm_process_recurring_tasks($pdo, $id);
             mcp_audit($pdo, $user, 'recurring_task_create', "Created recurring task template '{$title}' ({$id}, {$freq})");
-            return ['success' => true, 'id' => $id, 'title' => $title, 'recurrence' => $rec];
+            return ['success' => true, 'id' => $id, 'title' => $title, 'recurrence' => $rec, 'owner' => $owner, 'owner_id' => $ownerP['id'], 'assignees' => array_map(static fn($p) => $p['name'], $people), 'assignee_ids' => array_map(static fn($p) => $p['id'], $people)];
         }
 
         default:

@@ -13,6 +13,7 @@ require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/task_activity_lib.php';
+require_once __DIR__ . '/task_people.php';
 require_once __DIR__ . '/record_delete_tasks_lib.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -154,7 +155,8 @@ if ($method === 'GET') {
         $sinceUpdated = '';
     }
 
-    $taskRx = ccrm_normalize_reaction_map($taskRow['reactions_json'] ?? null);
+    // {emoji: [current names]}: the stored entries are user ids (or legacy names).
+    $taskRx = ccrm_task_reactions_for_client($pdo, $taskRow['reactions_json'] ?? null) ?? [];
 
     if ($afterId !== null || $sinceUpdated !== '') {
         $clauses = ['`task_id` = ?'];
@@ -523,7 +525,8 @@ if ($action === 'toggle_task_reaction') {
             $pdo->rollBack();
             $fail(404, 'Task not found.');
         }
-        $next = ccrm_toggle_reaction_map(is_string($rawRx) ? $rawRx : null, $emoji, $userName);
+        // Stored by user id (legacy name entries are still understood and replaced when toggled off).
+        $next = ccrm_toggle_reaction_map(is_string($rawRx) ? $rawRx : null, $emoji, $userName, (string)($user['id'] ?? ''), $pdo);
         $pdo->prepare(
             "UPDATE `tasks`
                 SET `reactions_json` = ?,
@@ -534,7 +537,7 @@ if ($action === 'toggle_task_reaction') {
 
         echo json_encode([
             'success' => true,
-            'taskReactions' => !empty($next['map']) ? $next['map'] : (object)[],
+            'taskReactions' => ccrm_task_reactions_for_client($pdo, $next['json']) ?: (object)[],
         ], JSON_UNESCAPED_UNICODE);
         exit;
     } catch (\InvalidArgumentException $e) {

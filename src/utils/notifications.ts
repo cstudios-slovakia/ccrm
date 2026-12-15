@@ -17,6 +17,7 @@ export type NotificationKind =
   | "task_due_today"
   | "task_overdue"
   | "task_reminder"
+  | "lead_quiet"
   | "room_reminder"
   | "room_cancelled"
   | "room_attendee"
@@ -188,6 +189,8 @@ export function notificationKindLabel(
       return tr("Overdue", "Po termíne", "Lejárt");
     case "task_reminder":
       return tr("Reminder", "Pripomienka", "Emlékeztető");
+    case "lead_quiet":
+      return tr("Lead without movement", "Lead bez pohybu", "Mozgás nélküli lead");
     case "room_reminder":
       return tr("Meeting room reminder", "Pripomienka zasadačky", "Tárgyaló emlékeztető");
     case "room_cancelled":

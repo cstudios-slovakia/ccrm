@@ -4,6 +4,7 @@ import type { Task, UserProfile } from "../../types";
 import type { Translate } from "../../utils/taskLabels";
 import { addAssignee, removeCoAssignee } from "../../utils/taskAssignees";
 import { CustomSelect } from "../ui/CustomSelect";
+import { deletedUserLabel } from "./controls/taskControlModel";
 
 /**
  * The other people on a task, under the main Assignee picker: one chip each (× takes them off)
@@ -32,6 +33,7 @@ export const TaskCoAssignees: React.FC<{
           className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-gray-50 py-0.5 pl-2 pr-1 text-ui font-medium text-gray-700"
         >
           {name}
+          {!users.some((u) => u.name === name) && <span className="text-gray-400">({deletedUserLabel(t)})</span>}
           {canEdit && (
             <button
               type="button"

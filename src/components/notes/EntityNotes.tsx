@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, Check, LayoutGrid, List, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useUserPref } from "../../utils/userPrefs";
 import type { Note, NoteEntityType, UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { TaskTagMentionInput } from "../TaskTagMentionInput";
 import type { MentionEntity } from "../TaskPillText";
-import { createNote, deleteNote, listNotes, updateNote } from "../../utils/notesApi";
-import { buildNoteActivity, type NoteActivity, type NoteAction } from "../../utils/noteActivity";
-import { formatTimestampLocalized, nowLocalDateTime } from "../../utils/localTime";
-import { runUndoable } from "../../utils/undoable";
-import { singleMessage, trimTitle, undoLabel } from "../../utils/undoMessages";
+import type { NoteActivity } from "../../utils/noteActivity";
+import { useEntityNotes, type EntityNotesStore } from "../../utils/useEntityNotes";
+import { noteBlocks, noteFieldsFromBlocks, noteWasEdited } from "../../utils/noteTimeline";
+import { isSerializedBlockArray, type EditorBlock } from "../../utils/blockNotes";
+import { formatTimestampLocalized } from "../../utils/localTime";
+import { trimTitle } from "../../utils/undoMessages";
+import { BlockNotesPreview } from "../BlockNotesPreview";
+import { NoteBlocksEditor } from "./NoteBlocksEditor";
+import { userMentionEntities } from "./EditorMentions";
 import { EmptyState } from "../layout";
 import { HoldToConfirmButton } from "../ui/HoldToConfirm";
 
@@ -27,8 +31,6 @@ const LABELS = {
   },
   loadFailed: { en: "Notes could not be loaded.", sk: "Poznámky sa nepodarilo načítať.", hu: "A jegyzeteket nem sikerült betölteni." },
   retry: { en: "Try again", sk: "Skúsiť znova", hu: "Újra" },
-  saveFailed: { en: "The note could not be saved.", sk: "Poznámku sa nepodarilo uložiť.", hu: "A jegyzetet nem sikerült menteni." },
-  deleteFailed: { en: "The note could not be deleted.", sk: "Poznámku sa nepodarilo zmazať.", hu: "A jegyzetet nem sikerült törölni." },
   edited: { en: "edited", sk: "upravené", hu: "módosítva" },
   hint: { en: "Ctrl+Enter to add", sk: "Ctrl+Enter pridá", hu: "Ctrl+Enter a hozzáadáshoz" },
   grid: { en: "Grid", sk: "Mriežka", hu: "Rács" },
@@ -39,13 +41,17 @@ const LABELS = {
 
 const pick = (key: keyof typeof LABELS, language: Language): string => LABELS[key][language] ?? LABELS[key].en;
 
-const traceSuffix = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** A note written in the rich editor (on a timeline): shown and edited with its formatting. */
+const isRichNote = (note: Note): boolean => isSerializedBlockArray(note.blocks);
 
 /**
  * The notes of one record (a lead, a project, later orders ...) in their own Notes tab: a composer on top,
  * the notes below as yellow-tinted blocks, newest first. Notes are their own entity (api/notes.php), not
  * timeline events; every add, edit and delete is reported through `onActivity` so the host can leave a trace
  * on the record's timeline in the way that timeline is saved (see utils/noteActivity.ts).
+ *
+ * A host that also shows the notes elsewhere (the lead timeline) passes its `store`, so both places work on
+ * one list; `onActivity`, `author` and the rights are then the store's own.
  */
 export const EntityNotes = ({
   entityType,
@@ -57,6 +63,7 @@ export const EntityNotes = ({
   canDelete,
   onActivity,
   unavailable,
+  store,
 }: {
   entityType: NoteEntityType;
   entityId: string;
@@ -71,120 +78,51 @@ export const EntityNotes = ({
   onActivity?: (trace: NoteActivity) => void;
   /** A reason the record cannot hold notes yet (a project that is not saved); shown instead of the tab. */
   unavailable?: string;
+  /** The record's notes when the host already holds them (see useEntityNotes); without it the tab loads its own. */
+  store?: EntityNotesStore;
 }) => {
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const own = useEntityNotes({ entityType, entityId, language, author, canEdit, canDelete, onActivity, disabled: !!store || !!unavailable });
+  const notesStore = store ?? own;
+  const { notes, status, busy, load } = notesStore;
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  // The blocks of a rich note being edited; null while a plain note is.
+  const [editBlocks, setEditBlocks] = useState<EditorBlock[] | null>(null);
   const [view, setView] = useUserPref("notesView");
   const [sort, setSort] = useUserPref("notesSort");
-  const mentionEntities = useMemo<MentionEntity[]>(
-    () =>
-      users
-        .filter((u) => Boolean(u.name || u.email))
-        .map((u) => ({
-          id: String(u.id || u.email || u.name),
-          name: String(u.name || u.email),
-          type: "user" as const,
-          detail: u.role || u.email,
-        })),
-    [users],
-  );
+  const mentionEntities = useMemo<MentionEntity[]>(() => userMentionEntities(users), [users]);
   const shown = useMemo(
     () => [...notes].sort((a, b) => (sort === "newest" ? -1 : 1) * a.createdAt.localeCompare(b.createdAt)),
     [notes, sort],
   );
-  const current = useRef({ entityType, entityId });
-  current.current = { entityType, entityId };
-
-  const load = useCallback(() => {
-    if (unavailable) return;
-    setStatus("loading");
-    listNotes(entityType, entityId)
-      .then((rows) => {
-        // The answer of a record the user has already left must not land on the next one.
-        if (current.current.entityId !== entityId) return;
-        setNotes(rows);
-        setStatus("ready");
-      })
-      .catch(() => current.current.entityId === entityId && setStatus("failed"));
-  }, [entityType, entityId, unavailable]);
 
   useEffect(() => {
-    setNotes([]);
     setDraft("");
     setEditingId(null);
-    load();
-  }, [load]);
-
-  const fail = (key: "saveFailed" | "deleteFailed", err: unknown) => {
-    const reason = err instanceof Error && err.message ? ` ${err.message}` : "";
-    window.showToast?.(`${pick(key, language)}${reason}`, "error");
-  };
-
-  const report = (action: NoteAction, text: string) =>
-    onActivity?.(buildNoteActivity({ action, text, language, now: nowLocalDateTime(), suffix: traceSuffix(), author }));
+  }, [entityType, entityId]);
 
   const add = async () => {
-    const text = draft.trim();
-    if (!text || busy || !canEdit) return;
-    setBusy(true);
-    try {
-      const note = await createNote(entityType, entityId, text, nowLocalDateTime());
-      setNotes((prev) => [note, ...prev]);
-      setDraft("");
-      report("added", note.content);
-    } catch (err) {
-      fail("saveFailed", err);
-    } finally {
-      setBusy(false);
-    }
+    if (await notesStore.add(draft)) setDraft("");
+  };
+
+  const startEdit = (note: Note) => {
+    setEditingId(note.id);
+    setEditDraft(note.content);
+    setEditBlocks(isRichNote(note) ? noteBlocks(note) : null);
   };
 
   const saveEdit = async (note: Note) => {
-    const text = editDraft.trim();
-    if (!text || busy || !canEdit) return;
-    if (text === note.content) {
+    const fields = editBlocks ? noteFieldsFromBlocks(editBlocks, language) : { content: editDraft.trim(), blocks: null };
+    if (!fields.content) return;
+    if (fields.content === note.content && (fields.blocks ?? null) === (note.blocks ?? null)) {
       setEditingId(null);
       return;
     }
-    setBusy(true);
-    try {
-      const saved = await updateNote(note.id, text, nowLocalDateTime());
-      setNotes((prev) => prev.map((n) => (n.id === saved.id ? saved : n)));
-      setEditingId(null);
-      report("edited", saved.content);
-    } catch (err) {
-      fail("saveFailed", err);
-    } finally {
-      setBusy(false);
-    }
+    if (await notesStore.update(note, fields.content, { blocks: fields.blocks })) setEditingId(null);
   };
 
-  const remove = (note: Note) => {
-    if (!canDelete) return;
-    const index = notes.findIndex((n) => n.id === note.id);
-    runUndoable({
-      message: singleMessage(language, "note", "delete", trimTitle(note.content)),
-      undoLabel: undoLabel(language),
-      apply: () => setNotes((prev) => prev.filter((n) => n.id !== note.id)),
-      revert: () =>
-        setNotes((prev) => {
-          if (prev.some((n) => n.id === note.id)) return prev;
-          const next = [...prev];
-          next.splice(Math.min(Math.max(index, 0), next.length), 0, note);
-          return next;
-        }),
-      // The server delete runs only when the undo window closes; a failure puts the note back.
-      onCommit: async () => {
-        await deleteNote(note.id);
-        report("deleted", note.content);
-      },
-      failureMessage: pick("deleteFailed", language),
-    });
-  };
+  const remove = (note: Note) => notesStore.remove(note);
 
   if (unavailable) {
     return <p className="type-meta text-gray-500">{unavailable}</p>;
@@ -273,27 +211,31 @@ export const EntityNotes = ({
       <ul className={view === "list" ? "flex flex-col gap-3" : "grid grid-cols-1 items-start gap-3 ws-md:grid-cols-2 ws-xl:grid-cols-3"}>
         {shown.map((note) => {
           const editing = editingId === note.id;
-          const wasEdited = note.updatedAt !== note.createdAt;
+          const wasEdited = noteWasEdited(note);
           return (
             <li key={note.id} className="group relative rounded-lg border border-yellow-200 bg-yellow-50 p-3.5 shadow-2xs">
               {editing ? (
                 <div className="flex flex-col gap-2">
-                  <TaskTagMentionInput
-                    multiline
-                    autoFocus
-                    rows={4}
-                    maxLength={20000}
-                    disabled={busy}
-                    value={editDraft}
-                    onChange={setEditDraft}
-                    mentionEntities={mentionEntities}
-                    ariaLabel={pick("edit", language)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setEditingId(null);
-                      submitOnCtrlEnter(() => saveEdit(note))(e);
-                    }}
-                    className="w-full resize-y rounded-md border border-yellow-300 bg-white px-3 py-2 text-ui font-medium text-gray-800 focus:border-yellow-400 focus:outline-none"
-                  />
+                  {editBlocks ? (
+                    <NoteBlocksEditor initialBlocks={editBlocks} onChange={setEditBlocks} language={language} users={users} onSubmit={() => saveEdit(note)} />
+                  ) : (
+                    <TaskTagMentionInput
+                      multiline
+                      autoFocus
+                      rows={4}
+                      maxLength={20000}
+                      disabled={busy}
+                      value={editDraft}
+                      onChange={setEditDraft}
+                      mentionEntities={mentionEntities}
+                      ariaLabel={pick("edit", language)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setEditingId(null);
+                        submitOnCtrlEnter(() => saveEdit(note))(e);
+                      }}
+                      className="w-full resize-y rounded-md border border-yellow-300 bg-white px-3 py-2 text-ui font-medium text-gray-800 focus:border-yellow-400 focus:outline-none"
+                    />
+                  )}
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
@@ -305,7 +247,7 @@ export const EntityNotes = ({
                     </button>
                     <button
                       type="button"
-                      disabled={busy || !editDraft.trim()}
+                      disabled={busy || (!editBlocks && !editDraft.trim())}
                       onClick={() => saveEdit(note)}
                       className="flex h-8 cursor-pointer items-center gap-1 rounded-md bg-entity-solid px-3 text-ui font-semibold text-white hover:bg-entity-solid-hover disabled:cursor-default disabled:opacity-50"
                     >
@@ -317,7 +259,13 @@ export const EntityNotes = ({
               ) : (
                 <>
                   {note.audioFile && <audio src={note.audioFile} controls className="mb-2 h-8 max-w-full" />}
-                  <p className="whitespace-pre-wrap break-words text-ui font-medium leading-relaxed text-gray-800 select-text">{note.content}</p>
+                  {isRichNote(note) ? (
+                    <div className="break-words text-left select-text">
+                      <BlockNotesPreview blocks={noteBlocks(note)} />
+                    </div>
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words text-ui font-medium leading-relaxed text-gray-800 select-text">{note.content}</p>
+                  )}
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 text-micro font-medium text-yellow-800/70">
                     {note.author && <span className="font-semibold">{note.author}</span>}
                     <span>{formatTimestampLocalized(note.createdAt.slice(0, 16), language)}</span>
@@ -330,10 +278,7 @@ export const EntityNotes = ({
                           type="button"
                           aria-label={pick("edit", language)}
                           title={pick("edit", language)}
-                          onClick={() => {
-                            setEditingId(note.id);
-                            setEditDraft(note.content);
-                          }}
+                          onClick={() => startEdit(note)}
                           className="cursor-pointer rounded-md p-1.5 text-yellow-800/70 hover:bg-yellow-100 hover:text-yellow-900"
                         >
                           <Pencil className="h-4 w-4" />

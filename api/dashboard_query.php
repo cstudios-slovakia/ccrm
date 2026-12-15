@@ -6,6 +6,7 @@
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/task_people.php';
 // The tasks_summary / tasks_by_owner / recent_tasks presets call ccrm_sql_real_tasks().
 require_once __DIR__ . '/recurring_tasks.php';
 
@@ -275,7 +276,7 @@ if (isset($ccrmPresetModules[$action])) {
 $leadScope = ccrm_lead_scope_sql($scope);
 $leadScopeAnd = $leadScope === '' ? '' : " AND {$leadScope}";
 $leadScopeWhere = $leadScope === '' ? '' : " WHERE {$leadScope}";
-[$taskScope, $taskScopeBind] = ccrm_task_scope_sql($scope, 't');
+[$taskScope, $taskScopeBind] = ccrm_task_scope_sql($scope, 't', $pdo);
 
 try {
     $result = [];
@@ -434,9 +435,27 @@ try {
 
         case 'tasks_by_owner':
             $ownerWhere = " WHERE " . ccrm_sql_real_tasks('t') . ($taskScope !== '' ? " AND {$taskScope}" : '');
-            $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t`{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC");
-            $stmt->execute($taskScopeBind);
-            $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            if (ccrm_task_people_ready($pdo)) {
+                // One group per person: by user id, so a renamed user is not split in two
+                // (rows from before the ids resolve their stored name), shown by current name.
+                $stmt = $pdo->prepare("SELECT `owner`, `owner_id`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner`, `owner_id`");
+                $stmt->execute($taskScopeBind);
+                $groups = [];
+                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                    $oid = ccrm_user_ref_id_or_resolve($pdo, $r['owner_id'] ?? null, (string)$r['owner']);
+                    $key = $oid !== null ? 'id:' . $oid : 'name:' . (string)$r['owner'];
+                    if (!isset($groups[$key])) {
+                        $groups[$key] = ['owner' => ccrm_user_ref_label($pdo, $oid, (string)$r['owner']), 'count' => 0];
+                    }
+                    $groups[$key]['count'] += (int)$r['count'];
+                }
+                $result = array_values($groups);
+                usort($result, static fn($a, $b) => $b['count'] <=> $a['count']);
+            } else {
+                $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC");
+                $stmt->execute($taskScopeBind);
+                $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
             break;
 
         case 'recent_leads':
@@ -537,9 +556,12 @@ try {
             if ($owner !== '') {
                 // "My tasks" means assigned to me, which for a shared task is the
                 // assignee table rather than the single `owner` column.
-                $where[] = '(`t`.`owner` = ? OR EXISTS (SELECT 1 FROM `task_assignees` `ta` WHERE `ta`.`task_id` = `t`.`id` AND `ta`.`user_name` = ?))';
-                $bind[] = $owner;
-                $bind[] = $owner;
+                // By user id where the name (or the ownerId a client sends) resolves to one user.
+                $ownerUid = is_string($data['params']['ownerId'] ?? null) && ccrm_user_ref_exists($pdo, $data['params']['ownerId'])
+                    ? $data['params']['ownerId'] : ccrm_user_ref_match($pdo, $owner)[0];
+                [$ownerSql, $ownerBind] = ccrm_task_involves_sql($pdo, 't', $ownerUid, $owner, false);
+                $where[] = $ownerSql;
+                foreach ($ownerBind as $ob) { $bind[] = $ob; }
             }
 
             // Without tasks.view_all only the caller's own, created and assigned tasks.

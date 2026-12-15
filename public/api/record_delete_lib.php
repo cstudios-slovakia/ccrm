@@ -24,6 +24,7 @@ require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/sync_write_guards.php';
 require_once __DIR__ . '/task_activity_lib.php';
+require_once __DIR__ . '/task_people.php';
 require_once __DIR__ . '/task_files_lib.php';
 require_once __DIR__ . '/warehouse_item_fields.php';
 
@@ -52,7 +53,7 @@ function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId
     }
 
     $taskStmt = $pdo->prepare(
-        "SELECT t.`id`, t.`title`, t.`created_by`, t.`external_source`, u.`name` AS session_user_name
+        "SELECT t.`id`, t.`title`, t.`created_by`, " . (ccrm_task_people_ready($pdo) ? 't.`created_by_id`' : 'NULL') . " AS created_by_id, t.`external_source`, u.`name` AS session_user_name
            FROM `tasks` t
            JOIN `users` u ON u.`id` = ?
           WHERE t.`id` = ? AND " . ccrm_sql_real_tasks('t') . "
@@ -66,8 +67,12 @@ function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId
     }
 
     $isAdmin = ccrm_is_admin($sessionUser);
-    $isCreator = !empty($task['created_by'])
-        && hash_equals((string)$task['created_by'], (string)$task['session_user_name']);
+    // The creator is the user the task's created_by_id points at; a task from before the ids
+    // (NULL id) falls back to the name it was stamped with.
+    $isCreator = !empty($task['created_by_id'])
+        ? hash_equals((string)$task['created_by_id'], (string)$sessionUser['id'])
+        : (!empty($task['created_by'])
+            && hash_equals((string)$task['created_by'], (string)$task['session_user_name']));
     $perms = ccrm_user_permissions($pdo, $sessionUser);
     $hasDeletePermission = (bool)(ccrm_perm_module($perms, 'tasks')['delete'] ?? false);
 
@@ -75,8 +80,9 @@ function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId
     // an assignee to delete them; new tasks use the immutable creator field.
     $isLegacyAssignee = false;
     if (empty($task['created_by'])) {
-        $assigneeStmt = $pdo->prepare("SELECT COUNT(*) FROM `task_assignees` WHERE `task_id` = ? AND `user_name` = ?");
-        $assigneeStmt->execute([$taskId, $task['session_user_name']]);
+        [$meSql, $meParams] = ccrm_task_person_sql($pdo, '`user_id`', '`user_name`', (string)$sessionUser['id'], (string)$task['session_user_name']);
+        $assigneeStmt = $pdo->prepare("SELECT COUNT(*) FROM `task_assignees` WHERE `task_id` = ? AND {$meSql}");
+        $assigneeStmt->execute(array_merge([$taskId], $meParams));
         $isLegacyAssignee = (int)$assigneeStmt->fetchColumn() > 0;
     }
     if (!$isAdmin && !$hasDeletePermission && !$isCreator && !$isLegacyAssignee) {
@@ -167,18 +173,32 @@ function ccrm_task_assignees_owner_first(array $names, $owner): array {
  * owner works like picking "Unassigned" in the app: the next remaining assignee (in the order the
  * app lists them) becomes the owner, and with nobody left the task is unassigned (owner ''). Returns
  * the names actually removed. The caller has checked edit rights and that the task is visible.
+ * $userIds (index-aligned with $userNames, optional) are the users' ids; a person is removed by id,
+ * so a name a renamed user used to carry still finds him.
  */
-function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames): array {
-    $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
+function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames, array $userIds = []): array {
+    $own = $pdo->prepare("SELECT `owner`" . (ccrm_task_people_ready($pdo) ? ", `owner_id`" : "") . " FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
     $own->execute([$taskId]);
-    $owner = mb_strtolower(trim((string)$own->fetchColumn()));
+    $ownRow = $own->fetch(\PDO::FETCH_ASSOC) ?: [];
+    $ownerName = trim((string)($ownRow['owner'] ?? ''));
+    $ownerId = ccrm_user_ref_id_or_resolve($pdo, $ownRow['owner_id'] ?? null, $ownerName);
+    $stored = ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? [];
     $del = $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?");
     $removed = [];
     $ownerRemoved = false;
-    foreach ($userNames as $n) {
-        if ($owner !== '' && mb_strtolower(trim((string)$n)) === $owner) $ownerRemoved = true;
-        $del->execute([$taskId, $n]);
-        if ($del->rowCount() > 0) $removed[] = $n;
+    $useIds = count($userIds) === count($userNames);
+    foreach (array_values($userNames) as $i => $n) {
+        $uid = ccrm_task_people_resolve_list($pdo, [$n], $useIds ? [$userIds[$i] ?? null] : [], $stored)[0]['id'] ?? null;
+        $hit = false;
+        foreach ($stored as $row) {
+            $rowId = ccrm_user_ref_id_or_resolve($pdo, $row['id'], $row['name']);
+            // By id when this person has one; by the stored name only for one that resolves to nobody.
+            if (!(($uid !== null && $rowId === $uid) || ($uid === null && $rowId === null && ccrm_user_ref_norm($row['name']) === ccrm_user_ref_norm((string)$n)))) continue; // unresolved: as loose as the old SQL match
+            $del->execute([$taskId, $row['name']]);
+            if ($del->rowCount() > 0) $hit = true;
+        }
+        if ($hit) $removed[] = $n;
+        if ($ownerName !== '' && ($uid !== null && $ownerId !== null ? $uid === $ownerId : (ccrm_user_ref_norm($ownerName) === ccrm_user_ref_norm((string)$n)))) $ownerRemoved = true;
     }
     if ($ownerRemoved) ccrm_task_promote_next_owner($pdo, $taskId);
     // Assignees are not a column of tasks, so mark the task as changed by hand.
@@ -192,19 +212,31 @@ function ccrm_remove_task_assignees(\PDO $pdo, string $taskId, array $userNames)
  * Returns the new owner ('' = unassigned).
  */
 function ccrm_task_unassign_owner(\PDO $pdo, string $taskId): string {
-    $own = $pdo->prepare("SELECT owner FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
+    $own = $pdo->prepare("SELECT `owner`" . (ccrm_task_people_ready($pdo) ? ", `owner_id`" : "") . " FROM tasks WHERE id = ?"); /* recurring-template: by-id read of a task the caller already resolved */
     $own->execute([$taskId]);
-    $owner = trim((string)$own->fetchColumn());
-    if ($owner !== '') $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?")->execute([$taskId, $owner]);
+    $ownRow = $own->fetch(\PDO::FETCH_ASSOC) ?: [];
+    $owner = trim((string)($ownRow['owner'] ?? ''));
+    if ($owner !== '') {
+        $ownerId = ccrm_user_ref_id_or_resolve($pdo, $ownRow['owner_id'] ?? null, $owner);
+        foreach (ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? [] as $row) {
+            $rowId = ccrm_user_ref_id_or_resolve($pdo, $row['id'], $row['name']);
+            if (($ownerId !== null && $rowId === $ownerId) || ($ownerId === null && $rowId === null && $row['name'] === $owner)) {
+                $pdo->prepare("DELETE FROM task_assignees WHERE task_id = ? AND user_name = ?")->execute([$taskId, $row['name']]);
+            }
+        }
+    }
     return ccrm_task_promote_next_owner($pdo, $taskId);
 }
 
 /** Owner := the first remaining assignee in key order (the app's order after the owner), or '' when none is left. */
 function ccrm_task_promote_next_owner(\PDO $pdo, string $taskId): string {
-    $next = $pdo->prepare("SELECT user_name FROM task_assignees WHERE task_id = ? ORDER BY user_name LIMIT 1");
+    $next = $pdo->prepare("SELECT user_name" . (ccrm_task_people_ready($pdo) ? ", user_id" : ", NULL AS user_id") . " FROM task_assignees WHERE task_id = ? ORDER BY user_name LIMIT 1");
     $next->execute([$taskId]);
-    $newOwner = (string)($next->fetchColumn() ?: '');
+    $nextRow = $next->fetch(\PDO::FETCH_ASSOC) ?: null;
+    $nextId = $nextRow ? ccrm_user_ref_id_or_resolve($pdo, $nextRow['user_id'] ?? null, (string)$nextRow['user_name']) : null;
+    $newOwner = $nextRow ? ccrm_user_ref_label($pdo, $nextId, (string)$nextRow['user_name']) : '';
     $pdo->prepare("UPDATE tasks SET owner = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?")->execute([$newOwner, $taskId]); /* recurring-template: by-id write, any task kind */
+    ccrm_task_people_stamp($pdo, $taskId, ['owner' => $newOwner], ['owner' => $nextId]);
     return $newOwner;
 }
 

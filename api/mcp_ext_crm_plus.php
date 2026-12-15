@@ -136,7 +136,8 @@ function mcp_ext_crm_plus_tool_definitions(): array {
                     'title' => ['type' => 'string', 'description' => 'Template title'],
                     'description' => ['type' => 'string', 'description' => 'Template description'],
                     'priority' => ['type' => 'string', 'enum' => ['low', 'medium', 'high']],
-                    'owner' => ['type' => 'string', 'description' => 'Default owner'],
+                    'owner' => ['type' => 'string', 'description' => 'Default owner name (a name two users share is refused: pass owner_id)'],
+                    'owner_id' => ['type' => 'string', 'description' => 'Default owner as a user id (wins over owner)'],
                     'frequency' => ['type' => 'string', 'enum' => ['daily', 'weekly', 'monthly', 'yearly']],
                     'interval' => ['type' => 'integer', 'description' => 'Repeat interval >= 1'],
                     'days_of_week' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Weekly day 0=Sun..6=Sat (the engine supports one weekday: the first value is used)'],
@@ -147,6 +148,7 @@ function mcp_ext_crm_plus_tool_definitions(): array {
                     'project_id' => ['type' => 'string', 'description' => 'Linked project ID; empty string clears'],
                     'client_id' => ['type' => 'string', 'description' => 'Linked lead/client ID; empty string clears'],
                     'assignees' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Additional assignee names'],
+                    'assignee_ids' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Additional assignees as user ids'],
                     'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag names to attach'],
                 ],
                 'required' => ['id'],
@@ -721,7 +723,12 @@ function mcp_crm_plus_update_recurring_task(\PDO $pdo, array $user, array $args)
     if (array_key_exists('title', $args)) { $sets[] = '`title` = ?'; $params[] = mcp_require_string($args, 'title'); }
     if (array_key_exists('description', $args)) { $sets[] = '`description` = ?'; $params[] = $args['description']; }
     if (array_key_exists('priority', $args)) { $sets[] = '`priority` = ?'; $params[] = mcp_enum($args, 'priority', ['low', 'medium', 'high']); }
-    if (array_key_exists('owner', $args)) { $sets[] = '`owner` = ?'; $params[] = mcp_user_exists($pdo, mcp_require_string($args, 'owner')); }
+    $newOwnerP = null; // a person is given as `owner` (name) or `owner_id` (user id)
+    if (array_key_exists('owner', $args) || array_key_exists('owner_id', $args)) {
+        if (!mcp_person_given($args, 'owner', 'owner_id')) mcp_require_string($args, 'owner'); // the old refusal of an empty owner
+        $newOwnerP = mcp_person($pdo, $args['owner'] ?? null, $args['owner_id'] ?? null);
+        $sets[] = '`owner` = ?'; $params[] = $newOwnerP['name'];
+    }
     if (array_key_exists('time', $args)) {
         $t = trim((string)$args['time']);
         if ($t !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) throw new \InvalidArgumentException("'time' must be HH:MM.");
@@ -741,12 +748,9 @@ function mcp_crm_plus_update_recurring_task(\PDO $pdo, array $user, array $args)
 
     $params[] = $id;
     $pdo->prepare("UPDATE `tasks` SET " . implode(', ', $sets) . " WHERE `id` = ? AND `task_kind` = 'recurring'")->execute($params); /* recurring-template: update existing template */
-    if (!empty($args['assignees']) && is_array($args['assignees'])) {
-        $ins = $pdo->prepare("INSERT IGNORE INTO `task_assignees` (`task_id`, `user_name`) VALUES (?, ?)");
-        foreach ($args['assignees'] as $uName) {
-            $uName = trim((string)$uName);
-            if ($uName !== '') $ins->execute([$id, mcp_user_exists($pdo, $uName)]);
-        }
+    if ($newOwnerP !== null) ccrm_task_people_stamp($pdo, $id, ['owner' => $newOwnerP['name']], ['owner' => $newOwnerP['id']]);
+    foreach (mcp_people($pdo, $args['assignees'] ?? [], $args['assignee_ids'] ?? []) as $p) {
+        ccrm_task_assignee_add($pdo, $id, $p['name'], $p['id']);
     }
     if (!empty($args['tags']) && is_array($args['tags'])) {
         $insTag = $pdo->prepare("INSERT IGNORE INTO `tags` (`name`) VALUES (?)");
@@ -1211,7 +1215,9 @@ function mcp_crm_plus_create_milestone(\PDO $pdo, array $user, array $args): arr
              VALUES (?, ?, 'Project Milestone', ?, ?, ?, ?, ?, ?, 1)" /* recurring-template: milestone is a normal task */
         )->execute([$id, $title, $priority, $deadline, $openStatus, $user['name'], $user['name'], $projId]);
         // The assignee list is the visibility rule, so the owner is on it, as create_task does.
-        $pdo->prepare("INSERT IGNORE INTO task_assignees (task_id, user_name) VALUES (?, ?)")->execute([$id, $user['name']]);
+        $uid = (string)($user['id'] ?? '');
+        ccrm_task_assignee_insert($pdo, $id, (string)$user['name'], $uid !== '' ? $uid : null);
+        ccrm_task_people_stamp($pdo, $id, ['owner' => (string)$user['name'], 'created_by' => (string)$user['name']], ['owner' => $uid, 'created_by' => $uid]);
         $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$projId]);
     });
     mcp_audit($pdo, $user, 'milestone_create', "Created milestone '$title' for project $projId");
@@ -1225,7 +1231,7 @@ function mcp_crm_plus_create_milestone(\PDO $pdo, array $user, array $args): arr
     } catch (\Throwable $e) {
         error_log('[ccrm mcp] milestone activity/notification failed for ' . $id . ': ' . $e->getMessage());
     }
-    return ['success' => true, 'id' => $id, 'project_id' => $projId, 'title' => $title, 'status' => $openStatus, 'deadline' => $deadline];
+    return ['success' => true, 'id' => $id, 'project_id' => $projId, 'title' => $title, 'status' => $openStatus, 'deadline' => $deadline, 'owner' => $user['name'], 'owner_id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null];
 }
 
 function mcp_crm_plus_schedule_meeting(\PDO $pdo, array $user, array $args): array {
@@ -1293,21 +1299,42 @@ function mcp_crm_plus_log_communication(\PDO $pdo, array $user, array $args): ar
     if (!mcp_can_edit($needPerm)) throw new \Exception("Editing communication on this record requires '{$needPerm}' edit permission.");
 
     // The manual types the client's log form offers; anything else is refused instead of turned into a note.
+    $types = ['phone', 'email', 'note', 'offer', 'appointment', 'attachment'];
     $type = trim((string)($args['type'] ?? '')) === '' ? 'note' : (string)$args['type'];
-    if (!in_array($type, ['phone', 'email', 'note', 'offer', 'appointment'], true)) {
-        throw new \InvalidArgumentException("'type' must be one of: phone, email, note, offer, appointment.");
+    if (!in_array($type, $types, true)) {
+        throw new \InvalidArgumentException("'type' must be one of: " . implode(', ', $types) . '.');
     }
-    $title = mcp_require_string($args, 'title');
+    $title = trim((string)($args['title'] ?? ''));
+    if ($title === '' && $type === 'attachment') $title = 'Pridaná príloha';
+    if ($title === '') $title = mcp_require_string($args, 'title');
+    // Files go on any type, as in the app; an attachment entry needs at least one.
+    $files = mcp_timeline_decode_files($args['files'] ?? null);
+    if ($type === 'attachment' && !$files) {
+        throw new \InvalidArgumentException("type 'attachment' needs at least one file in 'files'.");
+    }
     $ts = mcp_now_local();
-    if (!empty($args['timestamp'])) {
-        $unix = mcp_optional_moment($args, 'timestamp', false);
-        if ($unix !== null) $ts = date('Y-m-d H:i:s', $unix);
-    }
     $id = 'ev_' . bin2hex(random_bytes(8));
-    $pdo->prepare(
-        "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author, is_outgoing)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-    )->execute([$id, $leadId, $type, $ts, $title, $args['content'] ?? null, $user['name'], !empty($args['is_outgoing']) ? 1 : 0]);
-    mcp_audit($pdo, $user, 'communication_log', "Logged $type for lead $leadId: '$title'");
-    return ['success' => true, 'id' => $id, 'lead_id' => $leadId, 'title' => $title, 'type' => $type, 'timestamp' => $ts];
+    $stored = ['attachments' => [], 'stored' => []];
+    try {
+        if (!empty($args['timestamp'])) {
+            $unix = mcp_optional_moment($args, 'timestamp', false);
+            if ($unix !== null) $ts = date('Y-m-d H:i:s', $unix);
+        }
+        if ($type === 'attachment') mcp_timeline_ensure_attachment_type($pdo);
+        if ($files) $stored = mcp_timeline_store_files($files, $id, ccrm_uploads_dir());
+        $atts = $stored['attachments'];
+        $content = $args['content'] ?? null;
+        if ($type === 'attachment' && trim((string)$content) === '') $content = implode(', ', array_column($atts, 'name'));
+        $pdo->prepare(
+            "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author, is_outgoing, file_name, file_size, attachments_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )->execute([$id, $leadId, $type, $ts, $title, $content, $user['name'], !empty($args['is_outgoing']) ? 1 : 0,
+            $atts[0]['name'] ?? null, $atts[0]['size'] ?? null, $atts ? json_encode($atts, JSON_UNESCAPED_UNICODE) : null]);
+    } catch (\Throwable $e) {
+        mcp_timeline_discard_temp($files);
+        ccrm_pipeline_remove_stored_paths($stored['stored']);
+        throw $e;
+    }
+    mcp_audit($pdo, $user, 'communication_log', "Logged $type for lead $leadId: '$title'" . ($atts ? ' (' . count($atts) . ' files)' : ''));
+    return ['success' => true, 'id' => $id, 'lead_id' => $leadId, 'title' => $title, 'type' => $type, 'timestamp' => $ts, 'attachments' => $atts];
 }

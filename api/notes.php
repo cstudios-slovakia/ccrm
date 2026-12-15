@@ -3,8 +3,12 @@
  * Notes REST endpoint: free-text notes attached to a record of any module.
  *
  *   GET    ?entity_type=lead|project&entity_id=<id>   the record's notes, newest first
- *   POST   {entityType, entityId, content, at?}        add a note
- *   POST   ?action=update  {id, content, at?}          change a note's text
+ *   POST   {entityType, entityId, content, at?, blocks?, audioFile?}   add a note
+ *   POST   ?action=update  {id, content, at?, blocks?, createdAt?}     change a note's text
+ *
+ * `content` is always the note's plain text. `blocks` is the same note as rich editor blocks (JSON), sent
+ * by the timeline's rich editor; an update without it makes the note plain again, so the two never disagree.
+ * `audioFile` is the uploaded recording of a voice note. `createdAt` moves the note on the timeline.
  *   DELETE ?id=<note id>                               remove a note
  *
  * Who may do what follows the record's module: viewing needs the module (`leads`, or `clients` for a
@@ -72,6 +76,7 @@ if (!function_exists('ccrm_notes_row_json')) {
             'entityType' => $row['entity_type'],
             'entityId' => $row['entity_id'],
             'content' => $row['content'],
+            'blocks' => $row['blocks'] ?? null,
             'author' => $row['author'],
             'audioFile' => $row['audio_file'],
             'createdAt' => $row['created_at'],
@@ -127,6 +132,7 @@ try {
         if ($content === '' || mb_strlen($content, 'UTF-8') > 20000) {
             ccrm_notes_fail(400, 'A note needs text, at most 20000 characters.');
         }
+        $blocks = ccrm_notes_valid_blocks($body['blocks'] ?? null);
 
         if (($_GET['action'] ?? '') === 'update') {
             $id = (string) ($body['id'] ?? '');
@@ -145,8 +151,17 @@ try {
             }
             $at = ccrm_notes_stamp($body['at'] ?? null);
             $oldContent = (string)($note['content'] ?? '');
-            $pdo->prepare("UPDATE `notes` SET `content` = ?, `updated_at` = ? WHERE `id` = ?")->execute([$content, $at, $id]);
+            // A well-formed `createdAt` moves the note on the timeline; anything else leaves it where it was.
+            $createdAt = (string) $note['created_at'];
+            $moved = trim((string) ($body['createdAt'] ?? ''));
+            if (preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/', $moved)) {
+                $createdAt = ccrm_notes_stamp($moved);
+            }
+            $pdo->prepare("UPDATE `notes` SET `content` = ?, `blocks` = ?, `created_at` = ?, `updated_at` = ? WHERE `id` = ?")
+                ->execute([$content, $blocks, $createdAt, $at, $id]);
             $note['content'] = $content;
+            $note['blocks'] = $blocks;
+            $note['created_at'] = $createdAt;
             $note['updated_at'] = $at;
             if (strpos($content, '@') !== false) {
                 require_once __DIR__ . '/notifications_lib.php';
@@ -178,9 +193,14 @@ try {
         $id = 'note-' . bin2hex(random_bytes(8));
         $at = ccrm_notes_stamp($body['at'] ?? null);
         $author = mb_substr((string) ($scope['sessionUserName'] ?? ''), 0, 100, 'UTF-8');
+        // Only a path the upload endpoint hands out; anything else is dropped rather than stored.
+        $audioFile = trim((string) ($body['audioFile'] ?? ''));
+        if ($audioFile === '' || strlen($audioFile) > 255 || !preg_match('#^/?uploads/[A-Za-z0-9._/\-]+$#', $audioFile) || strpos($audioFile, '..') !== false) {
+            $audioFile = null;
+        }
         $pdo->prepare(
-            "INSERT INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `author`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        )->execute([$id, $entityType, $entityId, $content, $author !== '' ? $author : null, $at, $at]);
+            "INSERT INTO `notes` (`id`, `entity_type`, `entity_id`, `content`, `blocks`, `author`, `audio_file`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )->execute([$id, $entityType, $entityId, $content, $blocks, $author !== '' ? $author : null, $audioFile, $at, $at]);
         if (strpos($content, '@') !== false) {
             require_once __DIR__ . '/notifications_lib.php';
             $eTbl = $entityType === 'project' ? 'projects' : 'leads';

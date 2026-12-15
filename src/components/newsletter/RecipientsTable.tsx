@@ -5,6 +5,7 @@ import { CustomSelect } from "../ui/CustomSelect";
 import { newsletterApi, newsletterErrorMessage } from "./newsletterApi";
 import type { RecipientRow } from "./types";
 import { BTN_SECONDARY, FIELD, Loading, Notice, formatDate, useDebounced, type NewsletterEnv } from "./shared";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 const PAGE = 50;
 
@@ -85,7 +86,7 @@ export const RecipientsTable = ({ id, env, refreshKey }: { id: string; env: News
         <div className="relative min-w-60 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
           <input
-            value={q}
+            value={q} {...NO_AUTOCORRECT}
             onChange={(e) => setQ(e.target.value)}
             placeholder={t("Search address, name, source", "Hľadať adresu, meno, zdroj", "Cím, név, forrás keresése")}
             className={`${FIELD} pl-9`}

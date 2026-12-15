@@ -141,7 +141,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const isVisible = Boolean(
     task &&
       taskAccess.view &&
-      (canViewTask(task, currentUser, taskAccess.viewAll) || isTaskCreatedBy(task, currentUserName)),
+      (canViewTask(task, currentUser, taskAccess.viewAll) || isTaskCreatedBy(task, currentUser ?? currentUserName)),
   );
 
   const [draft, setDraft] = useState<Task | null>(task ?? null);

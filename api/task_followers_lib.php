@@ -25,24 +25,30 @@ if (!function_exists('ccrm_task_followers_load_task')) {
      */
     function ccrm_task_followers_load_task(PDO $pdo, string $taskId): ?array {
         if ($taskId === '' || strlen($taskId) > 50) return null;
+        require_once __DIR__ . '/task_people.php';
         $stmt = $pdo->prepare(
-            "SELECT `id`, `owner`, `created_by` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1"
+            "SELECT `id`, `owner`, `created_by`" . (ccrm_task_people_ready($pdo) ? ", `owner_id`, `created_by_id`" : "") . " FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1"
         );
         $stmt->execute([$taskId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return null;
-        $aStmt = $pdo->prepare("SELECT `user_name` FROM `task_assignees` WHERE `task_id` = ?");
-        $aStmt->execute([$taskId]);
-        $assignees = [];
-        foreach ($aStmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $name) {
-            $name = trim((string)$name);
-            if ($name !== '') $assignees[] = $name;
+        // Names are the users' current labels; the ids are what identifies them (read_scope.php reads both).
+        $people = ccrm_task_people_item($pdo, $row, ccrm_task_assignee_rows($pdo, [$taskId])[$taskId] ?? []);
+        // Drop blank names together with their ids, so each name keeps its own id.
+        $names = []; $ids = [];
+        foreach ($people['assignedUsers'] as $i => $n) {
+            $n = trim((string)$n);
+            if ($n === '') continue;
+            $names[] = $n; $ids[] = $people['assigneeIds'][$i] ?? null;
         }
         return [
             'id' => (string)$row['id'],
-            'owner' => trim((string)($row['owner'] ?? '')),
-            'createdBy' => trim((string)($row['created_by'] ?? '')),
-            'assignedUsers' => $assignees,
+            'owner' => trim((string)$people['owner']),
+            'ownerId' => $people['ownerId'],
+            'createdBy' => trim((string)($people['createdBy'] ?? '')),
+            'createdById' => $people['createdById'],
+            'assignedUsers' => $names,
+            'assigneeIds' => $ids,
         ];
     }
 }
@@ -52,6 +58,14 @@ if (!function_exists('ccrm_task_followers_same_person')) {
         $a = trim($a);
         $b = trim($b);
         return $a !== '' && $b !== '' && mb_strtolower($a, 'UTF-8') === mb_strtolower($b, 'UTF-8');
+    }
+}
+
+if (!function_exists('ccrm_task_followers_ref_is')) {
+    /** Whether a stored (id, name) reference is this user: by id when both ids are known, else by name. */
+    function ccrm_task_followers_ref_is(?string $refId, string $refName, ?string $userId, string $userName): bool {
+        if ($refId !== null && $refId !== '' && $userId !== null && $userId !== '') return $refId === $userId;
+        return ccrm_task_followers_same_person($refName, $userName);
     }
 }
 
@@ -69,21 +83,22 @@ if (!function_exists('ccrm_task_followers_can_manage')) {
         if (!ccrm_can($scope, 'tasks', 'edit')) return false;
         $me = (string)($scope['sessionUserName'] ?? '');
         if ($me === '') return false;
-        if (ccrm_task_followers_same_person($task['createdBy'], $me)) {
+        $meId = (string)($scope['sessionUserId'] ?? '');
+        if (ccrm_task_followers_ref_is($task['createdById'] ?? null, $task['createdBy'], $meId, $me)) {
             return true;
         }
-        foreach ($task['assignedUsers'] as $name) {
-            if (ccrm_task_followers_same_person($name, $me)) return true;
+        foreach ($task['assignedUsers'] as $i => $name) {
+            if (ccrm_task_followers_ref_is($task['assigneeIds'][$i] ?? null, $name, $meId, $me)) return true;
         }
         return false;
     }
 }
 
 if (!function_exists('ccrm_task_followers_is_assignee')) {
-    function ccrm_task_followers_is_assignee(array $task, string $name): bool {
-        if (ccrm_task_followers_same_person($task['owner'], $name)) return true;
-        foreach ($task['assignedUsers'] as $assignee) {
-            if (ccrm_task_followers_same_person($assignee, $name)) return true;
+    function ccrm_task_followers_is_assignee(array $task, string $name, ?string $userId = null): bool {
+        if (ccrm_task_followers_ref_is($task['ownerId'] ?? null, $task['owner'], $userId, $name)) return true;
+        foreach ($task['assignedUsers'] as $i => $assignee) {
+            if (ccrm_task_followers_ref_is($task['assigneeIds'][$i] ?? null, $assignee, $userId, $name)) return true;
         }
         return false;
     }
@@ -145,8 +160,8 @@ if (!function_exists('ccrm_task_followers_payload')) {
             $followers[] = [
                 'id' => $u['id'],
                 'name' => $u['name'],
-                'assignee' => ccrm_task_followers_is_assignee($task, $u['name']),
-                'creator' => ccrm_task_followers_same_person($task['createdBy'], $u['name']),
+                'assignee' => ccrm_task_followers_is_assignee($task, $u['name'], (string)$u['id']),
+                'creator' => ccrm_task_followers_ref_is($task['createdById'] ?? null, $task['createdBy'], (string)$u['id'], $u['name']),
             ];
         }
         usort($followers, static function (array $a, array $b): int {

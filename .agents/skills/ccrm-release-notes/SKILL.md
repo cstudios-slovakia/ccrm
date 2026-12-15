@@ -54,6 +54,11 @@ from the repository root and read its output before the next.
 - **Never invent.** Every sentence in the article must be backed by the diff, the
   changelog, or what you saw on a screenshot. If you can't confirm a feature
   works the way the changelog says, describe less, not more.
+- **No app errors in screenshots.** A shot must never show a load or save error,
+  a missing permission, a browser block or the error boundary. Check before
+  capturing (every endpoint the screen calls is mocked with the real response
+  shape) and after (look at every shot in every language). See "No errors in
+  screenshots" below.
 - **Stay within budget**: at most 8 runs of `shoot.mjs`. If a screen still can't
   be captured, describe that item without a picture in an `improvements` list
   and say so in `report.md`.
@@ -106,11 +111,12 @@ from the repository root and read its output before the next.
    node scripts/release-notes/shoot.mjs --spec generated/<slug>.spec.ts --out $RUN_DIR/shots --langs sk --grep "finance"
    ```
    then the final run in all three languages (omit `--langs`).
-7. **Look at every screenshot** with the Read tool — in Slovak, and spot-check
-   English and Hungarian. Reject and redo a shot that shows a spinner, an empty
-   state where data was expected, an error toast, a cut-off dropdown, a mark
-   pointing at the wrong element, or Slovak text in the en/hu shot where the app
-   has a translation.
+7. **Look at every screenshot** with the Read tool. Check every shot in **all
+   three languages** for app errors (see "No errors in screenshots"); a load can
+   fail in one language run and not in another. Reject and redo a shot that
+   shows an error or permission message, a spinner, an empty state where data
+   was expected, an error toast, a cut-off dropdown, a mark pointing at the
+   wrong element, or Slovak text in the en/hu shot where the app has a translation.
 8. **Write `article.json`** in the contract below, all three languages.
 9. **Validate** until it passes:
    `node scripts/release-notes/validate.mjs $RUN_DIR`
@@ -247,6 +253,38 @@ Rules:
 - **Sanity**: no spinners, no error toasts, no empty states unless the empty
   state *is* the feature, no personal or real data — only the demo company.
 - Typical counts: patch 2–8 shots, major 10–25.
+
+### No errors in screenshots
+
+An article must never show the app failing. Readers take a screenshot as what
+they will get, and an error in it reads as a broken release.
+
+**Before capturing**, for each screen in the spec:
+
+- List the endpoints the screen and every panel on it calls (grep the component
+  for `fetch(` / `/api/`), including ones behind a query parameter such as
+  `?action=prefs`.
+- Mock each one with the **real** response shape, taken from the backend
+  (`public/api/*.php`), never another endpoint's answer. A catch-all route such
+  as `**/api/notifications.php**` must branch on the request (`action`, method),
+  or one panel gets the other's data and shows "could not be loaded".
+- Give the demo user the permissions the screen needs. Never shoot a screen as
+  a user who lacks access. Browser permissions: headless Chromium reports
+  notifications as blocked, so `setupRelease` presents them as not yet asked;
+  don't undo that.
+
+**While capturing**, the kit refuses: `shotView` and `shotZoom` scan the visible
+text of the area they capture for error and permission messages in sk/en/hu
+(`APP_ERROR_TEXT` in `shotkit.ts`) and fail the test instead of saving the
+picture. Fix the cause and capture again. Never loosen the pattern, and never
+crop or scroll the error out of frame: the screen behind it is still broken.
+Only a feature *about* error handling may show one, through `allowErrorText`
+on that one shot, with the reason in a comment.
+
+**After capturing**, look at every shot in every language. The text check cannot
+see everything: a red banner with an icon only, a broken image, a "—" or
+"0" where a load failed, an empty list that should have data, a disabled
+control with a lock. Any of these means redo the shot.
 
 Spec skeleton:
 
@@ -387,5 +425,7 @@ Reference — the published 1.11 article opens like this:
 - [ ] Not-obvious entry points have a `where` callout or a spotlight shot.
 - [ ] All fixes are in one `fixes` list at the end.
 - [ ] You looked at the screenshots, not only generated them.
+- [ ] No shot in any language shows an app error, a permission or loading
+      problem, or a browser block.
 - [ ] `node scripts/release-notes/validate.mjs $RUN_DIR` prints `Valid.`
 - [ ] `report.md` written.

@@ -127,7 +127,8 @@ function setup() {
   run('docker', ['exec', '-i', DB, 'mysql', '-uroot', `-p${ROOT_PW}`, SCRATCH_DB], dump);
   sql(DISABLE_OUTBOUND_MAIL_SQL); // the clone's live SMTP profile must never mail the *@probe.test users
 
-  docker('exec', WEB, 'sh', '-c', `rm -rf ${SCRATCH_DIR} && mkdir -p ${SCRATCH_DIR}/api`);
+  // uploads/ writable by the web server: MCP log_communication stores files there.
+  docker('exec', WEB, 'sh', '-c', `rm -rf ${SCRATCH_DIR} && mkdir -p ${SCRATCH_DIR}/api ${SCRATCH_DIR}/uploads && chmod 777 ${SCRATCH_DIR}/uploads`);
   docker('cp', apiDir + '.', `${WEB}:${SCRATCH_DIR}/api`);
   docker('exec', WEB, 'sh', '-c', `sed "s/define('DB_NAME', '[^']*')/define('DB_NAME', '${SCRATCH_DB}')/" /var/www/html/config.php > ${SCRATCH_DIR}/config.php`);
 
@@ -1234,6 +1235,27 @@ async function changeCrmChecks() {
     check('log_communication stamps the app clock, not MySQL NOW()', Math.abs(asUtc(stamp) - asUtc(localNow)) < 180000, `${stamp} vs ${localNow}`);
     r2 = await call(A, 'list_communications', { lead_id: 'cx-lead-doc', from: stamp, sort_order: 'asc' });
     check('list_communications: polling with from = the last timestamp seen returns the new entry', has(r2, r.id) && Math.abs(Date.parse(r2.find((x) => x.id === r.id).timestamp_iso) - Date.now()) < 180000, JSON.stringify(r2).slice(0, 300));
+
+    // ---- log_communication with files (type attachment = "Príloha")
+    const b64 = (s) => Buffer.from(s, 'latin1').toString('base64');
+    const pdf = b64('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+    const zip = b64('PK\x03\x04' + '\0'.repeat(26));
+    const teCount = () => Number(cell(`SELECT COUNT(*) FROM timeline_events WHERE lead_id = 'cx-lead-doc'`));
+    const before = teCount();
+    check('log_communication: type attachment without files is refused', isErr(await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'attachment' }), /at least one file/), '');
+    check('log_communication: a file the allowlist does not take is refused', isErr(await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'attachment', files: [{ name: 'x.php', base64: b64('<?php echo 1;') }] }), /file type not allowed/), '');
+    check('log_communication: bytes that do not match the extension are refused', isErr(await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'attachment', files: [{ name: 'fake.pdf', base64: b64('not a pdf') }] }), /damaged/), '');
+    check('log_communication: broken base64 is refused', isErr(await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'note', title: 'x', files: [{ name: 'a.pdf', base64: '@@@' }] }), /not valid base64/), '');
+    check('log_communication: a refused call writes no timeline entry', teCount() === before, `${before} -> ${teCount()}`);
+    r = await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'attachment', files: [{ name: 'zmluva.pdf', base64: pdf }, { name: 'podklady.zip', data_url: 'data:application/zip;base64,' + zip }] });
+    const te = rows(`SELECT type, title, content, file_name, attachments_json FROM timeline_events WHERE id = ${sq(r.id || '')}`)[0] || [];
+    const atts = JSON.parse(te[4] || '[]');
+    check('log_communication: an attachment entry stores every file, the default title and the names as content',
+      te[0] === 'attachment' && te[1] === 'Pridaná príloha' && te[2] === 'zmluva.pdf, podklady.zip' && te[3] === 'zmluva.pdf' && atts.map((a) => a.name).join() === 'zmluva.pdf,podklady.zip' && r.attachments?.length === 2, JSON.stringify(te));
+    const served = atts[0] ? await fetch(`${BASE}/${SCRATCH_NAME}${atts[0].path}`).then((x) => x.arrayBuffer()).then((b) => Buffer.from(b).toString('base64')).catch(() => '') : '';
+    check('log_communication: the stored file serves its bytes from uploads/ under a random name', served === pdf && /^\/uploads\/ev_[0-9a-f]+_[0-9a-f]{8}_zmluva\.pdf$/.test(atts[0]?.path || ''), atts[0]?.path);
+    r = await call(A, 'log_communication', { lead_id: 'cx-lead-doc', type: 'phone', title: 'CX call with file', files: [{ name: 'zapis.pdf', base64: pdf }] });
+    check('log_communication: files go on other types too', JSON.parse(cell(`SELECT attachments_json FROM timeline_events WHERE id = ${sq(r.id || '')}`) || '[]')[0]?.name === 'zapis.pdf', JSON.stringify(r));
 
     // ---- meetings
     const mt = async (args, tok = A) => ids(await call(tok, 'list_meetings', { search: 'CX Mtg', limit: 100, ...args }));

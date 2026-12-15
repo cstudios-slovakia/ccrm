@@ -8,6 +8,7 @@ import type { CompanyLookupField, CompanySuggestion } from "../../utils/companyR
 import { isBlankText } from "../../utils/offerDraft";
 import { PRODUCT_NAME } from "../../utils/brand";
 import { entityAccentStyle } from "../../utils/entityAccent";
+import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
 interface ClientRegistryCompletionProps {
   lang: Language;
@@ -90,7 +91,7 @@ export const ClientRegistryCompletion: React.FC<ClientRegistryCompletionProps> =
             <div className="relative">
               <input
                 type="text"
-                value={query}
+                value={query} {...NO_AUTOCORRECT}
                 onChange={e => {
                   setQuery(e.target.value);
                   lookup.search("name", e.target.value, registryCountry);

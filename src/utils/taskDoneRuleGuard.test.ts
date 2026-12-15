@@ -54,7 +54,8 @@ const RULE_FILES = new Set([
 ]);
 // A one-shot migration that already ran on every install; it keeps its own copy
 // on purpose so schema.php (fingerprinted) does not have to load another file.
-const ALLOWED = new Set([path.join("public", "api", "schema.php")]);
+// The same backfill moved to task_people_migrations.php (loaded by schema.php, fingerprinted too).
+const ALLOWED = new Set([path.join("public", "api", "schema.php"), path.join("public", "api", "task_people_migrations.php")]);
 
 const PHP_LAST_STATE = /end\(\s*\$\w*states\s*\)/gi;
 const TS_LAST_STATE = /\b(\w*[sS]tates)\[\s*\1\.length\s*-\s*1\s*\]/g;

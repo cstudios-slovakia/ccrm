@@ -2,6 +2,148 @@
 
 This file serves as a comprehensive reference of the CCRM database schema. When adding or modifying database tables, columns, or types (e.g., in `api/schema.php` or `sync.php`), update this document accordingly.
 
+## 0. Identity and labels
+
+Rule: [`.agents/rules/identify-by-id.md`](.agents/rules/identify-by-id.md). A reference to another record is its
+**id** (identity); a name stored beside it is a **label** (last known name, shown when the record is gone) and
+never decides anything. Columns that still hold a name with no id are listed with their class from
+[`scripts/agent/name-reference-baseline.json`](scripts/agent/name-reference-baseline.json): **A** a reference by
+name that must become an id, **B** an audit snapshot (the name of who did it), **D** free text, **ID** already an
+id. Full inventory and plan: [`docs/ID-REFERENCES-AUDIT.md`](docs/ID-REFERENCES-AUDIT.md). Generated from
+`public/api/schema.php` by the guard's scanner; settings-held lists (roles, lead states, task states) are covered
+in the audit.
+
+| Table | Identity | References by id | Names: label of an id, or class |
+|---|---|---|---|
+| `agency_payments` | `id` | `worker_id`, `placement_id`, `company_client_id`, `financial_record_id` | — |
+| `agency_placements` | `id` | `worker_id`, `company_client_id`, `workplace_id`, `contact_lead_id` | — |
+| `agency_shifts` | `id` | `worker_id`, `placement_id`, `company_client_id`, `workplace_id`, `shift_template_id` | `created_by` (B) |
+| `agency_timeline_events` | `id` | `worker_id` | `created_by` (B) |
+| `agency_worker_checklists` | `id` | `worker_id`, `file_id` | — |
+| `agency_worker_files` | `id` | `worker_id`, `checklist_item_id` | `uploaded_by` (B) |
+| `agency_workers` | `id` | `stage_id` | `created_by` (B) |
+| `agency_workplaces` | `id` | `company_client_id`, `contact_lead_id` | — |
+| `ai_custom_templates` | `id` | — | — |
+| `ai_usage` | `id` | — | — |
+| `audit_log` | `id` | `actor_id` | — |
+| `chat_history` | `id` | `user_id`, `agent_id` | — |
+| `client_adjustment_migration` | (composite) | `client_id` | — |
+| `client_categories` | `id` | `parent_id` | — |
+| `client_contacts` | `id` | `company_client_id` | — |
+| `company_mailboxes` | `id` | `owner_user_id` | — |
+| `custom_calendar_events` | `id` | `calendar_id`, `related_lead_id`, `related_project_id` | `owner` (A), `created_by` (B) |
+| `custom_calendars` | `id` | — | `created_by` (B) |
+| `custom_dashboards` | `id` | — | — |
+| `deleted_records` | `id` | `entity_id` | `deleted_by` (B) |
+| `demo_mail_messages` | `id` | `message_id` | — |
+| `document_index` | (composite) | — | `uploaded_by` (B) |
+| `document_views` | `id` | `owner_user_id` | — |
+| `email_summaries` | (composite) | — | — |
+| `employee_salaries` | `id` | `employee_id`, `financial_record_id` | `closed_by` (B) |
+| `employee_vacations` | `id` | `employee_id`, `vacation_type_id` | `approved_by` (B) |
+| `employees` | `id` | `company_id`, `tax_id`, `vat_id`, `user_id`, `time_tracking_user_id`, `expense_category_id` | — |
+| `error_logs` | `id` | — | — |
+| `filed_mail_bodies` | (composite) | `event_id` | — |
+| `financial_categories` | `id` | `parent_id` | — |
+| `financial_records` | `id` | `category_id`, `recurring_source_id`, `project_id`, `client_id` | `created_by` (B) |
+| `integration_clients` | `id` | — | — |
+| `integration_rate` | (composite) | — | — |
+| `integration_refs` | `id` | `client_id`, `external_id`, `local_id` | — |
+| `integration_tokens` | `id` | `client_id` | — |
+| `invoice_offer_items` | `id` | `invoice_offer_id`, `warehouse_item_id` | — |
+| `invoices_offers` | `id` | `external_id`, `lead_id`, `client_id`, `custom_template_id`, `category_id` | `created_by` (B) |
+| `lead_categories` | (composite) | `lead_id` | — |
+| `leads` | `id` | `company_id`, `tax_id`, `vat_id`, `referral_lead_id`, `client_id`, `recurring_source_id`, `client_category_id`, `company_client_id`, `price_level_id` | `assigned_employees` (A), `owner` (A) |
+| `license_attempts` | `id` | `user_id` | — |
+| `licenses` | `id` | `instance_id` | `activated_by` (ID) |
+| `login_attempts` | `id` | — | — |
+| `mail_envelopes` | (composite) | `event_id`, `message_id` | — |
+| `mail_sync_state` | (composite) | — | — |
+| `mcp_keys` | `id` | `user_id` | — |
+| `meeting_notes` | `id` | `lead_id` | — |
+| `meeting_room_partners` | (composite) | `room_id`, `partner_id` | — |
+| `meeting_tasks` | `id` | `meeting_id` | `assigned_user` (A) |
+| `newsletter_campaigns` | `id` | — | `created_by` (B), `updated_by` (B) |
+| `newsletter_recipients` | `id` | `campaign_id`, `lead_id`, `employee_id` | — |
+| `newsletter_suppressions` | (composite) | `campaign_id` | `created_by` (B) |
+| `notes` | `id` | `entity_id` | `author` (B) |
+| `notification_email_queue` | `id` | `user_id`, `entity_id`, `notification_id` | — |
+| `notification_event_log` | (composite) | — | — |
+| `notification_prefs` | (composite) | `user_id` | — |
+| `notifications` | `id` | `user_id`, `entity_id` | — |
+| `oauth_clients` | (composite) | `client_id` | — |
+| `oauth_codes` | (composite) | `client_id`, `user_id`, `grant_id` | — |
+| `oauth_grants` | `id` | `user_id`, `client_id` | — |
+| `oauth_tokens` | (composite) | `grant_id` | — |
+| `offer_categories` | `id` | `parent_id` | — |
+| `order_items` | `id` | `order_id`, `item_id` | — |
+| `orders` | `id` | `client_id`, `supplier_id`, `project_id`, `shipping_pickup_point_id`, `invoice_id`, `warehouse_id` | `created_by` (B) |
+| `password_reset_attempts` | `id` | — | — |
+| `password_resets` | (composite) | `user_id` | — |
+| `permissions` | `id` | — | — |
+| `plugins` | `id` | — | — |
+| `project_employees` | (composite) | `project_id`, `user_id` | — |
+| `project_labour_exclusions` | (composite) | `project_id`, `user_id` | — |
+| `project_managers` | (composite) | `project_id`, `user_id` | — |
+| `project_pushes` | (composite) | `delivery_id`, `project_id` | — |
+| `project_types` | `id` | — | — |
+| `projects` | `id` | `project_type_id`, `lead_id`, `client_id`, `referral_lead_id` | `scope_approved_by` (B) |
+| `public_holidays` | (composite) | — | — |
+| `push_subscriptions` | `id` | `user_id` | `user_name` (label of `user_id`) |
+| `rag_agents` | `id` | — | — |
+| `rag_chunks` | `id` | — | — |
+| `rag_decisions` | `id` | `user_id` | `owner` (D) |
+| `rag_emails` | (composite) | — | — |
+| `rag_index_queue` | (composite) | `source_id` | — |
+| `rag_index_state` | (composite) | — | — |
+| `rate_limits` | `id` | — | — |
+| `role_permissions` | (composite) | — | `role` (A) |
+| `room_remote_cache` | (composite) | `room_id` | — |
+| `room_reservation_attendees` | (composite) | `reservation_id`, `user_id` | — |
+| `room_reservations` | `id` | `room_id`, `user_id`, `meeting_id`, `series_id`, `partner_id`, `remote_id` | `external_user_name` (D) |
+| `rooms` | `id` | — | `created_by` (ID) |
+| `suppliers` | `id` | `company_id`, `tax_id`, `vat_id` | — |
+| `support_contracts` | `id` | `client_id`, `project_id` | — |
+| `system_settings` | (composite) | — | — |
+| `tags` | `id` | — | — |
+| `task_activities` | `id` | `task_id` | `author_name` (A) |
+| `task_assignees` | (composite) | `task_id`, `user_id` | `user_name` (label of `user_id`) |
+| `task_files` | `id` | `task_id` | `uploaded_by` (B) |
+| `task_followers` | (composite) | `task_id`, `user_id` | — |
+| `task_reminder_log` | (composite) | `task_id`, `user_id` | `user_name` (label of `user_id`) |
+| `task_tags` | (composite) | `task_id` | `tag_name` (A) |
+| `tasks` | `id` | `parent_task_id`, `owner_id`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_agency_worker_id`, `workflow_id`, `completed_by_id`, `recurring_source_id`, `related_ticket_id` | `owner` (label of `owner_id`), `created_by` (label of `created_by_id`), `completed_by` (label of `completed_by_id`) |
+| `ticket_messages` | `id` | `ticket_id`, `author_user_id`, `email_message_id` | `author_name` (D) |
+| `ticket_task_links` | (composite) | `ticket_id`, `task_id` | — |
+| `ticket_time_entries` | `id` | `ticket_id`, `user_id` | `user_name` (label of `user_id`) |
+| `tickets` | `id` | `project_id`, `client_id`, `agency_worker_id`, `assignee_id`, `watcher_ids_json`, `email_message_id` | `assignee_name` (label of `assignee_id`), `watchers_json` (label of `watcher_ids_json`), `reporter_name` (D), `tags_json` (A) |
+| `time_activity` | `id` | `user_id`, `device_id`, `suggested_project_id`, `entry_id` | — |
+| `time_entries` | `id` | `user_id`, `recorded_by_user_id`, `employee_id`, `project_id`, `task_id`, `ticket_id`, `continues_id`, `origin_id`, `device_id`, `external_id` | — |
+| `time_presence` | (composite) | `user_id` | — |
+| `time_rate_months` | (composite) | `employee_id` | — |
+| `time_tracker_devices` | `id` | `user_id` | — |
+| `time_tracker_pairing_codes` | (composite) | `user_id` | — |
+| `timeline_events` | `id` | `lead_id`, `task_id` | `author` (B) |
+| `unified_entries` | `id` | — | — |
+| `user_passkeys` | `id` | `user_id`, `credential_id` | — |
+| `user_remember_tokens` | `id` | `user_id` | — |
+| `users` | `id` | `recurring_source_id` | `role` (A) |
+| `warehouse_batches` | `id` | `item_id`, `warehouse_id` | — |
+| `warehouse_item_prices` | (composite) | `item_id`, `price_level_id` | — |
+| `warehouse_items` | `id` | — | — |
+| `warehouse_movement_items` | `id` | `movement_id`, `item_id`, `batch_id` | — |
+| `warehouse_movements` | `id` | `warehouse_id`, `target_warehouse_id`, `supplier_id`, `lead_id` | `created_by` (B) |
+| `warehouse_stock` | (composite) | `warehouse_id`, `item_id` | — |
+| `warehouses` | `id` | `manager_user_id` | — |
+| `webhook_events` | (composite) | `lead_id` | — |
+| `weekly_plan_cards` | `id` | — | `created_by` (ID) |
+| `weekly_plan_day_notes` | (composite) | — | `updated_by` (ID) |
+| `whatsapp_links` | `id` | `client_id`, `entity_id`, `owner_user_id` | — |
+| `whatsapp_numbers` | (composite) | — | — |
+| `workflow_logs` | `id` | `workflow_id`, `queue_id` | — |
+| `workflow_queue` | `id` | `workflow_id` | — |
+| `workflows` | `id` | — | — |
+
 ---
 
 ## 1. System & Authentication
@@ -101,6 +243,8 @@ Main table representing potential deals, customers, and client accounts.
 * `owner` VARCHAR(100) (assigned project manager)
 * `assigned_employees` TEXT [NULLable] (JSON array of user names working on the lead or client besides its project manager; the 1.14.21 one-time migration `ASSIGNED_EMPLOYEES_MIGRATION` that moved owners here no longer runs; restore its moves with `docs/ops/restore-pm-assignments.md`)
 * `division` VARCHAR(100) (assigned business division, e.g. Cstudios, Cstudios Budapest)
+* `stale_snooze_until` DATE [NULLable] (leads without movement: the reminder is snoozed until this day, shared by everyone; set only by `api/lead_quiet.php`, never written by `sync.php`, never a timeline entry because that would count as movement. Healed by `ccrm_lead_quiet_heal()`)
+* `stale_notified_sig` VARCHAR(64) [NULLable] (leads without movement: what the last bell was sent for, "newest movement|snooze end", so the bell fires once per quiet period; written only by the cron in `api/lead_quiet_lib.php` without moving `updated_at`. The reminder threshold itself is the `system_settings` key `LEAD_QUIET_DAYS`, days, 0 = off)
 * `rating` INT (1-5 star score)
 * `value` DECIMAL(15, 2) (financial deal value)
 * `notes` TEXT
@@ -172,7 +316,9 @@ Junction table mapping leads to business categories.
 Interaction history logged against leads (emails, call logs, meetings).
 * `id` VARCHAR(50) [PK]
 * `lead_id` VARCHAR(50)
-* `type` ENUM (e.g., note, phone, email, offer, appointment, status_change, whatsapp, note_activity). Hand-written lead notes are no longer entries of this table: they live in `notes`, and each one left a `note_activity` entry behind (title "Note added / edited / deleted", content = a one-line snippet; written by the browser through the lead's normal save, read-only on the timeline). `note` is still used by system entries (public-form inquiries, WhatsApp, MCP).
+* `type` ENUM (e.g., note, phone, email, offer, appointment, status_change, whatsapp, note_activity). Hand-written lead notes are no longer entries of this table: they live in `notes`, and each one left a `note_activity` entry behind (title "Note added / edited / deleted", content = a one-line snippet; written by the browser through the lead's normal save, read-only on the timeline). `note` is still used by system entries (public-form inquiries, WhatsApp, MCP). The business-document types (`order`, `proforma_invoice`, `advance_receipt`, `invoice`, `delivery_note`) belong to the Business documents tab. `attachment` ("Príloha") is a general-purpose entry whose point is the files it carries (any number, ZIP included; the text is optional); it stays on the history timeline and out of the Business documents tab. Added to the ENUM by `ccrm_migrate_timeline_event_types()`, which `sync.php` also runs as pre-transaction healing before it writes a lead's timeline.
+* `file_name`, `file_size`, `file_type` [NULLable] (the first attached file, mirrored for old readers; `attachments_json` is the full list)
+* `attachments_json` TEXT [NULLable] (JSON list `[{ name, size, path }]` of every file on the entry; any entry type may carry files)
 * `timestamp` DATETIME
 * `title` VARCHAR(255)
 * `content` TEXT
@@ -187,11 +333,14 @@ Free-text notes attached to one record of any module. Generic by design: a new m
 * `id` VARCHAR(64) [PK] (`note-<random>`; a migrated note is `note-<id of the timeline entry it came from>`)
 * `entity_type` VARCHAR(32) (`lead` or `project`; a client is a `lead` row)
 * `entity_id` VARCHAR(100)
-* `content` TEXT (plain text, line breaks kept)
+* `content` TEXT (plain text, line breaks kept; always filled, also for a rich note)
+* `blocks` MEDIUMTEXT [NULLable] (the same note as rich editor blocks, JSON `EditorBlock[]`, when it was written in the rich editor of a timeline log form; NULL for a plain note. An update that does not send blocks sets it to NULL, so it never disagrees with `content`. Healed by `ccrm_notes_ensure_table()`, which `api/notes.php` and the schema migration both call)
 * `author` VARCHAR(100) [NULLable] (the session user; NULL for a migrated note nobody signed)
-* `audio_file` VARCHAR(255) [NULLable] (voice recording of a note migrated from the old lead timeline; no new note gets one)
+* `audio_file` VARCHAR(255) [NULLable] (voice recording of a note written in a timeline log form: an `/uploads/...` path from `api/upload_audio.php`)
 * `created_at`, `updated_at` DATETIME (the browser's local wall-clock time, like timeline timestamps)
 * Index `idx_note_entity` (`entity_type`, `entity_id`, `created_at`)
+
+The lead, client and project timelines show the record's notes as full entries next to its stored events: a note is written (the "Note" event type on leads and clients, "Add note" on a project), opened, edited and deleted there through `api/notes.php`, and is the same record the Notes tab shows. The "Note added" and "Note edited" traces are left out of the display while the notes are shown this way (the note carries its own "edited" mark); they are still stored. A client's note belongs to the client's own row (`client-*`); the client timeline also shows the notes of the client's deals.
 
 Every note create, edit and delete leaves a `note_activity` entry on the record's timeline (lead: `timeline_events`, project: `proj_timeline_<typeId>` with `type = 'note_activity'`), added by the browser through the record's normal save. Migration (`api/notes_migration.php`, idempotent): lead entries of type `note` whose title is the log form's ("Internal Note Added" and translations, no `task_id`) and every project timeline entry of type `note` without a custom event type are copied into `notes` and converted to `note_activity` entries.
 
@@ -221,9 +370,14 @@ General system and operational tasks.
 * `reopened_count` INT NOT NULL DEFAULT 0 (how many times the task was moved out of a done state back to an open status; server-maintained)
 * `category` VARCHAR(32) [NULLable] (task category slug: `NULL` = none, `'bug'` = Bug; a string so more categories need no migration. Written by the sync upsert for tasks and recurring templates (a client that omits the key leaves the stored value alone) and copied from a template to each occurrence; read by the dashboard's "Utilizácia · čas na bugoch" widget)
 * `conclusion_source` VARCHAR(20) [NULLable] (who stored the current `conclusion`: `'ai'` = through an AI assistant (the MCP tools `complete_task` / `update_task`), `NULL` = a person in the app, or no conclusion. The mark belongs to the text: the MCP sets it when it stores a new conclusion, the sync upsert clears it whenever the saved text differs from the stored one and never takes it from the client, and the machine API clears it when it stores a new conclusion. Rules in `api/task_conclusion.php`; sent to the app as `conclusionSource`, shown as "via AI assistant" next to the conclusion. A `conclusion` event in `task_activities` written by the MCP carries `"via": "ai"` in `meta_json`)
-* `reopens_json` TEXT [NULLable] (every reopening of a finished task as JSON `[{"at": "<UTC ISO 8601 with Z>", "by": "<user name or null>"}]`, oldest first; `NULL` = never reopened. Written only by the server through `ccrm_task_record_reopen()` in `api/task_done.php`, called from the sync upsert and MCP `update_task` when a finished task is saved with an open status; a client-sent value is ignored. Returned by the sync GET as `reopens`; series templates never carry one. Reopenings made before the column existed are not recorded)
-* `owner` VARCHAR(100) (primary assignee; empty when unassigned)
-* `created_by` VARCHAR(100) (immutable creator name; nullable for legacy rows)
+* `reopens_json` TEXT [NULLable] (every reopening of a finished task as JSON `[{"at": "<UTC ISO 8601 with Z>", "by": "<user name or null>", "byId": "<users.id or null>"}]`; `by` is a label, `byId` the identity (older entries have no `byId` and are matched by name), oldest first; `NULL` = never reopened. Written only by the server through `ccrm_task_record_reopen()` in `api/task_done.php`, called from the sync upsert and MCP `update_task` when a finished task is saved with an open status; a client-sent value is ignored. Returned by the sync GET as `reopens`; series templates never carry one. Reopenings made before the column existed are not recorded)
+* `owner` VARCHAR(100) (**label**: the primary assignee's name when it was written; empty when unassigned. Never used to identify the person; see `owner_id`)
+* `owner_id` VARCHAR(50) [NULLable] (**identity**: `users.id` of the primary assignee; indexed as `idx_task_owner_id`. NULL on rows written before the id columns existed until `php kprnq user-refs --apply`, and for a name no single user carries)
+* `created_by` VARCHAR(100) (**label**: immutable creator name; nullable for legacy rows)
+* `created_by_id` VARCHAR(50) [NULLable] (**identity**: `users.id` of the creator; indexed as `idx_task_created_by_id`)
+* `completed_by` VARCHAR(100) [NULLable] (**label**: who moved the task to a done state) / `completed_by_id` VARCHAR(50) [NULLable] (**identity**: their `users.id`)
+* `email_reminders_json` TEXT [NULLable] (per-user e-mail reminders, keyed by `users.id`; legacy keys are user names and are still understood. The app receives the map keyed by current names; `api/task_people.php`)
+* People on a task are written and read only through `api/task_people.php` (`api/user_refs.php` resolves a name: exact, then unique case/accent-insensitive, never a guess). The sync GET sends the current names plus `ownerId`, `createdById`, `completedById`, `assigneeIds`. Rules: `.agents/rules/identify-by-id.md`
 * `related_lead_id` VARCHAR(50)
 * `related_agency_worker_id` VARCHAR(64) [NULLable] (References `agency_workers.id`)
 * `is_locking` TINYINT(1)
@@ -238,7 +392,7 @@ General system and operational tasks.
 * `recurring_occurrence_date` DATE [NULLable] (Occurrence only: the unshifted scheduled date; `(recurring_source_id, recurring_occurrence_date)` unique)
 * `comment_count` INT UNSIGNED NOT NULL DEFAULT 0 (denormalized active comment count maintained by `api/task_activity.php` so list/board queries need no JOIN; does not bump `updated_at`)
 * `file_count` INT UNSIGNED NOT NULL DEFAULT 0 (denormalized active file count maintained by `api/task_files.php` so list/board queries need no JOIN; does not bump `updated_at`)
-* `reactions_json` VARCHAR(1000) [NULLable] (map `{ "<emoji>": ["User A", ...] }` for task-level reactions maintained by `api/task_activity.php`; does not bump `updated_at`)
+* `reactions_json` VARCHAR(1000) [NULLable] (map `{ "<emoji>": ["<users.id>", ...] }` for task-level reactions maintained by `api/task_activity.php` (legacy entries hold user names and are still understood; the app receives current names); does not bump `updated_at`)
 * `created_at` TIMESTAMP
 * `updated_at` TIMESTAMP(3) (indexed as `idx_task_updated`; the machine API's feed pages by it)
 
@@ -257,6 +411,31 @@ Private task attachments (images, documents, archives, and source-code/developme
 * `deleted_at` DATETIME [NULLable]
 * `created_at` DATETIME(3)
 
+### `document_index`
+Documents registry index (`api/documents.php`, `api/documents_lib.php`): what sync data lacks about a stored file. One row per file, written by `upload.php` on every upload and backfilled by the `reindex` action. Not written by `sync.php` and not part of sync data, so it needs no sync column healing; `api/documents.php` also creates it lazily with `CREATE TABLE IF NOT EXISTS`. All times are UTC.
+* `doc_key` VARCHAR(255) utf8mb4_bin [PK, case- and accent-sensitive; an idempotent migration in `ccrm_documents_migrate_collation()` converts older tables] (an upload: its basename under `uploads/`; a task file `task:<id>`; an agency file `agency:<id>`; an employee file `employee:<employeeId>:<fileId>`)
+* `sha256` CHAR(64) [NULLable, indexed `idx_di_sha`]
+* `size_bytes` BIGINT [NULLable]
+* `mime` VARCHAR(120) [NULLable]
+* `page_count` INT [NULLable] (PDF only)
+* `extracted_text` MEDIUMTEXT [NULLable] (full extracted text, cap 1 MB; the timeline entry keeps a 20 kB copy; searched with an accent- and case-insensitive `LIKE`)
+* `doc_kind` VARCHAR(40) [NULLable] (document type override)
+* `valid_until` DATE [NULLable, indexed `idx_di_valid`]
+* `remind_days` INT [NULLable]
+* `uploaded_by` VARCHAR(190) [NULLable]
+* `uploaded_at` DATETIME [NULLable] (upload time; for backfilled files the file's mtime)
+* `updated_at` DATETIME [NULLable]
+
+### `document_views`
+Saved filter views of the Documents registry (written by a later package; the table exists from the data layer on).
+* `id` VARCHAR(64) [PK]
+* `owner_user_id` VARCHAR(64) (indexed `idx_dv_owner`)
+* `name` VARCHAR(190)
+* `filters_json` TEXT
+* `shared` TINYINT(1) NOT NULL DEFAULT 0
+* `created_at` DATETIME
+* `updated_at` DATETIME [NULLable]
+
 ### `task_activities`
 ClickUp-style chronological stream of chat messages (with optional WebP/image attachments) and structured field/state-change audit entries per task (`api/task_activity.php`). Excluded from `sync.php` GET and `CHECKSUM TABLE` to keep 5-second sync zero-bloat.
 * `id` BIGINT UNSIGNED [PK, AUTO_INCREMENT]
@@ -274,9 +453,19 @@ ClickUp-style chronological stream of chat messages (with optional WebP/image at
 ### `task_assignees`
 Junction table mapping users to tasks.
 * `task_id` VARCHAR(50)
-* `user_name` VARCHAR(100)
-* Primary Key: (`task_id`, `user_name`)
+* `user_name` VARCHAR(100) (**label**: the person's name when written; shown only when the account no longer exists)
+* `user_id` VARCHAR(50) [NULLable] (**identity**: `users.id`; indexed as `idx_task_assignees_user`. NULL for a legacy row not yet backfilled or a name no single user carries; such rows are matched by name)
+* Primary Key: (`task_id`, `user_name`) (kept for compatibility; the collation is case- and accent-insensitive, so two different users named "David" and "Dávid" cannot both be on one task, see docs/ID-REFERENCES-AUDIT.md)
 * `task_id` references `tasks.id` with cascading deletion.
+
+### `task_reminder_log`
+E-mail reminders already sent: one row per task, recipient and due moment (`api/task_reminders.php`).
+* `task_id` VARCHAR(50) (references `tasks.id`, cascading deletion)
+* `user_name` VARCHAR(100) (**label**: the recipient's name)
+* `user_id` VARCHAR(50) [NULLable] (**identity**: the recipient's `users.id`)
+* `scheduled_for` VARCHAR(16) (`YYYY-MM-DD HH:MM` local time the reminder was due)
+* `status` VARCHAR(10) (`sent` | `failed`), `error` VARCHAR(500) [NULLable], `created_at` TIMESTAMP
+* Primary Key: (`task_id`, `user_name`, `scheduled_for`)
 
 ---
 
@@ -921,9 +1110,10 @@ Support tickets, bug reports, and client inquiries attached to projects and clie
 * `reporter_name` VARCHAR(200) [NULLable]
 * `reporter_email` VARCHAR(255) [NULLable]
 * `reporter_phone` VARCHAR(50) [NULLable]
-* `assignee_id` VARCHAR(50) [NULLable]
-* `assignee_name` VARCHAR(100) [NULLable]
-* `watchers_json` TEXT [NULLable]
+* `assignee_id` VARCHAR(50) [NULLable] — **identity**: `users.id` of the assignee (rows written before 2026-12 may hold a name; it is resolved by name then)
+* `assignee_name` VARCHAR(100) [NULLable] — **label**: last known name; the app shows the user's current name
+* `watchers_json` TEXT [NULLable] — **label**: JSON list of watcher names (older rows may hold user ids); kept for older backends and exports
+* `watcher_ids_json` TEXT [NULLable] — **identity**: JSON list aligned with `watchers_json`, a `users.id` or null where no single user had the name. Decides who sees the ticket when `tickets.view_all` is off (`api/ticket_people.php`)
 * `tags_json` TEXT [NULLable]
 * `metadata_json` LONGTEXT [NULLable] (Widget runtime errors, console logs, URL, userAgent, viewport, AI triage info)
 * `attachments_json` LONGTEXT [NULLable]

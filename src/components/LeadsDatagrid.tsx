@@ -52,6 +52,11 @@ import { isLeadAttributeMissing } from "../utils/leadAttributes";
 import { EntityNotes } from "./notes/EntityNotes";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isNoteActivity } from "../utils/noteActivity";
+import { NoteBlocksEditor } from "./notes/NoteBlocksEditor";
+import { EditorMentions } from "./notes/EditorMentions";
+import { NoteEditedMark } from "./notes/TimelineNote";
+import { useEntityNotes } from "../utils/useEntityNotes";
+import { isRichNoteEvent, mergeNotesIntoTimeline, noteFieldsFromBlocks, noteFilesEvent } from "../utils/noteTimeline";
 import { buildProjectFromLead, fillEmptyFromLead } from "../utils/leadToProject";
 import { CustomAttributesGrid, renderCustomAttributeCell } from "./common/CustomAttributeControls";
 import {
@@ -91,7 +96,6 @@ import {
     Mail,
     Globe,
     Calendar,
-    FolderOpen,
     FileText,
     Minimize2,
     Lock,
@@ -105,6 +109,7 @@ import {
     ReceiptText,
     Wallet,
     Truck,
+    Paperclip,
     Flag,
     Star,
     Link2,
@@ -130,6 +135,8 @@ import type {
     LeadAssignmentSettings,
 } from "../types";
 import { DOCUMENT_EVENT_TYPES } from "../types";
+import { TimelineDropZone, TimelineFilePicker, addTimelineFiles } from "./timeline/TimelineAttachmentControls";
+import { uploadTimelineFiles } from "../utils/timelineUpload";
 import { DEFAULT_LEAD_ASSIGNMENT, isAutoAssignActive, leadAssignableUserNames } from "../utils/leadAssignment";
 import { pairableProjects, projectsForLead } from "../utils/projectAutoCreate";
 import {
@@ -153,8 +160,12 @@ import { TimelineAuthorBadge } from "./TimelineAuthorBadge";
 import { TimelineCollapsible } from "./TimelineCollapsible";
 import { BlockEditor } from "./BlockEditor";
 import type { EditorBlock } from "./BlockEditor";
+import { TimelineNoteContent } from "./TimelineNoteContent";
+import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
+import { DualMonthCalendars } from "./ui/RangeCalendar";
+import { ViewportClampedPopover } from "./ui/ViewportClampedPopover";
 import type { Language } from "../utils/translations";
 import {
     todayLocal,
@@ -172,6 +183,7 @@ import { ResizableTh } from "./ui/ResizableTh";
 import { PartyBadge, ReferralChip, ReferralsCard, useReferralIndex } from "./referrals/ReferralsCard";
 import { ReferralPicker } from "./referrals/ReferralField";
 import { displayContactPerson } from "../utils/nameOrder";
+import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 // "1 deň / 2-4 dni / 5+ dní" — Slovak counts differently above four, and a badge
 // reading "3 dní" is the kind of thing an operator never stops noticing.
 const slaDays = (n: number, lang: Language): string =>
@@ -360,188 +372,7 @@ const LeadStatusSelector: React.FC<LeadStatusSelectorProps> = ({
 // colours, and falls back to the raw line if someone edits the text by hand.
 const STATUS_CHANGE_ARROW = "→";
 
-const CalendarPane: React.FC<{
-    title: string;
-    year: number;
-    month: number;
-    selectedStart: Date | null;
-    selectedEnd: Date | null;
-    onSelect: (date: Date) => void;
-    systemLanguage: Language;
-}> = ({
-    title,
-    year,
-    month,
-    selectedStart,
-    selectedEnd,
-    onSelect,
-    systemLanguage,
-}) => {
-    // Get list of days in the month
-    const daysInMonth = useMemo(() => {
-        const date = new Date(year, month, 1);
-        const days: Date[] = [];
-        while (date.getMonth() === month) {
-            days.push(new Date(date));
-            date.setDate(date.getDate() + 1);
-        }
-        return days;
-    }, [year, month]);
 
-    // Determine starting weekday padding (Monday is 1st day of week)
-    const paddingDays = useMemo(() => {
-        const firstDay = new Date(year, month, 1).getDay(); // Sunday=0, Monday=1, ...
-        return (firstDay + 6) % 7;
-    }, [year, month]);
-
-    // Generate week annotations dynamically
-    const weekNumbers = useMemo(() => {
-        return Array.from({ length: 5 }, (_, weekIdx) => {
-            const dayOffset = weekIdx * 7 - paddingDays;
-            const targetDate = new Date(year, month, dayOffset + 1);
-
-            // Calculate ISO week number
-            const tempDate = new Date(targetDate.valueOf());
-            const dayNum = (targetDate.getDay() + 6) % 7;
-            tempDate.setDate(tempDate.getDate() - dayNum + 3);
-            const firstThursday = tempDate.valueOf();
-            tempDate.setMonth(0, 1);
-            if (tempDate.getDay() !== 4) {
-                tempDate.setMonth(0, 1 + ((4 - tempDate.getDay() + 7) % 7));
-            }
-            const weekNum =
-                1 + Math.ceil((firstThursday - tempDate.valueOf()) / 604800000);
-            return `W${weekNum}`;
-        });
-    }, [year, month, paddingDays]);
-
-    const getDayNames = () => {
-        if (systemLanguage === "sk")
-            return ["Po", "Ut", "St", "Št", "Pi", "So", "Ne"];
-        if (systemLanguage === "hu")
-            return ["H", "K", "Sze", "Cs", "P", "Szo", "V"];
-        return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    };
-
-    return (
-        <div className="flex-1 flex flex-col space-y-2 select-none text-left">
-            <div className="flex justify-between items-center px-1">
-                <span className="type-overline font-heading text-slate-800">
-                    {title}
-                </span>
-            </div>
-
-            <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-y-1 text-center items-center">
-                {/* Week column header */}
-                <span className="type-overline truncate text-slate-300" title={getTranslation(systemLanguage, "dashboard.picker.week_label")}>
-                    {systemLanguage === "sk"
-                        ? "Týž."
-                        : systemLanguage === "hu"
-                          ? "Hét"
-                          : "Wk"}
-                </span>
-                {getDayNames().map((d) => (
-                    <span
-                        key={d}
-                        className="type-overline text-slate-400"
-                    >
-                        {d}
-                    </span>
-                ))}
-
-                {/* Calendar Grid */}
-                {Array.from({ length: 5 }).map((_, weekIdx) => {
-                    return (
-                        <React.Fragment key={weekIdx}>
-                            {/* Week Number Label */}
-                            <span className="text-micro font-bold text-slate-400 py-1 bg-slate-50/50 rounded-lg">
-                                {weekNumbers[weekIdx]}
-                            </span>
-
-                            {/* 7 Days of the Week */}
-                            {Array.from({ length: 7 }).map((_, dayIdx) => {
-                                const dayOffset =
-                                    weekIdx * 7 + dayIdx - paddingDays;
-                                const dayDate = daysInMonth[dayOffset];
-
-                                if (!dayDate) {
-                                    return (
-                                        <span
-                                            key={dayIdx}
-                                            className="h-7 w-7"
-                                        />
-                                    );
-                                }
-
-                                // Check selection status
-                                const isStart =
-                                    selectedStart &&
-                                    dayDate.toDateString() ===
-                                        selectedStart.toDateString();
-                                const isEnd =
-                                    selectedEnd &&
-                                    dayDate.toDateString() ===
-                                        selectedEnd.toDateString();
-                                const inRange =
-                                    selectedStart &&
-                                    selectedEnd &&
-                                    dayDate > selectedStart &&
-                                    dayDate < selectedEnd;
-
-                                const realToday = new Date();
-                                const isToday =
-                                    dayDate &&
-                                    dayDate.getDate() === realToday.getDate() &&
-                                    dayDate.getMonth() ===
-                                        realToday.getMonth() &&
-                                    dayDate.getFullYear() ===
-                                        realToday.getFullYear();
-
-                                let dayClass =
-                                    "text-micro font-bold cursor-pointer hover:bg-purple-50 transition-colors h-7 w-7 rounded-full flex items-center justify-center relative ";
-                                if (isStart || isEnd) {
-                                    dayClass +=
-                                        "bg-purple-600 text-white shadow-md shadow-purple-600/25 scale-105";
-                                } else if (inRange) {
-                                    dayClass +=
-                                        "bg-purple-100/65 text-purple-800 rounded-none h-7 w-full";
-                                } else {
-                                    dayClass +=
-                                        "text-slate-700 hover:text-purple-600";
-                                }
-
-                                if (isToday && !isStart && !isEnd && !inRange) {
-                                    dayClass +=
-                                        " border-2 border-purple-600 bg-purple-50/50";
-                                }
-
-                                return (
-                                    <div
-                                        key={dayIdx}
-                                        className="flex justify-center items-center w-full"
-                                    >
-                                        <button
-                                            type="button"
-                                            onClick={() => onSelect(dayDate)}
-                                            className={dayClass}
-                                        >
-                                            {dayDate.getDate()}
-                                            {isToday && (
-                                                <span
-                                                    className={`absolute bottom-0.5 h-1 w-1 rounded-full ${isStart || isEnd ? "bg-white" : "bg-purple-600"}`}
-                                                />
-                                            )}
-                                        </button>
-                                    </div>
-                                );
-                            })}
-                        </React.Fragment>
-                    );
-                })}
-            </div>
-        </div>
-    );
-};
 const getPresetTranslationKey = (name: string) => {
     switch (name) {
         case "Today":
@@ -1510,11 +1341,6 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleTranscribeMeeting = async () => {
         setIsTranscribing(true);
-        const serializeBlocksToPlainText = (blocks: EditorBlock[]): string => {
-            return blocks
-                .map((b) => b.content.replace(/<[^>]*>/g, ""))
-                .join("\n");
-        };
         const manualNotesText = serializeBlocksToPlainText(noteBlocks);
 
         const activeMeetingId =
@@ -2480,6 +2306,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     // Inline edit/delete of an already-logged timeline event
     const [editingEventId, setEditingEventId] = useState<string | null>(null);
     const [editingEventDraft, setEditingEventDraft] = useState("");
+    // The blocks of a rich note being edited; null while the entry is plain text.
+    const [editingEventBlocks, setEditingEventBlocks] = useState<EditorBlock[] | null>(null);
     // YYYY-MM-DD and HH:MM halves of the edited entry's timestamp
     const [editingEventDate, setEditingEventDate] = useState("");
     const [editingEventTime, setEditingEventTime] = useState("");
@@ -2774,11 +2602,28 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         fetchLeadMails();
     }, [activeLead, userEmailSettings, currentUser]);
 
+    // The lead's notes, held once for the timeline and the Notes tab: a note written in
+    // either place is the same record, and both show it.
+    const leadNotes = useEntityNotes({
+        entityType: "lead",
+        entityId: activeLead?.id ?? "",
+        language: systemLanguage,
+        author: currentUser?.name,
+        canEdit,
+        canDelete,
+        onActivity: (trace, leadId) =>
+            setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
+    });
+
     const activeLeadTimeline = useMemo(() => {
         if (!activeLead) return [];
-        const merged = mergeLeadTimeline(activeLead.timeline || [], leadEmails);
+        const merged = mergeNotesIntoTimeline(
+            mergeLeadTimeline(activeLead.timeline || [], leadEmails),
+            leadNotes.status === "ready" ? leadNotes.notes : null,
+            systemLanguage,
+        );
         return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    }, [activeLead, leadEmails]);
+    }, [activeLead, leadEmails, leadNotes.status, leadNotes.notes, systemLanguage]);
 
     const { futureEvents, pastEvents } = useMemo(() => {
         if (!activeLead) return { futureEvents: [], pastEvents: [] };
@@ -2865,6 +2710,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     dotBg: "bg-orange-600 border-orange-700 text-white shadow-md shadow-orange-500/20",
                     badgeBg: "bg-orange-50 text-orange-700 border-orange-200",
                 };
+            // "Príloha": neutral grey — the files it carries are the content.
+            case "attachment":
+                return {
+                    dotBg: "bg-gray-500 border-gray-600 text-white shadow-md shadow-gray-500/20",
+                    badgeBg: "bg-gray-100 text-gray-700 border-gray-300",
+                };
             // Written by the system rather than logged by a person, so it stays
             // neutral: the two pipeline chips inside the card carry the colour.
             case "status_change":
@@ -2902,6 +2753,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 return <Receipt className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "delivery_note":
                 return <Truck className="h-3.5 w-3.5 stroke-[2.5]" />;
+            case "attachment":
+                return <Paperclip className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "status_change":
                 return <Milestone className="h-3.5 w-3.5 stroke-[2.5]" />;
             case "whatsapp":
@@ -2938,6 +2791,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 return t("Invoice", "Faktúra", "Számla");
             case "delivery_note":
                 return t("Delivery note", "Dodací list", "Szállítólevél");
+            case "attachment":
+                return t("Attachment", "Príloha", "Melléklet");
             case "status_change":
                 return t("State change", "Zmena stavu", "Állapotváltozás");
             case "whatsapp":
@@ -3084,11 +2939,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             <div className="mt-3.5 pt-3 border-t border-slate-100 space-y-1.5 animate-in slide-in-from-top-1">
                 {attachments.length > 1 && (
                     <span className="block type-overline text-slate-400">
-                        {t(
-                            "Attached documents",
-                            "Priložené dokumenty",
-                            "Csatolt dokumentumok",
-                        )}{" "}
+                        {isDocumentTimelineEvent(event)
+                            ? t("Attached documents", "Priložené dokumenty", "Csatolt dokumentumok")
+                            : t("Attached files", "Priložené súbory", "Csatolt fájlok")}{" "}
                         ({attachments.length})
                     </span>
                 )}
@@ -3121,12 +2974,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             <div className="flex flex-col min-w-0">
                                 <span className="type-overline text-amber-800">
                                     {event.type === "offer"
-                                        ? event.fileType || "offer"
-                                        : eventTypeLabel(event.type)}{" "}
-                                    {getTranslation(
-                                        systemLanguage,
-                                        "timeline.doc_suffix",
-                                    )}{" "}
+                                        ? `${event.fileType || "offer"} ${getTranslation(systemLanguage, "timeline.doc_suffix")}`
+                                        : isDocumentTimelineEvent(event)
+                                          ? `${eventTypeLabel(event.type)} ${getTranslation(systemLanguage, "timeline.doc_suffix")}`
+                                          : t("File", "Súbor", "Fájl")}{" "}
                                     {t(
                                         "(Click to View)",
                                         "(Kliknite pre zobrazenie)",
@@ -3287,7 +3138,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 );
                 return;
             }
-            contentString = JSON.stringify(noteBlocks);
+            // A note is its own record: saved through the notes endpoint, shown here
+            // and in the Notes tab. The timeline entry below is not stored for it.
+            const fields = noteFieldsFromBlocks(noteBlocks, systemLanguage, !!uploadedAudioFile);
+            const saved = await leadNotes.add(fields.content, { blocks: fields.blocks, audioFile: uploadedAudioFile, at: timestampStr });
+            if (!saved) return;
+            contentString = fields.content;
         } else if (logType === "appointment") {
             titleString = t(
                 "Meeting Pinned",
@@ -3341,6 +3197,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             if (!contentString) {
                 contentString = `${eventTypeLabel(logType)}: ${logDocumentFiles.map((f) => f.name).join(", ")}`;
             }
+        } else if (logType === "attachment") {
+            // "Príloha": the files are the point of the entry, the text is optional.
+            if (logDocumentFiles.length === 0) {
+                (window as any).showToast(
+                    t(
+                        "Please attach at least one file!",
+                        "Priložte aspoň jeden súbor!",
+                        "Csatoljon legalább egy fájlt!",
+                    ),
+                );
+                return;
+            }
+            titleString = t("Attachment added", "Pridaná príloha", "Melléklet hozzáadva");
+            if (!contentString) {
+                contentString = logDocumentFiles.map((f) => f.name).join(", ");
+            }
         }
 
         const eventId = "evt_" + Math.random().toString(36).substr(2, 9);
@@ -3349,59 +3221,25 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         let finalFilePath: string | undefined;
         let finalAttachments: TimelineAttachment[] | undefined;
 
-        // Business-document events can carry several files. They are uploaded one by
-        // one under a per-file id prefix so two documents with the same name cannot
-        // overwrite each other on disk.
-        if (
-            (isDocumentEventType(logType) || logType === "offer") &&
-            logDocumentFiles.length > 0
-        ) {
+        // Any entry can carry several files (uploadTimelineFiles: one per-file id
+        // prefix each, so two files with the same name never overwrite each other).
+        if (logDocumentFiles.length > 0) {
             setIsUploadingDocuments(true);
             try {
-                const uploaded: TimelineAttachment[] = [];
-                for (let i = 0; i < logDocumentFiles.length; i++) {
-                    const file = logDocumentFiles[i];
-                    const formData = new FormData();
-                    formData.append("file", file);
-                    formData.append("eventId", `${eventId}-${i + 1}`);
-
-                    const uploadRes = await fetch("/upload.php", {
-                        method: "POST",
-                        body: formData,
-                    });
-
-                    if (!uploadRes.ok) {
-                        const errData = await uploadRes
-                            .json()
-                            .catch(() => ({}));
-                        throw new Error(
-                            `${file.name}: ${errData.error || t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen")}`,
-                        );
-                    }
-
-                    const uploadData = await uploadRes.json();
-                    if (!uploadData.success) {
-                        throw new Error(
-                            `${file.name}: ${uploadData.error || t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen")}`,
-                        );
-                    }
-
-                    uploaded.push({
-                        name: uploadData.fileName || file.name,
-                        size: (file.size / 1024 / 1024).toFixed(2) + " MB",
-                        path: uploadData.filePath,
-                    });
-
-                    if (uploadData.extractedText) {
-                        contentString = `${contentString}\n\n--- ${uploadData.fileName || file.name} ---\n${uploadData.extractedText}`;
-                    }
+                const { attachments, extracted } = await uploadTimelineFiles(
+                    logDocumentFiles,
+                    eventId,
+                    t("Failed to upload file", "Nahranie súboru zlyhalo", "A fájl feltöltése sikertelen"),
+                );
+                for (const doc of extracted) {
+                    contentString = `${contentString}\n\n--- ${doc.name} ---\n${doc.text}`;
                 }
-                finalAttachments = uploaded;
-                // Mirror the first document onto the legacy single-file fields so older
+                finalAttachments = attachments;
+                // Mirror the first file onto the legacy single-file fields so older
                 // readers (and the existing file_name/file_size DB columns) still work.
-                finalFileName = uploaded[0]?.name;
-                finalFileSize = uploaded[0]?.size;
-                finalFilePath = uploaded[0]?.path;
+                finalFileName = attachments[0]?.name;
+                finalFileSize = attachments[0]?.size;
+                finalFilePath = attachments[0]?.path;
             } catch (err: any) {
                 console.error(err);
                 (window as any).showToast(
@@ -3448,13 +3286,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             isOutgoing: logType === "email" ? logEmailOutgoing : undefined,
         };
 
+        // The note itself is already saved as a note; only files picked with it still need an entry.
+        const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
         setLeads((prev) =>
             prev.map((l) => {
                 if (l.id === activeLead.id) {
                     const currentTimeline = l.timeline || [];
                     const updatedLead = {
                         ...l,
-                        timeline: [newEvent, ...currentTimeline],
+                        timeline: stored ? [stored, ...currentTimeline] : currentTimeline,
                     };
                     if (logType === "offer") {
                         const amt = parseFloat(logAmount);
@@ -3525,6 +3365,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         resetLogForm();
     };
 
+    // Files dropped on the timeline go onto the entry being written; with no type
+    // chosen yet the form becomes a Príloha. Nothing is saved until Log is pressed.
+    const handleTimelineFilesDropped = (dropped: File[]) => {
+        setLogDocumentFiles((prev) => addTimelineFiles(prev, dropped, t));
+        if (!logType) selectLogType("attachment");
+    };
+
     /** Empties the "log an activity" form, including a recorded note. */
     const resetLogForm = () => {
         setLogContent("");
@@ -3575,24 +3422,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     }, [initialSelectedLeadId]);
 
     // Begin editing an already-logged event: prefill the draft with its text and
-    // its moment. Rich "note" events are stored as JSON blocks — flatten them to
-    // plain text so they can be edited in a simple textarea (they re-render fine
-    // as plain text).
+    // its moment. A rich note (JSON blocks) is edited in the rich editor it was
+    // written in, so its formatting survives the edit.
     const handleStartEditEvent = (event: TimelineEvent) => {
         if (!canEdit) return;
-        let text = event.content || "";
-        if (event.type === "note" && text.trim().startsWith("[")) {
-            try {
-                const blocks: EditorBlock[] = JSON.parse(text);
-                text = blocks
-                    .map((b) => (b.content || "").replace(/<[^>]*>/g, ""))
-                    .join("\n");
-            } catch {
-                /* keep raw content if it is not valid block JSON */
-            }
-        }
+        setEditingEventBlocks(isRichNoteEvent(event) ? parseNotesToBlocks(event.content) : null);
         setEditingEventId(event.id);
-        setEditingEventDraft(text);
+        setEditingEventDraft(event.content || "");
         setEditingEventDate((event.timestamp || "").substring(0, 10));
         setEditingEventTime((event.timestamp || "").substring(11, 16));
         setEditingEventOutgoing(
@@ -3604,6 +3440,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleCancelEditEvent = () => {
         setEditingEventId(null);
+        setEditingEventBlocks(null);
         setEditingEventDraft("");
         setEditingEventDate("");
         setEditingEventTime("");
@@ -3612,7 +3449,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const handleSaveEditEvent = (eventId: string) => {
         if (!canEdit || !activeLead) return;
-        const nextContent = editingEventDraft;
+        const nextContent = editingEventBlocks ? JSON.stringify(editingEventBlocks) : editingEventDraft;
         // Timestamps drive the whole timeline (ordering, the future/past split and
         // the "today" divider), so a half-filled date/time is dropped rather than
         // written as a broken stamp — the entry simply keeps the one it had.
@@ -3624,6 +3461,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         // yet; withTimelineEvent adds it so the edit has something to land on.
         const edited = activeLeadTimeline.find((e) => e.id === eventId);
         if (!edited) return;
+        // A note is saved through the notes endpoint, not with the lead.
+        const note = leadNotes.notes.find((n) => n.id === eventId);
+        if (note) {
+            const fields = noteFieldsFromBlocks(editingEventBlocks ?? [], systemLanguage, !!note.audioFile);
+            if (!fields.content) return;
+            const moved = nextTimestamp && nextTimestamp !== edited.timestamp ? { createdAt: nextTimestamp } : {};
+            void leadNotes.update(note, fields.content, { blocks: fields.blocks, ...moved }).then((saved) => saved && handleCancelEditEvent());
+            return;
+        }
         setLeads((prev) =>
             prev.map((l) =>
                 l.id === activeLead.id
@@ -3731,6 +3577,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (!canDelete || !activeLead) return;
         const target = activeLeadTimeline.find((e) => e.id === eventId);
         if (!target) return;
+        const note = leadNotes.notes.find((n) => n.id === eventId);
+        if (note) {
+            if (editingEventId === eventId) handleCancelEditEvent();
+            leadNotes.remove(note);
+            return;
+        }
         const leadId = activeLead.id;
         // An imported mail cannot just be dropped: sync.php never deletes mail
         // rows by omission, and the next mailbox read would file it again. It is
@@ -6120,7 +5972,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             />
 
                             {(activeDetailTab === "timeline" || activeDetailTab === "documents") && (
-                                <>
+                                <TimelineDropZone
+                                    enabled={canEdit && activeDetailTab === "timeline"}
+                                    onFiles={handleTimelineFilesDropped}
+                                    t={t}
+                                >
                                     {/* Logger form */}
                             <div>
                                 <h3 className="text-ui font-semibold text-entity-text mb-4 flex items-center gap-1.5 border-b border-gray-200 pb-2">
@@ -6152,13 +6008,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         <div className="space-y-1.5 bg-gray-100 p-1 rounded-md border border-gray-200">
                                             {/* Communication events */}
                                             {activeDetailTab === "timeline" && (
-                                            <div className="grid grid-cols-2 ws-sm:grid-cols-4 gap-1.5">
+                                            <div className="grid grid-cols-3 ws-sm:grid-cols-6 gap-1.5">
                                                 {(
                                                     [
                                                         "phone",
                                                         "email",
+                                                        "note",
                                                         "offer",
                                                         "appointment",
+                                                        "attachment",
                                                     ] as const
                                                 ).map((type) => {
                                                     const colors =
@@ -6349,174 +6207,29 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     </>
                                                 )}
 
-                                                {/* Business documents: several files per event. */}
-                                                {(isDocumentEventType(logType) ||
-                                                    logType === "offer") && (
-                                                    <div className="ws-md:col-span-2 space-y-2 animate-in slide-in-from-left duration-200">
-                                                        <label className="type-overline text-slate-500">
-                                                            {t(
-                                                                "Attach documents (PDF, several allowed)",
-                                                                "Priložiť dokumenty (PDF, viacero naraz)",
-                                                                "Dokumentumok csatolása (PDF, több is)",
-                                                            )}
-                                                        </label>
-                                                        <label className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100/80 text-amber-800 border-2 border-amber-300 transition-all cursor-pointer type-overline shadow-sm select-none w-fit">
-                                                            <FolderOpen className="h-4 w-4" />
-                                                            <span>
-                                                                {getTranslation(
-                                                                    systemLanguage,
-                                                                    "logger.choose_file",
-                                                                )}
-                                                            </span>
-                                                            <input
-                                                                type="file"
-                                                                multiple
-                                                                accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.jpg,.jpeg,.png,.heic,.heif"
-                                                                className="hidden"
-                                                                onChange={(
-                                                                    e,
-                                                                ) => {
-                                                                    const picked =
-                                                                        Array.from(
-                                                                            e
-                                                                                .target
-                                                                                .files ||
-                                                                                [],
-                                                                        );
-                                                                    if (
-                                                                        picked.length ===
-                                                                        0
-                                                                    )
-                                                                        return;
-                                                                    const MAX_MB = 64;
-                                                                    const tooBig =
-                                                                        picked.filter(
-                                                                            (
-                                                                                f,
-                                                                            ) =>
-                                                                                f.size >
-                                                                                MAX_MB *
-                                                                                    1024 *
-                                                                                    1024,
-                                                                        );
-                                                                    if (
-                                                                        tooBig.length >
-                                                                        0
-                                                                    ) {
-                                                                        (
-                                                                            window as any
-                                                                        ).showToast?.(
-                                                                            t(
-                                                                                `File is too large (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                                `Súbor je príliš veľký (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                                `A fájl túl nagy (max ${MAX_MB} MB): ${tooBig.map((f) => f.name).join(", ")}`,
-                                                                            ),
-                                                                        );
-                                                                    }
-                                                                    const accepted =
-                                                                        picked.filter(
-                                                                            (
-                                                                                f,
-                                                                            ) =>
-                                                                                f.size <=
-                                                                                MAX_MB *
-                                                                                    1024 *
-                                                                                    1024,
-                                                                        );
-                                                                    // Appending (rather than replacing) lets documents be
-                                                                    // picked in several passes from different folders.
-                                                                    setLogDocumentFiles(
-                                                                        (
-                                                                            prev,
-                                                                        ) => [
-                                                                            ...prev,
-                                                                            ...accepted.filter(
-                                                                                (
-                                                                                    f,
-                                                                                ) =>
-                                                                                    !prev.some(
-                                                                                        (
-                                                                                            p,
-                                                                                        ) =>
-                                                                                            p.name ===
-                                                                                                f.name &&
-                                                                                            p.size ===
-                                                                                                f.size,
-                                                                                    ),
-                                                                            ),
-                                                                        ],
-                                                                    );
-                                                                    e.target.value =
-                                                                        "";
-                                                                }}
-                                                            />
-                                                        </label>
-
-                                                        {logDocumentFiles.length ===
-                                                        0 ? (
-                                                            <p className="text-micro font-bold text-slate-400 italic">
-                                                                {getTranslation(
-                                                                    systemLanguage,
-                                                                    "logger.no_file",
-                                                                )}
-                                                            </p>
-                                                        ) : (
-                                                            <ul className="space-y-1.5">
-                                                                {logDocumentFiles.map(
-                                                                    (
-                                                                        file,
-                                                                        idx,
-                                                                    ) => (
-                                                                        <li
-                                                                            key={`${file.name}-${file.size}-${idx}`}
-                                                                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 animate-in fade-in"
-                                                                        >
-                                                                            <span className="flex items-center gap-2 min-w-0">
-                                                                                <FileText className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                                                                <span className="text-micro font-extrabold text-slate-700 truncate">
-                                                                                    {
-                                                                                        file.name
-                                                                                    }
-                                                                                </span>
-                                                                            </span>
-                                                                            <span className="flex items-center gap-1.5 shrink-0">
-                                                                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-micro border border-slate-200 font-bold">
-                                                                                    {(
-                                                                                        file.size /
-                                                                                        1024 /
-                                                                                        1024
-                                                                                    ).toFixed(
-                                                                                        2,
-                                                                                    )}{" "}
-                                                                                    MB
-                                                                                </span>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() =>
-                                                                                        setLogDocumentFiles(
-                                                                                            (
-                                                                                                prev,
-                                                                                            ) =>
-                                                                                                prev.filter(
-                                                                                                    (
-                                                                                                        _,
-                                                                                                        i,
-                                                                                                    ) =>
-                                                                                                        i !==
-                                                                                                        idx,
-                                                                                                ),
-                                                                                        )
-                                                                                    }
-                                                                                    className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
-                                                                                >
-                                                                                    <X className="h-3.5 w-3.5" />
-                                                                                </button>
-                                                                            </span>
-                                                                        </li>
-                                                                    ),
-                                                                )}
-                                                            </ul>
-                                                        )}
+                                                {/* Every entry type can carry several files; for a Príloha they are the point. */}
+                                                {logType && (
+                                                    <div className="ws-md:col-span-2 space-y-2">
+                                                        <TimelineFilePicker
+                                                            files={logDocumentFiles}
+                                                            onChange={setLogDocumentFiles}
+                                                            label={
+                                                                isDocumentEventType(logType) || logType === "attachment"
+                                                                    ? t(
+                                                                          "Attach files (several allowed, ZIP too)",
+                                                                          "Priložiť súbory (viacero naraz, aj ZIP)",
+                                                                          "Fájlok csatolása (több is, ZIP is)",
+                                                                      )
+                                                                    : t(
+                                                                          "Attach files (optional)",
+                                                                          "Priložiť súbory (nepovinné)",
+                                                                          "Fájlok csatolása (nem kötelező)",
+                                                                      )
+                                                            }
+                                                            chooseLabel={getTranslation(systemLanguage, "logger.choose_file")}
+                                                            emptyLabel={getTranslation(systemLanguage, "logger.no_file")}
+                                                            t={t}
+                                                        />
                                                         {logType === "offer" &&
                                                             logDocumentFiles.length >
                                                                 0 && (
@@ -6615,25 +6328,19 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             {/* Details */}
                                             <div className="space-y-1">
                                                 <label className="type-overline text-slate-500">
-                                                    {getTranslation(
-                                                        systemLanguage,
-                                                        "logger.event_details",
-                                                    )}
+                                                    {getTranslation(systemLanguage, "logger.event_details")}
+                                                    {logType !== "attachment" && " *"}
                                                 </label>
                                                 {logType === "note" ? (
                                                     <div className="space-y-2 border-2 border-slate-200 rounded-xl p-3 bg-slate-50/50">
                                                         {renderCompactAudioRecorder()}
                                                         <div className="flex flex-col border border-slate-200 rounded-xl bg-white p-3 min-h-45 max-h-80 overflow-y-auto outline-none text-ui cursor-text">
-                                                            <BlockEditor
+                                                            <EditorMentions users={_users} language={systemLanguage}><BlockEditor
                                                                 key={editorKey}
                                                                 compact
                                                                 fillHeight
-                                                                exportTitle={
-                                                                    activeLead?.name
-                                                                }
-                                                                initialBlocks={
-                                                                    noteBlocks
-                                                                }
+                                                                exportTitle={activeLead?.name}
+                                                                initialBlocks={noteBlocks}
                                                                 onChange={(
                                                                     blocks,
                                                                 ) => {
@@ -6641,45 +6348,26 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         blocks,
                                                                     );
                                                                     // Auto-sync text content to logContent for fallback or compatibility
-                                                                    const serializeBlocksToPlainText =
-                                                                        (
-                                                                            blks: EditorBlock[],
-                                                                        ): string => {
-                                                                            return blks
-                                                                                .map(
-                                                                                    (
-                                                                                        b,
-                                                                                    ) =>
-                                                                                        b.content.replace(
-                                                                                            /<[^>]*>/g,
-                                                                                            "",
-                                                                                        ),
-                                                                                )
-                                                                                .join(
-                                                                                    "\n",
-                                                                                );
-                                                                        };
                                                                     setLogContent(
                                                                         serializeBlocksToPlainText(
                                                                             blocks,
                                                                         ),
                                                                     );
                                                                 }}
-                                                                systemLanguage={
-                                                                    systemLanguage
-                                                                }
-                                                            />
+                                                                systemLanguage={systemLanguage}
+                                                            /></EditorMentions>
                                                         </div>
                                                     </div>
                                                 ) : (
                                                     <textarea
-                                                        // Document events describe themselves from the attached
-                                                        // file names, so a written note is optional there.
+                                                        // Document events and a Príloha describe themselves from the
+                                                        // attached file names, so a written note is optional there.
                                                         required={
                                                             !!logType &&
                                                             !isDocumentEventType(
                                                                 logType,
-                                                            )
+                                                            ) &&
+                                                            logType !== "attachment"
                                                         }
                                                         rows={3}
                                                         placeholder={
@@ -6905,6 +6593,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         event.id ? (
                                                             <div className="space-y-2 animate-in fade-in duration-150">
                                                                 {renderEventTimestampFields()}
+                                                                {editingEventBlocks ? (
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} users={_users} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                ) : (
                                                                 <textarea
                                                                     autoFocus
                                                                     rows={4}
@@ -6944,6 +6635,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                     }}
                                                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-indigo-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-400 text-caption text-slate-700 font-bold resize-y whitespace-pre-wrap"
                                                                 />
+                                                                )}
                                                                 <div className="flex items-center justify-end gap-1.5">
                                                                     <button
                                                                         type="button"
@@ -7013,132 +6705,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left mt-2">
-                                                                                {/* Audio file section */}
-                                                                                {event.audioFile && (
-                                                                                    <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                                                        <audio
-                                                                                            src={
-                                                                                                event.audioFile
-                                                                                            }
-                                                                                            controls
-                                                                                            className="h-6 max-w-45 text-micro"
-                                                                                        />
-                                                                                        {event.transcription && (
-                                                                                            <details className="cursor-pointer">
-                                                                                                <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                                                                    {t(
-                                                                                                        "Transcript",
-                                                                                                        "Prepis",
-                                                                                                        "Átirat",
-                                                                                                    )}
-                                                                                                </summary>
-                                                                                                <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                                                                    {
-                                                                                                        event.transcription
-                                                                                                    }
-                                                                                                </div>
-                                                                                            </details>
-                                                                                        )}
-                                                                                    </div>
-                                                                                )}
-
-                                                                                {/* Parse blocks */}
-                                                                                <div className="space-y-1.5">
-                                                                                    {blocks.map(
-                                                                                        (
-                                                                                            b,
-                                                                                        ) => {
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "todo"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="flex items-center gap-1.5"
-                                                                                                    >
-                                                                                                        <input
-                                                                                                            type="checkbox"
-                                                                                                            checked={
-                                                                                                                !!b.checked
-                                                                                                            }
-                                                                                                            readOnly
-                                                                                                            className="rounded border-slate-300"
-                                                                                                        />
-                                                                                                        <span
-                                                                                                            className={
-                                                                                                                b.checked
-                                                                                                                    ? "line-through text-slate-400"
-                                                                                                                    : ""
-                                                                                                            }
-                                                                                                        >
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </span>
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "bullet"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <ul
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="list-disc pl-4 space-y-0.5"
-                                                                                                    >
-                                                                                                        <li>
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </li>
-                                                                                                    </ul>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type.startsWith(
-                                                                                                    "h",
-                                                                                                )
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="type-overline mt-1 text-slate-900"
-                                                                                                    >
-                                                                                                        {b.content.replace(
-                                                                                                            /<[^>]*>/g,
-                                                                                                            "",
-                                                                                                        )}
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            return (
-                                                                                                <p
-                                                                                                    key={
-                                                                                                        b.id
-                                                                                                    }
-                                                                                                    className="leading-normal"
-                                                                                                >
-                                                                                                    {b.content.replace(
-                                                                                                        /<[^>]*>/g,
-                                                                                                        "",
-                                                                                                    )}
-                                                                                                </p>
-                                                                                            );
-                                                                                        },
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
+                                                                            <><TimelineNoteContent
+                                                                                blocks={blocks}
+                                                                                audioFile={event.audioFile}
+                                                                                transcription={event.transcription}
+                                                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                                                className="mt-2"
+                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -7416,6 +6989,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         editingEventOutgoing,
                                                                         setEditingEventOutgoing,
                                                                     )}
+                                                                {editingEventBlocks ? (
+                                                                    <NoteBlocksEditor initialBlocks={editingEventBlocks} onChange={setEditingEventBlocks} language={systemLanguage} users={_users} onSubmit={() => handleSaveEditEvent(event.id)} />
+                                                                ) : (
                                                                 <textarea
                                                                     autoFocus
                                                                     rows={4}
@@ -7455,6 +7031,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                     }}
                                                                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-indigo-200 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-400 text-caption text-slate-700 font-bold resize-y whitespace-pre-wrap"
                                                                 />
+                                                                )}
                                                                 <div className="flex items-center justify-end gap-1.5">
                                                                     <button
                                                                         type="button"
@@ -7524,132 +7101,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 event.content,
                                                                             );
                                                                         return (
-                                                                            <div className="space-y-2 text-caption text-slate-700 font-bold select-text text-left">
-                                                                                {/* Audio file section */}
-                                                                                {event.audioFile && (
-                                                                                    <div className="flex items-center gap-2 p-1.5 rounded-lg bg-slate-100/80 border border-slate-200 w-fit mb-2">
-                                                                                        <audio
-                                                                                            src={
-                                                                                                event.audioFile
-                                                                                            }
-                                                                                            controls
-                                                                                            className="h-6 max-w-45 text-micro"
-                                                                                        />
-                                                                                        {event.transcription && (
-                                                                                            <details className="cursor-pointer">
-                                                                                                <summary className="type-overline text-indigo-600 hover:text-indigo-800 select-none">
-                                                                                                    {t(
-                                                                                                        "Transcript",
-                                                                                                        "Prepis",
-                                                                                                        "Átirat",
-                                                                                                    )}
-                                                                                                </summary>
-                                                                                                <div className="mt-1 p-2 bg-white rounded border border-slate-100 text-micro font-medium leading-relaxed max-w-60 whitespace-pre-wrap">
-                                                                                                    {
-                                                                                                        event.transcription
-                                                                                                    }
-                                                                                                </div>
-                                                                                            </details>
-                                                                                        )}
-                                                                                    </div>
-                                                                                )}
-
-                                                                                {/* Parse blocks */}
-                                                                                <div className="space-y-1.5">
-                                                                                    {blocks.map(
-                                                                                        (
-                                                                                            b,
-                                                                                        ) => {
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "todo"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="flex items-center gap-1.5"
-                                                                                                    >
-                                                                                                        <input
-                                                                                                            type="checkbox"
-                                                                                                            checked={
-                                                                                                                !!b.checked
-                                                                                                            }
-                                                                                                            readOnly
-                                                                                                            className="rounded border-slate-300"
-                                                                                                        />
-                                                                                                        <span
-                                                                                                            className={
-                                                                                                                b.checked
-                                                                                                                    ? "line-through text-slate-400"
-                                                                                                                    : ""
-                                                                                                            }
-                                                                                                        >
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </span>
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type ===
-                                                                                                "bullet"
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <ul
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="list-disc pl-4 space-y-0.5"
-                                                                                                    >
-                                                                                                        <li>
-                                                                                                            {b.content.replace(
-                                                                                                                /<[^>]*>/g,
-                                                                                                                "",
-                                                                                                            )}
-                                                                                                        </li>
-                                                                                                    </ul>
-                                                                                                );
-                                                                                            }
-                                                                                            if (
-                                                                                                b.type.startsWith(
-                                                                                                    "h",
-                                                                                                )
-                                                                                            ) {
-                                                                                                return (
-                                                                                                    <div
-                                                                                                        key={
-                                                                                                            b.id
-                                                                                                        }
-                                                                                                        className="type-overline mt-1 text-slate-900"
-                                                                                                    >
-                                                                                                        {b.content.replace(
-                                                                                                            /<[^>]*>/g,
-                                                                                                            "",
-                                                                                                        )}
-                                                                                                    </div>
-                                                                                                );
-                                                                                            }
-                                                                                            return (
-                                                                                                <p
-                                                                                                    key={
-                                                                                                        b.id
-                                                                                                    }
-                                                                                                    className="leading-normal"
-                                                                                                >
-                                                                                                    {b.content.replace(
-                                                                                                        /<[^>]*>/g,
-                                                                                                        "",
-                                                                                                    )}
-                                                                                                </p>
-                                                                                            );
-                                                                                        },
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
+                                                                            <><TimelineNoteContent
+                                                                                blocks={blocks}
+                                                                                audioFile={event.audioFile}
+                                                                                transcription={event.transcription}
+                                                                                transcriptLabel={t("Transcript", "Prepis", "Átirat")}
+                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -7685,12 +7142,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     </div>
                                 )}
                             </div>
-                                </>
+                                </TimelineDropZone>
                             )}
 
                             {activeDetailTab === "notes" && (
-                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} author={currentUser?.name} users={_users} canEdit={canEdit} canDelete={canDelete}
-                                    onActivity={(trace) => setLeads((prev) => prev.map((l) => (l.id === activeLead.id ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l)))} />
+                                <EntityNotes entityType="lead" entityId={activeLead.id} language={systemLanguage} users={_users} canEdit={canEdit} canDelete={canDelete} store={leadNotes} />
                             )}
 
                             {activeDetailTab === "tasks" && (
@@ -8581,7 +8037,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 </button>
 
                                 {interactive && isOfferDatePickerOpen && (
-                                    <div className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
+                                    <ViewportClampedPopover className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
                                         {/* Left sidebar: Preset quick intervals */}
                                         <div className="w-full ws-md:w-45 border-r border-slate-100 pr-3 flex flex-col space-y-1 justify-start text-left shrink-0">
                                             <span className="type-overline text-slate-400 mb-1 pl-1">
@@ -8860,152 +8316,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         {/* Right side: Dual calendars */}
                                         <div className="flex-1 flex flex-col space-y-3">
                                             <div className="flex flex-col ws-sm:flex-row gap-4">
-                                                {/* Calendar 1: Current Month */}
-                                                <CalendarPane
-                                                    title={(() => {
-                                                        const d = new Date();
-                                                        return d.toLocaleDateString(
-                                                            systemLanguage ===
-                                                                "sk"
-                                                                ? "sk-SK"
-                                                                : systemLanguage ===
-                                                                    "hu"
-                                                                  ? "hu-HU"
-                                                                  : "en-GB",
-                                                            {
-                                                                month: "long",
-                                                                year: "numeric",
-                                                            },
-                                                        );
-                                                    })()}
-                                                    year={new Date().getFullYear()}
-                                                    month={new Date().getMonth()}
-                                                    selectedStart={
-                                                        filterOfferStartDate
-                                                    }
-                                                    selectedEnd={
-                                                        filterOfferEndDate
-                                                    }
+                                                <DualMonthCalendars
+                                                    className="contents"
+                                                    selectedStart={filterOfferStartDate}
+                                                    selectedEnd={filterOfferEndDate}
                                                     onSelect={(date) => {
-                                                        if (
-                                                            !filterOfferStartDate ||
-                                                            (filterOfferStartDate &&
-                                                                filterOfferEndDate)
-                                                        ) {
-                                                            setFilterOfferStartDate(
-                                                                date,
-                                                            );
-                                                            setFilterOfferEndDate(
-                                                                null,
-                                                            );
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        } else if (
-                                                            filterOfferStartDate &&
-                                                            !filterOfferEndDate
-                                                        ) {
-                                                            if (
-                                                                date <
-                                                                filterOfferStartDate
-                                                            ) {
-                                                                setFilterOfferStartDate(
-                                                                    date,
-                                                                );
-                                                            } else {
-                                                                setFilterOfferEndDate(
-                                                                    date,
-                                                                );
-                                                            }
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
+                                                        if (!filterOfferStartDate || filterOfferEndDate) {
+                                                            setFilterOfferStartDate(date);
+                                                            setFilterOfferEndDate(null);
+                                                        } else if (date < filterOfferStartDate) {
+                                                            setFilterOfferStartDate(date);
+                                                        } else {
+                                                            setFilterOfferEndDate(date);
                                                         }
+                                                        setOfferPresetName("Custom Range");
                                                     }}
-                                                    systemLanguage={
-                                                        systemLanguage
-                                                    }
-                                                />
-                                                {/* Calendar 2: Next Month */}
-                                                <CalendarPane
-                                                    title={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.toLocaleDateString(
-                                                            systemLanguage ===
-                                                                "sk"
-                                                                ? "sk-SK"
-                                                                : systemLanguage ===
-                                                                    "hu"
-                                                                  ? "hu-HU"
-                                                                  : "en-GB",
-                                                            {
-                                                                month: "long",
-                                                                year: "numeric",
-                                                            },
-                                                        );
-                                                    })()}
-                                                    year={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.getFullYear();
-                                                    })()}
-                                                    month={(() => {
-                                                        const d = new Date();
-                                                        d.setMonth(
-                                                            d.getMonth() + 1,
-                                                        );
-                                                        return d.getMonth();
-                                                    })()}
-                                                    selectedStart={
-                                                        filterOfferStartDate
-                                                    }
-                                                    selectedEnd={
-                                                        filterOfferEndDate
-                                                    }
-                                                    onSelect={(date) => {
-                                                        if (
-                                                            !filterOfferStartDate ||
-                                                            (filterOfferStartDate &&
-                                                                filterOfferEndDate)
-                                                        ) {
-                                                            setFilterOfferStartDate(
-                                                                date,
-                                                            );
-                                                            setFilterOfferEndDate(
-                                                                null,
-                                                            );
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        } else if (
-                                                            filterOfferStartDate &&
-                                                            !filterOfferEndDate
-                                                        ) {
-                                                            if (
-                                                                date <
-                                                                filterOfferStartDate
-                                                            ) {
-                                                                setFilterOfferStartDate(
-                                                                    date,
-                                                                );
-                                                            } else {
-                                                                setFilterOfferEndDate(
-                                                                    date,
-                                                                );
-                                                            }
-                                                            setOfferPresetName(
-                                                                "Custom Range",
-                                                            );
-                                                        }
-                                                    }}
-                                                    systemLanguage={
-                                                        systemLanguage
-                                                    }
+                                                    systemLanguage={systemLanguage}
                                                 />
                                             </div>
 
@@ -9058,7 +8384,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
+                                    </ViewportClampedPopover>
                                 )}
                         </div>
 
@@ -9201,7 +8527,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                             <input
                                 type="text"
-                                value={searchQuery}
+                                value={searchQuery} {...NO_AUTOCORRECT}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder={getTranslation(systemLanguage, "leads.filter.search")}
                                 className="w-full h-10 pl-9 pr-3 rounded-md border border-gray-300 shadow-2xs focus:outline-none focus:ring-2 focus:ring-entity-ring focus:border-entity-solid text-ui font-medium text-gray-900 bg-white placeholder:text-gray-400"

@@ -39,14 +39,59 @@ test("a price offer lists every attachment, including images", () => {
   assert.equal(rows[0].clientName, "ildiko test");
 });
 
-test("an offer with no files is not a document, and other event types are skipped", () => {
+test("an offer with no files is not a document", () => {
   const rows = collectLeadOfferFiles(
     [{
       name: "ildiko test",
+      timeline: [offer({ fileName: undefined, filePath: undefined, fileSize: undefined, attachments: [] })],
+    }],
+    "Unknown size",
+  );
+  assert.deepEqual(rows, []);
+});
+
+test("files on every other entry type are listed too, grouped for the registry", () => {
+  const entry = (id: string, type: TimelineEvent["type"], name: string): TimelineEvent => ({
+    id, type, timestamp: "2026-12-10 13:55", title: id, content: "", amount: 99,
+    attachments: [{ name, size: "0.13 MB", path: `/uploads/${id}-1_${name}` }],
+  });
+  const rows = collectLeadOfferFiles(
+    [{
+      name: "Andrej Kollár",
       timeline: [
-        offer({ fileName: undefined, filePath: undefined, fileSize: undefined, attachments: [] }),
+        entry("evt_att", "attachment", "Linditex CPS report.pdf"),
+        entry("evt_meet", "appointment", "Otázky po opravách.pdf"),
+        entry("evt_inv", "invoice", "FA-2026-9.pdf"),
+        entry("evt_dl", "delivery_note", "DL-12.pdf"),
         { id: "evt_note", type: "note", timestamp: "2026-10-23 10:00", title: "Note", content: "", fileName: "photo.png" },
       ],
+    }],
+    "Unknown size",
+  );
+  assert.deepEqual(
+    rows.map(row => [row.eventId, row.eventType, row.fileType]),
+    [
+      ["evt_att", "attachment", "attachment"],
+      ["evt_meet", "appointment", "attachment"],
+      ["evt_inv", "invoice", "invoice"],
+      ["evt_dl", "delivery_note", "attachment"],
+      ["evt_note", "note", "attachment"],
+    ],
+  );
+  // Only a price offer carries a value; the amount on any other entry is not an offer's.
+  assert.equal(rows.every(row => row.offerValue === 0), true);
+  assert.equal(rows[0].filePath, "/uploads/evt_att-1_Linditex CPS report.pdf");
+  assert.equal(rows[4].filePath, "/uploads/evt_note_photo.png");
+});
+
+test("a mail entry removed from the timeline keeps its files out of the registry", () => {
+  const rows = collectLeadOfferFiles(
+    [{
+      name: "ildiko test",
+      timeline: [{
+        id: "evt_mail", type: "email", timestamp: "2026-12-01 09:00", title: "Mail", content: "", hidden: true,
+        attachments: [{ name: "invoice.pdf", size: "0.10 MB", path: "/uploads/evt_mail_invoice.pdf" }],
+      }],
     }],
     "Unknown size",
   );

@@ -1,0 +1,1 @@
+- **Projects: one name for the Breakdown view** (`ProjectsView.tsx`): the two view switchers kept their own copy of the view list, and the Slovak label had drifted to "Rozbor projektov" in one and "Rozpad projektov" in the other. Both now read one list, so the view is "Rozbor projektov" everywhere.

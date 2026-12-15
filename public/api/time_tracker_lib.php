@@ -998,6 +998,9 @@ function ccrm_ttx_update_running(\PDO $pdo, array $user, array $body, array $sco
  */
 function ccrm_ttx_my_tasks(\PDO $pdo, array $user, array $scope, string $q = '', ?string $projectId = null): array {
     $userName = trim((string)($user['name'] ?? ''));
+    // Mine = owner or assignee, by user id (a name only on a row whose id is still NULL).
+    require_once __DIR__ . '/task_people.php';
+    [$mineSql, $mineParams] = ccrm_task_involves_sql($pdo, 't', (string)($user['id'] ?? ''), $userName, false);
     $where = [];
     $params = [];
     if ($projectId !== null) {
@@ -1016,16 +1019,16 @@ function ccrm_ttx_my_tasks(\PDO $pdo, array $user, array $scope, string $q = '',
     $extraWhere = $where ? (' AND ' . implode(' AND ', $where)) : '';
     $sql = "SELECT t.`id`, t.`title`, t.`status`, t.`priority`, t.`deadline`, t.`owner`, t.`related_project_id`, p.`name` AS `project_name`,
                    COALESCE(l.`name`, lp.`name`, '') AS `client_name`,
-                   EXISTS(SELECT 1 FROM `task_assignees` ta WHERE ta.`task_id` = t.`id` AND ta.`user_name` = ?) AS `is_assigned`
+                   {$mineSql} AS `is_assigned`
             FROM `tasks` t
             LEFT JOIN `projects` p ON p.`id` = t.`related_project_id`
             LEFT JOIN `leads` l ON l.`id` = t.`related_lead_id`
             LEFT JOIN `leads` lp ON lp.`id` = p.`lead_id`
             WHERE t.`archived` = 0 AND t.`completed_at` IS NULL AND " . ccrm_sql_real_tasks('t') . $extraWhere . "
-            ORDER BY (`is_assigned` = 1 OR t.`owner` = ?) DESC, t.`updated_at` DESC
+            ORDER BY `is_assigned` DESC, t.`updated_at` DESC
             LIMIT 80";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute(array_merge([$userName], $params, [$userName]));
+    $stmt->execute(array_merge($mineParams, $params));
     $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
     if (!$rows) {
         return [];
@@ -1045,7 +1048,7 @@ function ccrm_ttx_my_tasks(\PDO $pdo, array $user, array $scope, string $q = '',
             'projectId' => $row['related_project_id'] !== null ? (string)$row['related_project_id'] : null,
             'projectName' => (string)($row['project_name'] ?? ''),
             'clientName' => (string)($row['client_name'] ?? ''),
-            'mine' => !empty($row['is_assigned']) || ($userName !== '' && (string)($row['owner'] ?? '') === $userName),
+            'mine' => !empty($row['is_assigned']),
         ];
         if (count($out) >= 30) {
             break;

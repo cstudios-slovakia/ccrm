@@ -88,6 +88,10 @@ These live in `.agents/rules/` and apply to every change:
   `SUMMABLE_PROJECT_COLUMNS` so it is totalled automatically.
 - [`licensing.md`](.agents/rules/licensing.md) — a licence gates updates and
   nothing else; never let one disable part of the running app.
+- [`identify-by-id.md`](.agents/rules/identify-by-id.md) — a reference to a person, role, client,
+  status or tag is its **id**; a name is a label looked up when shown. A new name-only column fails
+  `npm run check` (`scripts/agent/name-reference-baseline.json`); inventory in
+  [`docs/ID-REFERENCES-AUDIT.md`](docs/ID-REFERENCES-AUDIT.md).
 - [`database-schema-and-sync.md`](.agents/rules/database-schema-and-sync.md) —
   **4-place rule for every new DB column**: add to `CREATE TABLE` in
   `schema.php`, add an idempotent migration in `ccrm_apply_migrations()`, add
@@ -118,6 +122,12 @@ decisions, per-phase checklists, spec. When asked to "make phase N", follow its 
 disagree. When asked to "make tt2 phase N", follow its Part A: the session orchestrates the
 phase with parallel subagents on its own model or a lower one (A1b). Bill project time
 (`duration_sec`), pay and measure worked time (`worked_ms`); only `ccrm_tt_settle()` writes cost.
+
+## Documents registry rework
+
+Planned in phases in ONE file, [`docs/DOCUMENTS-REGISTRY.md`](docs/DOCUMENTS-REGISTRY.md): the registry
+(`#files`) rebuilt as an index of every document in every module, from the approved Design canvas, with
+proposals 1, 3, 5, 6, 7 and 8. When asked to "make docs-registry phase N", follow its Part A.
 
 ## Demo mode rebuild
 
