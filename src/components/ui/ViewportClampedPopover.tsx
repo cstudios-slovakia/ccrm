@@ -11,6 +11,7 @@ const MARGIN = 8;
  */
 export const ViewportClampedPopover: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className = "",
+  style,
   children,
   ...rest
 }) => {
@@ -36,7 +37,9 @@ export const ViewportClampedPopover: React.FC<React.HTMLAttributes<HTMLDivElemen
   });
 
   return (
-    <div ref={ref} className={`${className} max-w-[calc(100vw-1rem)]`} {...rest}>
+    // No transition: the fit clears the shift to measure the popup where it would naturally sit, and a
+    // transition (`duration-*` classes turn on `transition: all`) would report the half-way position instead.
+    <div ref={ref} className={`${className} max-w-[calc(100vw-1rem)]`} style={{ ...style, transition: "none" }} {...rest}>
       {children}
     </div>
   );
