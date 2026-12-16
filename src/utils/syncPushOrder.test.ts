@@ -77,3 +77,18 @@ test("the fetch tap is installed before the app renders", () => {
   const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "main.tsx"), "utf8");
   assert.ok(main.indexOf("installRecordVersionTap()") > 0 && main.indexOf("installRecordVersionTap()") < main.indexOf("createRoot("));
 });
+
+test("a full pull remembers when it started and the adoption leaves out the bases dropped since", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "App.tsx"), "utf8");
+  const begin = src.indexOf("const pullStart = beginPull(), versionsSince = versionDropMark();");
+  const apply = src.indexOf("applyServerData(data, adoptSession, pullStart, versionsSince);", begin);
+  const stage = src.indexOf("versions: adoptPulledVersions(rawData.recordVersions), since: versionsSince");
+  const adopt = src.indexOf("withoutDroppedSince(staged.versions, staged.since)");
+  assert.ok(begin > 0 && apply > begin, "the mark is taken when the pull starts and travels with its answer");
+  assert.ok(stage > 0 && adopt > 0, "the staged versions carry the mark and are filtered when they are adopted (also covers the render in between)");
+});
+
+test("a replayed push that the server refused shows the app's own toast", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "App.tsx"), "utf8");
+  assert.match(src, /usePendingPushReplay\(currentUser, isInitialSyncResolved, \(\) => .*NOT_SAVED_TOAST/);
+});

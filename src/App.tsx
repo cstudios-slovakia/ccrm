@@ -98,7 +98,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptPulledVersions, recordBaseFor, recordVersionStore, settleRecordVersions, type RecordVersions } from "./utils/recordVersions";
+import { adoptPulledVersions, recordBaseFor, recordVersionStore, settleRecordVersions, versionDropMark, withoutDroppedSince, type RecordVersions } from "./utils/recordVersions";
 import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
@@ -108,7 +108,7 @@ import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
 import { beginPull, onDeletionRefused, pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
-import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
+import { NOT_SAVED_TOAST, PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
 import { fetchWithTimeout, runInSyncOrder, setPageClosing, SYNC_WRITE_TIMEOUT_MS, syncTail, whenWritesSettled } from "./utils/syncOrder";
@@ -350,7 +350,7 @@ function App() {
   // state refs commits (see the layout effect after the refs). Adopted any earlier,
   // a push in between diffed the old, possibly still empty, state against the new
   // baseline and named every record deleted.
-  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline>; versions: RecordVersions } | null>(null);
+  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline>; versions: RecordVersions; since?: number } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncIndicatorVisible, setIsSyncIndicatorVisible] = useState(false);
   const [isInstalled, setIsInstalled] = useState(true);
@@ -1331,7 +1331,7 @@ ${log.payload || ''}
   supportContractsRef.current = supportContracts;
   useLayoutEffect(() => {
     const staged = stagedBaselineRef.current;
-    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current, recordVersionsRef.current] = [null, staged.records, staged.ue, staged.versions];
+    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current, recordVersionsRef.current] = [null, staged.records, staged.ue, withoutDroppedSince(staged.versions, staged.since)]; // a base the tab dropped after this pull started stays dropped
   });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
@@ -1677,14 +1677,7 @@ ${log.payload || ''}
           const conflictCount = Object.values(conflicted).reduce((n, ids) => n + ids.length, 0);
           if (conflictCount > 0) pullAfterConflictRef.current = true;
           if ((skippedWork.length || conflictCount) && typeof (window as any).showToast === "function") {
-            (window as any).showToast(
-              t(
-                "Some changes were not saved on the server. They will be retried, or revert after refresh.",
-                "Niektoré zmeny sa na serveri neuložili. Skúsime ich znova, alebo sa po obnovení vrátia.",
-                "Néhány módosítás nem került a szerverre. Újrapróbáljuk, vagy frissítés után visszaállnak.",
-              ),
-              "warning",
-            );
+            (window as any).showToast(t(NOT_SAVED_TOAST.en, NOT_SAVED_TOAST.sk, NOT_SAVED_TOAST.hu), "warning");
           }
           // Owners the server put on brand-new, unassigned leads (Settings →
           // Users → auto-assignment). Adopt them locally: without this the
@@ -2705,7 +2698,7 @@ ${log.payload || ''}
     return () => window.removeEventListener("beforeunload", handler);
   }, [isSyncing]);
 
-  usePendingPushReplay(currentUser, isInitialSyncResolved);
+  usePendingPushReplay(currentUser, isInitialSyncResolved, () => (window as any).showToast?.(t(NOT_SAVED_TOAST.en, NOT_SAVED_TOAST.sk, NOT_SAVED_TOAST.hu), "warning"));
 
   // Sync settings when modified (only AFTER the initial database sync is resolved to prevent overwriting with defaults)
   useEffect(() => {
@@ -2833,7 +2826,7 @@ ${log.payload || ''}
     const sameOr = <T,>(next: T) => (prev: T): T =>
       JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 
-    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number) => {
+    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number, versionsSince?: number) => {
       // The server still holds records the user just deleted and can undo; applying
       // its answer as-is would bring them back on screen for the undo window.
       // `rawData` stays untouched for the delta baseline below, which must keep
@@ -3163,7 +3156,7 @@ ${log.payload || ''}
       for (const [ueId, rows] of Object.entries(ueData)) {
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
-      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines, versions: adoptPulledVersions(rawData.recordVersions) };
+      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines, versions: adoptPulledVersions(rawData.recordVersions), since: versionsSince };
       // Baseline for the "was this a real unsaved edit" check on a future 401
       // (see pushStateToServer) — local state now matches what the server holds.
       lastConfirmedPushSigRef.current = computePushSig({
@@ -3206,7 +3199,7 @@ ${log.payload || ''}
 
     const fetchFull = async (adoptSession = false) => {
       const pollStartTime = Date.now();
-      const pullStart = beginPull();
+      const pullStart = beginPull(), versionsSince = versionDropMark();
       const res = await fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
       if (adoptSession && (res.ok || res.status === 401)) sessionAdoptionOpenRef.current = false;
       if (res.status === 401) {
@@ -3234,7 +3227,7 @@ ${log.payload || ''}
         return;
       }
       if (data && data.installed === true) {
-        applyServerData(data, adoptSession, pullStart);
+        applyServerData(data, adoptSession, pullStart, versionsSince);
         pullAfterConflictRef.current = false;
         if (typeof data.dataVersion !== "undefined") lastDataVersion = data.dataVersion;
       }

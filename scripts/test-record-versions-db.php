@@ -143,6 +143,21 @@ $check('ccrm_replace_lead_categories bumps the lead it rewrites', $ver('leads', 
 [$conf] = $save(['leads' => [['id' => 'l-1', 'name' => 'Stale Acme']], 'recordBase' => ['leads' => ['l-1' => 1]]], function () {});
 $check('...so a tab holding the earlier version is refused', ($conf['leads'] ?? []) === ['l-1'], $conf);
 
+// ---- A row the save DERIVED (a salary expense, a ticket a completed task resolved) is bumped, never handed to the tab.
+// The tab has not seen that content: a version it adopted would let its next edit of the row overwrite it from a stale copy.
+$vL1 = $ver('leads', 'l-1'); $vNew = $ver('leads', 'l-new');
+[$conf, $vers] = $save(['leads' => [['id' => 'l-1', 'name' => 'Acme']], 'recordBase' => ['leads' => ['l-1' => $vL1]]], function () use ($pdo) {
+    $pdo->exec("UPDATE `leads` SET `name` = 'Derived by the server' WHERE `id` = 'l-new'");
+    ccrm_rv_mark('leads', 'l-new', true);
+});
+$check('a row the save derived is bumped on the server', $ver('leads', 'l-new') === $vNew + 1, [$ver('leads', 'l-new'), $vNew]);
+$check('...but its version is NOT in the answer (the tab never saw that content)', !isset($vers['leads']['l-new']), $vers);
+$check('...the answer tells the tab to drop its base for it (recordVersionsDrop)', (ccrm_rv_drops()['leads'] ?? []) === ['l-new'], ccrm_rv_drops());
+$check('...while the record the tab carried and proved is still reported', isset($vers['leads']['l-1']), $vers);
+// A row marked as a child change of a record the tab authored (the invoice lines of the invoice it sent) is the tab's own content: reported.
+[$conf, $vers] = $save(['leads' => [['id' => 'l-1', 'name' => 'Acme']], 'recordBase' => ['leads' => ['l-1' => $ver('leads', 'l-1')]]], function () use ($pdo) { ccrm_rv_mark('leads', 'l-1'); });
+$check('a child-list mark (not derived) of a record the tab sent is reported and drops nothing', isset($vers['leads']['l-1']) && ccrm_rv_drops() === [], [$vers, ccrm_rv_drops()]);
+
 // ---- Ids: a numeric id and a base sent as text.
 $pdo->exec("INSERT INTO `projects` (`id`, `name`, `project_type_id`) VALUES ('77', 'Numeric', 'pt-1')");
 [$conf] = $save(['projects' => [['id' => 77, 'name' => 'Numeric 2', 'managers' => []]], 'recordBase' => ['projects' => ['77' => '0']]], $renameProject);

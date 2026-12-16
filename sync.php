@@ -5201,7 +5201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         if ($oldTicketStatus !== false && !in_array((string)$oldTicketStatus, $terminalKeys, true)) {
                                             $termPh = implode(',', array_fill(0, count($terminalKeys), '?'));
                                             $resolveStmt = $pdo->prepare("UPDATE `tickets` SET `status` = ?, `resolved_at` = COALESCE(`resolved_at`, NOW()), `updated_at` = NOW() WHERE `id` = ? AND `status` NOT IN ($termPh)");
-                                            $resolveStmt->execute(array_merge([$resolvedKey, $linkedTckId], $terminalKeys)); if ($resolveStmt->rowCount() > 0) ccrm_rv_mark('tickets', $linkedTckId);
+                                            $resolveStmt->execute(array_merge([$resolvedKey, $linkedTckId], $terminalKeys)); if ($resolveStmt->rowCount() > 0) ccrm_rv_mark('tickets', $linkedTckId, true);
                                             if ($resolveStmt->rowCount() > 0) {
                                                 // Leave the same trace in the thread as a manual status change
                                                 // (TicketsView createStatusChangeMessage). The guarded UPDATE
@@ -6659,7 +6659,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $paidDate,
                         $sal['paymentMethod'] ?? 'bank_transfer',
                         $sessionEmail
-                    ]); ccrm_rv_mark('financial_records', $finRecordId); // the expense this month books
+                    ]); ccrm_rv_mark('financial_records', $finRecordId, true); // the expense this month books (derived: the tab never saw it)
                 }
 
                 $insSal->execute([
@@ -7257,19 +7257,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $keepMsgIds[] = $mId;
                             }
                             ccrm_notif_sync_ticket_messages($pdo, $tckId, $titleVal, $oldMsgBodies, $tck['messages'], $sessionUserName);
-                            if (empty($keepMsgIds)) {
-                                if ($isDeltaSync && $baseSyncedAt !== null) {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND NOT (`author_type` IN ('client', 'system') AND `created_at` > ?)")->execute([$tckId, $baseSyncedAt]);
-                                } else {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ?")->execute([$tckId]);
-                                }
-                            } else {
-                                $ph = implode(',', array_fill(0, count($keepMsgIds), '?'));
-                                if ($isDeltaSync && $baseSyncedAt !== null) {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` NOT IN ($ph) AND NOT (`author_type` IN ('client', 'system') AND `created_at` > ?)")->execute(array_merge([$tckId], $keepMsgIds, [$baseSyncedAt]));
-                                } else {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` NOT IN ($ph)")->execute(array_merge([$tckId], $keepMsgIds));
-                                }
+                            // A save never deletes a message because it is missing from the tab's list: a customer message that arrived after the
+                            // tab's last pull is missing from it too (baseSyncedAt moves with every answer, so no clock tells them apart). Only
+                            // the ids the tab names (the agent removed the entry from the timeline) go, and only this ticket's own.
+                            $removedMsgIds = [];
+                            foreach ((array)($tck['removedMessageIds'] ?? []) as $rmId) if (is_string($rmId) && $rmId !== '') $removedMsgIds[] = $rmId;
+                            if ($removedMsgIds) {
+                                $ph = implode(',', array_fill(0, count($removedMsgIds), '?'));
+                                $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` IN ($ph)")->execute(array_merge([$tckId], $removedMsgIds));
                             }
                         }
 
@@ -7360,6 +7355,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // them as a real conflict (see ccrm_write_would_clobber).
             'conflicts' => (object) $conflictedIds,
             'recordVersions' => (object) ccrm_rv_answer($recordVersions), // the versions this save wrote (not what a post-commit workflow moved), for the tab to adopt
+            'recordVersionsDrop' => (object) ccrm_rv_drops(), // rows this save derived from the tab's edit: the tab drops its base for them
             // Accounts refused by the licensed seat count, if any.
             'seatRejections' => array_values($seatRejections),
             // New leads the server put an owner on, so the client can adopt the

@@ -89,11 +89,23 @@ export const adoptWrittenRecordVersions = (versions: RecordVersions, written: un
 /** The versions this tab holds, shared by the app and the fetch tap below (App.tsx's `recordVersionsRef` IS this object). */
 export const recordVersionStore: { current: RecordVersions } = { current: {} };
 
-/** Forget the version of the given records: the next save of one is sent without a base and behaves as before record versions. */
-export const dropRecordVersions = (
-  versions: RecordVersions,
-  ids: { [collection: string]: ReadonlyArray<string> | "*" | undefined } | undefined,
-): RecordVersions => {
+// --- What this tab dropped, and when (a pull that started earlier must not undo it) ------------------
+// A full pull carries the versions as they were when it BEGAN. If the tab drops a base while that pull is in flight
+// (an `api/*` call of its own moved the record, or a save answer said "drop it") and the pull then lands, adopting
+// its snapshot would put the old version back, and the next edit of the record would be refused for nothing.
+// Every drop is therefore logged with a sequence number; a pull remembers the number when it started and, when
+// it is adopted, leaves without a base every record dropped after that.
+type DropIds = { [collection: string]: ReadonlyArray<string> | "*" | undefined };
+
+let dropSeq = 0;
+const dropLog: Array<{ seq: number; at: number; ids: DropIds }> = [];
+const DROP_LOG_MS = 10 * 60 * 1000; // far beyond the longest request timeout: an older entry cannot belong to a pull still in flight
+
+/** Take this when a pull STARTS; hand it to {@link withoutDroppedSince} when its versions are adopted. */
+export const versionDropMark = (): number => dropSeq;
+
+/** Pure: the versions without the given records. */
+const withoutRecords = (versions: RecordVersions, ids: DropIds | undefined): RecordVersions => {
   if (!ids || typeof ids !== "object") return versions;
   let next = versions;
   for (const key of VERSIONED_COLLECTIONS) {
@@ -108,6 +120,30 @@ export const dropRecordVersions = (
   }
   return next;
 };
+
+/** Forget the version of the given records: the next save of one is sent without a base and behaves as before record versions. Logged, so a pull already in flight does not bring them back. */
+export const dropRecordVersions = (versions: RecordVersions, ids: DropIds | undefined, now = Date.now()): RecordVersions => {
+  if (ids && typeof ids === "object") {
+    const clean: DropIds = {};
+    for (const key of VERSIONED_COLLECTIONS) if (ids[key]) clean[key] = ids[key];
+    if (Object.keys(clean).length) {
+      dropLog.push({ seq: ++dropSeq, at: now, ids: clean });
+      while (dropLog.length && now - dropLog[0].at > DROP_LOG_MS) dropLog.shift();
+    }
+  }
+  return withoutRecords(versions, ids);
+};
+
+/** `versions` (what a pull brought) without the records the tab dropped after `since` (see {@link versionDropMark}). */
+export const withoutDroppedSince = (versions: RecordVersions, since: number | undefined): RecordVersions => {
+  if (since === undefined) return versions;
+  let next = versions;
+  for (const entry of dropLog) if (entry.seq > since) next = withoutRecords(next, entry.ids);
+  return next;
+};
+
+/** Forget the logged drops (tests). */
+export const resetVersionDropLog = (): void => { dropLog.length = 0; dropSeq = 0; };
 
 /** The ids of a `recordBase` (what a save carried), as the shape `dropRecordVersions` takes. */
 const sentIds = (sent: unknown): { [collection: string]: string[] } => {
@@ -124,8 +160,11 @@ const sentIds = (sent: unknown): { [collection: string]: string[] } => {
  * discarding what was typed since. The answer of the retry brings fresh versions.
  */
 export const settleRecordVersions = (versions: RecordVersions, sent: unknown, answer: unknown): RecordVersions => {
-  const written = answer && typeof answer === "object" ? (answer as { recordVersions?: unknown }).recordVersions : undefined;
-  return written && typeof written === "object" ? adoptWrittenRecordVersions(versions, written) : dropRecordVersions(versions, sentIds(sent));
+  const body = answer && typeof answer === "object" ? (answer as { recordVersions?: unknown; recordVersionsDrop?: unknown }) : undefined;
+  if (!body || !body.recordVersions || typeof body.recordVersions !== "object") return dropRecordVersions(versions, sentIds(sent));
+  const adopted = adoptWrittenRecordVersions(versions, body.recordVersions);
+  // Rows the save derived from the tab's edit (a salary expense, a ticket a task resolved): the tab has not seen their content, so it holds no base for them.
+  return body.recordVersionsDrop && typeof body.recordVersionsDrop === "object" ? dropRecordVersions(adopted, body.recordVersionsDrop as DropIds) : adopted;
 };
 
 /** The response header `X-Record-Versions` (api/record_versions.php): records a request of this tab bumped on the server. */

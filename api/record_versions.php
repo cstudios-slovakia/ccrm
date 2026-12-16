@@ -201,8 +201,8 @@ if (!function_exists('ccrm_rv_announce')) {
 if (!function_exists('ccrm_rv_state')) {
     /** What the running save knows (one save per request). @return array<string,mixed> */
     function &ccrm_rv_state(bool $reset = false): array {
-        static $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'quiet' => false, 'finished' => false, 'late' => []];
-        if ($reset) $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'quiet' => false, 'finished' => false, 'late' => []];
+        static $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'derived' => [], 'drop' => [], 'quiet' => false, 'finished' => false, 'late' => []];
+        if ($reset) $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'derived' => [], 'drop' => [], 'quiet' => false, 'finished' => false, 'late' => []];
         return $state;
     }
 }
@@ -213,12 +213,18 @@ if (!function_exists('ccrm_rv_mark')) {
      * derives from another): it counts as written when the save ends. A no-op outside a save, so a
      * helper shared with other endpoints may call it freely.
      *
+     * `$derived` = the save wrote content the TAB DID NOT AUTHOR (the salary expense derived from an employee, a ticket a
+     * completed task resolved). The row is bumped, but its new version is not handed to the tab: it has not seen that
+     * content, and a base it adopted would let its next edit of the row overwrite the derived content from a stale copy.
+     * The answer tells the tab to drop its base instead (`recordVersionsDrop`).
+     *
      * @param string|int $id
      */
-    function ccrm_rv_mark(string $table, $id): void {
+    function ccrm_rv_mark(string $table, $id, bool $derived = false): void {
         $state = &ccrm_rv_state();
         if (in_array($table, ccrm_rv_tables(), true) && (is_string($id) || is_int($id)) && (string)$id !== '') {
             $state['marked'][$table][(string)$id] = true;
+            if ($derived) $state['derived'][$table][(string)$id] = true;
         }
     }
 }
@@ -456,7 +462,8 @@ if (!function_exists('ccrm_rv_finish')) {
      * tab that pushes local normalisations must not refuse every real editor, and the stored version of a
      * record the save did not take must not become the tab's. A carried PROJECT still counts as written
      * (its custom data, Gantt rows and timeline are rewritten from the tab's copy and cannot be compared
-     * cheaply), unless the whole `projects` collection was refused.
+     * cheaply), unless the whole `projects` collection was refused. A record the save DERIVED (ccrm_rv_mark with
+     * $derived) is bumped but never reported: see ccrm_rv_drops().
      *
      * @param array<string,string[]> $conflicted what the clock guard refused (the answer's `conflicts`)
      * @param string[] $skipped sync.php's permissionSkipped tags
@@ -490,6 +497,7 @@ if (!function_exists('ccrm_rv_finish')) {
                     || (isset($track['children'][$id], $childAfter[$id]) && $track['children'][$id] !== $childAfter[$id])
                     || ($table === 'projects' && !empty($track['carried'][$id]) && !in_array('projects', $skipped, true));
                 if ($written) $bump[] = $id;
+                if (isset($state['derived'][$table][$id])) { $state['drop'][$key][] = $id; continue; } // content the tab never saw: no version for it, it drops its base
                 if ($written || !empty($track['carried'][$id])) $report[] = $id;
             }
             ccrm_bump_version($pdo, $table, $bump);
@@ -521,6 +529,21 @@ if (!function_exists('ccrm_rv_answer')) {
             }
         }
         return $versions;
+    }
+}
+
+if (!function_exists('ccrm_rv_drops')) {
+    /**
+     * Records this save moved whose content the tab never saw (rows it derived): the answer's `recordVersionsDrop`
+     * (collection key => ids). The tab forgets its base for them, so its next save of one behaves as before phase 6.
+     *
+     * @return array<string,string[]>
+     */
+    function ccrm_rv_drops(): array {
+        $state = &ccrm_rv_state();
+        $out = [];
+        foreach ((array)$state['drop'] as $key => $ids) if ($ids) $out[$key] = array_values(array_unique(array_map('strval', $ids)));
+        return $out;
     }
 }
 

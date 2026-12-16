@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adoptPulledVersions, adoptWrittenRecordVersions, dropAnnouncedVersions, dropRecordVersions, recordBaseFor, recordVersionStore, settleRecordVersions, VERSIONED_COLLECTIONS, type RecordVersions } from "./recordVersions.ts";
+import { adoptPulledVersions, adoptWrittenRecordVersions, dropAnnouncedVersions, dropRecordVersions, recordBaseFor, recordVersionStore, resetVersionDropLog, settleRecordVersions, versionDropMark, VERSIONED_COLLECTIONS, withoutDroppedSince, type RecordVersions } from "./recordVersions.ts";
 import { installRecordVersionTap } from "./recordVersionsTap.ts";
 import { runInSyncOrder } from "./syncOrder.ts";
 
@@ -123,4 +123,62 @@ test("the tap is installed once and passes the response through untouched", asyn
   assert.equal(await fake.fetch("/x"), res);
   assert.equal(recordVersionStore.current.leads.get("L"), 1, "an unreadable header changes nothing");
   recordVersionStore.current = {};
+});
+
+// --- Review fix 1: a pull that started before a drop must not bring the base back -------------------------
+test("a pull in flight does not undo a base the tab dropped after the pull began (own api call)", async () => {
+  resetVersionDropLog();
+  recordVersionStore.current = adoptPulledVersions({ projects: { P: 4, Q: 2 } });
+  const pullStartedAt = versionDropMark(); // fetchFull: the full pull begins
+  const pulledSnapshot = adoptPulledVersions({ projects: { P: 4, Q: 2 } }); // what its answer will carry: P as it was
+  // while it is in flight the tab approves the scope of P through an api call, which announces the bump
+  const fake = { fetch: (async () => new Response("{}", { headers: { "X-Record-Versions": JSON.stringify({ projects: ["P"] }) } })) as unknown as typeof fetch } as { fetch: typeof fetch };
+  installRecordVersionTap(fake as never);
+  await fake.fetch("/api/project_scope_action.php", { method: "POST" });
+  // the pull lands and is adopted (App.tsx: the layout effect)
+  recordVersionStore.current = withoutDroppedSince(pulledSnapshot, pullStartedAt);
+  assert.equal(recordBaseFor({ projects: [{ id: "P" }] }, recordVersionStore.current), undefined, "P stays without a base: the next edit is not refused for nothing");
+  assert.deepEqual(recordBaseFor({ projects: [{ id: "Q" }] }, recordVersionStore.current), { projects: { Q: 2 } }, "a record nobody touched keeps the proof");
+  // a pull that starts AFTER the drop sees the post-bump version and keeps it
+  const later = versionDropMark();
+  assert.equal(withoutDroppedSince(adoptPulledVersions({ projects: { P: 5 } }), later).projects.get("P"), 5);
+  resetVersionDropLog();
+  recordVersionStore.current = {};
+});
+
+test("a '*' announcement and a refused-save drop are remembered the same way", () => {
+  resetVersionDropLog();
+  const since = versionDropMark();
+  dropRecordVersions(adoptPulledVersions({ leads: { A: 1 } }), { leads: "*" });
+  settleRecordVersions({}, { tickets: { T: 1 } }, null); // a save whose answer was lost drops what it carried
+  const out = withoutDroppedSince(adoptPulledVersions({ leads: { A: 1, B: 1 }, tickets: { T: 1, U: 1 }, orders: { O: 1 } }), since);
+  assert.equal(out.leads, undefined);
+  assert.deepEqual([...out.tickets.keys()], ["U"]);
+  assert.deepEqual([...out.orders.keys()], ["O"]);
+  assert.equal(withoutDroppedSince(adoptPulledVersions({ leads: { A: 1 } }), undefined).leads.get("A"), 1, "no mark, no filtering");
+  resetVersionDropLog();
+});
+
+test("old drops are forgotten after ten minutes (a pull cannot be in flight that long)", () => {
+  resetVersionDropLog();
+  const since = versionDropMark();
+  dropRecordVersions(adoptPulledVersions({ leads: { A: 1 } }), { leads: ["A"] }, Date.now() - 11 * 60 * 1000);
+  dropRecordVersions(adoptPulledVersions({ leads: { A: 1 } }), { leads: ["B"] }); // pruning happens on the next drop
+  const out = withoutDroppedSince(adoptPulledVersions({ leads: { A: 1, B: 1 } }), since);
+  assert.deepEqual([...out.leads.keys()], ["A"], "A's old drop is gone, B's is kept");
+  resetVersionDropLog();
+});
+
+// --- Review fix 2: rows the save derived are not handed to the tab ----------------------------------------
+test("the answer's recordVersionsDrop makes the tab drop the base of a row it did not author", () => {
+  resetVersionDropLog();
+  const held = adoptPulledVersions({ employees: { E: 3 }, financialRecords: { F: 7 } });
+  const after = settleRecordVersions(held, { employees: { E: 3 } }, { recordVersions: { employees: { E: 4 } }, recordVersionsDrop: { financialRecords: ["F"] } });
+  assert.equal(after.employees.get("E"), 4, "the employee the tab sent is adopted");
+  assert.equal(after.financialRecords, undefined, "the salary expense the server derived is not: its next edit goes without a base");
+  assert.equal(recordBaseFor({ financialRecords: [{ id: "F" }] }, after), undefined);
+  // an old server sends no recordVersionsDrop: nothing changes
+  const same = settleRecordVersions(held, {}, { recordVersions: { employees: { E: 4 } } });
+  assert.equal(same.financialRecords.get("F"), 7);
+  resetVersionDropLog();
 });
