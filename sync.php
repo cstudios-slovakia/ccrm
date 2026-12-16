@@ -22,6 +22,7 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
+require_once __DIR__ . '/api/sync_deletes_ignored.php';
 require_once __DIR__ . '/api/record_delete_lib.php'; require_once __DIR__ . '/api/task_people.php'; // people on a task by users.id
 require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/lead_quiet_lib.php';
@@ -2842,21 +2843,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         return true;
     };
-    $ccrm_skip_deletes = function (string $moduleKey, string $collection) use ($perms, $isAdmin, &$permissionSkipped): bool {
-        if ($isAdmin) {
-            return false;
-        }
-        $mod = ccrm_perm_module($perms, $moduleKey);
-        if (!empty($mod['delete'])) {
-            return false;
-        }
-        $tag = $collection . ':delete';
-        if (!in_array($tag, $permissionSkipped, true)) {
-            $permissionSkipped[] = $tag;
-            error_log('[ccrm] permissionSkipped: ' . $tag . ' (no delete on ' . $moduleKey . ')');
-        }
-        return true;
-    };
 
     // Ticket data that rides on rows owned by other modules (a project's widget
     // settings, a lead's ticket e-mails, a task's ticket link, the ticket
@@ -2933,9 +2919,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // away instead of pushing its own blank owner over it on the next sync.
     $assignedOwners = [];
 
-    // Named deletions the mass-delete circuit breaker refused (see
-    // ccrm_filter_mass_delete). Reported so the client does not treat HTTP 200
-    // as "the row is gone".
+    // Deletions a save asked for and this server ignored (sync_deletes_ignored.php). Reported so
+    // a tab does not treat HTTP 200 as "the row is gone".
     $GLOBALS['ccrm_delete_blocked'] = [];
 
     // Projects the server created for brand-new leads (Projects → Settings →
@@ -2950,44 +2935,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // instead of the new colleague silently disappearing on the next poll.
     $seatRejections = [];
 
-    // Protocol the client is speaking. Absent/1 = full snapshot with deletions
-    // inferred from omission (every pre-1.6.27 build). 2 = delta sync: sections may
-    // be omitted entirely, only changed records are sent, and deletions are stated
-    // in `deleted`. The distinction is load-bearing — reading a v2 payload as v1
-    // would treat every unsent record as deleted.
+    // Protocol the client is speaking. Absent/1 = full snapshot, 2 = delta sync (sections may be
+    // omitted, only changed records are sent). Either way a save NEVER deletes a business record
+    // (docs/SYNC-SAFETY.md, phase 4): a record missing from a tab's copy used to count as deleted,
+    // which is how three installs were wiped. A deletion is a request of its own,
+    // api/record_delete.php. A `deleted` block, or the omissions of a legacy full snapshot, are
+    // ignored here and reported back (ccrm_sync_ignored_deletes) so an old tab pulls instead of
+    // believing it deleted something.
     $isDeltaSync = ((int) ($payload['syncProtocol'] ?? 1)) >= 2;
-    $explicitDeletes = (isset($payload['deleted']) && is_array($payload['deleted']))
-        ? $payload['deleted'] : [];
-
-    // In delta mode a deletion list is authoritative, but it is still filtered to
-    // rows that actually exist so the mass-delete circuit breaker measures real work
-    // rather than ids the server removed on an earlier push.
-    $deletionsFor = function (string $entity, array $existingIds) use ($explicitDeletes): array {
-        return array_values(array_intersect(
-            $existingIds,
-            ccrm_explicit_deleted_ids($explicitDeletes, $entity)
-        ));
-    };
-
-    // A delta client can delete records without editing any, in which case that
-    // entity's list is absent from the payload entirely. Every section below only
-    // runs when its key is present, so materialise an empty list for anything that
-    // has deletions pending: the section then writes nothing and falls through to
-    // its delete step. (Harmless in delta mode — an empty list means "no edits"
-    // here, never "delete the rest", which is only how v1 reads it.)
-    if ($isDeltaSync) {
-        foreach ([
-            'leads', 'meetingNotes', 'users', 'customDashboards', 'projects', 'projectTypes',
-            'warehouses', 'suppliers', 'warehouseItems', 'warehouseStock', 'warehouseBatches',
-            'warehouseMovements', 'financialCategories', 'financialRecords', 'invoicesOffers',
-            'aiCustomTemplates', 'clientCategories', 'clientContacts', 'offerCategories', 'employees', 'employeeSalaries', 'employeeVacations',
-            'orders', 'supportContracts', 'tickets', 'recurringTasks',
-        ] as $entity) {
-            if (!isset($payload[$entity]) && ccrm_explicit_deleted_ids($explicitDeletes, $entity)) {
-                $payload[$entity] = [];
-            }
-        }
-    }
 
     $sessionNameStmt = $pdo->prepare("SELECT `name` FROM `users` WHERE `id` = ? LIMIT 1");
     $sessionNameStmt->execute([$sessionUser['id']]);
@@ -3006,7 +2961,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // Dynamic tables belonging to deleted project types. DDL implicitly commits in
     // MySQL, so these are collected during the transaction and executed after it.
-    $deferredTableDrops = [];
     $recurringTemplatesToProcess = [];
     // Private employee documents a save detached or whose employee it removed. Unlinked
     // only after the commit, and only if no record references them any more.
@@ -3864,28 +3818,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // The budget is measured against the state this push will LEAVE
             // BEHIND, so an admin who removes one colleague and adds another in
             // the same save is not refused for momentarily "exceeding" a limit
-            // they end up respecting. Deletions are resolved the same way the
-            // delete step below resolves them.
+            // they end up respecting.
             $seatLimit = function_exists('ccrm_license_seat_limit') ? ccrm_license_seat_limit($pdo) : null;
-            $seatsAfterDeletes = count($existingUserIds);
-            if ($seatLimit !== null && $isAdmin) {
-                $payloadUserIds = [];
-                foreach ($payload['users'] as $pu) {
-                    if (empty($pu['email'])) continue;
-                    $puEmail = strtolower(trim($pu['email']));
-                    $puExisting = $resolveExistingUser($pu);
-                    $payloadUserIds[] = $puExisting
-                        ? $puExisting['id']
-                        : ($pu['id'] ?? ('u-' . md5($puEmail)));
-                }
-                $plannedDeletes = $isDeltaSync
-                    ? $deletionsFor('users', $existingUserIds)
-                    : array_diff($existingUserIds, $payloadUserIds);
-                // The account performing the sync is never deleted, so it never
-                // frees a seat either.
-                $plannedDeletes = array_diff($plannedDeletes, [$sessionUser['id']]);
-                $seatsAfterDeletes = max(0, count($existingUserIds) - count($plannedDeletes));
-            }
+            $seatsAfterDeletes = count($existingUserIds); // a save never removes an account, so none frees a seat
 
             $insUser = $pdo->prepare("INSERT INTO `users` (`id`, `name`, `email`, `password_hash`, `role`, `avatar`, `color`, `metadata_json`) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `email` = VALUES(`email`), `password_hash` = VALUES(`password_hash`), `role` = VALUES(`role`), `avatar` = VALUES(`avatar`), `color` = VALUES(`color`), `metadata_json` = VALUES(`metadata_json`)");
 
@@ -4042,51 +3977,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $processedUserIds[] = $userId;
             }
-
-            // Remove any users not in payload, but never delete the account that
-            // is performing this sync (prevents accidental self-lockout).
-            // Admin-only: a non-admin's payload only ever "processes" their own
-            // record, so running this for them would delete every other user.
-            if ($isAdmin) {
-                $usersToDelete = $isDeltaSync
-                    ? $deletionsFor('users', $existingUserIds)
-                    : array_diff($existingUserIds, $processedUserIds);
-                if (!empty($usersToDelete)) {
-                    // Clean up only after accounts that are really gone. The session
-                    // user is skipped and the circuit breaker may refuse the rest; acting
-                    // on the requested list deleted the passkeys and remembered logins of
-                    // accounts that stayed, so they could no longer sign in (2026-12-14).
-                    $removedUserIds = ccrm_delete_omitted($pdo, 'users', $usersToDelete, $baseSyncedAt, [$sessionUser['id']], true, $isDeltaSync);
-                    if (!empty($removedUserIds)) {
-                        try {
-                            $delPkStmt = $pdo->prepare("DELETE FROM `user_passkeys` WHERE `user_id` = ?");
-                            foreach ($removedUserIds as $delUid) {
-                                $delPkStmt->execute([$delUid]);
-                            }
-                        } catch (\Throwable $e) { /* ignore if table missing */ }
-                        // A removed account must not be signed back in by a remembered browser.
-                        foreach ($removedUserIds as $delUid) {
-                            ccrm_remember_revoke_user($pdo, (string)$delUid);
-                        }
-                        ccrm_audit_log($pdo, $sessionUser, 'user.delete', 'Removed users: ' . implode(', ', $removedUserIds));
-                    }
-                    $refusedUserIds = array_values(array_diff(array_map('strval', $usersToDelete), $removedUserIds, [(string)$sessionUser['id']]));
-                    if (!empty($refusedUserIds)) {
-                        ccrm_audit_log($pdo, $sessionUser, 'user.delete_refused', 'Refused to remove users: ' . implode(', ', $refusedUserIds));
-                    }
-                }
-            } elseif ($isDeltaSync) {
-                $refusedUserDeletes = array_diff($deletionsFor('users', $existingUserIds), [$sessionUser['id']]);
-                if ($refusedUserDeletes) {
-                    $ccrm_note_out_of_scope('users:delete');
-                }
-            }
         }
 
         // 4.2.5. Synchronize Project Types & Projects
-        // Project types this push deletes. Applied after the projects section,
-        // once that push's own project deletions have happened.
-        $ptPendingDelete = [];
         if (isset($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
             // (`has_tickets` column healing runs before the transaction opens — see above.)
             $existingPtIds = $pdo->query("SELECT `id` FROM `project_types`")->fetchAll(PDO::FETCH_COLUMN);
@@ -4172,24 +4065,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     json_encode($pt['timelineAttributes'] ?? [])
                 ]);
                 $processedPtIds[] = $pt['id'];
-            }
-            // Deletion of Project Types.
-            //
-            // This is the most destructive delete-by-omission in the file: removing a
-            // project type also DROPs its proj_data_/proj_timeline_/proj_gantt_ tables,
-            // which is unrecoverable. It used to run straight from array_diff() with no
-            // circuit breaker, so a v1 client that pushed before its state finished
-            // loading (projectTypes: []) would drop every project type AND every
-            // project's data tables — the same shape as the 2026-07-06 incident.
-            // Gate it on the same guard every other table uses.
-            $ptToDelete = $isDeltaSync
-                ? $deletionsFor('projectTypes', $existingPtIds)
-                : array_diff($existingPtIds, $processedPtIds);
-            $ptToDelete = ccrm_filter_mass_delete($pdo, 'project_types', $ptToDelete, true, $isDeltaSync);
-            if (!empty($ptToDelete) && !$ccrm_skip_deletes('general_config', 'projectTypes')) {
-                // Carried out after the projects section below, so a push that
-                // deletes a type's last projects and then the type lands both.
-                $ptPendingDelete = array_values($ptToDelete);
             }
         }
 
@@ -4547,63 +4422,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Deletion of Projects. Cascades to every proj_data_/proj_timeline_/
-            // proj_gantt_ row for the project, so it gets the same circuit breaker
-            // as the other tables rather than deleting straight from array_diff().
-            $projToDelete = $isDeltaSync
-                ? $deletionsFor('projects', $existingProjIds)
-                : array_diff($existingProjIds, $processedProjIds);
-            $projToDelete = ccrm_filter_mass_delete($pdo, 'projects', $projToDelete, false, $isDeltaSync);
-            if ($visibleProjIds !== null) $projToDelete = array_values(array_filter($projToDelete, fn($id) => isset($visibleProjIds[(string)$id])));
-            if (!empty($projToDelete) && !$ccrm_skip_deletes('projects', 'projects')) {
-                // Tasks stay on the board, unlinked (record_delete_lib.php, shared with MCP).
-                ccrm_delete_project_rows($pdo, $projToDelete);
-            }
-        }
-
-        // Deletion of Project Types (queued above).
-        //
-        // A project type is a template. Deleting it used to CASCADE to every
-        // project of that type and DROP their data, timeline and Gantt tables, so
-        // removing an "obsolete" template erased the projects made from it. A type
-        // that still has projects (archived ones included) is now refused and
-        // reported in `deleteBlocked`: its projects have to be moved to another
-        // type or deleted first. The FK is ON DELETE RESTRICT as a backstop.
-        if (!empty($ptPendingDelete)) {
-            $ptInUse = $pdo->prepare("SELECT 1 FROM `projects` WHERE `project_type_id` = ? LIMIT 1");
-            $delPt = $pdo->prepare("DELETE FROM `project_types` WHERE `id` = ?");
-            $ptRefused = [];
-            foreach ($ptPendingDelete as $ptId) {
-                $ptInUse->execute([$ptId]);
-                $hasProjects = $ptInUse->fetchColumn() !== false;
-                $ptInUse->closeCursor();
-                if ($hasProjects) {
-                    $ptRefused[] = $ptId;
-                    continue;
-                }
-                $delPt->execute([$ptId]);
-                // Queue the dynamic-table DROPs for AFTER the commit. Running DDL
-                // here implicitly commits the transaction in MySQL, so the final
-                // commit() then threw "There is no active transaction" and the whole
-                // push reported a 500 even though the rows had been written — and
-                // every earlier write in the request lost its rollback. Deferring
-                // keeps the transaction intact; the tables are orphaned rather than
-                // dropped if the transaction is rolled back, which is recoverable
-                // (dropping them is not). The type has no projects left, so the
-                // tables hold no project's data.
-                $safeId = preg_replace('/[^a-z0-9_]/', '', strtolower($ptId));
-                $deferredTableDrops[] = "proj_data_{$safeId}";
-                $deferredTableDrops[] = "proj_timeline_{$safeId}";
-                $deferredTableDrops[] = "proj_gantt_{$safeId}";
-            }
-            if ($ptRefused) {
-                error_log('[ccrm] REFUSED project type delete, projects still use it: ' . implode(', ', $ptRefused));
-                $GLOBALS['ccrm_delete_blocked'] = $GLOBALS['ccrm_delete_blocked'] ?? [];
-                $GLOBALS['ccrm_delete_blocked']['project_types'] = array_values(array_unique(array_merge(
-                    $GLOBALS['ccrm_delete_blocked']['project_types'] ?? [],
-                    $ptRefused
-                )));
-            }
         }
 
         // 4.3. Synchronize Leads, Categories & Timelines (same table as clients)
@@ -5129,33 +4947,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            // Perform deletions for removed leads
-            $leadsToDelete = $isDeltaSync
-                ? $deletionsFor('leads', $existingLeadIds)
-                : array_diff($existingLeadIds, $processedLeadIds);
-            $filteredLeadDeletes = [];
-            foreach ($leadsToDelete as $delId) {
-                $row = $dbLeads[$delId] ?? null;
-                // Never delete what the caller could not see: a full snapshot omits
-                // every row that was filtered out of their GET.
-                if ($row && !ccrm_lead_row_visible($row, $scope)) {
-                    $ccrm_note_out_of_scope('leads:outside-scope');
-                    continue;
-                }
-                // The same classifier as the visibility check above: client_type is person/company.
-                $isClientRow = $row && ccrm_is_client_record($row);
-                if ($isClientRow ? $canDeleteClient : $canDeleteLead) {
-                    $filteredLeadDeletes[] = $delId;
-                } else {
-                    $skipTag = $isClientRow ? 'leads:clients:delete' : 'leads:delete';
-                    if (!in_array($skipTag, $permissionSkipped, true)) {
-                        $permissionSkipped[] = $skipTag;
-                    }
-                }
-            }
-            if (!empty($filteredLeadDeletes)) {
-                ccrm_delete_omitted($pdo, 'leads', $filteredLeadDeletes, $baseSyncedAt, [], false, $isDeltaSync);
-            }
         }
 
         // 4.4. Synchronize Tasks
@@ -5637,13 +5428,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $recurringTemplatesToProcess[$templateId] = true;
             }
 
-            $templatesToDelete = $isDeltaSync
-                ? $deletionsFor('recurringTasks', $existingTemplateIds)
-                : array_values(array_diff($existingTemplateIds, $processedTemplateIds));
-
-            if (!empty($templatesToDelete) && !$ccrm_skip_deletes('tasks', 'recurringTasks')) { // the Delete button needs tasks.delete too
-                ccrm_delete_omitted($pdo, 'tasks', $templatesToDelete, $baseSyncedAt, [], false, $isDeltaSync, 'recurring');
-            }
         }
 
         // 4.5. Synchronize Meeting Notes & meeting_tasks
@@ -5728,13 +5512,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ccrm_child_bump($pdo, 'meeting_tasks', $meetingId, $actionsBefore); // only on a real change
             }
 
-            // Delete any meeting notes not present in payload
-            $meetingsToDelete = $isDeltaSync
-                ? $deletionsFor('meetingNotes', $existingMeetingIds)
-                : array_diff($existingMeetingIds, $processedMeetingIds);
-            if (!$ccrm_skip_deletes('meetings', 'meetingNotes')) {
-                ccrm_delete_omitted($pdo, 'meeting_notes', $meetingsToDelete, $baseSyncedAt, [], false, $isDeltaSync);
-            }
         }
 
         // 4.6. Synchronize Unified Universal Entries (Registry & Dynamic Tables)
@@ -5929,20 +5706,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
 
-                    // Delete rows that are not in the payload (guarded against
-                    // deleting rows a concurrent client added after this snapshot).
-                    // Row deletions for a dynamic entry table are nested one level:
-                    // deleted.unifiedEntriesData = { "<entryId>": ["<rowId>", ...] }.
-                    $rowsToDelete = $isDeltaSync
-                        ? array_values(array_intersect($existingRowIds, ccrm_explicit_deleted_ids(
-                            (isset($explicitDeletes['unifiedEntriesData']) && is_array($explicitDeletes['unifiedEntriesData']))
-                                ? $explicitDeletes['unifiedEntriesData'] : [],
-                            $ueId
-                        )))
-                        : array_diff($existingRowIds, $processedRowIds);
-                    if (!$ccrm_skip_deletes('unified_entries', 'unifiedEntriesData')) {
-                        ccrm_delete_omitted($pdo, $tableName, $rowsToDelete, $baseSyncedAt, [], false, $isDeltaSync);
-                    }
                 }
             }
             }
@@ -5978,17 +5741,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedDashIds[] = $dashId;
             }
 
-            $dashesToDelete = $isDeltaSync
-                ? $deletionsFor('customDashboards', $existingDashIds)
-                : array_diff($existingDashIds, $processedDashIds);
-            $dashesToDelete = array_values(array_filter($dashesToDelete, function ($id) use ($ccrm_skip_deletes) {
-                $mod = ($id === CCRM_HOME_DASHBOARD_ID) ? 'dashboard' : 'dashboard.custom';
-                $coll = ($id === CCRM_HOME_DASHBOARD_ID) ? 'customDashboards:home' : 'customDashboards';
-                return !$ccrm_skip_deletes($mod, $coll);
-            }));
-            if (!empty($dashesToDelete)) {
-                ccrm_delete_omitted($pdo, 'custom_dashboards', $dashesToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.8. Synchronize Warehouses
@@ -6012,10 +5764,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedWhIds[] = $whId;
             }
 
-            $whToDelete = $isDeltaSync ? $deletionsFor('warehouses', $existingWhIds) : array_diff($existingWhIds, $processedWhIds);
-            if (!empty($whToDelete) && !$ccrm_skip_deletes('warehouse', 'warehouses')) {
-                ccrm_delete_omitted($pdo, 'warehouses', $whToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.9. Synchronize Suppliers
@@ -6050,10 +5798,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedSupIds[] = $supId;
             }
 
-            $supToDelete = $isDeltaSync ? $deletionsFor('suppliers', $existingSupIds) : array_diff($existingSupIds, $processedSupIds);
-            if (!empty($supToDelete) && !$ccrm_skip_deletes('warehouse', 'suppliers')) {
-                ccrm_delete_omitted($pdo, 'suppliers', $supToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.10. Synchronize Warehouse Items
@@ -6087,12 +5831,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedItemIds[] = $itemId;
             }
 
-            $itemsToDelete = $isDeltaSync ? $deletionsFor('warehouseItems', $existingItemIds) : array_diff($existingItemIds, $processedItemIds);
-            if (!empty($itemsToDelete) && !$ccrm_skip_deletes('warehouse', 'warehouseItems')) {
-                // The price table cascades from the item; this covers a table created without that key.
-                ccrm_delete_item_prices($pdo, $itemsToDelete);
-                ccrm_delete_omitted($pdo, 'warehouse_items', $itemsToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.11. Synchronize Warehouse Stock & Batches
@@ -6141,10 +5879,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $batchesToDelete = $isDeltaSync ? $deletionsFor('warehouseBatches', $existingBatchIds) : array_diff($existingBatchIds, $processedBatchIds);
-            if (!empty($batchesToDelete) && !$ccrm_skip_deletes('warehouse', 'warehouseBatches')) {
-                ccrm_delete_omitted($pdo, 'warehouse_batches', $batchesToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.12. Synchronize Warehouse Movements
@@ -6204,10 +5938,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $movToDelete = $isDeltaSync ? $deletionsFor('warehouseMovements', $existingMovIds) : array_diff($existingMovIds, $processedMovIds);
-            if (!empty($movToDelete) && !$ccrm_skip_deletes('warehouse', 'warehouseMovements')) {
-                ccrm_delete_omitted($pdo, 'warehouse_movements', $movToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.13. Synchronize Financial Categories
@@ -6233,10 +5963,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedFcIds[] = $fcId;
             }
 
-            $fcToDelete = $isDeltaSync ? $deletionsFor('financialCategories', $existingFcIds) : array_diff($existingFcIds, $processedFcIds);
-            if (!empty($fcToDelete) && !$ccrm_skip_deletes('financial', 'financialCategories')) {
-                ccrm_delete_omitted($pdo, 'financial_categories', $fcToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.13b. Synchronize Client Categories — same rules as the finance tree
@@ -6266,16 +5992,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedCcIds[] = (string)$cc['id'];
             }
 
-            $ccToDelete = $isDeltaSync ? $deletionsFor('clientCategories', $existingCcIds) : array_diff($existingCcIds, $processedCcIds);
-            if (!empty($ccToDelete) && !$ccrm_skip_deletes('clients', 'clientCategories')) {
-                ccrm_delete_omitted($pdo, 'client_categories', $ccToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.13d. Synchronize Client Contacts (company contact persons + standalone personal contacts).
         if (isset($payload['clientContacts']) && is_array($payload['clientContacts']) && !$ccrm_skip_writes('clients', 'clientContacts')) {
             require_once __DIR__ . '/api/client_contacts_lib.php';
-            ccrm_sync_save_client_contacts($pdo, $payload['clientContacts'], $isDeltaSync, $deletionsFor, $ccrm_skip_deletes('clients', 'clientContacts'));
+            ccrm_sync_save_client_contacts($pdo, $payload['clientContacts']);
         }
 
         // 4.13c. Synchronize Offer Categories — the same rules again, gated like the
@@ -6305,10 +6027,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedOcIds[] = (string)$oc['id'];
             }
 
-            $ocToDelete = $isDeltaSync ? $deletionsFor('offerCategories', $existingOcIds) : array_diff($existingOcIds, $processedOcIds);
-            if (!empty($ocToDelete) && !$ccrm_skip_deletes('invoices', 'offerCategories')) {
-                ccrm_delete_omitted($pdo, 'offer_categories', $ocToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.14. Synchronize Financial Records
@@ -6397,10 +6115,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedFrIds[] = $frId;
             }
 
-            $frToDelete = $isDeltaSync ? $deletionsFor('financialRecords', $existingFrIds) : array_diff($existingFrIds, $processedFrIds);
-            if (!empty($frToDelete) && !$ccrm_skip_deletes('financial', 'financialRecords')) {
-                ccrm_delete_omitted($pdo, 'financial_records', $frToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.14b. Manual weekly bank-balance anchors for the trend chart.
@@ -6556,10 +6270,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $ioToDelete = $isDeltaSync ? $deletionsFor('invoicesOffers', $existingIoIds) : array_diff($existingIoIds, $processedIoIds);
-            if (!empty($ioToDelete) && !$ccrm_skip_deletes('invoices', 'invoicesOffers')) {
-                ccrm_delete_omitted($pdo, 'invoices_offers', $ioToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.16. Synchronize AI Custom PDF Templates
@@ -6609,10 +6319,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedActIds[] = $actId;
             }
 
-            $actToDelete = $isDeltaSync ? $deletionsFor('aiCustomTemplates', $existingActIds) : array_diff($existingActIds, $processedActIds);
-            if (!empty($actToDelete) && !$ccrm_skip_deletes('general_config', 'aiCustomTemplates')) {
-                ccrm_delete_omitted($pdo, 'ai_custom_templates', $actToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.17. Synchronize Employees
@@ -6784,18 +6490,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $empToDelete = $isDeltaSync ? $deletionsFor('employees', $existingEmpIds) : array_diff($existingEmpIds, $processedEmpIds);
-            if (!empty($empToDelete) && !$ccrm_skip_deletes('employees', 'employees')) {
-                ccrm_delete_omitted($pdo, 'employees', $empToDelete, null, [], false, $isDeltaSync);
-                foreach ($empToDelete as $delEmpId) {
-                    foreach ((array)json_decode((string)($storedEmp[$delEmpId]['files_json'] ?? ''), true) as $df) {
-                        $k = is_array($df) ? ccrm_employee_file_key($df) : null;
-                        if ($k !== null) {
-                            $deferredEmployeeFileKeys[] = $k;
-                        }
-                    }
-                }
-            }
         }
 
         // 4.18. Synchronize Employee Salaries & Auto-Expense Linkage
@@ -6991,10 +6685,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedSalIds[] = $salId;
             }
 
-            $salToDelete = $isDeltaSync ? $deletionsFor('employeeSalaries', $existingSalIds) : array_diff($existingSalIds, $processedSalIds);
-            if (!empty($salToDelete) && !$ccrm_skip_deletes('employees', 'employeeSalaries')) {
-                ccrm_delete_omitted($pdo, 'employee_salaries', $salToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.19. Synchronize Employee Vacations
@@ -7053,10 +6743,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $processedVacIds[] = $vacId;
             }
 
-            $vacToDelete = $isDeltaSync ? $deletionsFor('employeeVacations', $existingVacIds) : array_diff($existingVacIds, $processedVacIds);
-            if (!empty($vacToDelete) && !$ccrm_skip_deletes('employees', 'employeeVacations')) {
-                ccrm_delete_omitted($pdo, 'employee_vacations', $vacToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 4.20. Synchronize Employee Settings
@@ -7276,10 +6962,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            $ordersToDelete = $isDeltaSync ? $deletionsFor('orders', $existingOrderIds) : array_diff($existingOrderIds, $processedOrderIds);
-            if (!empty($ordersToDelete) && !$ccrm_skip_deletes('orders', 'orders')) {
-                ccrm_delete_omitted($pdo, 'orders', $ordersToDelete, null, [], false, $isDeltaSync);
-            }
         }
 
         // 19. Support Contracts
@@ -7362,11 +7044,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $processedContractIds[] = $scId;
                     }
 
-                    $contractsToDelete = $isDeltaSync ? $deletionsFor('supportContracts', $existingContractIds) : array_diff($existingContractIds, $processedContractIds);
-                    if (!empty($contractsToDelete) && !$ccrm_skip_deletes('tickets', 'supportContracts')) {
-                        ccrm_delete_omitted($pdo, 'support_contracts', $contractsToDelete, null, [], false, $isDeltaSync);
-                    }
-                }
+                        }
             } catch (\Throwable $e) {
                 error_log('[ccrm sync] support_contracts sync error: ' . $e->getMessage());
             }
@@ -7611,11 +7289,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         // through api/time_entries.php; a stale client must not delete them.
                     }
 
-                    $ticketsToDelete = $isDeltaSync ? $deletionsFor('tickets', $existingTicketIds) : array_diff($existingTicketIds, $processedTicketIds);
-                    if ($visibleTckIds !== null) $ticketsToDelete = array_values(array_filter($ticketsToDelete, fn($id) => isset($visibleTckIds[(string)$id])));
-                    if (!empty($ticketsToDelete) && !$ccrm_skip_deletes('tickets', 'tickets')) {
-                        ccrm_delete_ticket_rows($pdo, array_values($ticketsToDelete), $isDeltaSync);
-                    }
                 }
             } catch (\Throwable $e) {
                 error_log('[ccrm sync] tickets sync error: ' . $e->getMessage());
@@ -7648,18 +7321,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // Now that the transaction is closed, drop the dynamic tables of any project
-        // type this push deleted. Best-effort: an orphaned table is harmless, and a
-        // failure here must not turn a committed sync into an error for the client.
-        foreach ($deferredTableDrops as $dropTable) {
-            try { $pdo->exec("DROP TABLE IF EXISTS `{$dropTable}`"); } catch (\Throwable $e) {
-                error_log('[ccrm sync] could not drop `' . $dropTable . '`: ' . $e->getMessage());
-            }
-            if (isset($ragPdo) && $ragPdo) {
-                try { $ragPdo->exec("DROP TABLE IF EXISTS `{$dropTable}`"); } catch (\Throwable $e) {}
-            }
-        }
-
         // Report the post-commit content version so the client can immediately
         // sync its local `dataVersion` and avoid an extra full pull on the next
         // probe. Computed after commit so it reflects what we just wrote.
@@ -7668,7 +7329,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // baseSyncedAt and can safely delete rows it just created/edited on a
         // later sync.
         $serverTime = ccrm_db_clock($pdo);
-        echo json_encode([
+        $ignoredDeletes = ccrm_sync_ignored_deletes_report(ccrm_sync_ignored_deletes($payload, $isDeltaSync), $conflictedIds);
+        echo json_encode($ignoredDeletes + [
             'success' => true,
             'message' => (KOPERNIQ_PRODUCT_NAME . ' Database Synced Successfully!'),
             'dataVersion' => ccrm_compute_data_version($pdo),

@@ -135,13 +135,9 @@ if (!function_exists('ccrm_sync_fetch_client_contacts')) {
 if (!function_exists('ccrm_sync_save_client_contacts')) {
     function ccrm_sync_save_client_contacts(
         PDO $pdo,
-        array $items,
-        bool $isDeltaSync,
-        callable $deletionsFor,
-        bool $skipDeletes
+        array $items
     ): void {
-        $existingIds = $pdo->query("SELECT `id` FROM `client_contacts`")->fetchAll(PDO::FETCH_COLUMN);
-        $processedIds = [];
+        // Writes only. A contact is deleted by api/record_delete.php; a save never deletes (SYNC-SAFETY phase 4).
         $ins = $pdo->prepare(
             "INSERT INTO `client_contacts` (`id`, `company_client_id`, `name`, `first_name`, `last_name`, `email`, `phone`, `contact_role`, `contact_tags`, `notes`, `archived`, `created_at`) "
             . "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -169,11 +165,6 @@ if (!function_exists('ccrm_sync_save_client_contacts')) {
                 !empty($ct['archived']) ? 1 : 0,
                 ccrm_date_only($ct['createdAt'] ?? null) ?: date('Y-m-d'),
             ]);
-            $processedIds[] = (string)$ct['id'];
-        }
-        $toDelete = $isDeltaSync ? $deletionsFor('clientContacts', $existingIds) : array_diff($existingIds, $processedIds);
-        if (!empty($toDelete) && !$skipDeletes) {
-            ccrm_delete_omitted($pdo, 'client_contacts', $toDelete, null, [], false, $isDeltaSync);
         }
     }
 }
