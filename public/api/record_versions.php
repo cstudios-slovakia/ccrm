@@ -26,6 +26,13 @@
  * check, exactly as before. A stored version of 0 (every row from before the migration) is an ordinary
  * version: a tab that pulled 0 may write. Without the column every function here is a no-op.
  *
+ * False refusals are worse than a missed one (a refused save is discarded when the tab re-pulls), so wherever the
+ * tab cannot be sure of a version it sends none, and the server then behaves exactly as before phase 6:
+ *   - a save whose answer was lost (timeout, network drop) drops the bases it carried (src/utils/recordVersions.ts);
+ *   - a request of the tab's own to any other endpoint that bumps a record announces it in the response header
+ *     `X-Record-Versions` (below); the tab drops its base for those records and the next save re-proves them;
+ *   - the save's own answer lists only the records it wrote (or proved), never one it skipped or refused.
+ *
  * Not versioned on purpose: rows that arrive by append and are merged safely, so a newer copy cannot
  * be erased by a stale one (timeline events, ticket client messages: sync.php keeps what is newer than
  * the tab's snapshot). They do not move the version of their parent. A writer that deliberately keeps
@@ -135,7 +142,8 @@ if (!function_exists('ccrm_bump_version')) {
      * this after its UPDATE (any path: an API endpoint, the MCP gateway, a restore, a backend job).
      * `updated_at = updated_at` keeps the clock guard exactly as it was: the bump is not an edit of
      * the content. Fail-soft: an old database without the column, or any error, is logged and
-     * swallowed, so a writer never fails over it.
+     * swallowed, so a writer never fails over it. The ids are announced in the response header
+     * (ccrm_rv_announce) so the tab that made the request does not hold a version it never saw.
      *
      * @param string|int|array $ids
      */
@@ -153,17 +161,48 @@ if (!function_exists('ccrm_bump_version')) {
             foreach (array_chunk(array_values($list), 400) as $chunk) {
                 $pdo->prepare("UPDATE `{$table}` SET `version` = COALESCE(`version`, 0) + 1, `updated_at` = `updated_at` WHERE `id` IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')')->execute($chunk);
             }
+            $state = &ccrm_rv_state();
+            foreach ($list as $id) {
+                if (!empty($state['finished'])) $state['late'][$table][$id] = true; // after the save's answer was computed (workflows, recurring generators)
+                if (empty($state['quiet'])) ccrm_rv_announce($table, $id);
+            }
         } catch (\Throwable $e) {
             error_log('[ccrm] record versions: bump of ' . $table . ' skipped: ' . $e->getMessage());
         }
     }
 }
 
+if (!function_exists('ccrm_rv_announce')) {
+    /**
+     * Tells the tab that made this request which records a write of this request moved, in the response
+     * header `X-Record-Versions: {"projects":["p-1"],"leads":"*"}` (collection key => ids, or "*" for "too many to
+     * list: all of them"). The tab drops its base for those records (src/utils/recordVersions.ts, the fetch
+     * tap), so its next save of one is not refused for a bump it caused itself. Every bump goes through
+     * ccrm_bump_version(), so a new endpoint cannot forget. A no-op once output has started, outside a request, and for a request without a session cookie.
+     */
+    function ccrm_rv_announce(string $table, string $id): void {
+        static $sent = [];
+        $key = array_search($table, ccrm_rv_tables(), true);
+        if ($key === false) return;
+        $sent[$key][$id] = true;
+        if (headers_sent() || empty($_COOKIE['CCRMSESSID'])) return; // only a request that carries a session (a tab); a public form or a webhook learns no record id
+        $out = [];
+        $total = 0;
+        foreach ($sent as $k => $ids) {
+            $total += count($ids);
+            $out[$k] = count($ids) > 40 ? '*' : array_keys($ids);
+        }
+        $json = json_encode($out, JSON_UNESCAPED_SLASHES);
+        if ($json === false || strlen($json) > 3000) $json = json_encode(array_fill_keys(array_keys($out), '*'));
+        if ($json !== false) @header('X-Record-Versions: ' . $json);
+    }
+}
+
 if (!function_exists('ccrm_rv_state')) {
     /** What the running save knows (one save per request). @return array<string,mixed> */
     function &ccrm_rv_state(bool $reset = false): array {
-        static $state = ['tracked' => [], 'accepted' => [], 'marked' => []];
-        if ($reset) $state = ['tracked' => [], 'accepted' => [], 'marked' => []];
+        static $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'quiet' => false, 'finished' => false, 'late' => []];
+        if ($reset) $state = ['tracked' => [], 'accepted' => [], 'marked' => [], 'quiet' => false, 'finished' => false, 'late' => []];
         return $state;
     }
 }
@@ -204,14 +243,78 @@ if (!function_exists('ccrm_rv_row_hash')) {
     }
 }
 
+if (!function_exists('ccrm_rv_ids_of')) {
+    /** The string ids of the records of one collection of a payload. @return string[] */
+    function ccrm_rv_ids_of($records): array {
+        $ids = [];
+        if (!is_array($records)) return $ids;
+        foreach ($records as $rec) {
+            if (is_array($rec) && isset($rec['id']) && (is_string($rec['id']) || is_int($rec['id'])) && (string)$rec['id'] !== '') $ids[] = (string)$rec['id'];
+        }
+        return array_values(array_unique($ids));
+    }
+}
+
+if (!function_exists('ccrm_rv_probed')) {
+    /** @return array<string,array<string,true>> table => ids that existed before the transaction opened */
+    function &ccrm_rv_probed(bool $reset = false): array {
+        static $probed = [];
+        if ($reset) $probed = [];
+        return $probed;
+    }
+}
+
+if (!function_exists('ccrm_rv_existing')) {
+    /**
+     * Which of these ids exist. A plain read (no lock, no gap lock). @param string[] $ids @return array<string,true>
+     */
+    function ccrm_rv_existing(PDO $pdo, string $table, array $ids): array {
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 400) as $chunk) {
+            $stmt = $pdo->prepare("SELECT `id` FROM `{$table}` WHERE `id` IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')');
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $found[(string)$id] = true;
+        }
+        return $found;
+    }
+}
+
+if (!function_exists('ccrm_rv_probe')) {
+    /**
+     * BEFORE the save's transaction opens (sync.php calls it beside the column healing): which records of
+     * the payload already exist. The transaction then locks exactly those. Locking an id that does not
+     * exist (`SELECT ... FOR UPDATE` on a missing key) takes a GAP lock in InnoDB, and two saves that both
+     * create a record then each wait for the other's gap: a deadlock, a 500 and a lost save. A read made
+     * here (autocommit) also leaves no snapshot behind that the save's later reads would be stuck on.
+     *
+     * @param array<string,mixed> $payload
+     */
+    function ccrm_rv_probe(PDO $pdo, array $payload): void {
+        $probed = &ccrm_rv_probed(true);
+        try {
+            $have = ccrm_rv_columns($pdo);
+            foreach (ccrm_rv_tables() as $key => $table) {
+                if (!isset($have[$table]) || empty($payload[$key])) continue;
+                $ids = ccrm_rv_ids_of($payload[$key]);
+                if ($ids) $probed[$table] = ccrm_rv_existing($pdo, $table, $ids);
+            }
+        } catch (\Throwable $e) {
+            $probed = [];
+            error_log('[ccrm] record versions: probe skipped: ' . $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('ccrm_rv_fetch_rows')) {
     /**
      * @param string[] $ids
+     * @param array<string,true>|null $only with $lock: the ids to lock (those that exist); the others are not touched
      * @return array<string,array<string,mixed>> id => row
      */
-    function ccrm_rv_fetch_rows(PDO $pdo, string $table, array $ids, bool $lock): array {
+    function ccrm_rv_fetch_rows(PDO $pdo, string $table, array $ids, bool $lock, ?array $only = null): array {
         $rows = [];
         $ids = array_values(array_unique($ids));
+        if ($lock) $ids = $only === null ? array_keys(ccrm_rv_existing($pdo, $table, $ids)) : array_values(array_filter($ids, fn($i) => isset($only[$i])));
         sort($ids, SORT_STRING); // the same lock order in every save
         foreach (array_chunk($ids, 400) as $chunk) {
             $stmt = $pdo->prepare("SELECT * FROM `{$table}` WHERE `id` IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')' . ($lock ? ' FOR UPDATE' : ''));
@@ -222,13 +325,80 @@ if (!function_exists('ccrm_rv_fetch_rows')) {
     }
 }
 
+if (!function_exists('ccrm_rv_child_sets')) {
+    /**
+     * Child lists sync.php rewrites that no `ccrm_child_bump()` watches: table => [child table, parent column].
+     * Their content before and after a save tells whether the save changed them. (Managers, Gantt rows, invoice
+     * lines, meeting actions and movement lines are marked by ccrm_child_bump(); a project's custom data and
+     * timeline count through the `carried` rule of ccrm_rv_finish.)
+     *
+     * @return array<string,array{0:string,1:string}>
+     */
+    function ccrm_rv_child_sets(): array {
+        return ['leads' => ['lead_categories', 'lead_id'], 'orders' => ['order_items', 'order_id'], 'tickets' => ['ticket_task_links', 'ticket_id']];
+    }
+}
+
+if (!function_exists('ccrm_rv_child_hashes')) {
+    /**
+     * A hash of the child list of each parent id (ids and timestamps of the child rows do not count: a client
+     * that mints fresh ids on every save must not look like an edit). @param string[] $ids @return array<string,string>
+     */
+    function ccrm_rv_child_hashes(PDO $pdo, string $table, array $ids): array {
+        $set = ccrm_rv_child_sets()[$table] ?? null;
+        if (!$set || !$ids) return [];
+        $groups = [];
+        try {
+            foreach (array_chunk($ids, 400) as $chunk) {
+                $stmt = $pdo->prepare("SELECT * FROM `{$set[0]}` WHERE `{$set[1]}` IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')');
+                $stmt->execute($chunk);
+                while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $parent = (string)$r[$set[1]];
+                    unset($r['id'], $r['created_at'], $r['updated_at']);
+                    $groups[$parent][] = json_encode($r, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm] record versions: child read of ' . $table . ' skipped: ' . $e->getMessage());
+            return [];
+        }
+        $out = [];
+        foreach ($ids as $id) {
+            $g = $groups[$id] ?? [];
+            sort($g, SORT_STRING);
+            $out[$id] = md5(implode("\n", $g));
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('ccrm_rv_lock')) {
+    /**
+     * The locking step of ccrm_rv_begin: every versioned collection of the save, in the registry's fixed order,
+     * ids sorted, only rows that exist. @return array<string,array<string,array<string,mixed>>> collection => id => row
+     */
+    function ccrm_rv_lock(PDO $pdo, array $payload): array {
+        $have = ccrm_rv_columns($pdo);
+        $probed = &ccrm_rv_probed();
+        $stored = [];
+        foreach (ccrm_rv_tables() as $key => $table) {
+            if (!isset($have[$table]) || empty($payload[$key]) || !is_array($payload[$key])) continue;
+            $ids = ccrm_rv_ids_of($payload[$key]);
+            if (!$ids) continue;
+            $stored[$key] = ccrm_rv_fetch_rows($pdo, $table, $ids, true, $probed[$table] ?? null);
+        }
+        return $stored;
+    }
+}
+
 if (!function_exists('ccrm_rv_begin')) {
     /**
      * Start of a save's transaction, before any collection is written. For every versioned collection
-     * the save carries: lock the rows it names, compare each record's base version with the stored
+     * the save carries: lock the rows that exist, compare each record's base version with the stored
      * one, and take the records that differ OUT of the payload, so no loop writes them or rewrites
      * their children. They are reported as conflicts (the tab re-pulls). Records without a base are
-     * left to the clock guard.
+     * left to the clock guard. A deadlock or lock wait (1213 / 1205) in the locking step, which is the first
+     * thing the transaction does, rolls it back and tries again (three attempts, a short random pause).
      *
      * @param array<string,mixed> $payload
      * @param array<string,string[]> $conflicted collection => ids (the `conflicts` of the answer)
@@ -236,18 +406,27 @@ if (!function_exists('ccrm_rv_begin')) {
     function ccrm_rv_begin(PDO $pdo, array &$payload, array &$conflicted): void {
         $state = &ccrm_rv_state(true);
         $have = ccrm_rv_columns($pdo);
+        $attempt = 0;
+        while (true) {
+            try {
+                $locked = ccrm_rv_lock($pdo, $payload);
+                break;
+            } catch (\PDOException $e) {
+                $code = (int)($e->errorInfo[1] ?? 0);
+                if (($code !== 1213 && $code !== 1205) || ++$attempt >= 3) throw $e;
+                try { if ($pdo->inTransaction()) $pdo->rollBack(); } catch (\Throwable $ignored) {}
+                usleep(random_int(30000, 120000) * $attempt);
+                $pdo->beginTransaction(); // nothing but the locking step has run in it yet
+            }
+        }
+        ccrm_rv_probed(true); // a probe serves one save only
         $bases = (isset($payload['recordBase']) && is_array($payload['recordBase'])) ? $payload['recordBase'] : [];
         foreach (ccrm_rv_tables() as $key => $table) {
-            if (!isset($have[$table]) || empty($payload[$key]) || !is_array($payload[$key])) continue;
-            $ids = [];
-            foreach ($payload[$key] as $rec) {
-                if (is_array($rec) && isset($rec['id']) && (is_string($rec['id']) || is_int($rec['id'])) && (string)$rec['id'] !== '') $ids[] = (string)$rec['id'];
-            }
-            if (!$ids) continue;
-            $stored = ccrm_rv_fetch_rows($pdo, $table, $ids, true);
+            if (!isset($locked[$key])) continue;
+            $stored = $locked[$key];
             $base = (isset($bases[$key]) && is_array($bases[$key])) ? $bases[$key] : [];
             $kept = [];
-            $track = ['key' => $key, 'before' => [], 'carried' => []];
+            $track = ['key' => $key, 'before' => [], 'carried' => [], 'children' => ccrm_rv_child_hashes($pdo, $table, array_keys($stored))];
             foreach ($payload[$key] as $rec) {
                 $id = (is_array($rec) && isset($rec['id']) && (is_string($rec['id']) || is_int($rec['id']))) ? (string)$rec['id'] : '';
                 $sent = ($id !== '' && array_key_exists($id, $base) && (is_int($base[$id]) || (is_string($base[$id]) && ctype_digit($base[$id])))) ? (int)$base[$id] : null;
@@ -270,39 +449,78 @@ if (!function_exists('ccrm_rv_begin')) {
 
 if (!function_exists('ccrm_rv_finish')) {
     /**
-     * End of a save, before the commit. Bumps the version of every record that was really written (its
-     * stored content changed, it is new, a child list of it changed, or a tab that proves versions sent
-     * it) and returns the version each record the save touched has now, for the tab to adopt.
+     * End of a save, before the commit. Bumps the version of every record the save REALLY wrote (its stored
+     * content changed, it is new, a child list of it changed) and returns the version of each record the tab
+     * may adopt: the ones just written and the ones whose base it proved. A record the save skipped (no
+     * permission, outside the scope, refused by the clock guard) is neither bumped nor reported: a viewer's
+     * tab that pushes local normalisations must not refuse every real editor, and the stored version of a
+     * record the save did not take must not become the tab's. A carried PROJECT still counts as written
+     * (its custom data, Gantt rows and timeline are rewritten from the tab's copy and cannot be compared
+     * cheaply), unless the whole `projects` collection was refused.
      *
+     * @param array<string,string[]> $conflicted what the clock guard refused (the answer's `conflicts`)
+     * @param string[] $skipped sync.php's permissionSkipped tags
      * @return array<string,array<string,int>> collection => id => version
      */
-    function ccrm_rv_finish(PDO $pdo): array {
+    function ccrm_rv_finish(PDO $pdo, array $conflicted = [], array $skipped = []): array {
         $state = &ccrm_rv_state();
         $out = [];
         $have = ccrm_rv_columns($pdo);
         $keyOf = array_flip(ccrm_rv_tables());
         $tables = array_unique(array_merge(array_keys($state['tracked']), array_keys($state['marked'])));
+        $state['quiet'] = true; // this save's own bumps are answered in the body, not announced
         foreach ($tables as $table) {
             if (!isset($have[$table])) continue;
-            $track = $state['tracked'][$table] ?? ['key' => $keyOf[$table], 'before' => [], 'carried' => []];
+            $track = $state['tracked'][$table] ?? ['key' => $keyOf[$table], 'before' => [], 'carried' => [], 'children' => []];
+            $key = $track['key'];
+            $refused = array_flip(array_map('strval', $conflicted[$key] ?? []));
             $marked = array_keys($state['marked'][$table] ?? []);
             $ids = array_values(array_unique(array_merge(array_map('strval', array_keys($track['before'])), array_map('strval', $marked))));
             $after = ccrm_rv_fetch_rows($pdo, $table, $ids, false);
+            $childAfter = $track['children'] ? ccrm_rv_child_hashes($pdo, $table, array_keys($track['children'])) : [];
             $bump = [];
+            $report = [];
             foreach ($after as $id => $row) {
+                $id = (string)$id;
+                if (isset($refused[$id])) continue;
                 $was = array_key_exists($id, $track['before']) ? $track['before'][$id] : false;
-                if (isset($state['marked'][$table][$id]) || !empty($track['carried'][$id]) || $was === null || ($was !== false && $was !== ccrm_rv_row_hash($row))) {
-                    $bump[] = (string)$id;
-                }
+                $written = isset($state['marked'][$table][$id])
+                    || $was === null
+                    || ($was !== false && $was !== ccrm_rv_row_hash($row))
+                    || (isset($track['children'][$id], $childAfter[$id]) && $track['children'][$id] !== $childAfter[$id])
+                    || ($table === 'projects' && !empty($track['carried'][$id]) && !in_array('projects', $skipped, true));
+                if ($written) $bump[] = $id;
+                if ($written || !empty($track['carried'][$id])) $report[] = $id;
             }
             ccrm_bump_version($pdo, $table, $bump);
-            if ($bump) {
-                $fresh = ccrm_rv_fetch_rows($pdo, $table, $bump, false);
-                foreach ($after as $id => $row) if (isset($fresh[$id])) $after[$id] = $fresh[$id];
-            }
-            foreach ($after as $id => $row) $out[$track['key']][(string)$id] = (int)($row['version'] ?? 0);
+            $fresh = $report ? ccrm_rv_fetch_rows($pdo, $table, $report, false) : [];
+            foreach ($report as $id) $out[$key][$id] = (int)(($fresh[$id] ?? $after[$id])['version'] ?? 0);
         }
+        $state['quiet'] = false;
+        $state['finished'] = true; // a bump from here on (workflows, recurring generators) is not in the answer
         return $out;
+    }
+}
+
+if (!function_exists('ccrm_rv_answer')) {
+    /**
+     * The versions the answer of a save hands the tab: what ccrm_rv_finish() reported, minus every record a
+     * writer bumped AFTER that (post-commit workflows): the tab never saw that change, so it is announced in
+     * the response header instead and the tab drops its base for the record.
+     *
+     * @param array<string,array<string,int>> $versions
+     * @return array<string,object> collection => (id => version)
+     */
+    function ccrm_rv_answer(array $versions): array {
+        $state = &ccrm_rv_state();
+        foreach (ccrm_rv_tables() as $key => $table) {
+            foreach (array_keys($state['late'][$table] ?? []) as $id) unset($versions[$key][(string)$id]);
+            if (isset($versions[$key])) {
+                if ($versions[$key]) $versions[$key] = (object)$versions[$key]; // an id such as "0" must not turn the map into a JSON list
+                else unset($versions[$key]);
+            }
+        }
+        return $versions;
     }
 }
 

@@ -3302,7 +3302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Tombstone table (deleted_records): same rule as a column heal. Outside the transaction (DDL
         // commits); ccrm_record_deleted() is fail-soft on top, so a push never 500s over it.
         ccrm_heal_deleted_records($pdo); // table + recycle-bin columns (api/deleted_records.php)
-        ccrm_heal_record_versions($pdo, array_keys($payload)); // `version` of the collections this save carries (api/record_versions.php)
+        ccrm_heal_record_versions($pdo, array_keys($payload)); ccrm_rv_probe($pdo, $payload); // `version` of the collections this save carries, and which of its records exist (api/record_versions.php)
         if (!ccrm_table_exists($pdo, 'client_contacts')) { require_once __DIR__ . '/api/client_contacts_lib.php'; ccrm_migrate_client_contacts($pdo); }
 
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
@@ -7308,7 +7308,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        $recordVersions = $pdo->inTransaction() ? ccrm_rv_finish($pdo) : []; // counts the writes, returns the versions to adopt
+        $recordVersions = $pdo->inTransaction() ? ccrm_rv_finish($pdo, $conflictedIds, $permissionSkipped) : []; // counts the writes, returns the versions to adopt
         // Defensive: a statement that sneaks DDL back into the block would have ended
         // the transaction already; committing nothing must not turn into a 500.
         if ($pdo->inTransaction()) {
@@ -7359,7 +7359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // therefore left as-is. Always reported; only a delta client can treat
             // them as a real conflict (see ccrm_write_would_clobber).
             'conflicts' => (object) $conflictedIds,
-            'recordVersions' => (object) $recordVersions, // the versions this save wrote, for the tab to adopt
+            'recordVersions' => (object) ccrm_rv_answer($recordVersions), // the versions this save wrote (not what a post-commit workflow moved), for the tab to adopt
             // Accounts refused by the licensed seat count, if any.
             'seatRejections' => array_values($seatRejections),
             // New leads the server put an owner on, so the client can adopt the

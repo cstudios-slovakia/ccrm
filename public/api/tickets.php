@@ -476,12 +476,12 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
                 $existingAtts = json_decode((string)($existingTicket['attachments_json'] ?? '[]'), true);
                 if (!is_array($existingAtts)) $existingAtts = [];
                 $mergedAtts = array_merge($existingAtts, $savedAttachments);
+                // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
                 $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `attachments_json` = ?, `updated_at` = NOW() WHERE `id` = ?")
                     ->execute([$newStatus, $reopenInc, json_encode($mergedAtts, JSON_UNESCAPED_UNICODE), $existingTicket['id']]);
-                ccrm_bump_version($pdo, 'tickets', $existingTicket['id']);
             } else {
+                // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
                 $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `updated_at` = NOW() WHERE `id` = ?")->execute([$newStatus, $reopenInc, $existingTicket['id']]);
-                ccrm_bump_version($pdo, 'tickets', $existingTicket['id']);
             }
             @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
             $repliedCount++;
