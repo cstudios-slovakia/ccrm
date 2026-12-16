@@ -175,6 +175,17 @@ function ccrm_explicit_deleted_ids(array $deleted, string $entity): array {
 }
 
 /**
+ * True while api/record_delete.php runs: every id came from a deletion the signed-in person asked
+ * for by name, so the circuit breaker below (made for deletions inferred from a tab's state) does
+ * not apply. Set once per request by that endpoint, never by sync.php.
+ */
+function ccrm_delete_explicit_mode(?bool $set = null): bool {
+    static $on = false;
+    if ($set !== null) $on = $set;
+    return $on;
+}
+
+/**
  * The mass-deletion circuit breaker, on its own so every delete-by-omission site
  * can use it — not just ccrm_delete_omitted().
  *
@@ -186,6 +197,11 @@ function ccrm_explicit_deleted_ids(array $deleted, string $entity): array {
 function ccrm_filter_mass_delete(PDO $pdo, string $table, array $toDelete, bool $strict = false, bool $explicit = false, ?string $taskKind = null): array {
     if (empty($toDelete)) {
         return [];
+    }
+    // api/record_delete.php: a person's own request naming the records (docs/SYNC-SAFETY.md, phase 4).
+    // It is not an inference from what a tab holds, so no threshold applies; the alarm still counts it.
+    if (ccrm_delete_explicit_mode()) {
+        return $toDelete;
     }
 
     // Refuse to delete-by-omission a large share of a table in one request. An

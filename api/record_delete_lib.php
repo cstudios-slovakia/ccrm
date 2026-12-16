@@ -260,7 +260,7 @@ function ccrm_remove_task_tags(\PDO $pdo, string $taskId, array $tagNames): arra
  * does: the `unified_entries` delete permission, hard delete behind the mass-delete guard. A folder
  * that still holds rows is refused (the app deletes its children in the browser first).
  */
-function ccrm_delete_unified_entry_row_for_user(\PDO $pdo, array $sessionUser, string $registryId, string $rowId, string $auditPrefix = ''): array {
+function ccrm_delete_unified_entry_row_for_user(\PDO $pdo, array $sessionUser, string $registryId, string $rowId, string $auditPrefix = '', bool $app = false): array {
     if (!ccrm_user_may_delete($pdo, $sessionUser, 'unified_entries')) {
         return ccrm_delete_result(false, 403, 'Your role may not delete records of unified_entries (needs the unified_entries.delete permission).');
     }
@@ -274,7 +274,8 @@ function ccrm_delete_unified_entry_row_for_user(\PDO $pdo, array $sessionUser, s
     $st->execute([$rowId]);
     $row = $st->fetch(\PDO::FETCH_ASSOC);
     if (!$row) return ccrm_delete_result(false, 404, "Row not found: {$rowId}");
-    if (ccrm_column_exists($pdo, $table, 'parent_id')) {
+    // The app's own delete takes a folder with its rows (the table's foreign key cascades), as sync.php did.
+    if (!$app && ccrm_column_exists($pdo, $table, 'parent_id')) {
         $c = $pdo->prepare("SELECT COUNT(*) FROM `{$table}` WHERE `parent_id` = ?");
         $c->execute([$rowId]);
         if ((int)$c->fetchColumn() > 0) return ccrm_delete_result(false, 409, "{$rowId} is a folder that still holds rows: delete or move those first.");
@@ -342,8 +343,14 @@ function ccrm_record_delete_entities(): array {
  * Delete one record of a registered entity for $sessionUser, with the same permission,
  * visibility and side effects as the app's sync delete of that entity.
  */
-function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $entity, string $id, string $auditPrefix = ''): array {
-    $defs = ccrm_record_delete_entities();
+function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $entity, string $id, string $auditPrefix = '', array $opts = []): array {
+    // $opts (api/record_delete_app_lib.php, the app's own delete endpoint):
+    //   entities  the registry to read instead of ccrm_record_delete_entities()
+    //   app       the app's rules instead of the MCP connector's: a record still in use, a category with
+    //             sub-categories and the ledger rows of an invoice or payout are deleted like sync.php
+    //             always did (the browser re-files or removes what points at them), not refused
+    $defs = $opts['entities'] ?? ccrm_record_delete_entities();
+    $app = !empty($opts['app']);
     $def = $defs[$entity] ?? null;
     if ($def === null) return ccrm_delete_result(false, 400, "Unknown entity '{$entity}'.");
     $id = trim($id);
@@ -394,7 +401,7 @@ function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $enti
         case 'financial_movement':
             // Ledger rows that belong to an invoice or a salary payout are removed with that
             // document, never on their own (docs/MCP-DELETES.md, "never").
-            if (str_starts_with($id, 'fr-inv-') || str_starts_with($id, 'fr-sal-') || ($row['subtype'] ?? '') === 'salary') {
+            if (!$app && (str_starts_with($id, 'fr-inv-') || str_starts_with($id, 'fr-sal-') || ($row['subtype'] ?? '') === 'salary')) {
                 return ccrm_delete_result(false, 409, 'This movement belongs to an invoice or a salary payout and cannot be deleted on its own.');
             }
             break;
@@ -409,14 +416,14 @@ function ccrm_delete_record_for_user(\PDO $pdo, array $sessionUser, string $enti
             }
             break;
     }
-    if (!empty($def['tree'])) {
+    if (!empty($def['tree']) && !$app) {
         $c = $pdo->prepare("SELECT COUNT(*) FROM `{$table}` WHERE `parent_id` = ?");
         $c->execute([$id]);
         if ((int)$c->fetchColumn() > 0) {
             return ccrm_delete_result(false, 409, ucfirst($label) . " {$id} has sub-categories: delete or move those first.");
         }
     }
-    foreach ($def['refs'] ?? [] as [$refTable, $refCol, $what]) {
+    foreach ($app ? [] : ($def['refs'] ?? []) as [$refTable, $refCol, $what]) {
         if (!ccrm_table_exists($pdo, $refTable) || !ccrm_column_exists($pdo, $refTable, $refCol)) continue;
         $c = $pdo->prepare("SELECT COUNT(*) FROM `{$refTable}` WHERE `{$refCol}` = ?");
         $c->execute([$id]);
