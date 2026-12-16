@@ -3343,7 +3343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Tombstone table (deleted_records): same rule as a column heal. Outside the transaction (DDL
         // commits); ccrm_record_deleted() is fail-soft on top, so a push never 500s over it.
-        if (!ccrm_table_exists($pdo, 'deleted_records')) ccrm_migrate_deleted_records($pdo);
+        ccrm_heal_deleted_records($pdo); // table + recycle-bin columns (api/deleted_records.php)
         if (!ccrm_table_exists($pdo, 'client_contacts')) { require_once __DIR__ . '/api/client_contacts_lib.php'; ccrm_migrate_client_contacts($pdo); }
 
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {

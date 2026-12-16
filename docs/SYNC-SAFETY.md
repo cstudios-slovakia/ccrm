@@ -19,8 +19,8 @@ Incident report: https://claude.ai/artifact/83Bjh6DxD5kqWm925HNPBS
 | --- | --- | --- |
 | 0 | Guards: server caps on named deletes, client wipe breaker (v1.14.37) | done 2026-12-16 |
 | 1 | Backups we control: hourly dump, `php kprnq backup`, update warns | built, cron per install pending |
-| 2 | Recycle bin: full snapshot of every deleted record, Restore in Settings | in progress |
-| 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | built (unmerged) |
+| 2 | Recycle bin: full snapshot of every deleted record, Restore in Settings | built |
+| 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | built |
 | 4 | Explicit deletes: one request per deleted record; a save can never delete | open |
 | 5 | Incident replay tests and a guard check in `npm run check` | open (with phase 4) |
 | 6 | Record versions: a save based on an old version is refused, not applied | open |

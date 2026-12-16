@@ -111,7 +111,7 @@ function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId
         }
         ccrm_audit_log($pdo, $sessionUser, 'tasks.delete', $auditPrefix . $taskId . ': ' . (string)$task['title']);
         // Tombstone for "what was deleted since X" (MCP list_deleted_records); fail-soft.
-        ccrm_record_deleted($pdo, 'tasks', $taskId, $tomb, (string)$task['session_user_name']);
+        ccrm_record_deleted($pdo, 'tasks', $taskId, $tomb, (string)$task['session_user_name'], (string)$sessionUser['id']);
         ccrm_delete_task_activities($pdo, [$taskId]);
         ccrm_delete_task_files($pdo, $taskId);
         if ($owns) $pdo->commit();
@@ -145,6 +145,7 @@ function ccrm_delete_project_rows(\PDO $pdo, array $projectIds): void {
 function ccrm_delete_ticket_rows(\PDO $pdo, array $ticketIds, bool $explicit): void {
     $ticketIds = ccrm_filter_mass_delete($pdo, 'tickets', array_values($ticketIds), false, $explicit);
     if (!$ticketIds) return;
+    ccrm_deleted_snapshot_stash($pdo, 'tickets', $ticketIds); // the recycle bin keeps the messages, links and time deleted below
     $delPh = implode(',', array_fill(0, count($ticketIds), '?'));
     $delVals = array_values($ticketIds);
     $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` IN ($delPh)")->execute($delVals);

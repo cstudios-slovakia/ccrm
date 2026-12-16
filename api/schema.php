@@ -579,8 +579,14 @@ if (!function_exists('ccrm_schema_statements')) {
               `deleted_by` VARCHAR(255) NULL COMMENT 'Name of the acting user',
               `label` VARCHAR(255) NULL COMMENT 'Name or title the record had when it was deleted',
               `extra` TEXT NULL COMMENT 'JSON; for a leads row {\"client\":true|false}, so the leads/clients split applies on read',
+              `snapshot` LONGTEXT NULL COMMENT 'JSON: summary + the whole row + the rows its delete took with it (recycle bin); NULL once pruned',
+              `batch_id` VARCHAR(40) NULL COMMENT 'One value per request or CLI run: what one action deleted',
+              `deleted_by_id` VARCHAR(191) NULL COMMENT 'users.id of the acting user; deleted_by is the label',
+              `restored_at` TIMESTAMP(3) NULL DEFAULT NULL COMMENT 'Set when the record was put back from the recycle bin',
+              `restored_by_id` VARCHAR(191) NULL COMMENT 'users.id of the person who restored it',
               INDEX `idx_deleted_time` (`deleted_at`, `id`),
-              INDEX `idx_deleted_entity` (`entity`, `entity_id`)
+              INDEX `idx_deleted_entity` (`entity`, `entity_id`),
+              INDEX `idx_deleted_batch` (`batch_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Rate-limit ledger for password-reset requests (per IP/email).
@@ -3209,10 +3215,14 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_migrate_deleted_records(PDO $pdo): void {
         try {
-            if (ccrm_table_exists($pdo, 'deleted_records')) return;
-            foreach (ccrm_schema_statements() as $stmt) {
-                if (strpos($stmt, 'CREATE TABLE IF NOT EXISTS `deleted_records`') !== false) $pdo->exec($stmt);
+            require_once __DIR__ . '/deleted_records.php';
+            if (!ccrm_table_exists($pdo, 'deleted_records')) {
+                foreach (ccrm_schema_statements() as $stmt) {
+                    if (strpos($stmt, 'CREATE TABLE IF NOT EXISTS `deleted_records`') !== false) $pdo->exec($stmt);
+                }
             }
+            // The recycle-bin columns (snapshot, batch_id, deleted_by_id, restored_*) of a table created before them.
+            if (ccrm_table_exists($pdo, 'deleted_records')) ccrm_heal_deleted_records_columns($pdo);
         } catch (\Throwable $e) {
             error_log('[ccrm] schema: deleted_records migration skipped: ' . $e->getMessage());
         }
@@ -3858,7 +3868,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php', __DIR__ . '/deleted_records.php', __DIR__ . '/deleted_records_snapshot.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

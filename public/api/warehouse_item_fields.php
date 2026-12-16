@@ -86,6 +86,7 @@ function ccrm_write_warehouse_item_extras(PDO $pdo, $itemId, array $item) {
 /** Removes the level prices of items that are being deleted, for a price table without its cascading key. */
 function ccrm_delete_item_prices(PDO $pdo, array $itemIds) {
     if (!$itemIds) return;
+    if (function_exists('ccrm_deleted_snapshot_stash')) ccrm_deleted_snapshot_stash($pdo, 'warehouse_items', $itemIds); // the recycle bin keeps the prices removed below
     try {
         $marks = implode(',', array_fill(0, count($itemIds), '?'));
         $pdo->prepare("DELETE FROM `warehouse_item_prices` WHERE `item_id` IN ($marks)")->execute(array_values($itemIds));
