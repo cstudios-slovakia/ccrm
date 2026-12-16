@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
 import { EntityBadge } from "./tremor/EntityBadge";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { applyOrderFulfillment, buildOrderFulfillmentMovement, planOrderFulfillment } from "../utils/orderFulfillment";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout";
@@ -250,6 +251,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   agencyRights,
 }) => {
   const t = (en: string, sk: string, hu: string) => systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  // Opened from a related record (a lead, a project, a ticket…): "back" returns there, not to the list.
+  const returnRoute = useReturnRoute();
   const timeTracking = useTimeTracking();
   // Role gates. `view` is what let the user in; read-only users still search,
   // filter, open a profile and download what they can see. Deleting is never
@@ -3298,8 +3301,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       <div className="space-y-6 select-none animate-fade-in text-slate-800 pb-16 relative">
         {/* Entity header: back · avatar · title, badges and meta beneath, actions at the right */}
         <EntityHeader
-          onBack={() => { window.location.hash = "clients"; }}
-          backLabel={getTranslation(systemLanguage, "common.back_to_clients")}
+          onBack={() => { window.location.hash = returnRoute ?? "clients"; }}
+          backLabel={returnLabel(returnRoute, t) ?? getTranslation(systemLanguage, "common.back_to_clients")}
+          backText={returnLabel(returnRoute, t) ?? undefined}
           avatar={
             <div className="h-12 w-12 rounded-lg bg-entity-solid text-white flex items-center justify-center font-heading font-semibold text-title shadow-xs shrink-0">
               {getInitials(profileName || activeClient.name)}
@@ -5038,7 +5042,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               style={entityAccentStyle("leads")}
                               className="p-4 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 hover:border-entity-border transition-all shadow-2xs flex items-center justify-between gap-4 cursor-pointer"
                               onClick={() => {
-                                window.location.hash = `lead-${lead.id}`;
+                                window.location.hash = withReturn(`lead-${lead.id}`);
                               }}
                             >
                               <div className="min-w-0">
@@ -5805,7 +5809,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <div
                               key={tk.id}
                               onClick={() => {
-                                window.location.hash = `tickets/${tk.id}`;
+                                window.location.hash = withReturn(`tickets/${tk.id}`);
                               }}
                               className="p-3.5 rounded-lg bg-white border border-gray-200 hover:border-entity-border shadow-2xs transition-all flex items-center justify-between gap-3 cursor-pointer"
                             >
@@ -5829,7 +5833,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       showIcon
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        window.location.hash = `projects/${linkedProj.id}?tab=tickets`;
+                                        window.location.hash = withReturn(`projects/${linkedProj.id}?tab=tickets`);
                                       }}
                                     />
                                   )}

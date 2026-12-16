@@ -70,6 +70,7 @@ import { OrderProjectBadge } from "./orders/OrderProjectLink";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { returnLabel, safeReturnRoute } from "../utils/returnRoute";
 export interface OrdersViewProps {
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
@@ -106,8 +107,6 @@ export interface OrdersViewProps {
 }
 
 /** Where a new order may send the user back to: a client or lead page, nothing else. */
-const safeReturnRoute = (from: string | null | undefined): string | null =>
-  from && /^(clients\/|client-|leads\/|lead-|projects\/|project-)/.test(from) ? from : null;
 
 export const OrdersView: React.FC<OrdersViewProps> = ({
   orders,
@@ -655,13 +654,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         onOpenClient={onOpenClient}
         companyBillingSettings={companyBillingSettings}
         projects={projects}
-        backLabel={returnRoute
-          ? returnRoute.startsWith("lead")
-            ? t("Back to lead", "Späť na lead", "Vissza a leadhez")
-            : returnRoute.startsWith("project")
-            ? t("Back to project", "Späť na projekt", "Vissza a projekthez")
-            : t("Back to client", "Späť na klienta", "Vissza az ügyfélhez")
-          : undefined}
+        backLabel={returnLabel(returnRoute, t) ?? undefined}
       />
     );
   }

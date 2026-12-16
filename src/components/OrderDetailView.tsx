@@ -485,6 +485,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
       <EntityHeader
         onBack={onClose}
         backLabel={backLabel || t("Back to Orders", "Späť na objednávky", "Vissza a rendelésekhez")}
+        backText={backLabel || undefined}
         avatar={
           <div className="size-12 rounded-lg bg-entity-solid text-white flex items-center justify-center font-heading font-semibold text-title shadow-xs shrink-0">
             <SectionIcon id="orders" className="size-6" color="#ffffff" />

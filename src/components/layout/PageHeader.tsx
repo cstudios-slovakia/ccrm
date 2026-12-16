@@ -47,6 +47,9 @@ export const PageHeader = ({ icon, title, subtitle, badge, actions, className = 
 export interface EntityHeaderProps {
   onBack?: () => void;
   backLabel?: string;
+  /** Shown beside the arrow when "back" leads to another record rather than the list
+   *  ("Back to lead"); without it the button stays icon-only. */
+  backText?: string;
   avatar?: ReactNode;
   title: ReactNode;
   badges?: ReactNode;
@@ -59,6 +62,7 @@ export interface EntityHeaderProps {
 export const EntityHeader = ({
   onBack,
   backLabel = "Back",
+  backText,
   avatar,
   title,
   badges,
@@ -75,10 +79,11 @@ export const EntityHeader = ({
           type="button"
           onClick={onBack}
           title={backLabel}
-          aria-label={backLabel}
-          className="size-9 shrink-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs hover:text-gray-900 hover:bg-gray-50 hover:border-gray-300 transition-all active:scale-95 cursor-pointer"
+          aria-label={backText ? undefined : backLabel}
+          className={`${backText ? "h-9 max-w-48 gap-1.5 px-2.5 text-ui font-medium" : "size-9"} shrink-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs hover:text-gray-900 hover:bg-gray-50 hover:border-gray-300 transition-all active:scale-95 cursor-pointer`}
         >
-          <ArrowLeft className="size-4" />
+          <ArrowLeft className="size-4 shrink-0" />
+          {backText && <span className="truncate">{backText}</span>}
         </button>
       )}
       {avatar && <div className="shrink-0">{avatar}</div>}

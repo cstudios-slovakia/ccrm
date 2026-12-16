@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { withReturn } from "../utils/returnRoute";
 import {
   Ticket as TicketIcon,
   Plus,
@@ -682,7 +683,7 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
                     if (onOpenTicket) {
                       onOpenTicket(tck.id);
                     } else {
-                      window.location.hash = `tickets/${encodeURIComponent(tck.id)}`;
+                      window.location.hash = withReturn(`tickets/${encodeURIComponent(tck.id)}`);
                     }
                   }}
                   className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 bg-white hover:border-orange-500/50 cursor-pointer transition-all"

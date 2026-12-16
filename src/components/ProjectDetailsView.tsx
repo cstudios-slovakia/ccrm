@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { EntityHeader, Tabs } from "./layout";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
+import { recordHref } from "../utils/clientRecord";
 import * as Icons from "lucide-react";
 import {
   Plus, Trash2, Upload, FileText, ArrowLeft, Mail, Phone,
@@ -216,6 +218,8 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   clickupConnected = false,
 }) => {
   const t = (en: string, sk: string, hu: string) => userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
+  // Opened from a related record (the paired lead, a ticket…): "back" returns there, not to the list.
+  const returnRoute = useReturnRoute();
   const projectStatuses = useProjectStatuses();
   // Removing something is a change, so the delete flag never outranks edit.
   const canDelete = canEdit && canDeleteProp;
@@ -352,7 +356,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
         const contact = leads.find(l => l.id === rawVal);
         if (!contact) return empty;
         return (
-          <a href={`#lead-${contact.id}`} className="text-indigo-600 hover:text-indigo-800 font-bold">
+          <a href={`#${withReturn(`lead-${contact.id}`)}`} className="text-indigo-600 hover:text-indigo-800 font-bold">
             {contact.name}
           </a>
         );
@@ -2066,8 +2070,9 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
       ) : (
         <EntityHeader
         className="shrink-0 select-none"
-        onBack={onClose}
-        backLabel={t("Back to list", "Späť na zoznam", "Vissza a listához")}
+        onBack={returnRoute ? () => { window.location.hash = returnRoute; } : onClose}
+        backLabel={returnLabel(returnRoute, t) ?? t("Back to list", "Späť na zoznam", "Vissza a listához")}
+        backText={returnLabel(returnRoute, t) ?? undefined}
         title={
           <span className="flex items-center gap-2.5 min-w-0">
             <span className="shrink-0" style={{ color: projectType.color }}>
@@ -2991,7 +2996,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                               <div className="flex items-center justify-between">
                                 <span className="text-slate-800 font-bold">{contact.name}</span>
                                 <a 
-                                  href={`#lead-${contact.id}`}
+                                  href={`#${withReturn(`lead-${contact.id}`)}`}
                                   className="text-indigo-600 hover:text-indigo-800 text-micro underline"
                                 >
                                   {t("View Profile", "Zobraziť profil", "Profil megtekintése")}
@@ -3142,7 +3147,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                   <EntityBadge
                     entity="clients"
                     label={getTranslation(userLanguage, "common.synced_profile")}
-                    href={`#client-${encodeURIComponent(pairedLead.name)}`}
+                    href={`#${withReturn(recordHref(pairedLead))}`}
                     size="sm"
                   />
                 </div>
@@ -3232,7 +3237,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => { window.location.hash = `client-${encodeURIComponent(pairedLead.name)}`; }}
+                    onClick={() => { window.location.hash = withReturn(recordHref(pairedLead)); }}
                     className="px-3.5 py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white type-overline shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {getTranslation(userLanguage, "common.view_full_profile")}

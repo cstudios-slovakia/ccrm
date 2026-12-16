@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "../utils/brand";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
 import { ContactNameFields } from "./ui/ContactNameFields";
 import { ListIcon } from "./ui/ListIcon";
 import { contactNameFieldsOf, contactNamePatch, type ContactNameParts } from "../utils/contactName";
@@ -841,6 +842,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     leadAttributes = [],
 }) => {
     const projectStatuses = useProjectStatuses();
+    // Opened from a related record (a project, a client…): "back" returns there, not to the list.
+    const returnRoute = useReturnRoute();
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
 
@@ -1915,7 +1918,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             ),
         );
 
-        window.location.hash = `projects/${newProj.id}`;
+        window.location.hash = withReturn(`projects/${newProj.id}`);
         setActiveTab(`projects/${newProj.id}`);
     };
 
@@ -1930,7 +1933,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const openProject = (projectId: string) => {
         if (!setActiveTab) return;
-        window.location.hash = `projects/${projectId}`;
+        window.location.hash = withReturn(`projects/${projectId}`);
         setActiveTab(`projects/${projectId}`);
     };
 
@@ -4679,9 +4682,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 {/* Entity header: back · avatar · title, status and meta beneath, actions at the right. */}
                 <EntityHeader
                   onBack={() => {
-                      window.location.hash = "leads";
+                      window.location.hash = returnRoute ?? "leads";
                   }}
-                  backLabel={getTranslation(systemLanguage, "common.back_to_leads")}
+                  backLabel={returnLabel(returnRoute, t) ?? getTranslation(systemLanguage, "common.back_to_leads")}
+                  backText={returnLabel(returnRoute, t) ?? undefined}
                   avatar={
                     <div className="h-11 w-11 rounded-lg bg-entity-solid text-white border border-entity-border flex items-center justify-center font-heading font-bold text-title shadow-xs shrink-0">
                         {getInitials(leadName || activeLead.name)}
@@ -4919,7 +4923,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             systemLanguage,
                                             "common.synced_profile",
                                         )}
-                                        href={`#client-${encodeURIComponent(clientCardData.name)}`}
+                                        href={`#${withReturn(`client-${encodeURIComponent(clientCardData.name)}`)}`}
                                         size="sm"
                                     />
                                 </div>
@@ -5096,7 +5100,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         <button
                                             type="button"
                                             onClick={() => {
-                                                window.location.hash = `client-${encodeURIComponent(clientCardData.name)}`;
+                                                window.location.hash = withReturn(`client-${encodeURIComponent(clientCardData.name)}`);
                                             }}
                                             className="w-fit px-4 py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white type-overline shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                                         >
