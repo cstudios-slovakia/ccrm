@@ -244,8 +244,8 @@ $sumItem = ccrm_deleted_admin_list($pdo, ['q' => 'Summary lead'], [])['groups'][
 $check('the list counts come from the summary column (the snapshot itself is not parsed)', $sumItem && ($sumItem['children']['lead_categories'] ?? 0) === 3, $sumItem);
 
 // ---- Cascades are followed down: a grandchild table that references a cascaded child.
-$pdo->exec("CREATE TABLE `tmp_gc_child` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `lead_id` VARCHAR(50) NOT NULL, FOREIGN KEY (`lead_id`) REFERENCES `leads` (`id`) ON DELETE CASCADE) ENGINE=InnoDB");
-$pdo->exec("CREATE TABLE `tmp_gc_grand` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `child_id` VARCHAR(50) NOT NULL, `note` VARCHAR(50) NULL, FOREIGN KEY (`child_id`) REFERENCES `tmp_gc_child` (`id`) ON DELETE CASCADE) ENGINE=InnoDB");
+$pdo->exec("CREATE TABLE `tmp_gc_child` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `lead_id` VARCHAR(50) NOT NULL, FOREIGN KEY (`lead_id`) REFERENCES `leads` (`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+$pdo->exec("CREATE TABLE `tmp_gc_grand` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `child_id` VARCHAR(50) NOT NULL, `note` VARCHAR(50) NULL, FOREIGN KEY (`child_id`) REFERENCES `tmp_gc_child` (`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 ccrm_deleted_fk_edges($pdo, true);
 $pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('gc-1', 'Grand lead', 'Ada', CURDATE())");
 $pdo->exec("INSERT INTO `tmp_gc_child` VALUES ('gcc-1', 'gc-1'), ('gcc-2', 'gc-1')");
