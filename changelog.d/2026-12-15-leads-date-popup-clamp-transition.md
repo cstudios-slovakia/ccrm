@@ -1,1 +1,0 @@
-- **Leads date popup ran off the left edge after changing the date** (`src/components/ui/ViewportClampedPopover.tsx`): the popup had a 0.2s transition, so the code that keeps it on screen measured a half-way position and gave up the shift. The transition is off on that popup.

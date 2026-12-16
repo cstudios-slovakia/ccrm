@@ -1,2 +1,0 @@
-- **Notes: edit and delete icons no longer cover the text** (`EntityNotes.tsx`): on hover the pencil and bin sat in the card corner on top of the note text; they now sit at the right end of the author / date line.
-- **Notes tab shows when a note was edited**: under a note changed after it was written the Notes tab said only "· upravené"; it now shows the date and time too ("upravené 15. 12. 2026 15:08"), as the timeline does (`EntityNotes.tsx`).

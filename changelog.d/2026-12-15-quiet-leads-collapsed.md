@@ -1,2 +1,0 @@
-- **"Leads without movement" starts collapsed** (`QuietLeadsSection.tsx`): at the top of My Tasks only the header and count show until it is clicked open, so a long list no longer pushes the tasks down.
-- **Tests**: `leadQuiet.spec.ts` checks it starts closed and opens it before reading the rows.

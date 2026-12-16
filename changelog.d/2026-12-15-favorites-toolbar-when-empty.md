@@ -1,1 +1,0 @@
-- **Favorites: sort and view switches show on an empty list** (`FavoritesDrawer.tsx`): "Newest / Oldest" and the grid / list switch were hidden until the first favorite was pinned; they now always show, so the chosen layout is visible from the start.

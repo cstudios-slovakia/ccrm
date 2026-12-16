@@ -1,2 +1,0 @@
-- **Parallel timers keep their place** (`src/utils/timerOrder.ts`, `TimerContainer.tsx`): the rows of the timer container stay in the order the items were added; pausing or resuming one no longer moves it under the others (a resume continues it as a new entry, which now takes the old entry's slot).
-- **Tests**: `timerOrder.test.ts` (new items last, a resumed entry keeps its slot, a slot survives a refresh where the item is briefly missing).

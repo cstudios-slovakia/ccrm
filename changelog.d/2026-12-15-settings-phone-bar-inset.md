@@ -1,1 +1,0 @@
-- **Settings on a narrow screen: the header bar stays inside the page column** (`src/components/settings/CategoryPage.tsx`): the sticky bar with the back button, the category title and the section dropdown reached out to both edges of the window, past the cards and banners around it, and was pulled up against the banner above it. It now has the same width as the rest of the page.
