@@ -97,7 +97,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -106,6 +106,7 @@ import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
 import { parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
 import { UndoToast } from "./components/ui/UndoToast";
@@ -161,13 +162,8 @@ const AI_DEPENDENT_TABS = ["rag_ai", "automation", "meetings", "email"];
 // is abandoned so the next 5s tick can try again instead of waiting on a hung socket.
 const SYNC_REQUEST_TIMEOUT_MS = 30_000;
 
-// A push that was in flight when the tab was refreshed. Replayed once the next
-// page has loaded and signed in, so a reload during a freeze does not drop the
-// edit. Only bodies written before this page opened are replayed.
-const PENDING_PUSH_STORAGE_KEY = "ccrm_pending_push_v1";
 /** The company's own brand name only ("" = default). Not `crm_system_name`, which holds the resolved name for index.html's boot title. */
 const SYSTEM_NAME_OVERRIDE_KEY = "crm_system_name_override";
-const pageOpenedAt = Date.now();
 
 // Helper for resilient lazy loading: automatically reloads page if a build update changed chunk hash filenames
 const safeLazy = <T extends ComponentType<any>>(importFn: () => Promise<{ default: T }>) =>
@@ -1655,22 +1651,9 @@ ${log.payload || ''}
           }
           const deleteBlockedKeys = new Set<string>();
           if (out?.deleteBlocked && typeof out.deleteBlocked === "object") {
-            const tableToKey: Record<string, string> = {
-              leads: "leads", meeting_notes: "meetingNotes", users: "users",
-              project_types: "projectTypes", projects: "projects",
-              custom_dashboards: "customDashboards", warehouses: "warehouses",
-              suppliers: "suppliers", warehouse_items: "warehouseItems",
-              warehouse_batches: "warehouseBatches", warehouse_movements: "warehouseMovements",
-              financial_categories: "financialCategories", client_categories: "clientCategories", client_contacts: "clientContacts", offer_categories: "offerCategories",
-              financial_records: "financialRecords", invoices_offers: "invoicesOffers",
-              ai_custom_templates: "aiCustomTemplates",
-              employees: "employees", employee_salaries: "employeeSalaries",
-              employee_vacations: "employeeVacations",
-              tickets: "tickets", support_contracts: "supportContracts",
-            };
             for (const [table, ids] of Object.entries(out.deleteBlocked as Record<string, unknown>)) {
-              if (Array.isArray(ids) && ids.length && tableToKey[table]) {
-                deleteBlockedKeys.add(tableToKey[table]);
+              if (Array.isArray(ids) && ids.length && DELETE_BLOCKED_TABLE_TO_KEY[table]) {
+                deleteBlockedKeys.add(DELETE_BLOCKED_TABLE_TO_KEY[table]);
               }
             }
           }
@@ -2720,31 +2703,7 @@ ${log.payload || ''}
     return () => window.removeEventListener("beforeunload", handler);
   }, [isSyncing]);
 
-  // Replay a save that was in flight when this page was reloaded. The body was
-  // written before the previous page closed; a save started on this page is newer
-  // than pageOpenedAt and is left for its own request.
-  useEffect(() => {
-    if (!currentUser || !isInitialSyncResolved) return;
-    let raw: string | null = null;
-    try { raw = sessionStorage.getItem(PENDING_PUSH_STORAGE_KEY); } catch { return; }
-    if (!raw) return;
-    let saved: { at?: number; body?: string };
-    try { saved = JSON.parse(raw); } catch {
-      try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
-      return;
-    }
-    if (!saved.body || typeof saved.at !== "number" || saved.at >= pageOpenedAt) return;
-    try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
-    fetch("/sync.php", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: saved.body,
-    }).then((res) => {
-      if (!res.ok) throw new Error(String(res.status));
-    }).catch(() => {
-      try { sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, raw as string); } catch { /* ignore */ }
-    });
-  }, [currentUser, isInitialSyncResolved]);
+  usePendingPushReplay(currentUser, isInitialSyncResolved);
 
   // Sync settings when modified (only AFTER the initial database sync is resolved to prevent overwriting with defaults)
   useEffect(() => {

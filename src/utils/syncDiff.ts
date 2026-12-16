@@ -130,6 +130,21 @@ export const adoptServerChange = (baseline: RecordBaseline | undefined, before: 
   baseline.set(id, hashRecord(after));
 };
 
+/** Database table named in a push response's `deleteBlocked` → the sync collection it belongs to. */
+export const DELETE_BLOCKED_TABLE_TO_KEY: Record<string, string> = {
+  leads: "leads", meeting_notes: "meetingNotes", users: "users",
+  project_types: "projectTypes", projects: "projects",
+  custom_dashboards: "customDashboards", warehouses: "warehouses",
+  suppliers: "suppliers", warehouse_items: "warehouseItems",
+  warehouse_batches: "warehouseBatches", warehouse_movements: "warehouseMovements",
+  financial_categories: "financialCategories", client_categories: "clientCategories", client_contacts: "clientContacts", offer_categories: "offerCategories",
+  financial_records: "financialRecords", invoices_offers: "invoicesOffers",
+  ai_custom_templates: "aiCustomTemplates",
+  employees: "employees", employee_salaries: "employeeSalaries",
+  employee_vacations: "employeeVacations",
+  tickets: "tickets", support_contracts: "supportContracts",
+};
+
 /** The finance blobs a push carries whole; each is left out while it still matches the server. */
 export const FINANCIAL_BLOB_KEYS = ["financialTrend", "financialMode", "financialSimplifiedTable"] as const;
 export type FinancialBlobKey = typeof FINANCIAL_BLOB_KEYS[number];
