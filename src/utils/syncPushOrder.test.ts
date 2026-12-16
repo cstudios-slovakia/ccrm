@@ -46,3 +46,18 @@ test("pushStateToServer reads the settings versions inside the queued task, in t
   const before = src.slice(Math.max(0, src.lastIndexOf("pushStateToServer = (", task)), task);
   assert.equal(before.includes("settingsVersionsRef.current"), false, "the versions are not captured when the save is queued");
 });
+
+test("pushStateToServer reads the record versions inside the queued task and adopts the answer inside it", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "App.tsx"), "utf8");
+  const task = src.indexOf("const doPush = async () =>");
+  const base = src.indexOf("payload.recordBase = recordBaseFor(payload, recordVersionsRef.current)", task);
+  const body = src.indexOf("const body = JSON.stringify(payload)", task);
+  const adopt = src.indexOf("recordVersionsRef.current = adoptWrittenRecordVersions(recordVersionsRef.current, out?.recordVersions)", task);
+  const lane = src.indexOf("return runInSyncOrder(doPush)", task);
+  assert.ok(task > 0 && base > task, "recordBase is assigned inside doPush");
+  assert.ok(body > base, "the body is built after the versions are read");
+  assert.equal(/\bawait\b/.test(src.slice(base, body)), false, "nothing is awaited between reading the versions and building the body");
+  assert.ok(adopt > body && lane > adopt, "the answer is adopted inside the same task, before the lane releases the next one");
+  const before = src.slice(Math.max(0, src.lastIndexOf("pushStateToServer = (", task)), task);
+  assert.equal(before.includes("recordVersionsRef.current"), false, "the versions are not captured when the save is queued");
+});

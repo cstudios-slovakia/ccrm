@@ -98,6 +98,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
+import { adoptPulledVersions, adoptWrittenRecordVersions, recordBaseFor, type RecordVersions } from "./utils/recordVersions";
 import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
@@ -339,20 +340,17 @@ function App() {
   // the initial authenticated sync), there is no evidence that a rejected
   // background push represents a user edit, so it must stay silent.
   const lastConfirmedPushSigRef = useRef<string | null>(null);
-  // Highest POST protocol the SERVER told us it understands, via the GET response.
-  // Stays at 1 until proven otherwise: sending a delta payload to a sync.php that
-  // predates protocol v2 would have it read every unsent record as deleted and
-  // empty the database, so this must never be optimistic.
   // Per-entity baseline of what the server is known to hold (see diffRecords).
   // Rebuilt from every full pull, advanced after every accepted push. Empty means
   // "nothing confirmed yet" and forces a full send.
   const syncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
   const ueSyncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
+  const recordVersionsRef = useRef<RecordVersions>({}); // record version of each record, from the pull and the answers of saves (utils/recordVersions.ts)
   // A pull's baseline, held until the render that puts the pulled records into the
   // state refs commits (see the layout effect after the refs). Adopted any earlier,
   // a push in between diffed the old, possibly still empty, state against the new
   // baseline and named every record deleted.
-  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline> } | null>(null);
+  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline>; versions: RecordVersions } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncIndicatorVisible, setIsSyncIndicatorVisible] = useState(false);
   const [isInstalled, setIsInstalled] = useState(true);
@@ -1333,7 +1331,7 @@ ${log.payload || ''}
   supportContractsRef.current = supportContracts;
   useLayoutEffect(() => {
     const staged = stagedBaselineRef.current;
-    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current] = [null, staged.records, staged.ue];
+    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current, recordVersionsRef.current] = [null, staged.records, staged.ue, staged.versions];
   });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
@@ -1560,6 +1558,7 @@ ${log.payload || ''}
       }
       payload.unifiedEntriesData = ueChanged;
       payload.syncProtocol = 2;
+      payload.recordBase = recordBaseFor(payload, recordVersionsRef.current); // read here, in the lane, after the answer before this save was adopted
     }
 
     try {
@@ -1631,6 +1630,7 @@ ${log.payload || ''}
           }
           // Adopt the versions of exactly the keys this save wrote (any block); never others, the tab has not seen them change.
           settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
+          recordVersionsRef.current = adoptWrittenRecordVersions(recordVersionsRef.current, out?.recordVersions); // the versions this save wrote: the next save of the same record proves them
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
           if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
@@ -3163,7 +3163,7 @@ ${log.payload || ''}
       for (const [ueId, rows] of Object.entries(ueData)) {
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
-      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines };
+      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines, versions: adoptPulledVersions(rawData.recordVersions) };
       // Baseline for the "was this a real unsaved edit" check on a future 401
       // (see pushStateToServer) — local state now matches what the server holds.
       lastConfirmedPushSigRef.current = computePushSig({
