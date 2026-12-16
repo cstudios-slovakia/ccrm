@@ -79,4 +79,32 @@ export async function recordVersionReplays({ json, post, check, types }) {
     JSON.stringify({ conflicts: pStale.body?.conflicts, timeline: (pAfter?.timeline || []).length, name: pAfter?.name }));
   const pOk = await post({ baseSyncedAt: (await pull()).serverTime, recordBase: { projects: { [pid]: pB.body?.recordVersions?.projects?.[pid] } }, projects: [proj({ name: `${PREFIX}rv project, second edit`, timeline: [ev] })] });
   check("versions: the tab that adopted B's answer saves again without a conflict", pOk.body?.success === true && !(pOk.body?.conflicts?.projects || []).length && find(await pull(), "projects", pid)?.name === `${PREFIX}rv project, second edit`, JSON.stringify(pOk.body)?.slice(0, 300));
+
+  // ---- False refusals: the retry after a lost answer, and the tab's own request to another endpoint.
+  const pid2 = `${PREFIX}rv-proj2-${t}`;
+  await post({ baseSyncedAt: (await pull()).serverTime, projects: [proj({ id: pid2, name: `${PREFIX}rv project 2` })] });
+  const p2Pull = await pull();
+  const p2v = verOf(p2Pull, "projects", pid2);
+  const firstTry = await post({ baseSyncedAt: p2Pull.serverTime, recordBase: { projects: { [pid2]: p2v } }, projects: [proj({ id: pid2, name: `${PREFIX}rv typed once` })] });
+  // The tab never read that answer (timeout / dropped connection). With its old base the retry is refused ...
+  const retryOldBase = await post({ baseSyncedAt: p2Pull.serverTime, recordBase: { projects: { [pid2]: p2v } }, projects: [proj({ id: pid2, name: `${PREFIX}rv typed twice` })] });
+  check("versions: a retry that still carries the base of a lost answer is refused (why the tab drops it)", firstTry.body?.success === true && (retryOldBase.body?.conflicts?.projects || []).includes(pid2), JSON.stringify(retryOldBase.body?.conflicts));
+  // ... and with the base dropped (what the tab now sends) it lands, and the answer brings the fresh version.
+  const retry = await post({ baseSyncedAt: p2Pull.serverTime, projects: [proj({ id: pid2, name: `${PREFIX}rv typed twice` })] });
+  check("versions: the retry without a base lands and answers the fresh version", retry.body?.success === true && !(retry.body?.conflicts?.projects || []).length && Number.isInteger(retry.body?.recordVersions?.projects?.[pid2]) && find(await pull(), "projects", pid2)?.name === `${PREFIX}rv typed twice`, JSON.stringify(retry.body)?.slice(0, 300));
+  const mixed = await post({ baseSyncedAt: (await pull()).serverTime, recordBase: { projects: { [pid]: (await pull()).recordVersions?.projects?.[pid] } }, projects: [proj({ name: `${PREFIX}rv mixed 1` }), proj({ id: pid2, name: `${PREFIX}rv mixed 2` })] });
+  check("versions: a request with a base for one record and none for the other writes both", mixed.body?.success === true && !(mixed.body?.conflicts?.projects || []).length && find(await pull(), "projects", pid2)?.name === `${PREFIX}rv mixed 2`, JSON.stringify(mixed.body)?.slice(0, 300));
+
+  // The tab's own request to another endpoint (approve the scope) bumps the project and announces it in a header.
+  const beforeScope = await pull();
+  const approve = await json("/api/project_scope_action.php", { method: "POST", body: JSON.stringify({ projectId: pid2, action: "approve" }) });
+  const announced = approve.headers?.get?.("x-record-versions");
+  let named = [];
+  try { named = JSON.parse(announced || "{}").projects || []; } catch { /* checked below */ }
+  check("versions: an endpoint that bumps a project announces it in X-Record-Versions", approve.status === 200 && approve.body?.success === true && named.includes(pid2), `status=${approve.status} header=${announced}`);
+  const afterScope = await pull();
+  check("versions: the bump really moved the version the tab held", verOf(afterScope, "projects", pid2) > verOf(beforeScope, "projects", pid2), `${verOf(beforeScope, "projects", pid2)} -> ${verOf(afterScope, "projects", pid2)}`);
+  const staleAfterOwn = await post({ baseSyncedAt: afterScope.serverTime, recordBase: { projects: { [pid2]: verOf(beforeScope, "projects", pid2) } }, projects: [proj({ id: pid2, name: `${PREFIX}rv after scope, old base` })] });
+  const noBaseAfterOwn = await post({ baseSyncedAt: afterScope.serverTime, projects: [proj({ id: pid2, name: `${PREFIX}rv after scope, no base` })] });
+  check("versions: a save after the tab's own bump is refused with the old base, accepted without (what the tab now sends)", (staleAfterOwn.body?.conflicts?.projects || []).includes(pid2) && noBaseAfterOwn.body?.success === true && !(noBaseAfterOwn.body?.conflicts?.projects || []).length, JSON.stringify([staleAfterOwn.body?.conflicts, noBaseAfterOwn.body?.conflicts]));
 }

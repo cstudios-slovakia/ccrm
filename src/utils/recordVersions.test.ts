@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adoptPulledVersions, adoptWrittenRecordVersions, recordBaseFor, VERSIONED_COLLECTIONS, type RecordVersions } from "./recordVersions.ts";
+import { adoptPulledVersions, adoptWrittenRecordVersions, dropAnnouncedVersions, dropRecordVersions, recordBaseFor, recordVersionStore, settleRecordVersions, VERSIONED_COLLECTIONS, type RecordVersions } from "./recordVersions.ts";
+import { installRecordVersionTap } from "./recordVersionsTap.ts";
 import { runInSyncOrder } from "./syncOrder.ts";
 
 test("a pull is adopted whole: only whole numbers of known collections count", () => {
@@ -63,4 +64,63 @@ test("two saves of one record queued back to back: the second proves the version
   await Promise.all([save(4), save(5), save(6)]);
   assert.deepEqual(sent, [3, 4, 5]);
   assert.equal(versions.projects.get("P"), 6);
+});
+
+// ---- False refusals: every way a tab can hold a version it should not ----------------------------------------
+
+test("a lost answer (timeout, dropped connection, error status, unreadable body): the retry carries no base for what that save sent", () => {
+  let versions = adoptPulledVersions({ projects: { P: 4, Q: 7 }, leads: { L: 2 } });
+  const sent = recordBaseFor({ projects: [{ id: "P" }], leads: [{ id: "L" }] }, versions); // the save that went out
+  assert.deepEqual(sent, { projects: { P: 4 }, leads: { L: 2 } });
+  versions = settleRecordVersions(versions, sent, null); // no answer was read
+  assert.equal(recordBaseFor({ projects: [{ id: "P" }], leads: [{ id: "L" }] }, versions), undefined, "the retry goes without a base: the server behaves as before record versions");
+  assert.equal(versions.projects.get("Q"), 7, "a record that save did not carry keeps its version");
+  assert.equal(settleRecordVersions(versions, undefined, undefined), versions, "nothing was sent, nothing to drop");
+  const old = settleRecordVersions(adoptPulledVersions({ leads: { L: 2 } }), { leads: { L: 2 } }, { success: true });
+  assert.equal(old.leads, undefined, "an answer without recordVersions (an older server) is no proof either");
+});
+
+test("an answer that names versions adopts them and keeps the bases of records it did not name (skipped, refused)", () => {
+  const versions = adoptPulledVersions({ projects: { P: 4, R: 9 } });
+  const after = settleRecordVersions(versions, { projects: { P: 4, R: 9 } }, { recordVersions: { projects: { P: 5 } } });
+  assert.equal(after.projects.get("P"), 5);
+  assert.equal(after.projects.get("R"), 9, "R was skipped by the server: still the version the tab proved");
+});
+
+test("a request of the tab's own that bumped records announces them: the tab drops exactly those", () => {
+  const versions = adoptPulledVersions({ projects: { P: 4, Q: 7 }, orders: { O: 1 }, leads: { L: 3 } });
+  const after = dropAnnouncedVersions(versions, JSON.stringify({ projects: ["P"], orders: "*" }));
+  assert.equal(after.projects.has("P"), false);
+  assert.equal(after.projects.get("Q"), 7, "an unnamed record keeps its version");
+  assert.equal(after.orders, undefined, "\"*\" drops the whole collection");
+  assert.equal(after.leads.get("L"), 3);
+  assert.equal(versions.projects.get("P"), 4, "the previous map is not mutated");
+  assert.equal(dropAnnouncedVersions(versions, null), versions);
+  assert.equal(dropAnnouncedVersions(versions, "not json"), versions);
+  assert.equal(dropAnnouncedVersions(versions, "[1]"), versions);
+  assert.equal(dropRecordVersions(versions, { nope: ["x"] } as never), versions, "an unknown collection changes nothing");
+});
+
+test("own endpoint bump, then a save: no base for the bumped record (approve scope, then add a criterion)", async () => {
+  recordVersionStore.current = adoptPulledVersions({ projects: { P: 4 } });
+  const responses: Response[] = [new Response("{}", { headers: { "X-Record-Versions": JSON.stringify({ projects: ["P"] }) } }), new Response("{}")];
+  const fake = { fetch: (async () => responses.shift()) as unknown as typeof fetch } as { fetch: typeof fetch };
+  installRecordVersionTap(fake as never);
+  await fake.fetch("/api/project_scope.php", { method: "POST" });
+  assert.equal(recordBaseFor({ projects: [{ id: "P" }] }, recordVersionStore.current), undefined, "the save that follows is not refused for the tab's own bump");
+  await fake.fetch("/api/other.php");
+  recordVersionStore.current = {};
+});
+
+test("the tap is installed once and passes the response through untouched", async () => {
+  const res = new Response("body", { headers: { "X-Record-Versions": "garbage{" } });
+  const fake = { fetch: (async () => res) as unknown as typeof fetch } as { fetch: typeof fetch };
+  installRecordVersionTap(fake as never);
+  const wrapped = fake.fetch;
+  installRecordVersionTap(fake as never);
+  assert.equal(fake.fetch, wrapped, "a second install does nothing");
+  recordVersionStore.current = adoptPulledVersions({ leads: { L: 1 } });
+  assert.equal(await fake.fetch("/x"), res);
+  assert.equal(recordVersionStore.current.leads.get("L"), 1, "an unreadable header changes nothing");
+  recordVersionStore.current = {};
 });

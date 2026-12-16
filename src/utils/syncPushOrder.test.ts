@@ -52,7 +52,7 @@ test("pushStateToServer reads the record versions inside the queued task and ado
   const task = src.indexOf("const doPush = async () =>");
   const base = src.indexOf("payload.recordBase = recordBaseFor(payload, recordVersionsRef.current)", task);
   const body = src.indexOf("const body = JSON.stringify(payload)", task);
-  const adopt = src.indexOf("recordVersionsRef.current = adoptWrittenRecordVersions(recordVersionsRef.current, out?.recordVersions)", task);
+  const adopt = src.indexOf("recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, out)", task);
   const lane = src.indexOf("return runInSyncOrder(doPush)", task);
   assert.ok(task > 0 && base > task, "recordBase is assigned inside doPush");
   assert.ok(body > base, "the body is built after the versions are read");
@@ -60,4 +60,20 @@ test("pushStateToServer reads the record versions inside the queued task and ado
   assert.ok(adopt > body && lane > adopt, "the answer is adopted inside the same task, before the lane releases the next one");
   const before = src.slice(Math.max(0, src.lastIndexOf("pushStateToServer = (", task)), task);
   assert.equal(before.includes("recordVersionsRef.current"), false, "the versions are not captured when the save is queued");
+});
+
+test("a save whose answer was lost drops its bases: the failure branches of pushStateToServer settle with no answer", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "App.tsx"), "utf8");
+  const task = src.indexOf("const doPush = async () =>");
+  const lane = src.indexOf("return runInSyncOrder(doPush)", task);
+  const body = src.slice(task, lane);
+  const lost = body.match(/recordVersionsRef\.current = settleRecordVersions\(recordVersionsRef\.current, payload\.recordBase, null\)/g) ?? [];
+  assert.equal(lost.length, 2, "the error-status branch and the network-error catch both drop the bases that save carried");
+  assert.ok(body.indexOf('console.warn("Failed immediate push to sync.php", err); recordVersionsRef.current = settleRecordVersions') > 0, "a timeout or dropped connection lands in the catch");
+  assert.ok(body.indexOf('console.error("sync.php push failed", res.status, serverMsg); recordVersionsRef.current = settleRecordVersions') > 0, "a 4xx/5xx answer");
+});
+
+test("the fetch tap is installed before the app renders", () => {
+  const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "main.tsx"), "utf8");
+  assert.ok(main.indexOf("installRecordVersionTap()") > 0 && main.indexOf("installRecordVersionTap()") < main.indexOf("createRoot("));
 });

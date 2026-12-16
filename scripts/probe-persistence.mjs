@@ -50,7 +50,7 @@ const json = async (path, opts = {}) => {
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = { _raw: text.slice(0, 400) }; }
-  return { status: res.status, body, text };
+  return { status: res.status, body, text, headers: res.headers };
 };
 
 // A deletion is a request of its own (docs/SYNC-SAFETY.md, phase 4): a save never deletes.

@@ -284,16 +284,18 @@ A stale tab can no longer overwrite a newer edit of a record, or erase the child
 1. **Where the version lives.** `version INT UNSIGNED NOT NULL DEFAULT 0` on ten tables (below), added by the four-place rule (`CREATE TABLE`,
    migration, healing in `sync.php` before the transaction, `entities_overview.md`). Code: `public/api/record_versions.php`; client:
    `src/utils/recordVersions.ts`.
-2. **How it is bumped.** `sync.php` bumps a record it really wrote (its stored content changed, it is new, a child list of it changed, or the tab
-   proved a version for it). Every other writer calls `ccrm_bump_version($pdo, $table, $id)` after its write. The bump is
+2. **How it is bumped.** `sync.php` bumps a record it really wrote (its stored content changed, it is new, or a child list of it changed; a carried
+   project counts as written). A record it skipped (no permission, outside the scope, refused by the clock guard) or re-wrote with the same content is
+   not bumped and is not in the answer. Every other writer calls `ccrm_bump_version($pdo, $table, $id)` after its write. The bump is
    `version = version + 1, updated_at = updated_at`, so the clock guard and the change feed behave as before. No trigger exists in this code base
    and the PDO is created in `config.php`, so a mechanical guard stands in (below).
 3. **What the client sends.** The pull returns `recordVersions[collection][id]` for the records it returns. A save carries
    `recordBase[collection][id]` for each changed record the tab holds a version for. The tab keeps versions beside its baseline (never inside the
    records), reads them when the request is built inside the ordered lane and adopts the `recordVersions` of the answer before the lane releases the
    next save.
-4. **What a conflict does.** After `beginTransaction()` the server locks the named rows (`SELECT ... FOR UPDATE`, ids sorted) and compares each
-   base with the stored version. A mismatch removes the record from the payload (so no loop writes it and none rewrites its children) and reports
+4. **What a conflict does.** After `beginTransaction()` the server locks the named rows that EXIST (`SELECT ... FOR UPDATE`, ids sorted; which exist
+   was read before the transaction opened, `ccrm_rv_probe()`, because a locking read of a missing id takes a gap lock and two creators deadlock) and
+   compares each base with the stored version. A deadlock or lock wait (1213 / 1205) in that step is retried up to three times. A mismatch removes the record from the payload (so no loop writes it and none rewrites its children) and reports
    its id in the existing `conflicts` channel: the tab keeps the old baseline, re-pulls and shows the existing "not saved" toast. The rest of the
    save is applied. A record whose version was proved skips the clock guard.
 5. **Rollout.** A request with no `recordBase` (older bundle, new record, no version pulled yet) is not compared: the clock guard of the four
@@ -332,11 +334,36 @@ held the record before it was deleted is refused.
 followed by `ccrm_bump_version(` or `ccrm_rv_mark(`, unless it carries `updated_at = updated_at` or an `rv-exempt: reason` comment; on a file that
 calls the helpers without requiring the module; and on a table of the registry whose `CREATE TABLE` lacks the column.
 
+**Review fixes (false refusals).** A refused save is discarded when the tab re-pulls, so each way a tab could be refused for nothing was closed. The
+rule for every choice: when in doubt fall back to what happened before phase 6 (no base: the clock guard or a plain write), never refuse.
+
+| Finding | What happened | Fix |
+| --- | --- | --- |
+| Lost answer | the server committed and bumped, the tab kept its base, the retry (and everything typed since) was refused | `settleRecordVersions()` (`recordVersions.ts`) drops the bases a save carried on a timeout, a dropped connection, an error status or an unreadable body; the retry goes without them and its answer brings fresh versions |
+| Gap locks | `FOR UPDATE` on ids that do not exist; two creators deadlocked, `sync.php` answered 500 | `ccrm_rv_probe()` reads which ids exist before the transaction opens; only those are locked; 1213/1205 in the lock step roll back and retry (3 attempts, short random pause) |
+| Own `api/*` requests | approve scope, convert an order, snooze, a workflow a save started bumped a version the tab never learned | `ccrm_bump_version()` announces the records it moved in the response header `X-Record-Versions`; a fetch tap (`recordVersionsTap.ts`, installed in `main.tsx`, so no endpoint can forget) makes the tab drop its base for them; post-commit bumps are left out of the save's answer and announced the same way |
+| Customer reply | the agent typing a reply was refused after the customer wrote | a client message (widget, IMAP intake) appends and does not bump; its status flip, reopen count and attachments can be overwritten by a stale save, as before phase 6 |
+| Skipped records | a viewer's tab pushing normalisations bumped every record; a clock-refused record's stored version was adopted | `ccrm_rv_finish($pdo, $conflicts, $skipped)` bumps only what changed (row content, a child list, new, marked, a carried project) and answers only what was written or proved |
+| Guard blind spots | literal table names only, any bump within 6000 characters, `scripts/` not scanned | per-function proximity with the right parent table, dynamic names (`proj_gantt_*`, `proj_timeline_*`, `proj_data_*`, `$ganttTable`-style variables), `scripts/` scanned, `rv-exempt:` per statement with a reason (36 today) |
+
+Writers of the ten tables after the review: 24 files call `ccrm_bump_version()` (65 call sites; the MCP gateway, the restore, agency, clickup, orders,
+tickets, project scope, my employment, lead quiet and the others). Deliberately NOT bumping, each for a stated reason: a client ticket message (an append
+the sync keeps); `upload_audio.php` (the note's audio path, which the tab re-sends itself); `contact_name.php` (names derived from `name`, kept
+`updated_at`); `generate_report.php` and `lead_quiet_lib.php` (server-owned columns the sync never writes); the one-off migrations and backfills
+(`schema.php`, `payroll_lib.php`, `lead_client_backfill.php`, `adjustment_client_migration.php`, the project-breakdown and task-people migrations); a plain
+`INSERT` of a record or of the children of a record the same request created (new row, version 0); lead timeline appends, mail filing onto client
+timelines, time-tracking settling (it writes time entries, not these tables), recurring generators (tasks, not versioned) and the web-form intake
+(`pipeline.php` bumps the lead it updates). The four CLI imports and seeds under `scripts/` carry an `rv-exempt:` line each.
+Fixed by the review: `realtime_session.php` added Gantt rows to a project without a bump.
+
 **Tests.** `npm run test:unit` (`recordVersions.test.ts`: bookkeeping and the lane order, a source-order assertion in `syncPushOrder.test.ts`,
 `record-version-guard.test.mjs`); `npm run test:record-versions:db` on a scratch database (stale write refused, row and child list untouched,
 fresh write accepted and bumped, two saves in a row, a new record, a legacy 0, healing, a writer outside sync, the pull); replays in
 `scripts/probe-persistence.mjs` through `probe-record-versions.mjs` (a stale tab against a lead's categories, an invoice's lines and a project's
-timeline, an old-style request, the adopted version). Run on a scratch MariaDB with this worktree's PHP in a container: the probe (161 checks), the
+timeline, an old-style request, the adopted version; after the review also the retry after a lost answer, a request with a base for one record and none for
+another, and the `X-Record-Versions` header of a real endpoint). The DB suite also holds the false-refusal cases (nothing written does not bump, a changed
+category list does, a clock-refused record is not answered, the customer reply then the agent's reply, a bump after the answer) and the concurrency cases
+(two creators, a stale and a fresh writer of one row through a second process, the 1213 retry). Run on a scratch MariaDB with this worktree's PHP in a container: the probe (161 checks), the
 new suite, `test-record-delete-db.php`, `test-recycle-bin-db.php` and `test-settings-write-guard.php` all passed. A database from before the
 column also worked: GET answered without versions, the first POST healed it.
 
@@ -349,7 +376,17 @@ column also worked: GET answered without versions, the first POST healed it.
   listed and bumped).
 - **Old bundle, child-only change.** An older bundle sends no base; if only a child list of a record changed and the parent row is identical, the
   server cannot see a write and does not bump. The window closes when the old bundles are gone.
-- **Spurious bumps.** A record the tab sent but the server skipped for permission still counts as carried, so another tab holding the earlier version
-  is refused once and re-pulls. This errs towards refusing, never towards overwriting.
+- **Spurious bumps, narrowed.** Only a carried PROJECT still counts as written without a visible change (its custom data, Gantt rows and timeline are
+  rewritten from the tab's copy and cannot be compared cheaply); a viewer role whose `projects` collection is refused does not bump.
+- **Pull/save race.** A pull whose request started before one of the tab's own saves but answers after it re-adopts the older versions; the tab's next
+  save of that record refuses itself once. Serialising pulls and saves is the fix, outside this phase.
+- **Cost of the unchanged-row comparison.** `ccrm_rv_finish` reads the sent rows twice and hashes them in PHP; a first full push is heavy. A server-side
+  `MD5(CONCAT_WS(...))` per table is the cheaper form; not done (the delta protocol sends only changed records, so it is rarely the full set).
+- **The pull reads every id and version of the ten tables** before it reads the records (the answer is filtered to the records it returns, so nothing
+  leaks); restricting the read to the visible set is a performance follow-up.
+- **Header stripped.** The tab learns of its own bumps from the `X-Record-Versions` response header. A proxy that removes unknown headers makes the tab
+  keep a base for a record its own request moved, so its next save of it is refused once (the old, false-refusal behaviour of the first build).
+- **A replayed save** (`usePendingPushReplay`, a save in flight when the page reloaded) carries the `recordBase` of the page that died. If that save had
+  committed, the replay is refused for those records (harmless: already stored); if it had not and nobody edited meanwhile it is accepted.
 - **A pull reads the versions first** (so a version read can only be older than the data); a save that lands between the two makes the tab's next save
   of that record refuse itself once and re-pull.
