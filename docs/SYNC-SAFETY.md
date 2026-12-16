@@ -218,7 +218,7 @@ never deleted there; an empty or half-loaded tab can at worst empty the children
 | project_managers, project_employees | links of one project, rewritten from that project only when it is in the save |
 | lead_categories, task_tags | links of one lead or task, same |
 | meeting_tasks, warehouse_movement_items, invoice_offer_items, order_items | lines of one parent, replaced from that parent |
-| ticket_messages | never past the tab's own snapshot (`baseSyncedAt` guard); client and system messages are kept |
+| ticket_messages | only the ids the tab names in `removedMessageIds` (the agent removed the entry); a message merely missing from the tab's list is never deleted (phase 6, second review) |
 | ticket_task_links | links of one ticket |
 | project timeline / Gantt tables | replaced from the project, inside a savepoint |
 
@@ -367,9 +367,25 @@ category list does, a clock-refused record is not answered, the customer reply t
 new suite, `test-record-delete-db.php`, `test-recycle-bin-db.php` and `test-settings-write-guard.php` all passed. A database from before the
 column also worked: GET answered without versions, the first POST healed it.
 
+**Second review (2026-12-16).** A second review found no certain defect but four gaps, closed here; each has a test that fails without the fix.
+
+| Gap | What could happen | Fix |
+| --- | --- | --- |
+| A full pull undid a dropped base | a large pull in flight, the tab's own `api/*` call bumped record R and the tab dropped R's base; the pull landed with its begin-time snapshot and re-adopted the old version: the next edit of R was refused for nothing | `dropRecordVersions()` logs every drop with a sequence number; `fetchFull` takes `versionDropMark()` when the pull starts; the staged versions are adopted through `withoutDroppedSince()` (in the layout effect, so the render in between is covered too): a record dropped after the pull began stays without a base. The log keeps ten minutes. |
+| Versions for records the tab never sent | a row the save derived (the salary expense of an employee save, a ticket a completed task resolved) came back in `recordVersions`; the tab adopted a version for content it had not seen, and an edit of that row before the next pull overwrote it from a stale copy | `ccrm_rv_mark($table, $id, true)` marks a derived row: it is bumped but never reported; the answer carries `recordVersionsDrop` (collection => ids) and `settleRecordVersions()` drops those bases (same channel as the header: the JSON answer). Rows the tab itself sent (child-list marks of its own parent) are reported as before. |
+| A replayed push that was refused was lost silently | `usePendingPushReplay` ignored the answer; the replay keeps its `recordBase` (an hours-old body without one could overwrite newer edits), so a record edited since is refused | the hook reads the answer and calls the app's existing "not saved" toast (`NOT_SAVED_TOAST`, one text shared with the save path) when `conflicts` is not empty. NOT done: telling a replay of a save that had ALREADY committed from a real conflict. The row's stored `updated_at` is the server clock for nine of the ten tables, so no cheap comparison exists; the toast can therefore appear for a save that did land (it says "retried, or revert after refresh", and the pull that follows shows the truth). |
+| Ticket messages against `baseSyncedAt` | `baseSyncedAt` advances with every save answer, not only on a pull: a customer message created between the tab's last pull and its last save answer was older than the clock, missing from the tab's list, and deleted by the tab's next save of that ticket (the bump of earlier builds used to mask it, phase 6 removed the mask) | a save never deletes a ticket message because it is missing ("a deletion is an action, never an inference"). The one UI path that removes a message (the timeline entry delete in `TicketsView`) names the id in `removedMessageIds` on the ticket, and the server deletes exactly those, of that ticket. An older bundle's removal of a timeline entry no longer reaches the database (the entry reappears at the next pull): a safe degradation, gone with the old bundles. |
+
+**Accepted, not coded.** A save and an `api/*` bump that are in flight at the same moment can refuse the save once (the window is the duration of the
+`api/*` call: the save was built with the old base, the call bumped before it ran). The tab then re-pulls and the person retries; closing the window
+would need the server to know which of a tab's own requests are "its own".
+
+**Two-tab end-to-end test.** `scripts/e2e-two-tabs/run.mjs` runs the real client in two browser contexts against the real `sync.php` and a MariaDB
+container (docs/TESTING.md, 5f-6). The orchestrator's pass of it is the gate for this phase.
+
 **What remains.**
 - **Browser pass.** The client conflict flow (two real tabs, the toast, the re-pull) was exercised only through the unit tests and the probe, not in a
-  browser.
+  browser; `scripts/e2e-two-tabs/run.mjs` is the test for it and has to be run.
 - **Keeping the user's text.** A refused record is replaced by the re-pull; the unsaved edit is lost, as it already was for the four clock-guarded
   tables. Offering it back for a retry is a product decision and a follow-up.
 - **Tasks, recurring templates and the unguarded collections** are the next tables to version (the registry is one array; each needs its writers
@@ -387,6 +403,7 @@ column also worked: GET answered without versions, the first POST healed it.
 - **Header stripped.** The tab learns of its own bumps from the `X-Record-Versions` response header. A proxy that removes unknown headers makes the tab
   keep a base for a record its own request moved, so its next save of it is refused once (the old, false-refusal behaviour of the first build).
 - **A replayed save** (`usePendingPushReplay`, a save in flight when the page reloaded) carries the `recordBase` of the page that died. If that save had
-  committed, the replay is refused for those records (harmless: already stored); if it had not and nobody edited meanwhile it is accepted.
+  committed, the replay is refused for those records (harmless: already stored, but the "not saved" toast appears, see the second review); if it had
+  not and nobody edited meanwhile it is accepted.
 - **A pull reads the versions first** (so a version read can only be older than the data); a save that lands between the two makes the tab's next save
   of that record refuse itself once and re-pull.
