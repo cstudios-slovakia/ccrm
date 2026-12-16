@@ -1,0 +1,1 @@
+- **The recycle bin names who deleted a record again** (`api/record_delete_app_lib.php`): a record deleted from the app through the new delete request was logged without the name of the person who deleted it; the name is now looked up from the signed-in account.

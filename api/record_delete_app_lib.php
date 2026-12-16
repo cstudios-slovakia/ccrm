@@ -171,7 +171,19 @@ function ccrm_app_delete_after_commit(\PDO $pdo, array $post): void {
 function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): array {
     ccrm_delete_explicit_mode(true);
     $GLOBALS['sessionUser'] = $sessionUser;
-    $GLOBALS['sessionUserName'] = (string)($sessionUser['name'] ?? '');
+    // The signed-in user as ccrm_require_auth() returns it can lack the display name; the tombstones
+    // (recycle bin) record who deleted, so look it up (sync.php did the same for its own deletes).
+    $actorName = trim((string)($sessionUser['name'] ?? ''));
+    if ($actorName === '' && isset($sessionUser['id'])) {
+        try {
+            $nameStmt = $pdo->prepare('SELECT `name` FROM `users` WHERE `id` = ? LIMIT 1');
+            $nameStmt->execute([(string)$sessionUser['id']]);
+            $actorName = trim((string)($nameStmt->fetchColumn() ?: ''));
+        } catch (\Throwable $e) {
+            // The delete still runs; the tombstone then carries no name.
+        }
+    }
+    $GLOBALS['sessionUserName'] = $actorName;
     $results = [];
     $post = ['drop_tables' => [], 'employee_files' => []];
     $deleted = 0;
