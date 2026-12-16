@@ -34,6 +34,8 @@ export function makeWorld({ stack, browser, admin, editor, tag, headed }) {
     assert(login.ok(), `browser login of ${user.email} failed (${login.status()})`);
     await context.addInitScript((source) => {
       window.__notSaved = 0;
+      // Count the message where the app raises it too: a toast that reuses a node is invisible to addedNodes.
+      Object.defineProperty(window, 'showToast', { configurable: true, get() { return window.__showToast; }, set(fn) { window.__showToast = (...args) => { try { if (new RegExp(source).test(String(args[0]))) window.__notSaved++; } catch {} return fn(...args); }; } });
       const re = new RegExp(source);
       new MutationObserver((muts) => {
         for (const m of muts) for (const n of m.addedNodes) if (re.test(n.textContent || '')) window.__notSaved++;
@@ -127,10 +129,11 @@ export const scenarios = [
       A.blockGets = true; // A neither polls nor pulls: it still holds the version it loaded
       const bTitle = `${p.name} (renamed by B)`;
       await w.rename(B, bTitle);
-      await until(() => w.dbProject(p.id).then((n) => n === bTitle), { what: "B's title in the database" });
+      await until(async () => (await w.dbProject(p.id)) === bTitle, { what: "B's title in the database" });
       const answer = w.nextSave(A);
       await w.setArea(A, 111);
-      await answer;
+      const resp = await answer;
+      const body = await resp?.json().catch(() => null);
       await until(async () => (await w.toasts(A)) > 0, { what: 'the "not saved" toast on A' });
       A.blockGets = false;
       await until(async () => (await w.pulledProject(p.id))?.name === bTitle && (await w.areaOf(p.id)) !== 111, { what: "B's title kept and A's refused edit not written" });
@@ -224,7 +227,9 @@ export const scenarios = [
       const A = await w.openTab(USERS.admin, 'tickets');
       await dismissOverlays(A.page);
       await A.page.getByTestId(`ticket-row-${ticketId}`).click({ timeout: 30_000 });
-      await A.page.getByRole('button', { name: /Public Reply|Verejná odpoveď|Nyilvános válasz/ }).first().click();
+      // The composer closes after each reply is sent, so it is opened again for every reply.
+      const openComposer = () => A.page.getByRole('button', { name: /Public Reply|Verejná odpoveď|Nyilvános válasz/ }).first().click();
+      await openComposer();
       const editor = A.page.locator('[contenteditable="true"]').last();
       const send = A.page.getByRole('button', { name: /Send Public Reply|Odoslať verejnú odpoveď|Nyilvános válasz küldése/ });
       A.blockGets = true; // A does not learn of the customer's message by a pull
@@ -238,6 +243,7 @@ export const scenarios = [
       assert(res.ok && widget.success !== false, `the widget refused the follow-up: ${res.status} ${JSON.stringify(widget)?.slice(0, 200)}`);
 
       for (const text of ['Agent reply one', 'Agent reply two']) {
+        if (!(await send.isVisible().catch(() => false))) await openComposer();
         await editor.click();
         await A.page.keyboard.type(text);
         const answer = w.nextSave(A);
