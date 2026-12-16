@@ -261,6 +261,7 @@ function ccrm_filter_mass_delete(PDO $pdo, string $table, array $toDelete, bool 
         ));
         $GLOBALS['ccrm_delete_blocked'] = $GLOBALS['ccrm_delete_blocked'] ?? [];
         $GLOBALS['ccrm_delete_blocked'][$table] = array_values($toDelete);
+        if (function_exists('ccrm_delete_alarm_refused')) ccrm_delete_alarm_refused($table, $deleteCount, $serverTotal);
         return [];
     }
 
@@ -328,6 +329,7 @@ function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?strin
         if ($stmt->rowCount() > 0) {
             $deleted[] = (string)$id;
             if ($tomb !== null) ccrm_record_deleted($pdo, $table, (string)$id, $tomb);
+            elseif (function_exists('ccrm_delete_alarm_note')) ccrm_delete_alarm_note($table, (string)$id); // no tombstone for this table: still counts for the alarm
         }
     }
     return $deleted;

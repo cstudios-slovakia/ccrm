@@ -60,6 +60,7 @@ import { SOCIAL_MEDIA_ENABLED } from "../utils/featureFlags";
 import { formatTimestampLocalized } from "../utils/localTime";
 import { LicenseSettings } from "./LicenseSettings";
 import { AuditLogSettings } from "./AuditLogSettings";
+import { DeleteAlarmSettings } from "./settings/DeleteAlarmSettings";
 import { linkedEmployeeOf } from "../utils/employeeLink";
 import { isAtSeatLimit } from "../utils/license";
 import type { LicenseState } from "../utils/license";
@@ -3729,7 +3730,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
         );
       case "access/audit":
-        return <AuditLogSettings language={userLanguage} />;
+        return (<div className="space-y-6"><DeleteAlarmSettings language={userLanguage} /><AuditLogSettings language={userLanguage} /></div>);
       case "modules/visible":
         return (
                   <div className="space-y-6">

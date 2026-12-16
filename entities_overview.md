@@ -680,6 +680,8 @@ Global system configurations.
 
 The `LIST_ICONS` setting is a JSON object of icon ids (Twemoji names from `public/list-icons.svg`) per list: `{"leadSources": {"web .sk - cp": "flag-slovakia"}, "offerCategories": {"oc-1": "hammer"}}`. Kinds: `leadSources`, `divisions`, `leadCategories` (keyed by the lower-cased name; a rename moves the entry) and `offerCategories`, `financialCategories` (keyed by category id). Written only by `api/list_icons.php`, one change per request under a row lock, and never by `sync.php`; read by the client through the same endpoint (`src/utils/listIconStore.ts`). The `icon` columns of `offer_categories` / `financial_categories` are unrelated: they hold the automatic level marker (`Layers` / `Folder` / `Tag`).
 
+The mass-deletion alarm (`api/delete_alarm.php`, docs/SYNC-SAFETY.md phase 3) keeps four `system_settings` keys, written only by `api/delete_alarm_settings.php` (administrators, Settings → Audit log) and the alarm itself, never by `sync.php`: `DELETE_ALARM_ENABLED` (`0` = off, absent = on), `DELETE_ALARM_THRESHOLD` (records deleted by one request above which the e-mail goes out, default 20, minimum 5), `DELETE_ALARM_EMAILS` (extra addresses, comma separated) and `DELETE_ALARM_LAST_SENT` (epoch seconds of the last e-mail, the 10-minute rate limit; claimed by compare-and-swap).
+
 ### `plugins`
 Installed feature extensions.
 * `id` VARCHAR(50) [PK]

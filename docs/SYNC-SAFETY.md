@@ -20,7 +20,7 @@ Incident report: https://claude.ai/artifact/83Bjh6DxD5kqWm925HNPBS
 | 0 | Guards: server caps on named deletes, client wipe breaker (v1.14.37) | done 2026-12-16 |
 | 1 | Backups we control: hourly dump, `php kprnq backup`, update warns | built, cron per install pending |
 | 2 | Recycle bin: full snapshot of every deleted record, Restore in Settings | in progress |
-| 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | in progress |
+| 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | built (unmerged) |
 | 4 | Explicit deletes: one request per deleted record; a save can never delete | open |
 | 5 | Incident replay tests and a guard check in `npm run check` | open (with phase 4) |
 | 6 | Record versions: a save based on an old version is refused, not applied | open |
@@ -79,6 +79,10 @@ the recycle bin). Phase 6 follows phase 4 (same files).
   e-mail to the people in Part B: who, when, which tables, how many, and where to restore.
 - Sent after the response (shutdown function), fail-soft, rate-limited.
 - A setting turns it off or adds an address.
+
+Built: `public/api/delete_alarm.php` (counting, shutdown function, rate limit, recipients by permission, texts in en/sk/hu), settings block
+`DeleteAlarmSettings.tsx` in Settings → Audit log (`api/delete_alarm_settings.php`, administrators only; keys in `entities_overview.md`), check
+`npm run test:delete-alarm` (scratch database). A refusal of fewer than 2 rows is the breaker's everyday work and does not alarm.
 
 ### Phase 4: explicit deletes
 

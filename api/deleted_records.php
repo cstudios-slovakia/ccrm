@@ -25,6 +25,8 @@
  * a tombstone could not be written. (A failed single INSERT does not abort the transaction.)
  */
 
+require_once __DIR__ . '/delete_alarm.php'; // counts this request's deletions for the mass-deletion alarm
+
 if (!function_exists('ccrm_deleted_entities')) {
     /**
      * The tables that leave a tombstone, with the SQL expression of the name the row is
@@ -103,6 +105,7 @@ if (!function_exists('ccrm_record_deleted')) {
      * @param array{label:?string,extra:?string}|null $snap from ccrm_deleted_snapshot()
      */
     function ccrm_record_deleted(PDO $pdo, string $table, string $id, ?array $snap, ?string $by = null): void {
+        if (function_exists('ccrm_delete_alarm_note')) ccrm_delete_alarm_note($table, $id, $by);
         try {
             $by = $by ?? (string)($GLOBALS['sessionUserName'] ?? '');
             $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`) VALUES (?, ?, ?, ?, ?)')
