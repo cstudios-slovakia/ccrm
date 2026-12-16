@@ -10,6 +10,7 @@ import {
   pendingDeletionIds,
   pendingDeletionRecords,
   releaseDeletion,
+  beginPull,
   unifiedEntryKey,
   withoutPendingDeletions,
 } from "./pendingDeletions.ts";
@@ -96,4 +97,21 @@ test("restoreFields removes a field that did not exist before", () => {
   const back = restoreFields(changed, snap, fields);
   assert.deepEqual(back, original);
   assert.equal(JSON.stringify(back), JSON.stringify(original));
+});
+
+test("a pull already in flight when the delete was answered still hides the record; the next pull shows the server's truth", () => {
+  markDeletionPending("tasks", [b]);
+  const inFlight = beginPull(); // the pull started while the delete request was out
+  releaseDeletion("tasks", ["b"]); // the delete was answered
+  const answer = { tasks: [a, b, c] }; // that pull was answered by the server before the delete
+  assert.deepEqual(withoutPendingDeletions(answer, inFlight).tasks, [a, c], "not shown again for a moment");
+  const later = beginPull(); // a pull that began after the answer
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b, c] }, later).tasks, [a, b, c], "a refused delete comes back with it");
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b, c] }, later).tasks, [a, b, c], "and the hold is gone");
+});
+
+test("a caller that gives no pull start never keeps a released record hidden", () => {
+  markDeletionPending("tasks", [b]);
+  releaseDeletion("tasks", ["b"]);
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b] }).tasks, [a, b]);
 });

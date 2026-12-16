@@ -7,6 +7,7 @@
  *
  * Pure of React and of the DOM except `fetch` / `document`, so it is unit-tested with `node --test`.
  */
+import { DELETE_REQUEST_TIMEOUT_MS, fetchWithTimeout, isPageClosing } from "./syncOrder.ts";
 
 /** Sync collection key -> the entity name api/record_delete.php knows it by. */
 export const RECORD_DELETE_ENTITY: Readonly<Record<string, string>> = {
@@ -53,9 +54,15 @@ export interface DeleteItem {
   id: string;
   /** Unified entry (registry) id, for `unified_entry_row` only. */
   registry?: string;
+  /**
+   * `financial_movement` only: delete it only if no money is recorded against it. Set for the ledger entry an
+   * invoice owns (invoiceFinanceBridge), which the tab judged unsettled from its own, possibly stale, copy.
+   */
+  onlyIfUnsettled?: boolean;
 }
 
-export type DeleteStatus = "deleted" | "not_found" | "refused" | "failed";
+/** `kept`: the server did not delete it on purpose (a ledger entry that was settled meanwhile): not a failure. */
+export type DeleteStatus = "deleted" | "not_found" | "refused" | "failed" | "kept";
 
 export interface DeleteOutcome {
   item: DeleteItem;
@@ -69,6 +76,8 @@ export interface DeleteGroupInput {
   /** Sync collection key, or `unifiedEntriesData:<entryId>`. */
   key: string;
   records: ReadonlyArray<unknown>;
+  /** See {@link DeleteItem.onlyIfUnsettled}. */
+  onlyIfUnsettled?: boolean;
 }
 
 const idOf = (record: unknown): string | null => {
@@ -96,7 +105,7 @@ export function deleteItemsFor(groups: ReadonlyArray<DeleteGroupInput>): DeleteI
       const mark = `${entity}\u0000${registry ?? ""}\u0000${id}`;
       if (seen.has(mark)) continue;
       seen.add(mark);
-      items.push(registry ? { entity, id, registry } : { entity, id });
+      items.push(registry ? { entity, id, registry } : group.onlyIfUnsettled ? { entity, id, onlyIfUnsettled: true } : { entity, id });
     }
   }
   return items;
@@ -137,14 +146,15 @@ const failedFor = (items: DeleteItem[], message: string, code = "network"): Dele
 /** What the browser lets a "keepalive" request carry in total (64 KiB for all in flight); stay below it. */
 const KEEPALIVE_BUDGET = 60000;
 
-async function sendChunk(doFetch: Fetch, chunk: DeleteItem[], body: string, keepalive: boolean): Promise<DeleteOutcome[]> {
+async function sendChunk(doFetch: Fetch, chunk: DeleteItem[], body: string, keepalive: boolean, timeoutMs: number): Promise<DeleteOutcome[]> {
   try {
-    const res = await doFetch("/api/record_delete.php", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-      keepalive,
-    });
+    // A page that is closing cannot wait for a timeout; every other request ends by itself (syncOrder.ts).
+    const res = await fetchWithTimeout(
+      doFetch,
+      "/api/record_delete.php",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive },
+      isPageClosing() ? 0 : timeoutMs,
+    );
     let data: { results?: ServerResult[]; message?: unknown } | null = null;
     try {
       data = await res.json();
@@ -161,7 +171,7 @@ async function sendChunk(doFetch: Fetch, chunk: DeleteItem[], body: string, keep
     for (const r of data.results) answers.set(`${String(r?.entity)}\u0000${String(r?.id)}`, r);
     return chunk.map((item) => {
       const r = answers.get(`${item.entity}\u0000${item.id}`);
-      const status = r?.status === "deleted" || r?.status === "not_found" || r?.status === "refused" ? r.status : "failed";
+      const status = r?.status === "deleted" || r?.status === "not_found" || r?.status === "refused" || r?.status === "kept" ? r.status : "failed";
       return {
         item,
         status,
@@ -187,28 +197,35 @@ async function sendChunk(doFetch: Fetch, chunk: DeleteItem[], body: string, keep
  */
 export async function requestRecordDeletes(
   items: ReadonlyArray<DeleteItem>,
-  opts: { fetchImpl?: Fetch } = {},
+  opts: { fetchImpl?: Fetch; timeoutMs?: number } = {},
 ): Promise<DeleteOutcome[]> {
+  const timeoutMs = opts.timeoutMs ?? DELETE_REQUEST_TIMEOUT_MS;
   const doFetch: Fetch = opts.fetchImpl ?? ((input, init) => fetch(input, init));
   const chunks: DeleteItem[][] = [];
   for (let i = 0; i < items.length; i += DELETE_CHUNK) chunks.push(items.slice(i, i + DELETE_CHUNK));
-  if (isPageHidden()) {
+  if (isPageClosing() || isPageHidden()) {
     let budget = KEEPALIVE_BUDGET;
     const sent = chunks.map((chunk) => {
       const body = JSON.stringify({ items: chunk });
       const keepalive = body.length <= budget;
       if (keepalive) budget -= body.length;
-      return sendChunk(doFetch, chunk, body, keepalive);
+      return sendChunk(doFetch, chunk, body, keepalive, timeoutMs);
     });
     return (await Promise.all(sent)).flat();
   }
   const outcomes: DeleteOutcome[] = [];
-  for (const chunk of chunks) outcomes.push(...(await sendChunk(doFetch, chunk, JSON.stringify({ items: chunk }), false)));
+  for (const chunk of chunks) outcomes.push(...(await sendChunk(doFetch, chunk, JSON.stringify({ items: chunk }), false, timeoutMs)));
   return outcomes;
 }
 
-/** True while the tab is hidden or closing: the moment the Undo window is committed by pagehide. */
+/**
+ * True while the tab is hidden or closing: the moment the Undo window is committed by pagehide. A hidden tab may be
+ * killed at any moment, so its requests go out at once with keepalive; only a CLOSING page (isPageClosing) skips the lane.
+ */
 export const isPageHidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden";
 
 /** True for the two outcomes that mean the record is gone. */
 export const isGone = (o: DeleteOutcome): boolean => o.status === "deleted" || o.status === "not_found";
+
+/** True when the server deliberately left the record alone (`onlyIfUnsettled`): put it back quietly, no failure toast. */
+export const isKept = (o: DeleteOutcome): boolean => o.status === "kept";

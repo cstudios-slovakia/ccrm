@@ -1028,6 +1028,44 @@ echo 'ok';
     check("roles: a tab holding an older version of the registry is refused and told to pull", stored().ROLES_RBAC === rolesStored && (stale.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && (stale.body?.conflicts?.settings || []).includes("ROLES_RBAC"), JSON.stringify(stale.body)?.slice(0, 300));
     const echo = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: base, roles: (await json("/sync.php")).body?.roles });
     check("roles: the registry echoed unchanged by a current tab raises nothing", echo.status === 200 && !(echo.body?.permissionSkipped || []).includes("settings:ROLES_RBAC"), JSON.stringify(echo.body)?.slice(0, 300));
+
+    // Review round 2. (1) An administrator who did not touch roles, whose copy of the registry has since moved on (a colleague saved, a
+    // deploy migrated it), saves something else: the roles echo of an old bundle build is no conflict and writes nothing. A real edit of
+    // the moved registry is still refused visibly.
+    const loaded = (await json("/sync.php")).body || {};
+    write({ ROLES_RBAC: JSON.stringify([...(loaded.roles || []), { name: "ccrm-del-probe-F", permissions: { leads: "view" } }]) }); // a colleague saved
+    const movedStored = stored().ROLES_RBAC;
+    const quiet = await post({ baseSyncedAt: loaded.serverTime, settingsBase: loaded.settingsVersions, roles: loaded.roles, settings: {} });
+    check("roles: an unchanged echo of a registry that has since moved on raises no conflict and writes nothing",
+      quiet.status === 200 && !(quiet.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && !(quiet.body?.conflicts?.settings || []).includes("ROLES_RBAC") && stored().ROLES_RBAC === movedStored,
+      JSON.stringify(quiet.body)?.slice(0, 300));
+    const edit = await post({ baseSyncedAt: loaded.serverTime, settingsBase: loaded.settingsVersions, roles: [...(loaded.roles || []), { name: "ccrm-del-probe-G", permissions: {} }] });
+    check("roles: a real edit against the moved registry is still refused, visibly", stored().ROLES_RBAC === movedStored && (edit.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && (edit.body?.conflicts?.settings || []).includes("ROLES_RBAC"), JSON.stringify(edit.body)?.slice(0, 300));
+
+    // (2) An older bundle echoes the install defaults of keys the install never stored: no conflict, nothing written.
+    write({ CUSTOM_LABELS: null });
+    const g2 = (await json("/sync.php")).body || {};
+    const dflt = await post({ baseSyncedAt: g2.serverTime, settings: { customLabels: {} } });
+    check("old bundle: the default of a never-stored key is skipped quietly (no conflict, nothing stored)",
+      dflt.status === 200 && !(dflt.body?.permissionSkipped || []).some((t) => t.startsWith("settings:")) && !(dflt.body?.conflicts?.settings || []).length && stored().CUSTOM_LABELS === undefined,
+      JSON.stringify(dflt.body)?.slice(0, 300) + " stored=" + stored().CUSTOM_LABELS);
+    const real = await post({ baseSyncedAt: g2.serverTime, settings: { customLabels: { k: "v" } } });
+    check("old bundle: a real value for a never-stored key is still refused", (real.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS") && stored().CUSTOM_LABELS === undefined, JSON.stringify(real.body)?.slice(0, 300));
+
+    // (3) The ledger entry of a cancelled invoice is asked for by a stale tab, but money was recorded meanwhile: kept, not deleted.
+    const ledgerId = "fr-inv-ccrm-del-probe-ledger";
+    const ledger = (sql) => phpFile("ccrm-guard-ledger.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+${sql}`);
+    ledger(`$pdo->prepare("INSERT INTO financial_records (id, type, subtype, title, issue_date, status, amount_real) VALUES (?, 'income', 'invoice', 'probe', CURDATE(), 'paid', 50) ON DUPLICATE KEY UPDATE status = 'paid', amount_real = 50")->execute(['${ledgerId}']); echo 'ok';`);
+    try {
+      const kept = await json("/api/record_delete.php", { method: "POST", body: JSON.stringify({ items: [{ entity: "financial_movement", id: ledgerId, onlyIfUnsettled: true }] }) });
+      const stillThere = ledger(`$s = $pdo->prepare("SELECT COUNT(*) FROM financial_records WHERE id = ?"); $s->execute(['${ledgerId}']); echo $s->fetchColumn();`);
+      check("ledger: a settled entry asked for with onlyIfUnsettled is kept and answered as such", kept.status === 200 && kept.body?.results?.[0]?.status === "kept" && kept.body?.results?.[0]?.code === "settled" && stillThere === "1", JSON.stringify(kept.body)?.slice(0, 300));
+    } finally {
+      ledger(`$pdo->prepare("DELETE FROM financial_records WHERE id = ?")->execute(['${ledgerId}']); $pdo->prepare("DELETE FROM deleted_records WHERE entity_id = ?")->execute(['${ledgerId}']); echo 'ok';`);
+    }
   } finally {
     write(Object.fromEntries(KEYS.map((k) => [k, originals[k] ?? null])));
   }

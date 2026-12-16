@@ -12,9 +12,9 @@
  * All three share {@link runUndoable}: apply immediately, show one Undo toast,
  * and settle exactly once.
  */
-import { cancelDeletion, markDeletionPending, releaseDeletion } from "./pendingDeletions.ts";
-import { deleteItemsFor, deletionProblem, isGone, isPageHidden, requestRecordDeletes, type DeleteItem } from "./recordDeleteApi.ts";
-import { runInSyncOrder, trackSettling } from "./syncOrder.ts";
+import { cancelDeletion, markDeletionPending, notifyDeletionRefused, releaseDeletion } from "./pendingDeletions.ts";
+import { deleteItemsFor, deletionProblem, isGone, isKept, requestRecordDeletes, type DeleteItem } from "./recordDeleteApi.ts";
+import { isPageClosing, onPageClosing, runInSyncOrder, trackSettling } from "./syncOrder.ts";
 import { asLang, deleteRefusalMessage, type Lang } from "./undoMessages.ts";
 
 export interface DeletionGroup {
@@ -22,6 +22,8 @@ export interface DeletionGroup {
   key: string;
   /** Snapshots of the records being removed. */
   records: ReadonlyArray<unknown>;
+  /** Ledger entries of invoices: the server keeps one that was settled meanwhile (see recordDeleteApi.ts). */
+  onlyIfUnsettled?: boolean;
 }
 
 export interface UndoableOptions {
@@ -79,9 +81,17 @@ async function deleteOnServer(
   lang: Lang,
 ): Promise<void> {
   const outcomes = await requestRecordDeletes(items);
-  const bad = outcomes.filter((o) => !isGone(o));
+  // `kept`: the server left a record alone on purpose (an invoice's ledger entry that was settled meanwhile). It
+  // is no failure and needs no toast; the pull brings the server's copy back.
+  if (outcomes.some(isKept)) requestPull();
+  const bad = outcomes.filter((o) => !isGone(o) && !isKept(o));
   if (bad.length === 0) return;
   const reason = deleteRefusalMessage(lang, bad[0].code, bad[0].message);
+  // The records that stay: whoever waited for their deletion (the invoice ledger) must not act on it.
+  const stays = new Set(bad.map((o) => `${o.item.entity}\u0000${o.item.id}`));
+  for (const group of deletions) {
+    notifyDeletionRefused(group.key, deleteItemsFor([group]).filter((i) => stays.has(`${i.entity}\u0000${i.id}`)).map((i) => i.id));
+  }
   if (bad.length === outcomes.length) throw new Error(reason);
   for (const group of deletions) releaseDeletion(group.key, group.records.map((r) => String((r as { id?: unknown })?.id)));
   const text = [failureMessage, reason].filter(Boolean).join(" \u2014 ");
@@ -114,6 +124,7 @@ function settle(options: Settle): void {
     options.revert();
     for (const group of deletions) cancelDeletion(group.key, idsOf(group.records));
     const reason = err instanceof Error && err.message ? err.message : "";
+    for (const group of deletions) notifyDeletionRefused(group.key, idsOf(group.records));
     const text = [options.failureMessage, reason].filter(Boolean).join(" \u2014 ");
     if (text) window.showToast?.(text, "error");
     if (deletions.length) requestPull();
@@ -150,7 +161,22 @@ function settle(options: Settle): void {
     await options.onCommit?.();
     if (items.length) await deleteOnServer(items, deletions, options.failureMessage, lang);
   };
-  trackSettling((isPageHidden() ? task() : runInSyncOrder(task)).then(finish, fail));
+  trackSettling(runDeleteInOrder(task).then(finish, fail));
+}
+
+/**
+ * Runs a delete in the lane, behind the saves already queued. Only a page that is CLOSING skips the wait (a page
+ * that is merely hidden, another browser tab, still has time, and an unordered delete is the race the lane exists
+ * to close). A closing page cannot wait for its turn: a delete committed before `pagehide` and still queued starts
+ * the moment the page closes (App.tsx sets the flag first, then commits the pending Undo windows), and the lane then
+ * finds it already running.
+ */
+function runDeleteInOrder<T>(task: () => Promise<T>): Promise<T> {
+  if (isPageClosing()) return task();
+  let started: Promise<T> | null = null;
+  const start = () => (started ??= task());
+  const stop = onPageClosing(() => void start());
+  return runInSyncOrder(start).finally(stop);
 }
 
 /** A deletion that cannot be sent is refused up front: nothing leaves the screen, the person is told. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runInSyncOrder, syncTail, trackSettling, whenWritesSettled } from "./syncOrder.ts";
+import { fetchWithTimeout, isPageClosing, onPageClosing, runInSyncOrder, setPageClosing, syncTail, trackSettling, whenWritesSettled } from "./syncOrder.ts";
 
 const gate = () => {
   let open!: () => void;
@@ -44,4 +44,48 @@ test("whenWritesSettled waits for a tracked action registered before its first a
   await Promise.all([action, waiting]);
   assert.deepEqual(log, ["delete answered", "follow-up save"]);
   assert.equal(logoutAt, 2, "logout ran after the delete and the save behind it");
+});
+
+test("logout does not wait forever for a request that never answers", async () => {
+  const hung = trackSettling(new Promise<void>(() => {}));
+  void hung;
+  const began = Date.now();
+  await whenWritesSettled(60);
+  assert.ok(Date.now() - began < 1000, "gave up after its bound");
+});
+
+test("a request with no answer is aborted after its timeout and the lane moves on", async () => {
+  const hungFetch = (_input: string, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted"))));
+  const log: string[] = [];
+  const hung = runInSyncOrder(async () => {
+    try {
+      await fetchWithTimeout(hungFetch, "/sync.php", { method: "POST" }, 30);
+    } catch {
+      log.push("hung push ended");
+    }
+  });
+  const next = runInSyncOrder(async () => { log.push("next save"); });
+  await Promise.all([hung, next]);
+  assert.deepEqual(log, ["hung push ended", "next save"]);
+});
+
+test("a closing page sends no signal: it cannot wait for a timeout", async () => {
+  let seen: RequestInit | undefined;
+  await fetchWithTimeout(async (_u, init) => { seen = init; return "ok"; }, "/x", { keepalive: true }, 0);
+  assert.equal(seen?.signal, undefined);
+  assert.equal(seen?.keepalive, true);
+});
+
+test("setPageClosing starts the work that waits in the lane, once, and sets the flag first", () => {
+  const seen: boolean[] = [];
+  const off = onPageClosing(() => { seen.push(isPageClosing()); });
+  const never = onPageClosing(() => { throw new Error("unregistered hook must not run"); });
+  never();
+  setPageClosing(true);
+  setPageClosing(true);
+  assert.deepEqual(seen, [true]);
+  setPageClosing(false);
+  assert.equal(isPageClosing(), false);
+  off();
 });

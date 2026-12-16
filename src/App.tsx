@@ -46,7 +46,7 @@ import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
-import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
+import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, rolesToSend, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
 import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
@@ -106,11 +106,11 @@ import { ReadScopeContext } from "./hooks/useReadScope";
 import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
-import { pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { beginPull, onDeletionRefused, pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
 import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
-import { runInSyncOrder, syncTail, whenWritesSettled } from "./utils/syncOrder";
+import { fetchWithTimeout, runInSyncOrder, setPageClosing, SYNC_WRITE_TIMEOUT_MS, syncTail, whenWritesSettled } from "./utils/syncOrder";
 import { runDeleteNow } from "./utils/undoable";
 import { UndoToast } from "./components/ui/UndoToast";
 import { hasPersistentStorage } from "./utils/safeStorage";
@@ -303,6 +303,8 @@ function App() {
   // save; when it still matches, leave it out so a role that may read People but
   // not edit general settings is not told the echo failed to save.
   const employeeSettingsSigRef = useRef<string | null>(null);
+  // The role registry as the server last gave it (or this tab last saved): a save carries roles only when they differ.
+  const rolesSigRef = useRef<string | null>(null);
   // The same for the three finance blobs, which are sent whole on every push. A
   // role without finance edit (or read) was told after every save — the first one
   // right after login — that these had not reached the server.
@@ -575,9 +577,14 @@ function App() {
       setUndoToast({ actionId, message: opts.message, undoLabel: opts.undoLabel, durationMs: opts.durationMs ?? 6000 });
     };
     window.ccrmFlushSync = () => flushSyncRef.current();
+    // Invoices the server did not delete keep their ledger entries.
+    const offRefused = onDeletionRefused((key, ids) => {
+      if (key === "invoicesOffers") ledgerHeldRef.current = ledgerHeldRef.current.filter((inv) => !ids.includes(inv.id));
+    });
     return () => {
       delete window.showUndoToast;
       delete window.ccrmFlushSync;
+      offRefused();
     };
   }, []);
 
@@ -586,13 +593,13 @@ function App() {
   // keepalive, so the request outlives the page).
   useEffect(() => {
     const commitAll = (unloading: boolean) => {
-      if (unloading) unloadingRef.current = true;
+      if (unloading) { unloadingRef.current = true; setPageClosing(true); }
       if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
     };
     const onPageHide = () => commitAll(true);
     const onVisibility = () => {
       if (document.visibilityState === "hidden") commitAll(false);
-      else unloadingRef.current = false;
+      else { unloadingRef.current = false; setPageClosing(false); }
     };
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
@@ -1403,21 +1410,15 @@ ${log.payload || ''}
     if (!isInstalled || !currentUser || !isInitialSyncResolved) return syncTail();
     const shouldShowIndicator = options?.showIndicator !== false;
     if (shouldShowIndicator) {
-      // Counted here rather than inside doPush: the change is already unsaved the
-      // instant it is queued, and showToast reads this counter synchronously to hold
-      // "…saved!" messages back until the save really lands.
+      // Counted here, not in doPush: the change is unsaved the instant it is queued, and showToast holds "…saved!" until it lands.
       visiblePushesRef.current++;
       setIsSyncIndicatorVisible(true);
     }
-    // Queue this push behind any in-flight one. Chaining (rather than firing in
-    // parallel) guarantees the server applies saves in the order they were made,
-    // so a stale settings snapshot can never land after the fresh one.
+    // Queued behind any in-flight save (and delete): the server applies them in the order they were made.
     const doPush = async () => {
     setIsSyncing(true);
     activePushesRef.current++;
     lastPushTimeRef.current = Date.now();
-    // Everything the client currently believes, before deciding how much of it to
-    // actually transmit.
     const liveLeads = nextLeads ?? leadsRef.current;
     const liveTasks = nextTasks ?? tasksRef.current;
     const liveRecurringTasks = recurringTasksRef.current;
@@ -1448,6 +1449,7 @@ ${log.payload || ''}
     const liveOrders = nextOrders ?? ordersRef.current;
     const liveTickets = ticketsRef.current;
     const liveSupportContracts = supportContractsRef.current;
+    const liveRoles = nextRoles ?? rolesRef.current;
 
     const payload: any = {
       baseSyncedAt: baseSyncedAtRef.current,
@@ -1455,7 +1457,7 @@ ${log.payload || ''}
       tasks: liveTasks,
       recurringTasks: liveRecurringTasks,
       users: liveUsers,
-      roles: nextRoles ?? rolesRef.current,
+      roles: liveRoles,
       meetingNotes: liveMeetingNotes,
       unifiedEntries: liveUnifiedEntries,
       unifiedEntriesData: liveUnifiedEntriesData,
@@ -1489,17 +1491,14 @@ ${log.payload || ''}
       financialMode: financialModeRef.current,
       financialSimplifiedTable: financialSimplifiedTableRef.current
     };
-    // Only the settings this tab changed, and none before a pull for this user (utils/settingsDelta.ts):
-    // sync.php leaves every stored setting untouched when the block or a key is absent.
+    // Only the settings this tab changed, none before a pull for this user (utils/settingsDelta.ts).
     const settingsOk = settingsEligible(settingsBaselineRef.current, settingsCtx());
     const sentSettings = changedSettings(buildSettingsBlock(nextIntegrationsConfig), settingsBaselineRef.current, settingsCtx());
     if (sentSettings) payload.settings = sentSettings;
-    // Always a map when the tab may send settings (empty = "I saw none stored"): the server refuses every changed
-    // setting of a save that carries none, which is how it recognises an older bundle.
+    // Always a map (empty = "none stored"): a save without one is an older bundle, whose changes the server refuses.
     if (settingsOk) payload.settingsBase = settingsVersionsRef.current ?? {};
-    // The employee settings and the finance blobs follow the same rule: only when changed since the server
-    // last gave them, never before a pull for this user or from a render older than the last pull.
-    // sync.php keeps a blob untouched when its key is absent.
+    if (rolesToSend(liveRoles, rolesSigRef.current) === undefined) delete payload.roles;
+    // The employee settings and the finance blobs follow the same rule (sync.php keeps a blob whose key is absent).
     if (!settingsOk || employeeSettingsSigRef.current === null || JSON.stringify(payload.employeeSettings ?? null) === employeeSettingsSigRef.current) {
       delete payload.employeeSettings;
     }
@@ -1570,14 +1569,14 @@ ${log.payload || ''}
           sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, JSON.stringify({ at: Date.now(), body }));
         }
       } catch { /* private mode or a full quota — the request itself still goes out */ }
-      const res = await fetch("/sync.php", {
+      // No answer ends by itself (an abort is a network failure: the tab keeps its changes and retries), not holding the lane.
+      const res = await fetchWithTimeout(fetch, "/sync.php", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
-        // The page is closing: let the request outlive it. Browsers cap keepalive
-        // bodies at 64 KB, which a delta push (ids + changed records) stays well under.
+        // The page is closing: let the request outlive it (keepalive bodies are capped at 64 KB).
         keepalive: unloadingRef.current && body.length < 60000
-      });
+      }, unloadingRef.current ? 0 : SYNC_WRITE_TIMEOUT_MS);
       if (res.status === 401) {
         setCurrentUser(null);
         // Only treat this as a lost edit worth replaying after re-login if the
@@ -1585,7 +1584,7 @@ ${log.payload || ''}
         // the server last confirmed. Otherwise this was an automatic background
         // push (e.g. the settings-resync effect) that happened to land after the
         // session had already died — nothing was really lost, so stay quiet.
-        const pushSig = computePushSig(payload);
+        const pushSig = computePushSig({ ...payload, roles: liveRoles });
         const isRealUnsavedChange =
           lastConfirmedPushSigRef.current !== null &&
           pushSig !== lastConfirmedPushSigRef.current;
@@ -1598,7 +1597,7 @@ ${log.payload || ''}
         try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
         // The server now holds this exact payload — remember it so a later 401
         // can tell a genuine unsaved edit apart from an echoed no-op push.
-        lastConfirmedPushSigRef.current = computePushSig(payload);
+        lastConfirmedPushSigRef.current = computePushSig({ ...payload, roles: liveRoles });
         // The clears this push carried are stored now; a failed push keeps them queued.
         for (const k of payload.settings?.clearSecrets ?? []) pendingClearSecretsRef.current.delete(k);
         let out: any = null;
@@ -1630,10 +1629,7 @@ ${log.payload || ''}
           if (payload.settings && settingsBaselineRef.current && !conflicted.settings && ![...skipped].some((tag) => tag.startsWith("settings:"))) {
             settingsBaselineRef.current = advanceSettingsBaseline(settingsBaselineRef.current, payload.settings);
           }
-          // The versions of the stored settings this save wrote, whichever block carried them (the settings block,
-          // the finance blobs, the employee settings, the roles). Only those: the tab has not seen any other key
-          // change, so it must not claim its version. Without this the next edit of the same key would echo a
-          // stale version and the server would take a deliberate empty or reset for a stale tab's.
+          // Adopt the versions of exactly the keys this save wrote (any block); never others, the tab has not seen them change.
           settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
@@ -1661,6 +1657,7 @@ ${log.payload || ''}
           if (!skipHoldsBaseline(skipped, "unifiedEntriesData")) {
             Object.assign(ueSyncedRecordsRef.current, pendingUeBaselines);
           }
+          if (payload.roles !== undefined && !conflicted.settings && !skipped.has("settings:ROLES_RBAC")) rolesSigRef.current = JSON.stringify(payload.roles);
           if (payload.employeeSettings !== undefined && !skipHoldsBaseline(skipped, "employeeSettings")) {
             employeeSettingsSigRef.current = JSON.stringify(payload.employeeSettings ?? null);
           }
@@ -1784,8 +1781,6 @@ ${log.payload || ''}
       }
     }
     };
-    // One ordered lane with the delete requests (utils/syncOrder.ts): a delete never overtakes a save in
-    // flight, and a save queued after a delete waits for it.
     return runInSyncOrder(doPush);
   };
   flushSyncRef.current = () => {
@@ -1800,12 +1795,9 @@ ${log.payload || ''}
     void pushStateToServer();
   };
 
-  // Settles every pending archive/delete and waits for the push that carries it.
-  // Logging out kills the session, so anything still held back for Undo has to
-  // reach the server first.
+  // Logout kills the session: settle every pending archive/delete and wait (bounded, 20 s) for the writes behind it.
   const commitPendingUndos = async () => {
     if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
-    // Every delete whose Undo window just closed, and the saves behind it, must reach the server before the session ends.
     try { await whenWritesSettled(); } catch { /* the push reports its own failure */ }
   };
 
@@ -2097,7 +2089,8 @@ ${log.payload || ''}
       const removed = prevRecords.filter((r) => !kept.has(r.id));
       if (removed.length) {
         runDeleteNow({
-          deletions: [{ key: "financialRecords", records: removed }],
+          // onlyIfUnsettled: this tab judged them unsettled from its own copy; the server checks again.
+          deletions: [{ key: "financialRecords", records: removed, onlyIfUnsettled: true }],
           apply: () => {},
           revert: () => {
             const back = removed.filter((r) => !financialRecordsRef.current.some((o) => o.id === r.id));
@@ -2840,12 +2833,12 @@ ${log.payload || ''}
     const sameOr = <T,>(next: T) => (prev: T): T =>
       JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 
-    const applyServerData = (rawData: any, adoptSession = false) => {
+    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number) => {
       // The server still holds records the user just deleted and can undo; applying
       // its answer as-is would bring them back on screen for the undo window.
       // `rawData` stays untouched for the delta baseline below, which must keep
       // knowing the server has them.
-      const data = withoutPendingDeletions(rawData);
+      const data = withoutPendingDeletions(rawData, pullStart);
       setIsInstalled(true);
       setIsDemoMode(data.demoMode === true);
       // Not a real read: with DEMO_MODE on, an unauthenticated GET answers 200
@@ -2930,6 +2923,7 @@ ${log.payload || ''}
         setDbInfo(data.db_info);
       }
       if (data.roles && Array.isArray(data.roles)) {
+        rolesSigRef.current = JSON.stringify(data.roles);
         setRoles((prev) => JSON.stringify(prev) === JSON.stringify(data.roles) ? prev : data.roles);
       }
       if (data.meetingNotes && Array.isArray(data.meetingNotes)) {
@@ -3212,6 +3206,7 @@ ${log.payload || ''}
 
     const fetchFull = async (adoptSession = false) => {
       const pollStartTime = Date.now();
+      const pullStart = beginPull();
       const res = await fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
       if (adoptSession && (res.ok || res.status === 401)) sessionAdoptionOpenRef.current = false;
       if (res.status === 401) {
@@ -3239,7 +3234,7 @@ ${log.payload || ''}
         return;
       }
       if (data && data.installed === true) {
-        applyServerData(data, adoptSession);
+        applyServerData(data, adoptSession, pullStart);
         pullAfterConflictRef.current = false;
         if (typeof data.dataVersion !== "undefined") lastDataVersion = data.dataVersion;
       }

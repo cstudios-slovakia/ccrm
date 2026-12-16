@@ -175,6 +175,36 @@ later wait for it, and logout (`commitPendingUndos`) waits for every delete whos
 sends every chunk at once with keepalive (within the browser's 64 KB budget; what does not fit is sent plainly and, if cut off, the record
 comes back: the failure is safe).
 
+**Second review (2026-12-17).**
+
+- **Timeouts.** A save is aborted after 60 s (`SYNC_WRITE_TIMEOUT_MS`; a slow big install answers in ~15 s), a delete chunk after 45 s, and logout
+  waits at most 20 s for the lane (`whenWritesSettled`). An abort is a network failure with an unknown outcome: the tab keeps what it was sending
+  and retries (a delete is reverted and the pull settles what the server did). A closing page sends no signal.
+- **Only a closing page skips the lane.** `visibilityState` is not used for it: browsers differ in whether it turns `hidden` before or after
+  `pagehide`. App.tsx sets the flag (`setPageClosing`) in its `pagehide` handler BEFORE it commits the pending Undo windows; a delete that is
+  queued behind a save starts at that moment (`onPageClosing`), and the lane finds it already running. A merely hidden tab keeps the lane, and
+  its requests still go out with keepalive. A commit that precedes the flag (where `visibilitychange` fires before `pagehide`) is queued, then started by the flag.
+- **Settings versions are read when the save runs.** `payload.settingsBase` is read inside `doPush`, in the lane, after the answer of the save
+  before it was adopted, with no `await` before the body is built; two role edits (or two edits of the simplified table) queued back to back
+  therefore carry consecutive versions (`syncPushOrder.test.ts` pins the order of the statements in App.tsx and the client functions).
+- **Roles travel only when changed.** A save carries `roles` only when they differ from what the server last gave this tab (or this tab last
+  saved: `rolesSigRef`); a registry echoed back byte-identical to the version in `settingsBase` is skipped quietly by the server (no write, no
+  conflict) even when the stored registry has moved on. A real edit against a moved registry is still refused visibly.
+- **Older bundles.** A save with no `settingsBase` that echoes the default (or an empty value) of a key the install never stored is skipped
+  quietly (`ccrm_settings_default_echo`). Any other change it sends is refused, as before. The older bundle (`d049b935`) shows only a fixed
+  local toast for a refused setting (server text is displayed for non-2xx answers only, and a refusal is a 200), so no "reload the page" text
+  can reach it; this was checked in its `App.tsx`, not guessed.
+- **A settled ledger entry is kept.** The `financial_movement` delete the invoice bridge sends carries `onlyIfUnsettled`; the server applies the
+  settlement test of `ccrm_app_delete_invoice_movement` (paid, partly paid, or money received) and answers `status: kept`, `code: settled`.
+  The app treats it as "leave it": no toast, a pull brings the entry back. A deliberate delete of the entry by name has no flag and is unchanged.
+- **Refused invoices keep their ledger entries.** `notifyDeletionRefused` (pendingDeletions.ts) tells App.tsx which records the server did not
+  delete; the invoice ids leave `ledgerHeldRef`, so the catch-up after the Undo window no longer deletes the movement of an invoice that stayed.
+- **A pull in flight cannot undo a delete.** A released id stays hidden from pulls that began before the delete was answered (`beginPull`).
+- **Early delete in the lead Undo test (investigated).** No code path was found that sends a delete before its window closes, other than the
+  by-design commits (a newer Undo toast, logout, `pagehide`, and the page turning `hidden`, which commits every pending window since
+  v1.11.164). The test measured its margin from when Playwright saw the toast, not from when it mounted: the 1.2 s hold completes at ~0.6 s,
+  so on a loaded runner the hold, two polling expects and a fixed wait used up the 2.5 s margin. The spec now asks the page for the toast's age.
+
 **What remains (phase 6, not started).** Child rewrites (a project's timeline, Gantt rows and managers, a meeting note's action items, an
 invoice's lines) can still erase another tab's edits when a stale tab saves that parent: the parent is upserted, its children are replaced
 from the tab's copy. Only record versions (phase 6) close that; nothing in phase 4 does.

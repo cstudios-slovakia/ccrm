@@ -4,12 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { beforeEach } from "node:test";
 import { DELETE_CHUNK, OWN_ENDPOINT_COLLECTIONS, RECORD_DELETE_ENTITY, deleteItemsFor, deletionProblem, isGone, requestRecordDeletes } from "./recordDeleteApi.ts";
+import { onDeletionRefused } from "./pendingDeletions.ts";
 import { clearPendingDeletions, hasPendingDeletions, isDeletionPending } from "./pendingDeletions.ts";
 import { runDeleteNow, runUndoable } from "./undoable.ts";
-import { runInSyncOrder, whenWritesSettled } from "./syncOrder.ts";
+import { runInSyncOrder, setPageClosing, whenWritesSettled } from "./syncOrder.ts";
 import { deleteRefusalMessage } from "./undoMessages.ts";
 
-beforeEach(() => clearPendingDeletions());
+beforeEach(() => { clearPendingDeletions(); setPageClosing(false); delete (globalThis as any).document; });
 
 const answer = (results: unknown[], ok = true, status = 200) => async () => ({
   ok,
@@ -371,4 +372,112 @@ test("the refusal text of the server reaches the toast in the person's language"
     delete (globalThis as any).window;
   });
   assert.deepEqual(toasts, ["A törlés nem sikerült \u2014 Ehhez nincs jogosultsága."]);
+});
+
+// --- review round 2: lane, closing page, timeouts, kept ledger entries ----------------------------------------
+
+test("hidden: the request is not sent before the save in flight is answered", async () => {
+  let sentBeforeAnswer = false;
+  let finishSave!: () => void;
+  const save = runInSyncOrder(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+  (globalThis as any).document = { visibilityState: "hidden" };
+  await withFetch((items) => items.map((i) => ({ ...i, status: "deleted" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, ccrmFlushSync: () => {} };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => { sentBeforeAnswer = true; return realFetch(...a); }) as typeof fetch;
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    commit();
+    await settled();
+    assert.equal(sentBeforeAnswer, false, "a hidden tab is not a closing one: the delete waits its turn");
+    finishSave();
+    await save;
+    await settled();
+    assert.equal(sentBeforeAnswer, true);
+    delete (globalThis as any).window;
+  });
+});
+
+test("a delete committed before pagehide and still queued leaves the moment the page closes", async () => {
+  let sent = 0;
+  let finishSave!: () => void;
+  const save = runInSyncOrder(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+  await withFetch((items) => items.map((i) => ({ ...i, status: "deleted" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, ccrmFlushSync: () => {} };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => { sent++; return realFetch(...a); }) as typeof fetch;
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    commit();
+    await settled();
+    assert.equal(sent, 0, "queued behind the save");
+    setPageClosing(true); // what App.tsx does on pagehide, before it commits the pending Undo windows
+    await settled();
+    assert.equal(sent, 1, "sent at once, the save is still in flight");
+    finishSave();
+    await save;
+    await settled();
+    assert.equal(sent, 1, "the lane does not send it a second time");
+    delete (globalThis as any).window;
+  });
+});
+
+test("a delete committed on pagehide (flag set first) skips the lane even though visibilityState is still visible", async () => {
+  let finishSave!: () => void;
+  const save = runInSyncOrder(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+  (globalThis as any).document = { visibilityState: "visible" };
+  const calls = await withFetch((items) => items.map((i) => ({ ...i, status: "deleted" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, ccrmFlushSync: () => {} };
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    setPageClosing(true);
+    commit();
+    await settled();
+    delete (globalThis as any).window;
+  });
+  assert.equal(calls.length, 1, "sent while the save is still in flight");
+  finishSave();
+  await save;
+});
+
+test("a delete request that gets no answer ends as a network failure, and the lane moves on", async () => {
+  const hung = (_input: string, init?: RequestInit) =>
+    new Promise<never>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("timeout"))));
+  const out = await requestRecordDeletes([{ entity: "lead", id: "a" }], { fetchImpl: hung as never, timeoutMs: 25 });
+  assert.deepEqual(out.map((o) => [o.status, o.code]), [["failed", "network"]]);
+});
+
+test("onlyIfUnsettled travels with the record, and a kept answer is neither a failure nor a toast", async () => {
+  assert.deepEqual(deleteItemsFor([{ key: "financialRecords", records: [{ id: "fr-inv-1" }], onlyIfUnsettled: true }]), [{ entity: "financial_movement", id: "fr-inv-1", onlyIfUnsettled: true }]);
+  assert.deepEqual(deleteItemsFor([{ key: "financialRecords", records: [{ id: "fr-9" }] }]), [{ entity: "financial_movement", id: "fr-9" }]);
+  const toasts: string[] = [];
+  const events: string[] = [];
+  let reverted = false;
+  await withFetch((items) => items.map((i) => ({ ...i, status: "kept", code: "settled", message: "kept" })), async () => {
+    (globalThis as any).window = { showToast: (m: string) => { toasts.push(m); }, dispatchEvent: (e: { type: string }) => { events.push(e.type); return true; }, ccrmFlushSync: () => {} };
+    (globalThis as any).CustomEvent = class { type: string; constructor(t: string) { this.type = t; } };
+    runDeleteNow({ deletions: [{ key: "financialRecords", records: [{ id: "fr-inv-1" }], onlyIfUnsettled: true }], apply: () => {}, revert: () => { reverted = true; }, failureMessage: "failed" });
+    await settled();
+    delete (globalThis as any).window;
+  });
+  assert.deepEqual(toasts, [], "no failure noise");
+  assert.equal(reverted, false);
+  assert.ok(events.includes("ccrm:reload-data"), "the server's copy of the entry comes back with a pull");
+  assert.equal(hasPendingDeletions(), false);
+});
+
+test("the records a partial refusal leaves are announced, so the invoice ledger does not delete their movements", async () => {
+  const announced: [string, string[]][] = [];
+  const off = onDeletionRefused((key, ids) => announced.push([key, ids]));
+  await withFetch((items) => items.map((i, n) => (n === 0 ? { ...i, status: "deleted" } : { ...i, status: "refused", code: "in_use", message: "no" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, showToast: () => {}, dispatchEvent: () => true, ccrmFlushSync: () => {} };
+    (globalThis as any).CustomEvent = class { type: string; constructor(t: string) { this.type = t; } };
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "invoicesOffers", records: [{ id: "i1" }, { id: "i2" }] }], apply: () => {}, revert: () => {} });
+    commit();
+    await settled();
+    delete (globalThis as any).window;
+  });
+  off();
+  assert.deepEqual(announced, [["invoicesOffers", ["i2"]]]);
 });

@@ -133,3 +133,44 @@ export async function captureRequests(page: Page, glob: string, method?: string)
   });
   return seen;
 }
+
+/**
+ * Measures the Undo window from the page's own clock: the moment the toast was mounted, not the moment Playwright
+ * noticed it. On a loaded runner a hold, a `toBeVisible()` and a fixed wait can add up to more than the margin a test
+ * leaves, so "the delete is not sent yet" is only asserted while the toast is provably younger than `maxAgeMs`.
+ * Call once per page, before the toast appears.
+ */
+export async function trackUndoToastAge(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __undoShownAt?: number | null };
+    w.__undoShownAt = null;
+    new MutationObserver(() => {
+      const shown = document.querySelector('[data-testid="undo-toast"]') !== null;
+      if (shown && w.__undoShownAt == null) w.__undoShownAt = performance.now();
+      if (!shown) w.__undoShownAt = null;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  /** Milliseconds since the toast was mounted, or null while there is none. */
+  const age = () =>
+    page.evaluate(() => {
+      const at = (window as unknown as { __undoShownAt?: number | null }).__undoShownAt;
+      return at == null ? null : performance.now() - at;
+    });
+  return {
+    age,
+    /**
+     * Polls until the toast is `untilMs` old (or gone) and fails if `sent()` is true while the toast is younger
+     * than `maxAgeMs`: the request left before its window could have closed.
+     */
+    async expectNotSentBefore(maxAgeMs: number, sent: () => boolean, untilMs: number) {
+      for (;;) {
+        const wasSent = sent();
+        const at = await age();
+        if (at == null) return; // toast gone: undone or expired
+        if (wasSent && at < maxAgeMs) throw new Error(`the delete request was sent while the Undo toast was only ${Math.round(at)} ms old (window ${maxAgeMs} ms)`);
+        if (at >= untilMs) return;
+        await page.waitForTimeout(150);
+      }
+    },
+  };
+}

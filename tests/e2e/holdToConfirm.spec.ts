@@ -6,6 +6,7 @@ import {
   holdToConfirm,
   SHORT_HOLD_MS,
   holdWithKeyboard,
+  trackUndoToastAge,
   undoButton,
   undoToast,
 } from './helpers/hold';
@@ -169,6 +170,7 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     const sync = await captureSync(page);
     await gotoView(page, '#leads');
     await expect(inMain(page, LEAD_NAME).first()).toBeVisible();
+    const toastClock = await trackUndoToastAge(page);
 
     const del = holdButton(page, 'Zmazať', LEAD_NAME);
     await del.click();
@@ -180,8 +182,10 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     await holdToConfirm(del);
     await expect(inMain(page, LEAD_NAME)).toHaveCount(0);
     await expect(undoToast(page)).toBeVisible();
-    await page.waitForTimeout(UNDO_WINDOW_MS - 2500);
-    expect(sync.hasDeleted('leads', LEAD_ID)).toBe(false);
+    // Measured from the toast's own mount time (the page clock), not from when Playwright saw it: the hold, the
+    // visibility check and a fixed wait used to eat the 2.5 s margin on a loaded runner. The request must not
+    // exist while the toast is younger than 5 s of its 6 s window; watched until it is 3 s old, so Undo is still there to press.
+    await toastClock.expectNotSentBefore(UNDO_WINDOW_MS - 1000, () => sync.hasDeleted('leads', LEAD_ID), 3000);
 
     await undoButton(page).click();
     await expect(inMain(page, LEAD_NAME).first()).toBeVisible();
