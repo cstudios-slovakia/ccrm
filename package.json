@@ -29,6 +29,7 @@
     "test:meeting-rooms": "php scripts/test-meeting-rooms.php",
     "test:meeting-rooms:db": "php scripts/test-meeting-rooms-db.php",
     "test:delete-alarm": "php scripts/test-delete-alarm.php",
+    "test:recycle-bin:db": "php scripts/test-recycle-bin-db.php",
     "test:meeting-rooms:shared": "php scripts/test-meeting-rooms-shared.php",
     "test:offer-statuses": "php scripts/test-offer-statuses.php",
     "test:task-automation": "php scripts/test-task-automation.php",

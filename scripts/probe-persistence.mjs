@@ -754,7 +754,7 @@ echo 'aged';
   const tomb = (entityId) => JSON.parse(phpFile("ccrm-tomb-q.php", `<?php
 require '/var/www/html/config.php';
 $pdo = get_db_connection();
-$st = $pdo->prepare('SELECT entity, entity_id, label, deleted_by, extra FROM deleted_records WHERE entity_id LIKE ? ORDER BY id');
+$st = $pdo->prepare('SELECT id, entity, entity_id, label, deleted_by, extra, batch_id, deleted_by_id, (snapshot IS NOT NULL) AS has_snapshot FROM deleted_records WHERE entity_id LIKE ? ORDER BY id');
 $st->execute([${JSON.stringify(entityId)}]);
 echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
 `));
@@ -771,6 +771,8 @@ echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
   const ct = tomb(clientId)[0];
   check("tombstone: a deleted client record is logged with client:true", ct?.entity === "leads" && ct.extra === '{"client":true}', JSON.stringify(ct));
 
+  // Recycle bin (docs/SYNC-SAFETY.md phase 2): the same request keeps a snapshot and one batch id for everything it deleted.
+  check("tombstone: a deleted lead keeps a snapshot, and one request shares one batch id", Number(lt?.has_snapshot) === 1 && !!lt.batch_id && lt.batch_id === ct?.batch_id, JSON.stringify([lt, ct]));
   const gone = await post({ baseSyncedAt: await clock(), meetingNotes: [], invoicesOffers: [], warehouseMovements: [], projects: [], deleted: { meetingNotes: [mid], invoicesOffers: [ioId], warehouseMovements: [movId], ...(typeId && admin ? { projects: [pid] } : {}) } });
   check("tombstone: named delete of a meeting, invoice, movement and project accepted", gone.status === 200 && gone.body?.success === true, `status=${gone.status} blocked=${JSON.stringify(gone.body?.deleteBlocked)}`);
   const mt = tomb(mid)[0];
@@ -787,4 +789,17 @@ echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
   const again = tomb(personId).length;
   await post({ baseSyncedAt: await clock(), leads: [], deleted: { leads: [personId] } });
   check("tombstone: deleting a record that is already gone logs nothing more", tomb(personId).length === again, `before=${again} after=${tomb(personId).length}`);
+  // Restore from the recycle bin: the lead comes back, the tombstone is marked, a second restore is refused.
+  const restoreOut = JSON.parse(phpFile("ccrm-restore-q.php", `<?php
+require '/var/www/html/config.php';
+require_once '/var/www/html/api/deleted_records_restore.php';
+$pdo = get_db_connection();
+$tid = (int)$pdo->query("SELECT MIN(id) FROM deleted_records WHERE entity = 'leads' AND entity_id = " . $pdo->quote(${JSON.stringify(personId)}))->fetchColumn();
+$first = ccrm_restore_deleted($pdo, $tid, null);
+$second = ccrm_restore_deleted($pdo, $tid, null);
+$back = (int)$pdo->query("SELECT COUNT(*) FROM leads WHERE id = " . $pdo->quote(${JSON.stringify(personId)}))->fetchColumn();
+$pdo->exec("DELETE FROM leads WHERE id = " . $pdo->quote(${JSON.stringify(personId)})); // leave nothing behind
+echo json_encode(['first' => $first['ok'], 'second' => $second['code'], 'back' => $back]);
+`));
+  check("recycle bin: a deleted lead is restored once; a second restore is refused", restoreOut.first === true && restoreOut.second === "already_restored" && restoreOut.back === 1, JSON.stringify(restoreOut));
 }
