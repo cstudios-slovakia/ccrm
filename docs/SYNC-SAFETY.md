@@ -21,8 +21,8 @@ Incident report: https://claude.ai/artifact/83Bjh6DxD5kqWm925HNPBS
 | 1 | Backups we control: hourly dump, `php kprnq backup`, update warns | built, cron per install pending |
 | 2 | Recycle bin: full snapshot of every deleted record, Restore in Settings | built |
 | 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | built |
-| 4 | Explicit deletes: one request per deleted record; a save can never delete | open |
-| 5 | Incident replay tests and a guard check in `npm run check` | open (with phase 4) |
+| 4 | Explicit deletes: one request per deleted record; a save can never delete (and never resets a setting) | built 2026-12-16 |
+| 5 | Incident replay tests and a guard check in `npm run check` | built 2026-12-16 (probe written and run on a scratch stack, not on the dev stack) |
 | 6 | Record versions: a save based on an old version is refused, not applied | open |
 
 Phases 1, 2 and 3 touch disjoint files and run in parallel. Phase 4 follows them (it writes through
@@ -103,23 +103,101 @@ Built: `public/api/delete_alarm.php` (counting, shutdown function, rate limit, r
 `DeleteAlarmSettings.tsx` in Settings → Audit log (`api/delete_alarm_settings.php`, administrators only; keys in `entities_overview.md`), check
 `npm run test:delete-alarm` (scratch database). A refusal of fewer than 2 rows is the breaker's everyday work and does not alarm.
 
-### Phase 4: explicit deletes
+### Phase 4: explicit deletes (built)
 
-- Every Delete in the UI calls `ccrm_delete_record_for_user()` through one endpoint
-  (`api/record_delete.php`), one record per call (a bulk delete sends its ids in one call that is
-  still a list of explicit ids, with the permission checked per record). The Undo window stays:
-  the request leaves when the window closes.
-- `sync.php` stops deleting: no delete-by-omission, no `deleted` block. Old tabs get
-  `reloadRequired`.
-- `syncDiff.ts` no longer computes deletions; the wipe breaker and the server caps of phase 0 stay
-  as a second line until every install runs phase 4.
+What now holds, on the server and in the app:
 
-### Phase 5: tests
+- **A save never deletes a business record.** `sync.php` has no delete-by-omission, no `deleted` block, no
+  breaker around them, no user-delete block. The `DELETE FROM` calls left in it are child rewrites only (table
+  below). A `deleted` block, or the omissions of a legacy (v1) full snapshot, is ignored and reported back
+  (`api/sync_deletes_ignored.php`): the ids go into `conflicts` and `deleteBlocked`, and the response carries
+  `deletesIgnored: true` and `reloadRequired: true`.
+- **A deletion is its own request**: `POST api/record_delete.php` with `{items: [{entity, id, registry?}]}`, answered
+  per item (`deleted`, `not_found`, `refused`, `failed`). The permission is checked per record (same rules as the
+  MCP, see `docs/MCP-DELETES.md`), every delete is one savepoint, and each writes its recycle-bin snapshot. No
+  threshold applies: the person named the record. The mass-delete caps of phase 0 (`ccrm_filter_mass_delete`,
+  `CCRM_MASS_DELETE_*`, `CCRM_NAMED_WIPE_*`) now only guard the other callers (the MCP tools).
+- **The app** deletes through `src/utils/recordDeleteApi.ts`. The Undo window stays (`undoable.ts`): the request leaves
+  when it closes. If every item is refused the delete reverts and a toast says so; if only some are, the rest stay
+  deleted, a toast names the failure and the tab pulls. `syncDiff.ts` computes no deletions, and the client wipe breaker
+  (`isLikelyWipe`) is gone with them. `payload.syncProtocol` is always 2.
+- **What an old tab sees.** An old bundle still sends `deleted` ids. It gets `conflicts` (it pulls and shows its
+  "Some changes were not saved on the server" toast) and `deleteBlocked` (it keeps the old baseline, the pull
+  re-baselines from the server, no loop). `reloadRequired` and `deletesIgnored` are unknown to it and ignored. The
+  record it tried to delete is back after the pull, and the person deletes it again with the new bundle. This was
+  reasoned from the old client code, not run against a real old bundle. A tab that still holds an old bundle cannot
+  delete anything until it reloads; that is the intended failure.
+- **Orders** keep their own explicit `DELETE api/orders.php` (permission-checked, one id). Tasks keep `api/task.php`.
 
-- Replays of 2026-07-06, 2026-07-10 and 2026-12-15 against the real `sync.php` (persistence probe)
-  and in unit tests: empty tab, stale tab, switched account, sign-in.
-- A check in `npm run check` that fails when `sync.php` contains a DELETE of a business record
-  outside the delete library.
+#### Inventory: every collection a save carries
+
+| Collection | Delete path | Status |
+| --- | --- | --- |
+| leads (clients too) | `lead` | switched |
+| projects | `project` | switched |
+| projectTypes | `project_type` | switched |
+| tasks | `api/task.php` (own endpoint, unchanged) | already explicit |
+| recurringTasks | `recurring_task` | switched |
+| meetingNotes | `meeting` | switched |
+| customDashboards | `custom_dashboard` | switched |
+| warehouses / suppliers | `warehouse` / `supplier` | switched |
+| warehouseItems / Batches / Movements | `inventory_item` / `warehouse_batch` / `warehouse_movement` | switched |
+| warehouseStock | no delete in the UI; rows go with their item or warehouse (DB cascade) | not applicable |
+| financialCategories / Records | `financial_category` / `financial_movement` | switched |
+| clientCategories / clientContacts | `client_category` / `client_contact` | switched |
+| offerCategories / invoicesOffers / aiCustomTemplates | `offer_category` / `invoice_offer` / `offer_template` | switched |
+| employees / employeeSalaries / employeeVacations | `employee` / `employee_salary` / `vacation` | switched |
+| orders | `api/orders.php` | already explicit |
+| supportContracts / tickets | `support_contract` / `ticket` | switched |
+| unifiedEntriesData rows | `unified_entry_row` (with `registry`) | switched |
+| users | `user` | switched; a user row without an id cannot be deleted by name |
+
+Child rows still rewritten by `sync.php` (the guard `scripts/agent/sync-delete-guard.mjs`, allow-list `CHILD_REWRITES`,
+fails `npm run check` for any other `DELETE FROM`). None can remove a parent, because the parent row is upserted and
+never deleted there; an empty or half-loaded tab can at worst empty the children of a record it itself sends:
+
+| Table | Why it cannot wipe a parent |
+| --- | --- |
+| project_managers, project_employees | links of one project, rewritten from that project only when it is in the save |
+| lead_categories, task_tags | links of one lead or task, same |
+| meeting_tasks, warehouse_movement_items, invoice_offer_items, order_items | lines of one parent, replaced from that parent |
+| ticket_messages | never past the tab's own snapshot (`baseSyncedAt` guard); client and system messages are kept |
+| ticket_task_links | links of one ticket |
+| project timeline / Gantt tables | replaced from the project, inside a savepoint |
+
+#### Settings are not reset by a save
+
+The 2026-12-14 and 2026-12-15 pushes also reset stored settings (lead states, sources, categories, divisions, statuses,
+integrations configuration, finance mode, the simplified table, bank balances) to the install defaults. Two layers:
+
+- **The tab sends a setting only when it changed it** (`src/utils/settingsDelta.ts`). After each pull the tab takes a
+  per-key baseline; a save carries only the keys that differ from it, and none before a pull for the signed-in user
+  (the epoch check also drops a push built from a render that predates the last pull). The finance blobs and the
+  employee settings follow the same rule, and a missing signature no longer means "send".
+- **The server refuses a reset** (`api/settings_write_guard.php`). A write that empties a stored value, replaces it with
+  an install default (in any of the three languages), or keeps fewer than half of its filled leaves, is applied only when
+  the request echoes the version it was based on (`settingsBase`, the SHA-1 the GET returned in `settingsVersions`).
+  Otherwise the key is skipped (`permissionSkipped: settings:KEY`, `conflicts.settings`, audit `settings.reset_refused`)
+  and the tab pulls. Emptying a list on purpose still works, because the tab then holds the matching version. What counts as
+  reset-like is a heuristic; a stored value that is itself a default is never a reset.
+
+### Phase 5: tests (built)
+
+- `npm run test:unit`: `syncNeverDeletes.test.ts`, `recordDeleteApi.test.ts`, `settingsDelta.test.ts`, updated
+  `syncDiff` and `pendingDeletions` tests.
+- `npm run test:record-delete:db` (scratch database): permissions, cascades, per-item results, batches, the alarm.
+  `npm run test:settings-guard`: the reset heuristic, no database.
+- `scripts/agent/sync-delete-guard.mjs` inside `npm run check` (step "sync never deletes"): fails on a `DELETE FROM` of a
+  business table in `sync.php`, on one outside the child allow-list, and on a call to the library delete helpers. On the
+  old `sync.php` it reported 29 problems.
+- `scripts/probe-persistence.mjs` deletes through the endpoint and replays the incidents against the live `sync.php`:
+  (a) an empty v2 state naming every record, (b) a legacy full snapshot with empty collections, (c) a users block
+  naming every account and a legacy snapshot with no users, (d) a post-login push with empty refs and default settings
+  over seeded non-default settings, (e) a reset with and without the proof of load. Each asserts zero rows lost across
+  17 tables, zero passkeys and remember tokens lost, and that the response tells the tab. A sentinel runs first and
+  stops the replays if the server still deletes through a save.
+  The probe serves the dev stack on :8085 (the main checkout), which a worktree cannot reach: it was run (118 checks, 0
+  failed) against a scratch MariaDB with the worktree's PHP mounted in a container, not on the dev stack.
 
 ### Phase 6: record versions
 

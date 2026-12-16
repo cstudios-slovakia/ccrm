@@ -3,6 +3,11 @@
 What the AI connector (`public/api/mcp*.php`) may delete, and how. Decided by the owner on
 2026-12-06: the connector deletes like the app, except a short list of critical things.
 
+> Sync-safety phase 4 (2026-12-16): the same library (`record_delete_lib.php`) now also serves the app through
+> `api/record_delete.php` (`record_delete_app_lib.php`, its own registry `ccrm_app_delete_entities`, separate from the
+> MCP list below, so what the connector may delete did not change). The app path runs in "explicit mode"
+> (`ccrm_delete_explicit_mode()`): ids the person named are not subject to the mass-delete breaker. See `docs/SYNC-SAFETY.md`.
+
 ## Rules
 
 1. **Same permission as the app.** A key acts as its owner. A delete tool needs edit on the module
