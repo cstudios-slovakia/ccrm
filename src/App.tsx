@@ -46,6 +46,7 @@ import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
+import { advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
 import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
@@ -253,22 +254,15 @@ function App() {
   const usersRef = useRef<UserProfile[]>([]);
   const meetingNotesRef = useRef<MeetingNote[]>([]);
   const integrationsConfigRef = useRef<any>(null);
-  // True once a pull has actually applied the server's settings. Until then the
-  // settings in memory are this file's hard-coded defaults, and pushing them
-  // overwrote the stored ones — the initial pull can resolve without data (401
-  // then login, a failed or skipped fetch). That is how the saved vector DB
-  // connection vanished: the server's secret merge kept the password, the
-  // default integrationsConfig wiped vectorDb, host, user and database name.
-  const serverSettingsAppliedRef = useRef(false);
+  // What this tab may save of the settings (utils/settingsDelta.ts): only the keys the user changed since the
+  // server last gave them, never before a pull for the signed-in user, never from a render older than the
+  // last pull. The pull number, the baseline and the stored versions the server echoes back (settingsBase).
+  const settingsEpochRef = useRef(0);
+  const settingsBaselineRef = useRef<SettingsBaseline | null>(null);
+  const settingsVersionsRef = useRef<Record<string, string> | null>(null);
   // Integration secrets the user emptied since the last push. Sent once as
   // `clearSecrets`; without it the server keeps a stored secret when it receives a blank.
   const pendingClearSecretsRef = useRef<Set<string>>(new Set());
-  // The integrations config as this tab last received it from, or confirmed to, the
-  // server. A push carries the config only when it differs: every push used to send
-  // it whole, so a tab holding an older copy (a background tab, one that missed a
-  // pull) wrote it back with any unrelated edit and wiped the SMTP server another
-  // tab had just saved. sync.php keeps the stored config when the key is absent.
-  const integrationsSigRef = useRef<string | null>(null);
   // The unified-entry registry as the server last sent or accepted it. Every push
   // carries the registry whole (sync.php walks it to reach each entry's rows), and
   // sync.php refuses it from anyone without general_config edit. That refusal is
@@ -1333,6 +1327,49 @@ ${log.payload || ''}
   });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
+  // Everything the settings screens hold, as the settings block of a save. Built from this render's state.
+  const buildSettingsBlock = (nextIntegrationsConfig?: any) => ({
+    systemName: systemNameOverride,
+    systemLanguage,
+    systemCurrency,
+    leadStates,
+    leadSources,
+    leadCategories,
+    divisions,
+    divisionColors,
+    leadSourceIds,
+    leadCategoryIds,
+    leadStateColors,
+    leadSourceColors,
+    leadCategoryColors,
+    leadStageGroups,
+    leadStateParents,
+    leadStateFollowUp,
+    leadStateSla,
+    leadAssignment,
+    leadAttributes,
+    projectAutoCreate,
+    taskStates,
+    taskStateColors,
+    taskStateTimerActions,
+    taskSettings,
+    projectStatuses,
+    offerStatuses,
+    invoiceStatuses,
+    priceLevels,
+    orderStatuses,
+    ticketStatuses,
+    ticketSettings,
+    integrationsConfig: nextIntegrationsConfig ?? integrationsConfigRef.current,
+    clearSecrets: [...pendingClearSecretsRef.current],
+    companyBillingSettings: companyBillingSettingsRef.current,
+    invoicingIntegrations: invoicingIntegrationsRef.current,
+    financialMode: financialModeRef.current,
+    financialSimplifiedTable: financialSimplifiedTableRef.current
+  });
+  const settingsRenderEpoch = settingsEpochRef.current;
+  const settingsCtx = () => ({ userId: String(currentUser?.id ?? ""), renderEpoch: settingsRenderEpoch, currentEpoch: settingsEpochRef.current });
+
   const pushStateToServer = (
     nextLeads?: Lead[],
     nextTasks?: Task[],
@@ -1447,68 +1484,23 @@ ${log.payload || ''}
       // from a client that predates the key.
       financialTrend: financialTrendRef.current,
       financialMode: financialModeRef.current,
-      financialSimplifiedTable: financialSimplifiedTableRef.current,
-      settings: {
-        systemName: systemNameOverride,
-        systemLanguage,
-        systemCurrency,
-        leadStates,
-        leadSources,
-        leadCategories,
-        divisions,
-        divisionColors,
-        leadSourceIds,
-        leadCategoryIds,
-        leadStateColors,
-        leadSourceColors,
-        leadCategoryColors,
-        leadStageGroups,
-        leadStateParents,
-        leadStateFollowUp,
-        leadStateSla,
-        leadAssignment,
-        leadAttributes,
-        projectAutoCreate,
-        taskStates,
-        taskStateColors,
-        taskStateTimerActions,
-        taskSettings,
-        projectStatuses,
-        offerStatuses,
-        invoiceStatuses,
-        priceLevels,
-        orderStatuses,
-        ticketStatuses,
-        ticketSettings,
-        integrationsConfig: nextIntegrationsConfig ?? integrationsConfigRef.current,
-        clearSecrets: [...pendingClearSecretsRef.current],
-        companyBillingSettings: companyBillingSettingsRef.current,
-        invoicingIntegrations: invoicingIntegrationsRef.current,
-        financialMode: financialModeRef.current,
-        financialSimplifiedTable: financialSimplifiedTableRef.current
-      }
+      financialSimplifiedTable: financialSimplifiedTableRef.current
     };
-    // No server settings seen yet → these are defaults, not edits. sync.php
-    // leaves every stored setting untouched when the block is absent.
-    if (!serverSettingsAppliedRef.current) delete payload.settings;
-    if (
-      payload.settings &&
-      payload.settings.clearSecrets.length === 0 &&
-      integrationsSigRef.current !== null &&
-      JSON.stringify(payload.settings.integrationsConfig ?? null) === integrationsSigRef.current
-    ) {
-      delete payload.settings.integrationsConfig;
-    }
-    if (
-      employeeSettingsSigRef.current !== null &&
-      JSON.stringify(payload.employeeSettings ?? null) === employeeSettingsSigRef.current
-    ) {
+    // Only the settings this tab changed, and none before a pull for this user (utils/settingsDelta.ts):
+    // sync.php leaves every stored setting untouched when the block or a key is absent.
+    const settingsOk = settingsEligible(settingsBaselineRef.current, settingsCtx());
+    const sentSettings = changedSettings(buildSettingsBlock(nextIntegrationsConfig), settingsBaselineRef.current, settingsCtx());
+    if (sentSettings) payload.settings = sentSettings;
+    if (settingsOk && settingsVersionsRef.current) payload.settingsBase = settingsVersionsRef.current;
+    // The employee settings and the finance blobs follow the same rule: only when changed since the server
+    // last gave them, never before a pull for this user or from a render older than the last pull.
+    // sync.php keeps a blob untouched when its key is absent.
+    if (!settingsOk || employeeSettingsSigRef.current === null || JSON.stringify(payload.employeeSettings ?? null) === employeeSettingsSigRef.current) {
       delete payload.employeeSettings;
     }
-    // sync.php keeps a finance blob untouched when its key is absent.
     for (const key of FINANCIAL_BLOB_KEYS) {
       const sig = financialBlobSigRef.current[key];
-      if (sig !== null && JSON.stringify(payload[key] ?? null) === sig) delete payload[key];
+      if (!settingsOk || sig === null || JSON.stringify(payload[key] ?? null) === sig) delete payload[key];
     }
 
     // Narrow the payload to what actually changed. A save never deletes (docs/SYNC-SAFETY.md,
@@ -1604,9 +1596,6 @@ ${log.payload || ''}
         lastConfirmedPushSigRef.current = computePushSig(payload);
         // The clears this push carried are stored now; a failed push keeps them queued.
         for (const k of payload.settings?.clearSecrets ?? []) pendingClearSecretsRef.current.delete(k);
-        if (payload.settings?.integrationsConfig !== undefined) {
-          integrationsSigRef.current = JSON.stringify(payload.settings.integrationsConfig);
-        }
         let out: any = null;
         try {
           out = await res.json();
@@ -1630,6 +1619,12 @@ ${log.payload || ''}
             for (const [k, ids] of Object.entries(out.conflicts as Record<string, unknown>)) {
               if (Array.isArray(ids) && ids.length) conflicted[k] = ids.map(String);
             }
+          }
+          // The settings this save carried are stored now, unless the server refused one (then it asks us
+          // to pull, which re-bases everything and brings the stored versions).
+          if (payload.settings && settingsBaselineRef.current && !conflicted.settings && ![...skipped].some((tag) => tag.startsWith("settings:"))) {
+            settingsBaselineRef.current = advanceSettingsBaseline(settingsBaselineRef.current, payload.settings);
+            if (out?.settingsVersions && typeof out.settingsVersions === "object") settingsVersionsRef.current = out.settingsVersions;
           }
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
@@ -1870,7 +1865,6 @@ ${log.payload || ''}
 
   const syncIntegrationsConfig = (config: any) => {
     if (!config) return;
-    integrationsSigRef.current = JSON.stringify(config);
     setIntegrationsConfig((prev: any) => {
       if (JSON.stringify(config) === JSON.stringify(prev)) return prev;
       return config;
@@ -2703,6 +2697,7 @@ ${log.payload || ''}
     // freshly-loaded data (the cause of the indicator flashing on every reload).
     if (lastSyncedSettingsSigRef.current === null) {
       lastSyncedSettingsSigRef.current = currentSig;
+      settingsBaselineRef.current = takeSettingsBaseline(buildSettingsBlock(), settingsCtx().userId, settingsRenderEpoch);
       return;
     }
     // Identical to what the server last gave us → this change came from applying
@@ -3089,11 +3084,12 @@ ${log.payload || ''}
           return JSON.stringify(next) !== JSON.stringify(prev) ? next : prev;
         });
         if (s.integrationsConfig) syncIntegrationsConfig(s.integrationsConfig);
-        serverSettingsAppliedRef.current = true;
+        settingsEpochRef.current += 1; // renders and baselines from before this pull no longer count
         // The settings-sync effect adopts the state this pull leaves as the server's, so
         // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
         // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
         lastSyncedSettingsSigRef.current = null;
+        if (data.settingsVersions && typeof data.settingsVersions === "object") settingsVersionsRef.current = data.settingsVersions;
         setSettingsPullTick((n) => n + 1);
       }
       // Re-anchor the delta baseline on server truth. This is what makes the whole
