@@ -12,16 +12,23 @@
  *                                  generic delete in sync_write_guards.php for tables without a
  *                                  tombstone. Counts deletions of THIS request, in memory only.
  *   - ccrm_delete_alarm_refused()  called by ccrm_filter_mass_delete() when the breaker refuses.
- *   - The first call registers ONE shutdown function. It runs after the response has gone out
- *     (fastcgi_finish_request() when it exists; under mod_php and CLI the buffers are flushed and
- *     the e-mail follows), on its OWN database connection. That does two things: it never queries
- *     inside the caller's open transaction, and it sees only COMMITTED data, so a request that
- *     rolled back is recognised (the "deleted" ids are still there) and reports nothing.
+ *   - The first call registers ONE shutdown function. It runs after the response has gone out, on its
+ *     OWN database connection. That does two things: it never queries inside the caller's open
+ *     transaction, and it sees only COMMITTED data, so a request that rolled back is recognised (the
+ *     "deleted" ids are still there) and reports nothing. What it does so the browser never waits for
+ *     the mail server: it releases the session lock first (a mass delete must not freeze the user's
+ *     other tabs for the length of an SMTP conversation); under FPM it ends the response with
+ *     fastcgi_finish_request(); under mod_php, where flush() does not end a response, it sends
+ *     `Content-Length` + `Connection: close` for what is still buffered so the browser can finish
+ *     reading, and the mail then goes out under a wall-clock budget (CCRM_DELETE_ALARM_SEND_SECONDS):
+ *     no new recipient is started after it, whatever the SMTP server does.
  *   - It decides: alarm switched on AND (deleted more than the threshold OR a refusal) -> at most
  *     one e-mail per 10 minutes per install (a compare-and-swap on system_settings
  *     DELETE_ALARM_LAST_SENT); a suppressed alarm is still written to the audit log and error log.
- *   - Recipients are chosen BY PERMISSION (edit on Settings -> users or general settings; the Admin
- *     role resolves to every permission), never by a role name, plus the optional extra addresses.
+ *   - Recipients are chosen BY PERMISSION: exactly the people who may open Settings -> Deleted records
+ *     (edit on `pm_managers`, the permission api/deleted_records_admin.php requires; the Admin role
+ *     resolves to every permission), never by a role name, plus the optional extra addresses. The mail
+ *     links to that screen, so nobody is mailed a link that answers 403.
  *     Each gets the text in their own language (en/sk/hu) and the date in that language's format.
  *
  * Settings (system_settings; read and written through api/delete_alarm_settings.php, Settings ->
@@ -44,6 +51,8 @@ if (!defined('CCRM_DELETE_ALARM_MAX_THRESHOLD')) define('CCRM_DELETE_ALARM_MAX_T
 if (!defined('CCRM_DELETE_ALARM_INTERVAL')) define('CCRM_DELETE_ALARM_INTERVAL', 600);
 /** Ids kept per table to prove the delete was committed. */
 if (!defined('CCRM_DELETE_ALARM_VERIFY_IDS')) define('CCRM_DELETE_ALARM_VERIFY_IDS', 2000);
+/** Seconds after which the alarm starts no further e-mail (one slow SMTP server must not hold a worker for minutes). */
+if (!defined('CCRM_DELETE_ALARM_SEND_SECONDS')) define('CCRM_DELETE_ALARM_SEND_SECONDS', 20);
 /** A refusal of fewer rows than this is the breaker doing its everyday work (a last row, one of two users). */
 if (!defined('CCRM_DELETE_ALARM_REFUSAL_MIN_ROWS')) define('CCRM_DELETE_ALARM_REFUSAL_MIN_ROWS', 2);
 if (!defined('CCRM_DELETE_ALARM_MAX_EXTRA_EMAILS')) define('CCRM_DELETE_ALARM_MAX_EXTRA_EMAILS', 10);
@@ -116,10 +125,11 @@ if (!function_exists('ccrm_delete_alarm_reset')) {
 
 if (!function_exists('ccrm_delete_alarm_register')) {
     /** First use of a request: remember who and from where, and register the one shutdown function. */
-    function ccrm_delete_alarm_register(?string $byName = null): void {
+    function ccrm_delete_alarm_register(?string $byName = null, ?string $byId = null): void {
         $s = &ccrm_delete_alarm_state();
         if ($s['actorId'] === '') {
-            $s['actorId'] = (string)($_SESSION['ccrm_uid'] ?? ($GLOBALS['sessionUser']['id'] ?? ''));
+            // The id the caller resolved wins (an MCP or CLI delete has no session); then the session.
+            $s['actorId'] = trim((string)$byId) !== '' ? trim((string)$byId) : (string)($_SESSION['ccrm_uid'] ?? ($GLOBALS['sessionUser']['id'] ?? ''));
         }
         if ($s['actorName'] === '') {
             $name = (string)($GLOBALS['sessionUserName'] ?? '');
@@ -139,12 +149,12 @@ if (!function_exists('ccrm_delete_alarm_note')) {
     /**
      * One record of $table was deleted by this request. In-memory only: nothing is read or written
      * here, and the caller's transaction is untouched. $by is a name to show when the request has no
-     * signed-in user (cron, MCP key).
+     * signed-in user (cron, MCP key), $byId the acting user's id when the caller knows it.
      */
-    function ccrm_delete_alarm_note(string $table, string $id, ?string $by = null): void {
+    function ccrm_delete_alarm_note(string $table, string $id, ?string $by = null, ?string $byId = null): void {
         try {
             $s = &ccrm_delete_alarm_state();
-            ccrm_delete_alarm_register($by);
+            ccrm_delete_alarm_register($by, $byId);
             if (isset($s['ids'][$table][$id])) return;
             if (count($s['ids'][$table] ?? []) < CCRM_DELETE_ALARM_VERIFY_IDS) {
                 $s['ids'][$table][$id] = true;
@@ -176,17 +186,47 @@ if (!function_exists('ccrm_delete_alarm_shutdown')) {
             $s = ccrm_delete_alarm_state();
             if (!$s['ids'] && !$s['refused']) return;
             @ignore_user_abort(true);
-            if (function_exists('fastcgi_finish_request')) {
-                @fastcgi_finish_request();
-            } else {
-                while (ob_get_level() > 0) @ob_end_flush();
-                @flush();
-            }
+            // The session lock first: PHP holds it until the script ends, and the mail below can take a
+            // while. Another tab of the same user would hang on it.
+            if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) @session_write_close();
+            ccrm_delete_alarm_end_response();
             @set_time_limit(90);
             ccrm_delete_alarm_run();
         } catch (\Throwable $e) {
             error_log('[ccrm delete alarm] ' . $e->getMessage());
         }
+    }
+}
+
+if (!function_exists('ccrm_delete_alarm_end_response')) {
+    /**
+     * Let the browser have its answer now. FPM: fastcgi_finish_request(). Otherwise (mod_php, CLI) flush()
+     * does not end the response, so when nothing has been sent yet and the output is still buffered,
+     * announce its exact length and `Connection: close`: the browser then stops reading at that length
+     * and does not wait for the script to end. Best effort: a response already streamed out, or an output
+     * filter that rewrites the body (mod_deflate), leaves only the wall-clock budget of the send loop.
+     */
+    function ccrm_delete_alarm_end_response(): void {
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+            return;
+        }
+        // Only for plain PHP buffering (a handler such as ob_gzhandler or zlib.output_compression changes the
+        // length that goes on the wire) and when the application has not set a length of its own.
+        if (PHP_SAPI !== 'cli' && !headers_sent() && ob_get_level() === 1 && !filter_var(ini_get('zlib.output_compression'), FILTER_VALIDATE_BOOLEAN)) {
+            $lvl = ob_get_status(false);
+            $len = (int)($lvl['buffer_used'] ?? 0);
+            $own = false;
+            foreach (headers_list() as $h) {
+                if (stripos($h, 'Content-Length:') === 0 || stripos($h, 'Content-Encoding:') === 0 || stripos($h, 'Transfer-Encoding:') === 0) $own = true;
+            }
+            if ($len > 0 && !$own && ($lvl['name'] ?? '') === 'default output handler') {
+                @header('Content-Length: ' . $len);
+                @header('Connection: close');
+            }
+        }
+        while (ob_get_level() > 0) @ob_end_flush();
+        @flush();
     }
 }
 
@@ -226,7 +266,7 @@ if (!function_exists('ccrm_delete_alarm_verify')) {
     function ccrm_delete_alarm_verify(PDO $pdo, array $state): array {
         $out = [];
         foreach ($state['ids'] as $table => $idSet) {
-            $noted = count($idSet) + (int)($state['extra'][$table] ?? 0);
+            $extra = (int)($state['extra'][$table] ?? 0);
             $ids = array_map('strval', array_keys($idSet));
             $present = 0;
             try {
@@ -240,7 +280,11 @@ if (!function_exists('ccrm_delete_alarm_verify')) {
                 error_log('[ccrm delete alarm] could not verify `' . $table . '`: ' . $e->getMessage());
                 $present = 0;
             }
-            $deleted = max(0, $noted - $present);
+            // Only the first CCRM_DELETE_ALARM_VERIFY_IDS ids are checked; $extra more were noted beyond them. One
+            // request commits or rolls back as a whole, so when the checked ids went the others went with them, and
+            // when every checked id is still there (a rolled-back request) the unchecked ones are there too.
+            $gone = count($ids) - $present;
+            $deleted = $gone > 0 ? $gone + $extra : 0;
             if ($deleted > 0) $out[(string)$table] = $deleted;
         }
         return $out;
@@ -249,8 +293,9 @@ if (!function_exists('ccrm_delete_alarm_verify')) {
 
 if (!function_exists('ccrm_delete_alarm_recipients')) {
     /**
-     * The people to tell: users who may manage users or the general settings, by permission
-     * (roles are custom per install, a role name is never compared), plus the extra addresses.
+     * The people to tell: users who may open Settings -> Deleted records, by permission (edit on
+     * `pm_managers`, the same check as api/deleted_records_admin.php; roles are custom per install, a role
+     * name is never compared), plus the extra addresses.
      *
      * @return array<int,array{email:string,lang:string}>
      */
@@ -262,7 +307,7 @@ if (!function_exists('ccrm_delete_alarm_recipients')) {
             $email = strtolower(trim((string)$r['email']));
             if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) continue;
             $perms = ccrm_user_permissions($pdo, ['id' => $r['id'], 'role' => $r['role']]);
-            if (!ccrm_perm_can_edit($perms, 'pm_managers') && !ccrm_perm_can_edit($perms, 'general_config')) continue;
+            if (!ccrm_perm_can_edit($perms, 'pm_managers')) continue;
             $meta = json_decode((string)($r['metadata_json'] ?? ''), true);
             $lang = (is_array($meta) && in_array($meta['language'] ?? '', ['en', 'sk', 'hu'], true)) ? $meta['language'] : $sysLang;
             $out[$email] = ['email' => $email, 'lang' => $lang];
@@ -397,7 +442,13 @@ if (!function_exists('ccrm_delete_alarm_run')) {
                 'title' => kprnq_system_title_override($pdo),
             ];
             $send = $custom ? $GLOBALS['ccrm_delete_alarm_sender'] : 'ccrm_send_system_mail';
+            $started = microtime(true);
+            $budget = (float)($GLOBALS['ccrm_delete_alarm_send_seconds'] ?? CCRM_DELETE_ALARM_SEND_SECONDS); // test seam
             foreach ($recipients as $r) {
+                if (microtime(true) - $started > $budget) {
+                    error_log('[ccrm delete alarm] send budget of ' . $budget . ' s used up, e-mail to ' . $r['email'] . ' and the rest not sent');
+                    break;
+                }
                 try {
                     [$subject, $html] = ccrm_delete_alarm_compose($facts, $r['lang']);
                     call_user_func($send, $config, $r['email'], $subject, $html);

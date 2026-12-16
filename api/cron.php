@@ -233,14 +233,13 @@ try {
 }
 
 // Recycle bin (docs/SYNC-SAFETY.md phase 2): snapshots of deleted records older than 30 days are dropped
-// (the tombstone stays). At most every 6 hours. Cron only, never the poll, never a migration.
+// (the tombstone stays). Cron only, never the poll, never a migration. It runs in the first ten minutes
+// of every sixth hour (the cron fires every minute, the prune is idempotent) and keeps NO stamp: a stamp
+// in system_settings would change the data version and make every open tab refetch everything.
 try {
-    $rbSt = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'DELETED_RECORDS_PRUNED_AT'");
-    $rbLast = $rbSt ? (int)$rbSt->fetchColumn() : 0;
-    if (time() - $rbLast > 6 * 3600) {
+    if ((int)date('G') % 6 === 0 && (int)date('i') < 10) {
         require_once __DIR__ . '/deleted_records_restore.php';
         ccrm_prune_deleted_records($pdo);
-        $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('DELETED_RECORDS_PRUNED_AT', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")->execute([(string)time()]);
     }
 } catch (Throwable $e) {
     if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
