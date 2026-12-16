@@ -23,7 +23,8 @@
  * `snapshot` is the row, the rows its delete takes with it (cascades and explicit child deletes)
  * and the references the delete sets NULL (api/deleted_records_snapshot.php); `batch_id` groups
  * everything one request or CLI run deleted; `deleted_by_id` is the acting user's id (`deleted_by`
- * stays as the label). api/deleted_records_restore.php puts a record back, api/deleted_records_admin.php
+ * stays as the label); `summary` is the small JSON of row counts the list screen reads instead of the
+ * snapshot. api/deleted_records_restore.php puts a record back, api/deleted_records_admin.php
  * is the Settings endpoint, and the cron prunes snapshots older than 30 days (the tombstone stays).
  *
  * The write is FAIL-SOFT. sync.php heals the table before its transaction opens, but a worker
@@ -89,7 +90,7 @@ if (!function_exists('ccrm_deleted_snapshot')) {
      * Null when the table leaves no tombstone, the row is not there or the read fails; `full`
      * alone is null when only the snapshot could not be built (the tombstone is still written).
      *
-     * @return array{label:?string,extra:?string,full?:?string}|null
+     * @return array{label:?string,extra:?string,full?:?string,summary?:?string}|null
      */
     function ccrm_deleted_snapshot(PDO $pdo, string $table, string $id): ?array {
         $entities = ccrm_deleted_entities();
@@ -99,17 +100,22 @@ if (!function_exists('ccrm_deleted_snapshot')) {
         if ($stashed !== null) return $stashed;
         try {
             $isLead = $table === 'leads';
-            $stmt = $pdo->prepare('SELECT ' . $entities[$table] . ' AS `label`' . ($isLead ? ', IFNULL(`adjustment`, 0) AS `adjustment`' : '') . " FROM `{$table}` WHERE `id` = ? LIMIT 1");
+            // One read: the row (for the snapshot) and its label (for the list), not two queries per record.
+            $stmt = $pdo->prepare("SELECT *, " . $entities[$table] . " AS `__ccrm_label` FROM `{$table}` WHERE `id` = ? LIMIT 1");
             $stmt->execute([$id]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) return null;
+            $label = $row['__ccrm_label'];
+            unset($row['__ccrm_label']);
             $extra = $isLead
-                ? json_encode(['client' => strpos($id, 'client-') === 0 || (float)$row['adjustment'] > 0])
+                ? json_encode(['client' => strpos($id, 'client-') === 0 || (float)($row['adjustment'] ?? 0) > 0])
                 : null;
+            $parts = ccrm_deleted_build_snapshot_parts($pdo, $table, $id, $row);
             return [
-                'label' => $row['label'] === null ? null : mb_substr((string)$row['label'], 0, 255),
+                'label' => $label === null ? null : mb_substr((string)$label, 0, 255),
                 'extra' => $extra,
-                'full' => ccrm_deleted_build_snapshot($pdo, $table, $id),
+                'full' => $parts['text'] ?? null,
+                'summary' => $parts['summary'] ?? null,
             ];
         } catch (\Throwable $e) {
             error_log('[ccrm] tombstone snapshot of ' . $table . ' skipped: ' . $e->getMessage());
@@ -143,24 +149,44 @@ if (!function_exists('ccrm_record_deleted')) {
      * affected a row). $by defaults to the signed-in user's name that sync.php resolved,
      * $byId to that user's id. Fail-soft, see the file header.
      *
-     * @param array{label:?string,extra:?string,full?:?string}|null $snap from ccrm_deleted_snapshot()
+     * @param array{label:?string,extra:?string,full?:?string,summary?:?string}|null $snap from ccrm_deleted_snapshot()
      */
     function ccrm_record_deleted(PDO $pdo, string $table, string $id, ?array $snap, ?string $by = null, ?string $byId = null): void {
-        if (function_exists('ccrm_delete_alarm_note')) ccrm_delete_alarm_note($table, $id, $by);
+        // Resolve who did it FIRST: the alarm e-mail names this person (an MCP or CLI delete has no session).
         try {
             $actor = $GLOBALS['ccrm_deleted_actor'] ?? null;
             $by = $by ?? (string)($GLOBALS['sessionUserName'] ?? '');
             if ($by === '' && is_array($actor)) $by = (string)($actor['name'] ?? $actor['email'] ?? '');
             $byId = $byId ?? (isset($GLOBALS['sessionUser']['id']) ? (string)$GLOBALS['sessionUser']['id'] : (is_array($actor) ? (string)($actor['id'] ?? '') : ''));
+        } catch (\Throwable $e) {
+            $by = $by ?? '';
+            $byId = $byId ?? '';
+        }
+        if (function_exists('ccrm_delete_alarm_note')) ccrm_delete_alarm_note($table, $id, $by === '' ? null : $by, $byId === '' ? null : $byId);
+        try {
             $base = [$table, mb_substr($id, 0, 191), $by === '' ? null : mb_substr($by, 0, 255), $snap['label'] ?? null, $snap['extra'] ?? null];
+            $full = $snap['full'] ?? null;
+            if ($full !== null && !ccrm_deleted_fits_packet($pdo, $full)) {
+                // Never send an INSERT the server would refuse by dropping the connection: that would break
+                // every later statement of the sync transaction. The plain tombstone is written below.
+                error_log('[ccrm] tombstone for ' . $table . ' ' . $id . ': snapshot (' . strlen($full) . ' bytes) exceeds max_allowed_packet, written without it');
+                $full = null;
+            }
             try {
-                $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`, `snapshot`, `batch_id`, `deleted_by_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-                    ->execute(array_merge($base, [$snap['full'] ?? null, ccrm_deleted_batch_id(), $byId === '' ? null : mb_substr($byId, 0, 191)]));
+                $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`, `snapshot`, `summary`, `batch_id`, `deleted_by_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute(array_merge($base, [$full, $full === null ? null : ($snap['summary'] ?? null), ccrm_deleted_batch_id(), $byId === '' ? null : mb_substr($byId, 0, 191)]));
             } catch (\Throwable $e) {
-                // Older table without the recycle-bin columns, or a snapshot the server refused (packet size):
-                // the plain tombstone must still be written.
-                $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`) VALUES (?, ?, ?, ?, ?)')->execute($base);
-                error_log('[ccrm] tombstone for ' . $table . ' ' . $id . ' written without its snapshot: ' . $e->getMessage());
+                try {
+                    // A table that has the recycle-bin columns but not `summary` yet (a deploy in progress): keep the snapshot.
+                    if ($full === null) throw $e;
+                    $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`, `snapshot`, `batch_id`, `deleted_by_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                        ->execute(array_merge($base, [$full, ccrm_deleted_batch_id(), $byId === '' ? null : mb_substr($byId, 0, 191)]));
+                } catch (\Throwable $e2) {
+                    // Older table without the recycle-bin columns, or a snapshot the server refused: the plain
+                    // tombstone must still be written.
+                    $pdo->prepare('INSERT INTO `deleted_records` (`entity`, `entity_id`, `deleted_by`, `label`, `extra`) VALUES (?, ?, ?, ?, ?)')->execute($base);
+                    error_log('[ccrm] tombstone for ' . $table . ' ' . $id . ' written without its snapshot: ' . $e2->getMessage());
+                }
             }
         } catch (\Throwable $e) {
             error_log('[ccrm] tombstone for ' . $table . ' ' . $id . ' not written: ' . $e->getMessage());
@@ -177,6 +203,7 @@ if (!function_exists('ccrm_deleted_records_new_columns')) {
             'deleted_by_id' => "VARCHAR(191) NULL COMMENT 'users.id of the acting user; deleted_by is the label'",
             'restored_at' => "TIMESTAMP(3) NULL DEFAULT NULL COMMENT 'Set when the record was put back from the recycle bin'",
             'restored_by_id' => "VARCHAR(191) NULL COMMENT 'users.id of the person who restored it'",
+            'summary' => "TEXT NULL COMMENT 'Small JSON: row counts of the snapshot, so the list screen never reads the snapshot itself'",
         ];
     }
 }

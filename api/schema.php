@@ -584,6 +584,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `deleted_by_id` VARCHAR(191) NULL COMMENT 'users.id of the acting user; deleted_by is the label',
               `restored_at` TIMESTAMP(3) NULL DEFAULT NULL COMMENT 'Set when the record was put back from the recycle bin',
               `restored_by_id` VARCHAR(191) NULL COMMENT 'users.id of the person who restored it',
+              `summary` TEXT NULL COMMENT 'Small JSON: row counts of the snapshot, so the list screen never reads the snapshot itself',
               INDEX `idx_deleted_time` (`deleted_at`, `id`),
               INDEX `idx_deleted_entity` (`entity`, `entity_id`),
               INDEX `idx_deleted_batch` (`batch_id`)
