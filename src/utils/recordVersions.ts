@@ -85,3 +85,56 @@ export const adoptWrittenRecordVersions = (versions: RecordVersions, written: un
   }
   return next;
 };
+
+/** The versions this tab holds, shared by the app and the fetch tap below (App.tsx's `recordVersionsRef` IS this object). */
+export const recordVersionStore: { current: RecordVersions } = { current: {} };
+
+/** Forget the version of the given records: the next save of one is sent without a base and behaves as before record versions. */
+export const dropRecordVersions = (
+  versions: RecordVersions,
+  ids: { [collection: string]: ReadonlyArray<string> | "*" | undefined } | undefined,
+): RecordVersions => {
+  if (!ids || typeof ids !== "object") return versions;
+  let next = versions;
+  for (const key of VERSIONED_COLLECTIONS) {
+    const drop = ids[key];
+    const held = next[key];
+    if (!drop || !held) continue;
+    if (next === versions) next = { ...versions };
+    if (drop === "*") { delete next[key]; continue; }
+    const kept = new Map(held);
+    for (const id of drop) kept.delete(String(id));
+    if (kept.size) next[key] = kept; else delete next[key];
+  }
+  return next;
+};
+
+/** The ids of a `recordBase` (what a save carried), as the shape `dropRecordVersions` takes. */
+const sentIds = (sent: unknown): { [collection: string]: string[] } => {
+  const out: { [collection: string]: string[] } = {};
+  if (sent && typeof sent === "object") for (const [key, m] of Object.entries(sent as { [k: string]: unknown })) if (m && typeof m === "object") out[key] = Object.keys(m as object);
+  return out;
+};
+
+/**
+ * What a save leaves the tab holding. The answer of a save that came back (`answer` is its JSON body) hands over
+ * the versions it wrote. Everything else (a timeout, a dropped connection, an error status, a body that could not
+ * be read) leaves the tab not knowing whether the server committed and bumped, so the bases that save carried are
+ * dropped: the retry goes without them and behaves as before record versions, instead of refusing itself and
+ * discarding what was typed since. The answer of the retry brings fresh versions.
+ */
+export const settleRecordVersions = (versions: RecordVersions, sent: unknown, answer: unknown): RecordVersions => {
+  const written = answer && typeof answer === "object" ? (answer as { recordVersions?: unknown }).recordVersions : undefined;
+  return written && typeof written === "object" ? adoptWrittenRecordVersions(versions, written) : dropRecordVersions(versions, sentIds(sent));
+};
+
+/** The response header `X-Record-Versions` (api/record_versions.php): records a request of this tab bumped on the server. */
+export const dropAnnouncedVersions = (versions: RecordVersions, header: string | null | undefined): RecordVersions => {
+  if (!header) return versions;
+  try {
+    const parsed = JSON.parse(header);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? dropRecordVersions(versions, parsed) : versions;
+  } catch {
+    return versions;
+  }
+};

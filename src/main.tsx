@@ -5,6 +5,9 @@
 import './utils/safeStorage'
 // Second: listens for `beforeinstallprompt`, which can fire before React renders.
 import './utils/pwaInstall'
+// Third: a request of this tab that bumps a record on the server drops the tab's version of it (utils/recordVersionsTap.ts).
+import { installRecordVersionTap } from './utils/recordVersionsTap'
+installRecordVersionTap()
 import { normalizeLaunchUrl } from './utils/launchIntent'
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'

@@ -98,7 +98,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptPulledVersions, adoptWrittenRecordVersions, recordBaseFor, type RecordVersions } from "./utils/recordVersions";
+import { adoptPulledVersions, recordBaseFor, recordVersionStore, settleRecordVersions, type RecordVersions } from "./utils/recordVersions";
 import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
@@ -345,7 +345,7 @@ function App() {
   // "nothing confirmed yet" and forces a full send.
   const syncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
   const ueSyncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
-  const recordVersionsRef = useRef<RecordVersions>({}); // record version of each record, from the pull and the answers of saves (utils/recordVersions.ts)
+  const recordVersionsRef = recordVersionStore; // record version of each record, from the pull and the answers of saves (utils/recordVersions.ts)
   // A pull's baseline, held until the render that puts the pulled records into the
   // state refs commits (see the layout effect after the refs). Adopted any earlier,
   // a push in between diffed the old, possibly still empty, state against the new
@@ -1630,7 +1630,7 @@ ${log.payload || ''}
           }
           // Adopt the versions of exactly the keys this save wrote (any block); never others, the tab has not seen them change.
           settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
-          recordVersionsRef.current = adoptWrittenRecordVersions(recordVersionsRef.current, out?.recordVersions); // the versions this save wrote: the next save of the same record proves them
+          recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, out); // the versions this save wrote: the next save of the same record proves them (none readable: its bases are dropped)
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
           if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
@@ -1748,7 +1748,7 @@ ${log.payload || ''}
         let serverMsg = "";
         try { serverMsg = (await res.clone().json())?.message || ""; }
         catch { try { serverMsg = await res.text(); } catch { /* ignore */ } }
-        console.error("sync.php push failed", res.status, serverMsg);
+        console.error("sync.php push failed", res.status, serverMsg); recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, null);
         if (typeof (window as any).showToast === "function") {
           (window as any).showToast(
             t(
@@ -1760,7 +1760,7 @@ ${log.payload || ''}
         }
       }
     } catch (err) {
-      console.warn("Failed immediate push to sync.php", err);
+      console.warn("Failed immediate push to sync.php", err); recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, null); // the server may have committed: do not hold the old base
       if (typeof (window as any).showToast === "function") {
         (window as any).showToast(t(
           "Change not saved — network error. Please check your connection and try again.",
