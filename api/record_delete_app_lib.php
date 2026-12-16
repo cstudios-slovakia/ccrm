@@ -50,8 +50,8 @@ function ccrm_app_delete_entities(): array {
 
 /** A user the app may remove: an administrator removes other people's accounts, never their own. */
 function ccrm_app_delete_user(\PDO $pdo, array $sessionUser, string $id, string $auditPrefix): array {
-    if (!ccrm_is_admin($sessionUser)) return ccrm_delete_result(false, 403, 'Only an administrator may remove accounts.');
-    if ($id === (string)$sessionUser['id']) return ccrm_delete_result(false, 409, 'You cannot remove your own account.');
+    if (!ccrm_is_admin($sessionUser)) return ccrm_delete_result(false, 403, 'Only an administrator may remove accounts.', ['code' => 'admin_only']);
+    if ($id === (string)$sessionUser['id']) return ccrm_delete_result(false, 409, 'You cannot remove your own account.', ['code' => 'own_account']);
     $st = $pdo->prepare("SELECT `name` FROM `users` WHERE `id` = ? LIMIT 1");
     $st->execute([$id]);
     $name = $st->fetchColumn();
@@ -134,7 +134,38 @@ function ccrm_app_delete_one(\PDO $pdo, array $sessionUser, string $entity, stri
             $entity = ccrm_is_client_record($row) ? 'client' : 'lead';
             break;
     }
-    return ccrm_delete_record_for_user($pdo, $sessionUser, $entity, $id, $prefix, ['entities' => $defs, 'app' => true]);
+    $result = ccrm_delete_record_for_user($pdo, $sessionUser, $entity, $id, $prefix, ['entities' => $defs, 'app' => true]);
+    if ($result['ok'] && $entity === 'invoice_offer') ccrm_app_delete_invoice_movement($pdo, $id);
+    return $result;
+}
+
+/**
+ * The finance movement an invoice owns (`fr-inv-<invoice id>`, src/utils/invoiceFinanceBridge.ts) goes with the
+ * invoice, unless money was already recorded against it (then it stays, as the app keeps it). The app used to
+ * drop it from its copy and a save deleted it by omission; with deletions as requests of their own it would stay
+ * behind as pending income of a document that no longer exists. Same snapshot and tombstone as any delete.
+ */
+function ccrm_app_delete_invoice_movement(\PDO $pdo, string $invoiceId): void {
+    $movementId = 'fr-inv-' . $invoiceId;
+    $st = $pdo->prepare("SELECT `status`, `amount_real` FROM `financial_records` WHERE `id` = ? LIMIT 1");
+    $st->execute([$movementId]);
+    $row = $st->fetch(\PDO::FETCH_ASSOC);
+    $st->closeCursor();
+    if (!$row) return;
+    if (in_array((string)$row['status'], ['paid', 'partially_paid'], true) || (float)$row['amount_real'] > 0) return;
+    ccrm_delete_omitted($pdo, 'financial_records', [$movementId], null, [], false, true);
+}
+
+/** The code the client translates (src/utils/undoMessages.ts) for a refused or failed delete. */
+function ccrm_app_delete_code(array $result): string {
+    if (in_array($result['code'] ?? null, ['admin_only', 'own_account'], true)) return $result['code'];
+    switch ((int)($result['status'] ?? 0)) {
+        case 400: return 'invalid';
+        case 403: return 'forbidden';
+        case 404: return 'not_found';
+        case 409: return 'in_use';
+        default: return 'refused';
+    }
 }
 
 /** Runs what a delete must do after its transaction committed: DDL and file clean-up. Fail-soft. */
@@ -196,7 +227,7 @@ function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): arr
             $reg = is_array($item) && is_string($item['registry'] ?? null) ? $item['registry'] : '';
             $key = $entity . "\0" . $reg . "\0" . $id;
             if ($entity === '' || $id === '') {
-                $results[] = ['entity' => $entity, 'id' => $id, 'status' => 'refused', 'message' => 'entity and id are required.'];
+                $results[] = ['entity' => $entity, 'id' => $id, 'status' => 'refused', 'code' => 'invalid', 'message' => 'entity and id are required.'];
                 continue;
             }
             if (isset($seen[$key])) continue;
@@ -209,7 +240,7 @@ function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): arr
                 $pdo->exec('ROLLBACK TO SAVEPOINT ccrm_del_item');
                 $pdo->exec('RELEASE SAVEPOINT ccrm_del_item');
                 error_log('[ccrm record_delete] ' . $entity . ' ' . $id . ': ' . $e->getMessage());
-                $results[] = ['entity' => $entity, 'id' => $id, 'status' => 'refused', 'message' => 'It could not be deleted because other records still depend on it.'];
+                $results[] = ['entity' => $entity, 'id' => $id, 'status' => 'refused', 'code' => 'in_use', 'message' => 'It could not be deleted because other records still depend on it.'];
                 continue;
             }
             if ($r['ok']) {
@@ -221,7 +252,7 @@ function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): arr
             } else {
                 $pdo->exec('ROLLBACK TO SAVEPOINT ccrm_del_item');
                 $pdo->exec('RELEASE SAVEPOINT ccrm_del_item');
-                $results[] = ['entity' => $entity, 'id' => $id, 'status' => $r['status'] === 404 ? 'not_found' : 'refused', 'message' => (string)$r['message']];
+                $results[] = ['entity' => $entity, 'id' => $id, 'status' => $r['status'] === 404 ? 'not_found' : 'refused', 'code' => ccrm_app_delete_code($r), 'message' => (string)$r['message']];
             }
         }
         $pdo->commit();

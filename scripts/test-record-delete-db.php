@@ -162,6 +162,32 @@ $pdo->exec("INSERT INTO `ue_uex` (`id`, `parent_id`, `is_folder`, `title`) VALUE
 $out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'unified_entry_row', 'registry' => 'ue-x', 'id' => 'f-1']]);
 $check('a folder is deleted with its rows', $status($out) === 'deleted' && $count("SELECT COUNT(*) FROM `ue_uex`") === 0, $out);
 
+// ---- An invoice takes its unsettled ledger movement with it (a pull would bring it back as pending income otherwise).
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('lead-inv', 'Invoiced', 'Ada', CURDATE())");
+foreach (['inv-1', 'inv-2', 'inv-3'] as $invId) {
+    $pdo->prepare("INSERT INTO `invoices_offers` (`id`, `document_number`, `type`, `lead_id`, `client_name`, `title`, `subject`, `issued_at`) VALUES (?, ?, 'invoice', 'lead-inv', 'Invoiced', 'Invoice', 'Work', CURDATE())")->execute([$invId, 'F-' . $invId]);
+}
+$pdo->exec("INSERT INTO `financial_records` (`id`, `type`, `subtype`, `title`, `issue_date`, `status`, `amount_real`) VALUES
+  ('fr-inv-inv-1', 'income', 'invoice', 'Pending', CURDATE(), 'pending', 0),
+  ('fr-inv-inv-2', 'income', 'invoice', 'Paid', CURDATE(), 'paid', 100),
+  ('fr-inv-inv-3', 'income', 'invoice', 'Part', CURDATE(), 'pending', 25)");
+$out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'invoice_offer', 'id' => 'inv-1'], ['entity' => 'invoice_offer', 'id' => 'inv-2'], ['entity' => 'invoice_offer', 'id' => 'inv-3']]);
+$check('deleting an invoice deletes its pending ledger movement (with a tombstone), and keeps a settled one',
+    array_column($out['results'], 'status') === ['deleted', 'deleted', 'deleted']
+    && $count("SELECT COUNT(*) FROM financial_records WHERE id = 'fr-inv-inv-1'") === 0
+    && $count("SELECT COUNT(*) FROM financial_records WHERE id = 'fr-inv-inv-2'") === 1 && $count("SELECT COUNT(*) FROM financial_records WHERE id = 'fr-inv-inv-3'") === 1
+    && $count("SELECT COUNT(*) FROM deleted_records WHERE entity = 'financial_records' AND entity_id = 'fr-inv-inv-1' AND snapshot IS NOT NULL") === 1, $out);
+$out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'financial_movement', 'id' => 'fr-inv-inv-1'], ['entity' => 'invoice_offer', 'id' => 'inv-1']]);
+$check('the movement of an invoice asked for again is already gone (not_found), not an error', array_column($out['results'], 'status') === ['not_found', 'not_found'], $out);
+
+// ---- Refusals carry a code the app translates.
+$out = ccrm_app_delete_items($pdo, $red, [['entity' => 'lead', 'id' => 'client-1'], ['entity' => 'lead', 'id' => 'gone-2'], ['entity' => 'nothing', 'id' => 'x']]);
+$check('a refusal names a code: forbidden, not_found, invalid', array_column($out['results'], 'code') === ['forbidden', 'not_found', 'invalid'], $out);
+$out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'user', 'id' => 'u-x2']]);
+$check('the account refusals have their own codes', ($out['results'][0]['code'] ?? '') === 'admin_only', $out);
+$out = ccrm_app_delete_items($pdo, $admin, [['entity' => 'user', 'id' => 'u-admin']]);
+$check('removing your own account has its own code', ($out['results'][0]['code'] ?? '') === 'own_account', $out);
+
 // ---- Garbage in.
 $out = ccrm_app_delete_items($pdo, $admin, [['entity' => 'roles', 'id' => 'x'], ['entity' => '', 'id' => ''], ['entity' => 'lead']]);
 $check('an unknown entity or a missing id is refused, nothing else happens', array_column($out['results'], 'status') === ['refused', 'refused', 'refused'] && $out['deleted'] === 0, $out);
