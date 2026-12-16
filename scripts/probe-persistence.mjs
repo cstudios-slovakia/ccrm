@@ -609,7 +609,7 @@ echo 'ok';`);
 
   await incidentReplays({ json, post, clock, check, phpFile, del });
 
-  await recordVersionReplays({ json, post, check, types: (await json("/sync.php")).body?.projectTypes || [] });
+  await recordVersionReplays({ json, post, check, phpFile, types: (await json("/sync.php")).body?.projectTypes || [] });
 
   phpFile("ccrm-cleanup-rows.php", `<?php
 require '/var/www/html/config.php';
@@ -625,6 +625,7 @@ $pdo->exec("DELETE FROM warehouse_items WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM warehouses WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM projects WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM invoices_offers WHERE id LIKE '${PREFIX}%'");
+$pdo->exec("DELETE FROM tickets WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM financial_records WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM project_types WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM unified_entries WHERE id LIKE '${PREFIX}%'");

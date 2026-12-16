@@ -1010,7 +1010,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const handleDeleteTimelineMessage = (msgId: string) => {
     if (!selectedTicket || !canEdit) return;
     updateSelectedTicket({
-      messages: (selectedTicket.messages || []).filter((m) => m.id !== msgId),
+      messages: (selectedTicket.messages || []).filter((m) => m.id !== msgId), removedMessageIds: [...(selectedTicket.removedMessageIds || []), msgId],
     });
     if (editingMsgId === msgId) setEditingMsgId(null);
     (window as any).showToast?.(

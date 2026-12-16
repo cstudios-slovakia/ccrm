@@ -1981,6 +1981,8 @@ export interface Ticket {
   closedAt?: string | null;
   reopenedCount?: number;
   messages?: TicketMessage[];
+  /** Ids of timeline entries the agent removed in this tab; a save deletes exactly these, never a message merely missing from `messages` (sync.php). */
+  removedMessageIds?: string[];
   taskLinks?: TicketTaskLink[];
   /**
    * Deprecated. Ticket time is stored in `time_entries` and read from

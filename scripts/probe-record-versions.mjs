@@ -7,7 +7,7 @@
  */
 const PREFIX = "ccrm-del-probe-";
 
-export async function recordVersionReplays({ json, post, check, types }) {
+export async function recordVersionReplays({ json, post, check, phpFile, types }) {
   const t = Date.now();
   const pull = async () => (await json("/sync.php")).body || {};
   const verOf = (pulled, key, id) => pulled.recordVersions?.[key]?.[id];
@@ -57,6 +57,29 @@ export async function recordVersionReplays({ json, post, check, types }) {
   check("versions: a stale save of an invoice is refused and B's line items survive",
     ioB.body?.success === true && (ioStale.body?.conflicts?.invoicesOffers || []).includes(ioId) && (ioAfter?.items || []).length === 2 && ioAfter?.title === `${PREFIX}rv offer`,
     JSON.stringify({ stale: ioStale.body?.conflicts, items: (ioAfter?.items || []).length, title: ioAfter?.title }));
+
+  // ---- Ticket messages: a save never deletes a message that is merely missing from the tab's list (a customer message that arrived
+  // after the tab's last pull but BEFORE the clock the save carries), and deletes exactly the ids the tab names.
+  const tkId = `${PREFIX}rv-tck-${t}`;
+  const tck = (over) => ({ id: tkId, ticketNumber: `PROBE-${t}`, subject: `${PREFIX}rv ticket`, status: "new", priority: "normal", type: "question", channel: "manual", createdAt: "2026-12-01T09:00:00", messages: [{ id: `${tkId}-m1`, authorType: "agent", body: "first reply", createdAt: "2026-12-01T09:05:00" }], ...over });
+  const tkMade = await post({ baseSyncedAt: (await pull()).serverTime, syncProtocol: 2, tickets: [tck({})] });
+  check("tickets: a ticket with a message is saved", tkMade.body?.success === true, JSON.stringify(tkMade.body)?.slice(0, 200));
+  phpFile("ccrm-rv-client-msg.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$pdo->prepare("INSERT INTO ticket_messages (id, ticket_id, author_type, author_name, is_internal, body, attachments_json, created_at) VALUES (?, ?, 'client', 'Customer', 0, 'customer wrote after the tab pulled', '[]', NOW())")->execute(['${tkId}-c1', '${tkId}']);
+echo 'ok';
+`);
+  const afterClient = await pull(); // the clock a later save carries is newer than the customer's message
+  const tkSave = await post({ baseSyncedAt: afterClient.serverTime, syncProtocol: 2, tickets: [tck({ subject: `${PREFIX}rv ticket, agent edit` })] });
+  let msgs = (find(await pull(), "tickets", tkId)?.messages || []).map((m) => m.id);
+  check("tickets: a save whose list lacks a customer message that is older than its clock does not delete it", tkSave.body?.success === true && msgs.includes(`${tkId}-c1`) && msgs.includes(`${tkId}-m1`), JSON.stringify(msgs));
+  const tkLegacy = await post({ tickets: [tck({ subject: `${PREFIX}rv ticket, legacy save` })] });
+  msgs = (find(await pull(), "tickets", tkId)?.messages || []).map((m) => m.id);
+  check("tickets: a legacy save (no clock, no protocol) deletes nothing either", tkLegacy.body?.success === true && msgs.length === 2, JSON.stringify(msgs));
+  const tkRemove = await post({ baseSyncedAt: (await pull()).serverTime, syncProtocol: 2, tickets: [tck({ messages: [], removedMessageIds: [`${tkId}-m1`] })] });
+  msgs = (find(await pull(), "tickets", tkId)?.messages || []).map((m) => m.id);
+  check("tickets: a message the tab names in removedMessageIds is deleted, the customer's stays", tkRemove.body?.success === true && msgs.length === 1 && msgs[0] === `${tkId}-c1`, JSON.stringify(msgs));
 
   // ---- Project: timeline (rewritten wholesale from the tab) against a stale save of the title.
   const typeId = types?.[0]?.id;
