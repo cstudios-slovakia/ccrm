@@ -138,19 +138,46 @@ What now holds, on the server and in the app:
 | projectTypes | `project_type` | switched |
 | tasks | `api/task.php` (own endpoint, unchanged) | already explicit |
 | recurringTasks | `recurring_task` | switched |
-| meetingNotes | `meeting` | switched |
-| customDashboards | `custom_dashboard` | switched |
+| meetingNotes | `meeting` | server entity only: the UI archives a note, it has no hard delete |
+| customDashboards | `custom_dashboard` | server entity only: no delete in the UI |
 | warehouses / suppliers | `warehouse` / `supplier` | switched |
-| warehouseItems / Batches / Movements | `inventory_item` / `warehouse_batch` / `warehouse_movement` | switched |
+| warehouseItems | `inventory_item` | switched |
+| warehouseBatches / Movements | `warehouse_batch` / `warehouse_movement` | server entities only: no delete in the UI |
 | warehouseStock | no delete in the UI; rows go with their item or warehouse (DB cascade) | not applicable |
-| financialCategories / Records | `financial_category` / `financial_movement` | switched |
+| financialCategories / Records | `financial_category` / `financial_movement` | switched; the movement an invoice owns (`fr-inv-<id>`) is removed with the invoice by the server, and by a `financial_movement` delete when the invoice is cancelled, rejected or retyped (see below) |
 | clientCategories / clientContacts | `client_category` / `client_contact` | switched |
 | offerCategories / invoicesOffers / aiCustomTemplates | `offer_category` / `invoice_offer` / `offer_template` | switched |
 | employees / employeeSalaries / employeeVacations | `employee` / `employee_salary` / `vacation` | switched |
 | orders | `api/orders.php` | already explicit |
-| supportContracts / tickets | `support_contract` / `ticket` | switched |
+| supportContracts / tickets | `support_contract` / `ticket` | switched in review (2026-12-16): deleting a ticket or a contract, and turning a project's retainer off, only removed the record from the screen before; now `deleteListRecordNow` (`utils/deleteListRecord.ts`) sends the request |
 | unifiedEntriesData rows | `unified_entry_row` (with `registry`) | switched |
 | users | `user` | switched; a user row without an id cannot be deleted by name |
+
+Any collection a deletion names must be in `RECORD_DELETE_ENTITY` (`utils/recordDeleteApi.ts`) or in `OWN_ENDPOINT_COLLECTIONS` (tasks: `api/task.php`;
+warehouse stock: the database cascades it). A deletion that would send nothing (unmapped collection, record without an id) is refused up front
+with a console error naming the key, and a unit test scans `src/` so a new collection cannot be forgotten.
+
+Review sweep of every UI removal of a top-level record (2026-12-16): all go through `record_delete.php`, `api/task.php` or `api/orders.php`
+except the three above and the invoice ledger movements. Not covered by this phase and unchanged: **orders** are deleted by
+`DELETE api/orders.php` (own endpoint, no Undo; its result is not checked in `ClientsView` / `OrdersView`); removing a **role** in
+Settings edits the roles registry, which the roles guard below protects; deleting an **employee** does not remove its salary and leave rows
+and deleting a **salary** does not remove its `fr-sal-<id>` movement (as before phase 4); deleting a **lead or client** keeps the company
+contacts that point at it.
+
+**Derived records.** The invoice bridge (`utils/invoiceFinanceBridge.ts`) used to remove an invoice's `fr-inv-<id>` movement from the tab's
+state only, and the old save deleted it by omission. Now the server deletes it with the invoice (`ccrm_app_delete_invoice_movement`, tombstone
+and snapshot like any delete, unsettled movements only), and `updateInvoicesOffersAndSync` sends a `financial_movement` delete for every
+movement the bridge removed (cancel, reject, retype; refused: it comes back with a toast). The catch-up after the Undo window of a deleted
+invoice (`ledgerHeldRef`) now has the deleted invoice to compare against; it never did before.
+
+**Order.** Saves and delete requests share one lane (`utils/syncOrder.ts`): a delete leaves after the saves already queued, saves queued
+later wait for it, and logout (`commitPendingUndos`) waits for every delete whose window just closed. A tab that is closing skips the wait and
+sends every chunk at once with keepalive (within the browser's 64 KB budget; what does not fit is sent plainly and, if cut off, the record
+comes back: the failure is safe).
+
+**What remains (phase 6, not started).** Child rewrites (a project's timeline, Gantt rows and managers, a meeting note's action items, an
+invoice's lines) can still erase another tab's edits when a stale tab saves that parent: the parent is upserted, its children are replaced
+from the tab's copy. Only record versions (phase 6) close that; nothing in phase 4 does.
 
 Child rows still rewritten by `sync.php` (the guard `scripts/agent/sync-delete-guard.mjs`, allow-list `CHILD_REWRITES`,
 fails `npm run check` for any other `DELETE FROM`). None can remove a parent, because the parent row is upserted and
@@ -176,10 +203,27 @@ integrations configuration, finance mode, the simplified table, bank balances) t
   employee settings follow the same rule, and a missing signature no longer means "send".
 - **The server refuses a reset** (`api/settings_write_guard.php`). A write that empties a stored value, replaces it with
   an install default (in any of the three languages), or keeps fewer than half of its filled leaves, is applied only when
-  the request echoes the version it was based on (`settingsBase`, the SHA-1 the GET returned in `settingsVersions`).
+  the request echoes the version it was based on (`settingsBase`, the keyed hash the GET returned in `settingsVersions`).
   Otherwise the key is skipped (`permissionSkipped: settings:KEY`, `conflicts.settings`, audit `settings.reset_refused`)
   and the tab pulls. Emptying a list on purpose still works, because the tab then holds the matching version. What counts as
   reset-like is a heuristic; a stored value that is itself a default is never a reset.
+- **A save with no `settingsBase` changes nothing** (review, 2026-12-16). The heuristic misses non-empty default-ish maps (task state
+  colours, the language), so an older bundle, which sends no `settingsBase`, is refused for every setting it would change; a value the key
+  already holds is no change. It is told through the usual channel (`permissionSkipped`, `conflicts.settings`: its "not saved" toast and a
+  pull). A current tab always sends the map (empty = "nothing stored"); a key missing from it means "absent", accepted while the key is absent.
+- **The employee settings and the roles registry are under the same guard.** The employee settings follow the reset rule (judged on the
+  blob the tab sent as well as on the stored result, because the time tracking defaults merged in would make an emptied blob look filled).
+  The roles registry (`ROLES_RBAC`) is written only when the save carries the version of the stored registry: a stale admin tab's echo
+  can no longer overwrite roles a colleague saved (audit `roles.write_refused`); an identical registry is no write and no audit line.
+- **The tab adopts the versions of what it wrote.** Every answer carries `settingsWritten` (version of each key that save wrote or found
+  already holding the value) and the tab merges exactly those into its `settingsBase` (`adoptWrittenVersions`), whichever block carried
+  them. Before, only a save that carried the settings block refreshed it, so the second edit of a finance blob or the employee settings
+  echoed an old version and was refused as a reset. The full `settingsVersions` stays in the answer for the previous build.
+- **Who is told which versions.** `settingsVersions` lists only the keys the person may write (`ccrm_settings_keys_by_permission`, the one
+  list the save also checks; finance keys, employee settings and roles by their permission), never `VAPID_KEYS`, `GITHUB_WEBHOOK_SECRET` or any
+  other row that is no setting of the app. A version is an HMAC of the stored text under a key derived from the install's secret key, so
+  a stored blob that holds a secret in the clear (the time tracking credentials) cannot be used to confirm a guessed secret; after a
+  legitimate edit the tab holds the new version from `settingsWritten`, so the echo matches.
 
 ### Phase 5: tests (built)
 
@@ -196,6 +240,8 @@ integrations configuration, finance mode, the simplified table, bank balances) t
   over seeded non-default settings, (e) a reset with and without the proof of load. Each asserts zero rows lost across
   17 tables, zero passkeys and remember tokens lost, and that the response tells the tab. A sentinel runs first and
   stops the replays if the server still deletes through a save.
+  Review additions: an old bundle's save with no `settingsBase`, two consecutive edits of every guarded key (settings, mode, table,
+  bank anchors, employee settings) including emptying, stale roles refused / current roles written twice, the versions list.
   The probe serves the dev stack on :8085 (the main checkout), which a worktree cannot reach: it was run (118 checks, 0
   failed) against a scratch MariaDB with the worktree's PHP mounted in a container, not on the dev stack.
 
