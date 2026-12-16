@@ -1089,6 +1089,8 @@ const StartMenuItemTile: React.FC<StartMenuItemTileProps> = ({
     <>
       <div
         onClick={onClick}
+        aria-current={isActive ? "page" : undefined}
+        data-nav-id={item.id}
         className={`w-full p-2.5 rounded-2xl text-left transition-all duration-200 flex items-start gap-2.5 group relative border cursor-pointer ${
           isActive
             ? "bg-indigo-50/90 border-indigo-400 shadow-xs ring-1 ring-indigo-500/20"
