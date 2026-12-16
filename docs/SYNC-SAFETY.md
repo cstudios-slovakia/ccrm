@@ -39,8 +39,9 @@ the recycle bin). Phase 6 follows phase 4 (same files).
 ## Part B: decisions
 
 - **Retention of the recycle bin:** 30 days, then pruned.
-- **Who may restore, and who gets the alarm:** people who may manage users/settings by
-  *permission*. Never by role name: roles are custom per install.
+- **Who may restore, and who gets the alarm:** the same people, by *permission*: edit on
+  `pm_managers` (Admin always), exactly what `api/deleted_records_admin.php` checks, so nobody is
+  e-mailed a link that answers 403. Never by role name: roles are custom per install.
 - **Alarm threshold:** more than 20 records deleted by one request, or any refused mass delete.
   At most one e-mail per 10 minutes per install.
 - **Backups:** hourly, kept 7 days (daily ones 14 days as before), in `~/db_backups`. An off-site
@@ -73,11 +74,29 @@ the recycle bin). Phase 6 follows phase 4 (same files).
   whole batch. Three languages.
 - Rows older than 30 days are pruned (not on the poll path).
 
+Built, then hardened after an independent review (2026-12-16):
+
+- **Bounded snapshots:** children are streamed row by row with a byte budget of
+  `min(4 MB, max_allowed_packet - 64 KB)`; rows over it are left out and the summary says
+  `children_omitted` (the list shows "Incomplete copy" and the confirm dialog says so). Cascades are
+  followed down several levels; the foreign keys are read once per request; the per-record cost is a
+  handful of queries. The counts the list shows live in `deleted_records.summary`, so the list never
+  reads a snapshot.
+- **Restore in chunks:** `restore_batch` restores ~100 tombstones per request (own transaction, safe to
+  repeat, cursor `after_id`), the screen shows progress, and a final `relink_batch` pass puts back the
+  "set NULL" references of children restored in a later chunk. A missing parent that waits in the same
+  batch is restored first, so "Restore all" keeps the links; a link that stays empty, a row that could
+  not come back and an incomplete copy are counted and shown.
+- **Not closed here:** a stale tab can still delete a restored record again through a NAMED delete (a
+  delete-by-id in its save). Only phase 4 (explicit deletes, no deletes inside a save) closes that.
+
 ### Phase 3: alarm
 
 - A request that deletes more than 20 records, or a mass delete the breaker refused, sends one
   e-mail to the people in Part B: who, when, which tables, how many, and where to restore.
-- Sent after the response (shutdown function), fail-soft, rate-limited.
+- Sent after the response (shutdown function), fail-soft, rate-limited. It releases the session lock
+  first, ends the response (FPM `fastcgi_finish_request`; mod_php `Content-Length` + `Connection:
+  close` when the output is still plainly buffered) and starts no new e-mail after 20 seconds.
 - A setting turns it off or adds an address.
 
 Built: `public/api/delete_alarm.php` (counting, shutdown function, rate limit, recipients by permission, texts in en/sk/hu), settings block

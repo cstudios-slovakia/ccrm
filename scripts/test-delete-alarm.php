@@ -44,6 +44,8 @@ foreach (ccrm_schema_statements() as $sql) {
 $roles = [
     ['name' => 'Recepcia', 'permissions' => ['pm_managers' => 'edit']],
     ['name' => 'Konzultant', 'permissions' => ['leads' => 'edit']],
+    // May edit the general settings but NOT open Settings -> Deleted records (that needs pm_managers): must not be mailed a link that answers 403.
+    ['name' => 'Konfig', 'permissions' => ['general_config' => 'edit']],
 ];
 $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('ROLES_RBAC', ?)")->execute([json_encode($roles)]);
 $pdo->exec("INSERT INTO `system_settings` (`key`, `value`) VALUES ('SYSTEM_LANGUAGE', 'sk')");
@@ -52,6 +54,7 @@ $users = [
     ['u-rec', 'Rita Recepčná', 'rec@example.test', 'Recepcia', json_encode(['language' => 'hu'])],
     ['u-kon', 'Konrád Konzultant', 'kon@example.test', 'Konzultant', null],
     ['u-nom', 'Nemá Mail', '', 'Admin', null],
+    ['u-cfg', 'Karol Konfig', 'cfg@example.test', 'Konfig', null],
 ];
 foreach ($users as [$id, $name, $email, $role, $meta]) {
     $pdo->prepare("INSERT INTO `users` (`id`, `name`, `email`, `password_hash`, `role`, `metadata_json`) VALUES (?, ?, ?, 'x', ?, ?)")
@@ -86,7 +89,8 @@ $reset = function (?int $now = null) use ($pdo, &$sent): void {
     $pdo->exec("DELETE FROM `system_settings` WHERE `key` IN ('DELETE_ALARM_LAST_SENT', 'DELETE_ALARM_ENABLED', 'DELETE_ALARM_THRESHOLD', 'DELETE_ALARM_EMAILS')");
     $pdo->exec("DELETE FROM `leads`");
 };
-// The recipients by permission: Admin (any role name casing) and Recepcia; not Konzultant, not the user without an address.
+// The recipients by permission: Admin (any role name casing) and Recepcia (may open Deleted records); not Konzultant, not Konfig
+// (general settings only: the e-mail's link would answer 403), not the user without an address.
 $expectedRecipients = ['adm@example.test', 'rec@example.test'];
 
 // 1. 21 deletions in one request -> exactly one e-mail (to each recipient once).
@@ -232,6 +236,55 @@ for ($i = 1; $i <= 60; $i++) { $tmp[] = "tmpu$i"; $ins->execute(["tmpu$i", "T$i"
 ccrm_delete_omitted($pdo, 'users', array_slice($tmp, 0, 22), null, [], true, true);
 $run = ccrm_delete_alarm_run();
 $check('table without tombstone (users) is counted too', $run['outcome'] === 'sent' && $run['total'] === 22, $run);
+
+// A request that rolled back with MORE than the 2000 verified ids: nothing was deleted, so nothing is reported.
+// (The ids beyond the first 2000 are only counted; counting them as deleted made a false alarm.)
+$GLOBALS['ccrm_delete_alarm_sender'] = function (array $c, string $to, string $s, string $h) use (&$sent): void { $sent[] = ['to' => $to, 'subject' => $s, 'html' => $h]; };
+$reset();
+$bulk = $pdo->prepare("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES " . implode(',', array_fill(0, 500, "(?, 'bulk', 'x', NOW())")));
+$bigIds = [];
+for ($chunk = 0; $chunk < 6; $chunk++) {
+    $vals = [];
+    for ($i = 1; $i <= 500; $i++) { $id = 'n' . ($chunk * 500 + $i); $vals[] = $id; if ($chunk * 500 + $i <= 2100) $bigIds[] = $id; }
+    $bulk->execute($vals);
+}
+$tx = $connect();
+$tx->beginTransaction();
+$removed = ccrm_delete_omitted($tx, 'leads', $bigIds, null, [], false, true);
+$tx->rollBack();
+$run = ccrm_delete_alarm_run();
+$check('rolled back with 2100 ids (over the 2000 verified): no e-mail, no false alarm',
+    count($removed) === 2100 && $run['outcome'] === 'none' && $run['total'] === 0 && $sent === [] && (int)$pdo->query("SELECT COUNT(*) FROM `leads`")->fetchColumn() === 3000, $run);
+ccrm_delete_alarm_reset();
+$tx = $connect();
+$tx->beginTransaction();
+ccrm_delete_omitted($tx, 'leads', $bigIds, null, [], false, true);
+$tx->commit();
+$run = ccrm_delete_alarm_run();
+$check('committed: the same 2100 deletions are reported in full (the unverified ones count too)', $run['outcome'] === 'sent' && $run['total'] === 2100, $run);
+
+// An MCP / CLI delete has no session: the e-mail names the actor the tombstone was written for, not "unknown".
+$reset();
+$seedLeads(40, 'p');
+unset($_SESSION['ccrm_uid']);
+unset($GLOBALS['sessionUser'], $GLOBALS['sessionUserName']);
+ccrm_deleted_set_actor(['id' => 'u-adm', 'name' => 'Alena Adminová', 'email' => 'adm@example.test']);
+ccrm_delete_omitted($pdo, 'leads', array_map(fn($i) => "p$i", range(1, 25)), null, [], false, true);
+$run = ccrm_delete_alarm_run();
+$check('MCP/CLI delete: the alarm names the actor', $run['outcome'] === 'sent' && isset($sent[0]) && strpos($sent[0]['html'], 'Alena Adminová') !== false && strpos($sent[0]['html'], 'neznámy') === false, $sent[0]['html'] ?? $run);
+unset($GLOBALS['ccrm_deleted_actor']);
+$_SESSION['ccrm_uid'] = 'u-rec';
+
+// The send loop stops starting new e-mails once its wall-clock budget is used up (a slow SMTP server must not hold a worker).
+$reset();
+$seedLeads(60, 'w');
+$mailed = [];
+$GLOBALS['ccrm_delete_alarm_sender'] = function (array $c, string $to, string $s, string $h) use (&$mailed): void { $mailed[] = $to; usleep(1300000); };
+$GLOBALS['ccrm_delete_alarm_send_seconds'] = 1;
+ccrm_delete_omitted($pdo, 'leads', array_map(fn($i) => "w$i", range(1, 25)), null, [], false, true);
+$run = ccrm_delete_alarm_run();
+unset($GLOBALS['ccrm_delete_alarm_send_seconds']);
+$check('send budget: the first e-mail goes, the second is not started once the budget is spent', $run['outcome'] === 'sent' && count($mailed) === 1 && strpos($logTail(), 'send budget') !== false, [$run, $mailed]);
 
 // The real shutdown path: a child PHP process deletes 25 records and simply ends. The registered
 // shutdown function (not a direct call) must decide and send, after the child's output.

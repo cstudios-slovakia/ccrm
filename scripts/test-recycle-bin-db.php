@@ -17,6 +17,7 @@ if (!$dsn) {
 }
 date_default_timezone_set('Europe/Bratislava');
 $root = dirname(__DIR__) . '/public/api';
+require_once $root . '/brand.php';
 require_once $root . '/schema.php';
 require_once $root . '/auth.php';
 require_once $root . '/passkeys_lib.php';
@@ -208,6 +209,207 @@ for ($i = 0; $i < 90; $i++) $pdo->prepare("INSERT INTO `timeline_events` (`id`, 
 $bigSnap = ccrm_deleted_snapshot($pdo, 'leads', 'big-1');
 $bs = ccrm_deleted_snapshot_summary(substr($bigSnap['full'], 0, 4000));
 $check('a snapshot over 4 MB is stored without children and flagged', strlen($bigSnap['full']) < 4 * 1024 * 1024 && $bs['children_omitted'] === true, [strlen($bigSnap['full']), $bs]);
+
+// ---- A lead whose children far exceed the cap: no fatal, the delete succeeds, the snapshot is flagged and bounded.
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('huge-1', 'Huge', 'Ada', CURDATE())");
+$blob = str_repeat('y', 60000);
+$insTe = $pdo->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`) VALUES (?, 'huge-1', 'note', NOW(), 'huge', ?)");
+for ($i = 0; $i < 450; $i++) $insTe->execute(['huge-te-' . $i, $blob]); // ~27 MB of children
+$pdo->exec("INSERT INTO `lead_categories` (`lead_id`, `category_name`) VALUES ('huge-1', 'Small child kept')");
+$prevLimit = ini_get('memory_limit');
+ini_set('memory_limit', (string)(memory_get_usage(true) + 40 * 1024 * 1024)); // old code buffered all children: a fatal here
+$hugeRemoved = ccrm_delete_omitted($pdo, 'leads', ['huge-1'], null, [], false, true);
+$peak = memory_get_peak_usage(true);
+ini_set('memory_limit', $prevLimit);
+$hugeTomb = $pdo->query("SELECT snapshot, summary FROM deleted_records WHERE entity_id = 'huge-1'")->fetch(PDO::FETCH_ASSOC);
+$hugeSum = ccrm_deleted_summary_from_json($hugeTomb['summary'] ?? null);
+$check('a lead with ~27 MB of children is deleted without a memory fatal', $hugeRemoved === ['huge-1'] && $count("SELECT COUNT(*) FROM leads WHERE id = 'huge-1'") === 0);
+$check('its snapshot is bounded by the cap and flagged children_omitted (summary column)', $hugeTomb && strlen($hugeTomb['snapshot']) <= 4 * 1024 * 1024 && ($hugeSum['children_omitted'] ?? false) === true, [strlen((string)$hugeTomb['snapshot']), $hugeSum]);
+$check('small children still made it (a big table cannot starve the others)', ($hugeSum['children']['lead_categories'] ?? 0) === 1, $hugeSum);
+$hugeBatch = $pdo->query("SELECT batch_id FROM deleted_records WHERE entity_id = 'huge-1'")->fetchColumn();
+$hugeGroup = null;
+foreach (ccrm_deleted_admin_list($pdo, ['per_page' => 100, 'q' => 'Huge'], [])['groups'] as $x) $hugeGroup = $x;
+$check('the list reports the partial snapshot (children_omitted on the item)', $hugeGroup && ($hugeGroup['items'][0]['children_omitted'] ?? false) === true && $hugeGroup['items'][0]['restorable'] === true, $hugeGroup);
+$hugeTid = (int)$pdo->query("SELECT id FROM deleted_records WHERE entity_id = 'huge-1'")->fetchColumn();
+$hugeRestore = ccrm_restore_deleted($pdo, $hugeTid, $admin);
+$check('restoring it works and says the children are incomplete', $hugeRestore['ok'] && ($hugeRestore['restored'][0]['children_omitted'] ?? false) === true && ($hugeRestore['restored'][0]['children']['timeline_events'] ?? 0) > 0 && ($hugeRestore['restored'][0]['children']['timeline_events'] ?? 0) < 450, $hugeRestore['restored'][0] ?? $hugeRestore);
+$pdo->exec("DELETE FROM `timeline_events` WHERE lead_id = 'huge-1'");
+
+// ---- The list reads the small summary column, never the snapshot text.
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('sum-1', 'Summary lead', 'Ada', CURDATE())");
+$pdo->exec("INSERT INTO `lead_categories` (`lead_id`, `category_name`) VALUES ('sum-1', 'A'), ('sum-1', 'B'), ('sum-1', 'C')");
+ccrm_delete_omitted($pdo, 'leads', ['sum-1'], null, [], false, true);
+$pdo->exec("UPDATE deleted_records SET snapshot = 'not json at all' WHERE entity_id = 'sum-1'");
+$sumItem = ccrm_deleted_admin_list($pdo, ['q' => 'Summary lead'], [])['groups'][0]['items'][0] ?? null;
+$check('the list counts come from the summary column (the snapshot itself is not parsed)', $sumItem && ($sumItem['children']['lead_categories'] ?? 0) === 3, $sumItem);
+
+// ---- Cascades are followed down: a grandchild table that references a cascaded child.
+$pdo->exec("CREATE TABLE `tmp_gc_child` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `lead_id` VARCHAR(50) NOT NULL, FOREIGN KEY (`lead_id`) REFERENCES `leads` (`id`) ON DELETE CASCADE) ENGINE=InnoDB");
+$pdo->exec("CREATE TABLE `tmp_gc_grand` (`id` VARCHAR(50) NOT NULL PRIMARY KEY, `child_id` VARCHAR(50) NOT NULL, `note` VARCHAR(50) NULL, FOREIGN KEY (`child_id`) REFERENCES `tmp_gc_child` (`id`) ON DELETE CASCADE) ENGINE=InnoDB");
+ccrm_deleted_fk_edges($pdo, true);
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('gc-1', 'Grand lead', 'Ada', CURDATE())");
+$pdo->exec("INSERT INTO `tmp_gc_child` VALUES ('gcc-1', 'gc-1'), ('gcc-2', 'gc-1')");
+$pdo->exec("INSERT INTO `tmp_gc_grand` VALUES ('gcg-1', 'gcc-1', 'x'), ('gcg-2', 'gcc-2', 'y'), ('gcg-3', 'gcc-2', 'z')");
+ccrm_delete_omitted($pdo, 'leads', ['gc-1'], null, [], false, true);
+$check('the delete took the grandchildren with it', $count('SELECT COUNT(*) FROM tmp_gc_grand') === 0);
+$gcTid = (int)$pdo->query("SELECT id FROM deleted_records WHERE entity_id = 'gc-1'")->fetchColumn();
+$gcSum = ccrm_deleted_summary_from_json($pdo->query("SELECT summary FROM deleted_records WHERE id = $gcTid")->fetchColumn());
+$check('the snapshot lists children and grandchildren', ($gcSum['children']['tmp_gc_child'] ?? 0) === 2 && ($gcSum['children']['tmp_gc_grand'] ?? 0) === 3, $gcSum);
+$gcRestore = ccrm_restore_deleted($pdo, $gcTid, $admin);
+$check('restoring brings the grandchildren back under their parents', $gcRestore['ok'] && $count("SELECT COUNT(*) FROM tmp_gc_grand WHERE child_id = 'gcc-2'") === 2 && $count("SELECT COUNT(*) FROM tmp_gc_grand WHERE note = 'x'") === 1, $gcRestore);
+$pdo->exec('DROP TABLE tmp_gc_grand');
+$pdo->exec('DROP TABLE tmp_gc_child');
+ccrm_deleted_fk_edges($pdo, true);
+
+// ---- A small max_allowed_packet: the tombstone INSERT never exceeds it (an oversized one can drop the connection).
+$pdo->exec('SET GLOBAL max_allowed_packet = 1048576');
+$small = new PDO($dsn, getenv('CCRM_TEST_USER') ?: null, getenv('CCRM_TEST_PASS') ?: null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo->exec('SET GLOBAL max_allowed_packet = 16777216');
+$check('the packet size is read from the server once per connection', ccrm_deleted_packet_size($small) === 1048576 && ccrm_deleted_snapshot_limit($small) === 1048576 - 64 * 1024, [ccrm_deleted_packet_size($small), ccrm_deleted_snapshot_limit($small)]);
+$small->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('pk-1', 'Packet lead', 'Ada', CURDATE())");
+$insPk = $small->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`, `content`) VALUES (?, 'pk-1', 'note', NOW(), 'pk', ?)");
+$quoted = str_repeat('a"b\\', 12000); // every character needs escaping in the INSERT literal
+for ($i = 0; $i < 30; $i++) $insPk->execute(['pk-te-' . $i, $quoted]);
+$small->beginTransaction();
+$pk = ccrm_delete_omitted($small, 'leads', ['pk-1'], null, [], false, true);
+$still = $small->query('SELECT 1')->fetchColumn(); // the connection and the transaction are still alive
+$small->commit();
+$pkTomb = $pdo->query("SELECT LENGTH(snapshot) AS n, summary FROM deleted_records WHERE entity_id = 'pk-1'")->fetch(PDO::FETCH_ASSOC);
+$check('with a 1 MB packet the delete succeeds, the tombstone has a snapshot under the limit, the connection survives', $pk === ['pk-1'] && (string)$still === '1' && $pkTomb && (int)$pkTomb['n'] > 0 && (int)$pkTomb['n'] < 1048576 - 64 * 1024, $pkTomb);
+$pkSum = ccrm_deleted_summary_from_json($pkTomb['summary'] ?? null);
+$check('and the children it could not fit are flagged', ($pkSum['children_omitted'] ?? false) === true, $pkSum);
+// A snapshot text that cannot fit at all is dropped before the INSERT; the plain tombstone is written and later statements work.
+$small->beginTransaction();
+ccrm_record_deleted($small, 'leads', 'pk-2', ['label' => 'Too big', 'extra' => null, 'full' => str_repeat('"', 600000), 'summary' => '{}'], 'Someone');
+$small->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('pk-3', 'After', 'Ada', CURDATE())");
+$small->commit();
+$check('an oversized snapshot is left out, the tombstone is written and the transaction goes on',
+    $count("SELECT COUNT(*) FROM deleted_records WHERE entity_id = 'pk-2' AND snapshot IS NULL") === 1 && $count("SELECT COUNT(*) FROM leads WHERE id = 'pk-3'") === 1);
+$small = null;
+
+// ---- Batch restore where children come BEFORE their parents (a task deleted before its lead): links stay.
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('keep-1', 'Spare', 'Ada', CURDATE())");
+for ($i = 1; $i <= 60; $i++) {
+    $pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('keep-l$i', 'Spare $i', 'Ada', CURDATE())");
+    $pdo->exec("INSERT INTO `tasks` (`id`, `title`, `owner`, `deadline`) VALUES ('keep-t$i', 'Spare task $i', 'Ada', CURDATE())");
+}
+$firstId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM deleted_records')->fetchColumn();
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('o-1', 'Order one', 'Ada', CURDATE()), ('o-2', 'Order two', 'Ada', CURDATE())");
+$pdo->exec("INSERT INTO `tasks` (`id`, `title`, `owner`, `deadline`, `related_lead_id`) VALUES ('ot-1', 'Task of o-1', 'Ada', CURDATE(), 'o-1'), ('ot-2', 'Task of o-2', 'Ada', CURDATE(), 'o-2')");
+ccrm_delete_omitted($pdo, 'tasks', ['ot-1', 'ot-2'], null, [], false, true); // the tasks go first ...
+ccrm_delete_omitted($pdo, 'leads', ['o-1', 'o-2'], null, [], false, true);   // ... their leads after
+$pdo->exec("UPDATE deleted_records SET batch_id = 'order-batch' WHERE id > $firstId");
+$ob = ccrm_restore_deleted_batch($pdo, 'order-batch', $admin);
+$check('"Restore all": tasks deleted before their leads come back linked', $ob['ok'] && count($ob['restored']) === 4 && $ob['cleared_references'] === 0
+    && $count("SELECT COUNT(*) FROM tasks WHERE id IN ('ot-1','ot-2') AND related_lead_id = CASE id WHEN 'ot-1' THEN 'o-1' ELSE 'o-2' END") === 2 && $count("SELECT COUNT(*) FROM leads WHERE id IN ('o-1','o-2')") === 2, $ob);
+$check('every tombstone of that batch is marked restored once, none is reported twice', $count("SELECT COUNT(*) FROM deleted_records WHERE batch_id = 'order-batch' AND restored_at IS NOT NULL") === 4 && count(array_unique(array_column($ob['restored'], 'id'))) === 4);
+
+// Without a batch (one record at a time, or a list of ids) a cleared link is put back once the parent is in.
+$firstId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM deleted_records')->fetchColumn();
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('q-1', 'Q one', 'Ada', CURDATE())");
+$pdo->exec("INSERT INTO `tasks` (`id`, `title`, `owner`, `deadline`, `related_lead_id`) VALUES ('qt-1', 'Task of q-1', 'Ada', CURDATE(), 'q-1')");
+ccrm_delete_omitted($pdo, 'tasks', ['qt-1'], null, [], false, true);
+ccrm_delete_omitted($pdo, 'leads', ['q-1'], null, [], false, true);
+$qIds = array_map('intval', $pdo->query("SELECT id FROM deleted_records WHERE id > $firstId ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+$qr = ccrm_restore_deleted_many($pdo, $qIds, $admin);
+$check('a link cleared for a missing parent is put back after all rows are in (no batch needed)', $qr['ok'] && count($qr['restored']) === 2 && $qr['cleared_references'] === 0 && $count("SELECT COUNT(*) FROM tasks WHERE id = 'qt-1' AND related_lead_id = 'q-1'") === 1, $qr);
+
+// ---- A large batch in chunks, both orders; progress and cursor behave; nothing is lost or reported twice.
+$firstId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) FROM deleted_records')->fetchColumn();
+$insL = $pdo->prepare("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES (?, ?, 'Ada', CURDATE())");
+$insT = $pdo->prepare("INSERT INTO `tasks` (`id`, `title`, `owner`, `deadline`, `related_lead_id`) VALUES (?, ?, 'Ada', CURDATE(), ?)");
+$insE = $pdo->prepare("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`) VALUES (?, ?, 'note', NOW(), 'ev')");
+$lgIds = [];
+$tkIds = [];
+for ($i = 1; $i <= 120; $i++) {
+    $insL->execute(["lg-$i", "Large $i"]);
+    $insE->execute(["lg-e$i-1", "lg-$i"]);
+    $insE->execute(["lg-e$i-2", "lg-$i"]);
+    $insT->execute(["lgt-$i", "Large task $i", "lg-$i"]);
+    $lgIds[] = "lg-$i";
+    $tkIds[] = "lgt-$i";
+}
+// Half of them: tasks first, leads after (children before parents). The other half: leads first, tasks after.
+ccrm_delete_omitted($pdo, 'tasks', array_slice($tkIds, 0, 60), null, [], false, true);
+ccrm_delete_omitted($pdo, 'leads', array_slice($lgIds, 0, 60), null, [], false, true);
+ccrm_delete_omitted($pdo, 'leads', array_slice($lgIds, 60), null, [], false, true);
+ccrm_delete_omitted($pdo, 'tasks', array_slice($tkIds, 60), null, [], false, true);
+$pdo->exec("UPDATE deleted_records SET batch_id = 'large-batch' WHERE id > $firstId");
+$tombTotal = $count("SELECT COUNT(*) FROM deleted_records WHERE batch_id = 'large-batch'");
+// Walk the endpoint's protocol by hand: a chunk of 40, and one chunk that is cut short by an expired deadline.
+$after = 0;
+$chunks = 0;
+$restoredIds = [];
+$skippedAll = [];
+$cuts = 0;
+$firstTotal = null;
+for ($guard = 0; $guard < 200; $guard++) {
+    $cut = $chunks === 1; // the second call is stopped by a deadline in the past: it still makes progress (one record)
+    $r = ccrm_restore_deleted_batch_chunk($pdo, 'large-batch', $admin, null, $after, 40, $cut ? microtime(true) - 5 : 0.0);
+    if (!$r['ok']) break;
+    $firstTotal = $firstTotal ?? $r['total'];
+    $chunks++;
+    if ($cut) $cuts++;
+    foreach ($r['restored'] as $it) $restoredIds[] = $it['id'];
+    foreach ($r['skipped'] as $it) $skippedAll[] = $it;
+    if ($after >= $r['next_after_id'] && !$r['done']) { $check('a chunk always makes progress', false, [$after, $r]); break; }
+    $after = $r['next_after_id'];
+    if ($r['done']) break;
+}
+$relinkAfter = 0;
+$relinked = 0;
+for ($guard = 0; $guard < 50; $guard++) {
+    $rl = ccrm_restore_deleted_batch_relink($pdo, 'large-batch', $relinkAfter, 30);
+    $relinked += $rl['relinked'];
+    $relinkAfter = $rl['next_after_id'];
+    if ($rl['done']) break;
+}
+$check('the large batch is restored in several chunks, each tombstone exactly once', $chunks >= 6 && count($restoredIds) === $tombTotal && count(array_unique($restoredIds)) === $tombTotal && $skippedAll === [] && $firstTotal === $tombTotal, [$chunks, count($restoredIds), $tombTotal, $firstTotal, $skippedAll]);
+$check('a chunk cut short by the deadline resumes where it stopped', $cuts === 1);
+$check('all leads, their timeline entries and every task link are back after the final pass',
+    $count("SELECT COUNT(*) FROM leads WHERE id LIKE 'lg-%'") === 120 && $count("SELECT COUNT(*) FROM timeline_events WHERE lead_id LIKE 'lg-%'") === 240
+    && $count("SELECT COUNT(*) FROM tasks WHERE id LIKE 'lgt-%' AND related_lead_id = CONCAT('lg-', SUBSTRING(id, 5))") === 120, [$count("SELECT COUNT(*) FROM tasks WHERE id LIKE 'lgt-%' AND related_lead_id IS NULL"), $relinked]);
+$again = ccrm_restore_deleted_batch_chunk($pdo, 'large-batch', $admin);
+$check('repeating a finished batch is harmless', $again['ok'] && $again['restored'] === [] && $again['done'] === true && $again['total'] === 0);
+
+// ---- Rows that cannot come back are reported, not swallowed.
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('bad-1', 'Bad rows', 'Ada', CURDATE())");
+$pdo->exec("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`) VALUES ('bad-te-1', 'bad-1', 'note', NOW(), 'good one'), ('bad-te-2', 'bad-1', 'note', NOW(), 'good two')");
+ccrm_delete_omitted($pdo, 'leads', ['bad-1'], null, [], false, true);
+$badTid = (int)$pdo->query("SELECT id FROM deleted_records WHERE entity_id = 'bad-1'")->fetchColumn();
+$obj = json_decode($pdo->query("SELECT snapshot FROM deleted_records WHERE id = $badTid")->fetchColumn(), true);
+$orphan = $obj['data']['children']['timeline_events'][0];
+$orphan['id'] = 'bad-te-orphan';
+$orphan['lead_id'] = 'no-such-lead';          // NOT NULL foreign key to a record that does not exist
+$obj['data']['children']['timeline_events'][] = $orphan;
+$pdo->exec("INSERT INTO `timeline_events` (`id`, `lead_id`, `type`, `timestamp`, `title`) VALUES ('bad-te-2', 'keep-l1', 'note', NOW(), 'took the id')"); // a child id that is taken
+$pdo->prepare('UPDATE deleted_records SET snapshot = ? WHERE id = ?')->execute([json_encode($obj, JSON_UNESCAPED_UNICODE), $badTid]);
+$bad = ccrm_restore_deleted($pdo, $badTid, $admin);
+$bi = $bad['restored'][0] ?? [];
+$check('the record comes back; the row with a missing parent is counted as lost, the taken id as existing, the good row is restored',
+    $bad['ok'] && ($bi['children']['timeline_events'] ?? 0) === 1 && ($bi['children_lost']['timeline_events'] ?? 0) === 1 && ($bi['children_existing'] ?? 0) === 1
+    && $count("SELECT COUNT(*) FROM timeline_events WHERE id = 'bad-te-1' AND lead_id = 'bad-1'") === 1 && $count("SELECT COUNT(*) FROM timeline_events WHERE id = 'bad-te-orphan'") === 0, $bi);
+
+// ---- The MCP list does not show a record that was restored.
+// The MCP helpers mcp_deleted.php calls live in other files of the MCP stack; this check only needs their shape.
+define('MCP_NOT_MINE', '__not_mine__');
+function mcp_can(string $key): bool { return true; }
+function mcp_enum(array $args, string $key, array $allowed, ?string $default = null): ?string { return isset($args[$key]) && in_array($args[$key], $allowed, true) ? $args[$key] : $default; }
+function mcp_limit(array $args, int $default = 50, int $max = 100): int { return min($max, max(1, (int)($args['limit'] ?? $default))); }
+function mcp_optional_moment(array $args, string $key, bool $upper = false): ?int { return null; }
+function mcp_moment_select(string $col, string $as): string { return "UNIX_TIMESTAMP($col) AS {$as}__ts"; }
+function mcp_row_moments(array $row): array { return $row; }
+function mcp_zone_note(): string { return ''; }
+require_once $root . '/mcp_deleted.php';
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `created_at`) VALUES ('mcp-1', 'Mcp one', 'Ada', CURDATE()), ('mcp-2', 'Mcp two', 'Ada', CURDATE())");
+ccrm_delete_omitted($pdo, 'leads', ['mcp-1', 'mcp-2'], null, [], false, true);
+$listed = fn() => array_column(mcp_list_deleted_records($pdo, ['limit' => 100, 'sort_order' => 'desc']), 'entity_id');
+$check('both deleted records are listed', in_array('mcp-1', $listed(), true) && in_array('mcp-2', $listed(), true));
+ccrm_restore_deleted($pdo, (int)$pdo->query("SELECT id FROM deleted_records WHERE entity_id = 'mcp-1' ORDER BY id DESC LIMIT 1")->fetchColumn(), $admin);
+$check('a restored record is no longer listed as deleted, the other still is', !in_array('mcp-1', $listed(), true) && in_array('mcp-2', $listed(), true), $listed());
+$pdo->exec('ALTER TABLE `deleted_records` DROP COLUMN `restored_at`');
+$check('a tombstone table from before the recycle bin still lists everything (no restored_at column)', in_array('mcp-1', $listed(), true));
+ccrm_heal_deleted_records($pdo);
 
 // ---- MCP output is unchanged: accounts never appear in list_deleted_records.
 $check('accounts are not an MCP entity (the tool lists its own entities)', strpos((string)file_get_contents($root . '/mcp_deleted.php'), "'users' =>") === false);
