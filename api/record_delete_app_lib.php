@@ -112,12 +112,17 @@ function ccrm_app_delete_employee(\PDO $pdo, array $sessionUser, string $id, str
  * $registryId names the registry of a `unified_entry_row`. Never throws for a refusal: the result is
  * ['ok','status','message'] like every function of record_delete_lib.php, 404 meaning "not there".
  */
-function ccrm_app_delete_one(\PDO $pdo, array $sessionUser, string $entity, string $id, string $registryId = ''): array {
+function ccrm_app_delete_one(\PDO $pdo, array $sessionUser, string $entity, string $id, string $registryId = '', bool $onlyIfUnsettled = false): array {
     $defs = ccrm_app_delete_entities();
     if (!isset($defs[$entity])) return ccrm_delete_result(false, 400, "Unknown entity '{$entity}'.");
     $id = trim($id);
     if ($id === '' || strlen($id) > 100) return ccrm_delete_result(false, 400, 'A valid id is required.');
     $prefix = '';
+    // A ledger entry the tab judged unsettled from its own copy (an invoice that was cancelled, rejected or retyped):
+    // one that took money meanwhile is kept, and the answer says so (`kept`), distinct from a refusal.
+    if ($onlyIfUnsettled && $entity === 'financial_movement' && ccrm_app_movement_settled($pdo, $id)) {
+        return ccrm_delete_result(false, 409, 'Money is recorded against this ledger entry, so it was kept.', ['kept' => true, 'code' => 'settled']);
+    }
     switch ($entity) {
         case 'user': return ccrm_app_delete_user($pdo, $sessionUser, $id, $prefix);
         case 'project_type': return ccrm_app_delete_project_type($pdo, $sessionUser, $id, $prefix);
@@ -147,13 +152,18 @@ function ccrm_app_delete_one(\PDO $pdo, array $sessionUser, string $entity, stri
  */
 function ccrm_app_delete_invoice_movement(\PDO $pdo, string $invoiceId): void {
     $movementId = 'fr-inv-' . $invoiceId;
+    if (ccrm_app_movement_settled($pdo, $movementId) !== false) return; // settled, or not there
+    ccrm_delete_omitted($pdo, 'financial_records', [$movementId], null, [], false, true);
+}
+
+/** Whether money is recorded against a ledger entry (paid, partly paid, or an amount received); null when it does not exist. */
+function ccrm_app_movement_settled(\PDO $pdo, string $movementId): ?bool {
     $st = $pdo->prepare("SELECT `status`, `amount_real` FROM `financial_records` WHERE `id` = ? LIMIT 1");
     $st->execute([$movementId]);
     $row = $st->fetch(\PDO::FETCH_ASSOC);
     $st->closeCursor();
-    if (!$row) return;
-    if (in_array((string)$row['status'], ['paid', 'partially_paid'], true) || (float)$row['amount_real'] > 0) return;
-    ccrm_delete_omitted($pdo, 'financial_records', [$movementId], null, [], false, true);
+    if (!$row) return null;
+    return in_array((string)$row['status'], ['paid', 'partially_paid'], true) || (float)$row['amount_real'] > 0;
 }
 
 /** The code the client translates (src/utils/undoMessages.ts) for a refused or failed delete. */
@@ -194,7 +204,7 @@ function ccrm_app_delete_after_commit(\PDO $pdo, array $post): void {
  * Delete the named records in ONE transaction, each inside its own savepoint, so one refusal or one
  * database error (a row still referenced) never stops the others. No threshold applies: every id is
  * a deletion the person asked for. Returns ['results' => [...], 'deleted' => n, 'post' => [...]];
- * results hold, per item and in order: entity, id, status (deleted | not_found | refused), message.
+ * results hold, per item and in order: entity, id, status (deleted | not_found | refused | kept), message.
  * The caller commits nothing: this opens and commits the transaction, and runs `post` itself after.
  *
  * @param array<int,array{entity?:mixed,id?:mixed,registry?:mixed}> $items
@@ -234,7 +244,7 @@ function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): arr
             $seen[$key] = true;
             $pdo->exec('SAVEPOINT ccrm_del_item');
             try {
-                $r = ccrm_app_delete_one($pdo, $sessionUser, $entity, $id, $reg);
+                $r = ccrm_app_delete_one($pdo, $sessionUser, $entity, $id, $reg, !empty($item['onlyIfUnsettled']));
             } catch (\Throwable $e) {
                 // A foreign key still holding the row, or any other database error: this item only.
                 $pdo->exec('ROLLBACK TO SAVEPOINT ccrm_del_item');
@@ -252,7 +262,8 @@ function ccrm_app_delete_items(\PDO $pdo, array $sessionUser, array $items): arr
             } else {
                 $pdo->exec('ROLLBACK TO SAVEPOINT ccrm_del_item');
                 $pdo->exec('RELEASE SAVEPOINT ccrm_del_item');
-                $results[] = ['entity' => $entity, 'id' => $id, 'status' => $r['status'] === 404 ? 'not_found' : 'refused', 'code' => ccrm_app_delete_code($r), 'message' => (string)$r['message']];
+                $kept = !empty($r['kept']);
+                $results[] = ['entity' => $entity, 'id' => $id, 'status' => $kept ? 'kept' : ($r['status'] === 404 ? 'not_found' : 'refused'), 'code' => $kept ? 'settled' : ccrm_app_delete_code($r), 'message' => (string)$r['message']];
             }
         }
         $pdo->commit();

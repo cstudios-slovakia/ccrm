@@ -180,6 +180,27 @@ $check('deleting an invoice deletes its pending ledger movement (with a tombston
 $out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'financial_movement', 'id' => 'fr-inv-inv-1'], ['entity' => 'invoice_offer', 'id' => 'inv-1']]);
 $check('the movement of an invoice asked for again is already gone (not_found), not an error', array_column($out['results'], 'status') === ['not_found', 'not_found'], $out);
 
+// ---- The ledger entry a CANCELLED invoice asks to remove is judged again by the server (the tab's copy may be stale).
+$pdo->exec("INSERT INTO `financial_records` (`id`, `type`, `subtype`, `title`, `issue_date`, `status`, `amount_real`) VALUES
+  ('fr-inv-c1', 'income', 'invoice', 'Pending', CURDATE(), 'pending', 0),
+  ('fr-inv-c2', 'income', 'invoice', 'Paid since', CURDATE(), 'paid', 100),
+  ('fr-inv-c3', 'income', 'invoice', 'Part since', CURDATE(), 'pending', 25),
+  ('fr-inv-c4', 'income', 'invoice', 'No flag', CURDATE(), 'paid', 100)");
+$out = ccrm_app_delete_items($pdo, $maz, [
+    ['entity' => 'financial_movement', 'id' => 'fr-inv-c1', 'onlyIfUnsettled' => true],
+    ['entity' => 'financial_movement', 'id' => 'fr-inv-c2', 'onlyIfUnsettled' => true],
+    ['entity' => 'financial_movement', 'id' => 'fr-inv-c3', 'onlyIfUnsettled' => true],
+]);
+$check('onlyIfUnsettled: an unsettled entry goes, a paid or part-paid one is kept with its own status and code (no failure)',
+    array_column($out['results'], 'status') === ['deleted', 'kept', 'kept'] && array_column($out['results'], 'code') === ['settled', 'settled']
+    && $count("SELECT COUNT(*) FROM financial_records WHERE id = 'fr-inv-c1'") === 0
+    && $count("SELECT COUNT(*) FROM financial_records WHERE id IN ('fr-inv-c2', 'fr-inv-c3')") === 2
+    && $out['deleted'] === 1, $out);
+$out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'financial_movement', 'id' => 'fr-inv-c4']]);
+$check('without the flag a deliberate delete of a ledger entry is as before (the person asked for it by name)', $out['results'][0]['status'] === 'deleted', $out);
+$out = ccrm_app_delete_items($pdo, $maz, [['entity' => 'financial_movement', 'id' => 'fr-inv-gone', 'onlyIfUnsettled' => true]]);
+$check('onlyIfUnsettled on an entry that is already gone is not_found', $out['results'][0]['status'] === 'not_found', $out);
+
 // ---- Refusals carry a code the app translates.
 $out = ccrm_app_delete_items($pdo, $red, [['entity' => 'lead', 'id' => 'client-1'], ['entity' => 'lead', 'id' => 'gone-2'], ['entity' => 'nothing', 'id' => 'x']]);
 $check('a refusal names a code: forbidden, not_found, invalid', array_column($out['results'], 'code') === ['forbidden', 'not_found', 'invalid'], $out);
