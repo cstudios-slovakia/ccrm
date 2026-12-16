@@ -122,6 +122,7 @@ import { AgencySettingsSection } from "./agency/AgencySettingsSection";
 import { RoomsSettingsSection } from "./rooms/RoomsSettingsSection";
 import { listLlmSourceConnectors, type LlmSourceConnector } from "../utils/companyMailboxes";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 /** The billing fields the company forms own. Saving writes only these, so a payment or shipping edit made elsewhere is never overwritten. */
 const COMPANY_FORM_KEYS: Array<keyof CompanyBillingSettings> = [
@@ -7333,8 +7334,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Icons Grid Content */}
             <div className="p-6 overflow-y-auto flex-1 bg-white">
               {(() => {
-                const query = iconSearchQuery.toLowerCase().trim();
-                const filtered = ALL_LUCIDE_ICONS.filter(name => name.toLowerCase().includes(query));
+                const query = foldQuery(iconSearchQuery);
+                const filtered = ALL_LUCIDE_ICONS.filter(name => foldSearch(name).includes(query));
                 const displayed = filtered.slice(0, 150); // limit to 150 results for super fast rendering
 
                 if (displayed.length === 0) {

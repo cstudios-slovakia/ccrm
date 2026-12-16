@@ -15,6 +15,7 @@ import { getModuleCategories, useModuleCatalog } from "../utils/moduleCatalog";
 import type { ModuleItemConfig } from "../utils/moduleCatalog";
 import { SectionCard } from "./settings/SectionCard";
 import { ScrollFade } from "./settings/ScrollFade";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 export interface VisibleModulesSettingsProps {
   language: Language;
@@ -115,11 +116,11 @@ export const VisibleModulesSettings: React.FC<VisibleModulesSettingsProps> = ({
         return false;
       }
       if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
+      const q = foldQuery(searchQuery);
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q)
+        foldSearch(item.title).includes(q) ||
+        foldSearch(item.description).includes(q) ||
+        foldSearch(item.id).includes(q)
       );
     });
   }, [allModuleItems, activeCategoryFilter, searchQuery]);

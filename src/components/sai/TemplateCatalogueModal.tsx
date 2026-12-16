@@ -14,6 +14,7 @@ import {
 } from './useCasesCatalogue';
 import { PRODUCT_NAME } from "../../utils/brand";
 import { backdropDismiss } from "../../hooks/useOutsideDismiss";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface TemplateCatalogueModalProps {
   isOpen: boolean;
@@ -41,14 +42,14 @@ export const TemplateCatalogueModal: React.FC<TemplateCatalogueModalProps> = ({
       const matchCategory = selectedCategory === 'all' || tmpl.category === selectedCategory;
       const matchTag = !selectedTag || tmpl.tags.includes(selectedTag);
       
-      const q = searchQuery.toLowerCase().trim();
+      const q = foldQuery(searchQuery);
       const matchSearch = !q || 
-        tmpl.name.toLowerCase().includes(q) ||
-        tmpl.nameSk.toLowerCase().includes(q) ||
-        tmpl.description.toLowerCase().includes(q) ||
-        tmpl.hypothesis.toLowerCase().includes(q) ||
-        tmpl.hypothesisSk.toLowerCase().includes(q) ||
-        tmpl.tags.some(t => t.toLowerCase().includes(q));
+        foldSearch(tmpl.name).includes(q) ||
+        foldSearch(tmpl.nameSk).includes(q) ||
+        foldSearch(tmpl.description).includes(q) ||
+        foldSearch(tmpl.hypothesis).includes(q) ||
+        foldSearch(tmpl.hypothesisSk).includes(q) ||
+        tmpl.tags.some(t => foldSearch(t).includes(q));
 
       return matchCategory && matchTag && matchSearch;
     });

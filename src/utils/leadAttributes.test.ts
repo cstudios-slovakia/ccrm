@@ -81,6 +81,14 @@ describe("leadAttributes", () => {
     assert.equal(leadMatchesCustomFieldQuery(lead, attrs, "nonexistent", resolveContact), false);
   });
 
+  it("matches custom fields whatever the accents in the query or the value", () => {
+    const attrs: ProjectAttribute[] = [{ id: "note", name: "Poznámka", type: "textfield", required: false }];
+    const lead = { data: { note: "Stavba v Žiline, kontakt Ďurčová" } };
+    assert.equal(leadMatchesCustomFieldQuery(lead, attrs, "ziline"), true);
+    assert.equal(leadMatchesCustomFieldQuery(lead, attrs, "durcova"), true);
+    assert.equal(leadMatchesCustomFieldQuery({ data: { note: "Zilina" } }, attrs, "Žilina"), true);
+  });
+
   it("copies matching lead custom fields onto converted project data alongside contact heuristics", () => {
     const leadAttrs: ProjectAttribute[] = [
       { id: "lf_area", name: "Roof Area", type: "number", required: false },

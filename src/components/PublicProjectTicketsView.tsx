@@ -16,6 +16,7 @@ import type { Language } from "../utils/translations";
 import { formatTimestampLocalized } from "../utils/localTime";
 import { EntityScope } from "./tremor/EntityScope";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldSearch } from "../utils/searchText";
 
 interface PublicTicketMessage {
   id: string;
@@ -141,11 +142,11 @@ export const PublicProjectTicketsView: React.FC<{ hash: string; language?: strin
     return tickets.filter((tk) => {
       if (statusFilter !== "all" && tk.status !== statusFilter) return false;
       if (search.trim()) {
-        const q = search.toLowerCase();
+        const q = foldSearch(search);
         return (
-          tk.ticketNumber.toLowerCase().includes(q) ||
-          tk.subject.toLowerCase().includes(q) ||
-          (tk.reporterName || "").toLowerCase().includes(q)
+          foldSearch(tk.ticketNumber).includes(q) ||
+          foldSearch(tk.subject).includes(q) ||
+          foldSearch(tk.reporterName).includes(q)
         );
       }
       return true;

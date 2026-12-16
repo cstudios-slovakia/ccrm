@@ -3,6 +3,7 @@ import { Check, ChevronDown, Folder, Layers, ListChecks, LoaderCircle, RefreshCw
 import type { ClickUpProjectList } from "../../types";
 import type { Language } from "../../utils/translations";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface HierarchyList {
   id: string;
@@ -174,8 +175,8 @@ export const ProjectClickUpListsBar: React.FC<{
     }
   };
 
-  const q = search.trim().toLowerCase();
-  const matchesQuery = (text: string) => !q || text.toLowerCase().includes(q);
+  const q = foldQuery(search);
+  const matchesQuery = (text: string) => !q || foldSearch(text).includes(q);
 
   const pickerDropdown = open && (
     <div

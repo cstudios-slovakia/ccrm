@@ -21,6 +21,7 @@ import {
   exportMarkdownFilename,
   getBannerStyles,
 } from "../utils/blockNotes";
+import { foldSearch } from "../utils/searchText";
 
 export type { EditorBlock };
 
@@ -418,8 +419,8 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
       return label ? { ...opt, label: t(label[0], label[1], label[2]) } : opt;
     })
     .filter(opt => {
-      const q = slashQuery.toLowerCase();
-      return opt.label.toLowerCase().includes(q) || opt.id.toLowerCase().includes(q);
+      const q = foldSearch(slashQuery);
+      return foldSearch(opt.label).includes(q) || foldSearch(opt.id).includes(q);
     });
 
   const basicFiltered = filteredOptions.filter(o => o.group === "basic");

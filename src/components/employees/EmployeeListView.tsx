@@ -51,6 +51,7 @@ import { useListFilter } from "../../hooks/useListFilter";
 
 import { ResizableTh } from "../ui/ResizableTh";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldSearch } from "../../utils/searchText";
 interface EmployeeListViewProps {
   employees: Employee[];
   salaries: EmployeeSalary[];
@@ -265,7 +266,7 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
   const combinedRosterProblems = useMemo(() => {
     const merged = [...rosterAiProblems];
     for (const p of rosterProblems) {
-      if (!merged.some((e) => e.toLowerCase().includes(p.slice(0, 18).toLowerCase()))) {
+      if (!merged.some((e) => foldSearch(e).includes(foldSearch(p.slice(0, 18))))) {
         merged.push(p);
       }
     }
@@ -307,11 +308,11 @@ export const EmployeeListView: React.FC<EmployeeListViewProps> = ({
 
       // Query filter
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesName = [emp.name, emp.position, emp.department].some((v) => (v || "").toLowerCase().includes(q));
-        const matchesEmail = (emp.email || "").toLowerCase().includes(q);
-        const matchesPin = (emp.pin || "").toLowerCase().includes(q);
-        const matchesPhone = (emp.phone || "").toLowerCase().includes(q);
+        const q = foldSearch(searchQuery);
+        const matchesName = [emp.name, emp.position, emp.department].some((v) => foldSearch(v).includes(q));
+        const matchesEmail = foldSearch(emp.email).includes(q);
+        const matchesPin = foldSearch(emp.pin).includes(q);
+        const matchesPhone = foldSearch(emp.phone).includes(q);
         if (!matchesName && !matchesEmail && !matchesPin && !matchesPhone) return false;
       }
 

@@ -49,6 +49,7 @@ import { SidebarEditPanel } from "./menuEdit/SidebarEditPanel";
 import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashboardSection";
 import { isNavItemActive } from "../utils/navActive";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -1651,8 +1652,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <div className="p-6 overflow-y-auto flex-1 bg-white">
               {(() => {
-                const query = iconSearchQuery.toLowerCase().trim();
-                const filtered = ALL_LUCIDE_ICONS.filter((name) => name.toLowerCase().includes(query));
+                const query = foldQuery(iconSearchQuery);
+                const filtered = ALL_LUCIDE_ICONS.filter((name) => foldSearch(name).includes(query));
                 const displayed = filtered.slice(0, 100);
 
                 if (displayed.length === 0) {

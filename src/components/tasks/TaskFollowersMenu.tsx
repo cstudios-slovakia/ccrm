@@ -14,6 +14,7 @@ type Unavailable = TaskFollowersUnavailable["unavailable"];
 import { initials } from "../timeTracking/shared";
 import { Switch } from "../ui/Switch";
 import { AnchoredPopover } from "./detail/AnchoredPopover";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 const Avatar: React.FC<{ name: string; me?: boolean }> = ({ name, me }) => (
   <span
@@ -146,9 +147,9 @@ export const TaskFollowersMenu: React.FC<{
 
   const isMe = (name: string) => name.trim().toLowerCase() === currentUserName.trim().toLowerCase();
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = foldQuery(query);
     const list = state?.candidates ?? [];
-    return (q ? list.filter((c) => c.name.toLowerCase().includes(q)) : list).slice(0, 8);
+    return (q ? list.filter((c) => foldSearch(c.name).includes(q)) : list).slice(0, 8);
   }, [state, query]);
 
   return (

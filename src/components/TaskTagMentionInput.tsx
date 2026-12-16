@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { MentionEntity } from "./TaskPillText";
 import { getStoredLanguage } from "../utils/translations";
+import { foldQuery, foldSearch, includesFolded } from "../utils/searchText";
 
 interface TaskTagMentionInputProps {
     value: string;
@@ -77,7 +78,9 @@ export const TaskTagMentionInput: React.FC<TaskTagMentionInputProps> = ({
     const tagSuggestions = React.useMemo(() => {
         if (mode !== "tag") return [];
         const q = query.toLowerCase().trim();
-        const filtered = existingTags.filter((t) => t.toLowerCase().includes(q));
+        // Matching ignores accents; a new tag keeps what the user typed, accents included.
+        const fq = foldQuery(query);
+        const filtered = existingTags.filter((t) => foldSearch(t).includes(fq));
         // If user typed a query that is not yet in existingTags, also offer to create it
         if (q && !existingTags.some((t) => t.toLowerCase() === q)) {
             return [q, ...filtered];
@@ -87,16 +90,10 @@ export const TaskTagMentionInput: React.FC<TaskTagMentionInputProps> = ({
 
     const mentionSuggestions = React.useMemo(() => {
         if (mode !== "mention") return [];
-        const q = query.toLowerCase().trim();
+        const q = foldQuery(query);
         if (!q) return mentionEntities.slice(0, 20);
         return mentionEntities
-            .filter(
-                (e) =>
-                    e.name.toLowerCase().includes(q) ||
-                    (e.detail && e.detail.toLowerCase().includes(q)) ||
-                    (e.subtitle && e.subtitle.toLowerCase().includes(q)) ||
-                    e.type.toLowerCase().includes(q),
-            )
+            .filter((e) => includesFolded(q, e.name, e.detail, e.subtitle, e.type))
             .slice(0, 20);
     }, [mode, query, mentionEntities]);
 

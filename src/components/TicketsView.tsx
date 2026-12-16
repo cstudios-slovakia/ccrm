@@ -128,6 +128,7 @@ import { recordHref } from "../utils/clientRecord";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldSearch, includesFolded } from "../utils/searchText";
 
 /** Single time input in H:MM format (e.g. 1:30 for 90 minutes) with a permanent preset ":" */
 const ColonTimeInput: React.FC<{
@@ -619,15 +620,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const matchesSearch = useCallback(
     (tk: Ticket) => {
       if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        tk.ticketNumber.toLowerCase().includes(q) ||
-        tk.subject.toLowerCase().includes(q) ||
-        (tk.reporterEmail || "").toLowerCase().includes(q) ||
-        (tk.reporterName || "").toLowerCase().includes(q) ||
-        (getProjectName(tk.projectId) || "").toLowerCase().includes(q) ||
-        (getClientForTicket(tk)?.name || "").toLowerCase().includes(q)
-      );
+      const q = foldSearch(searchQuery);
+      return includesFolded(q, tk.ticketNumber, tk.subject, tk.reporterEmail, tk.reporterName, getProjectName(tk.projectId), getClientForTicket(tk)?.name);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [searchQuery, projects, leads],

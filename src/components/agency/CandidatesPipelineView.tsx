@@ -13,6 +13,7 @@ import {
 import { summarizeWorkerCompliance } from "../../utils/agencyCalculations";
 import type { AgencyRights } from "../../utils/agencyRights";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface CandidatesPipelineViewProps {
   lang: Language;
@@ -125,7 +126,7 @@ export const CandidatesPipelineView: React.FC<CandidatesPipelineViewProps> = ({
   }, [settings.stages]);
 
   const filteredWorkers = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = foldQuery(search);
     return workers.filter((w) => {
       if (!includeRented && w.workerStatus !== "candidate") return false;
       if (stageFilter !== "all" && w.stageId !== stageFilter) return false;
@@ -139,13 +140,13 @@ export const CandidatesPipelineView: React.FC<CandidatesPipelineViewProps> = ({
         }
       }
       if (!q) return true;
-      const compName = getWorkerCompanyName(w).toLowerCase();
+      const compName = foldSearch(getWorkerCompanyName(w));
       return (
-        w.fullName.toLowerCase().includes(q) ||
-        w.workerCode.toLowerCase().includes(q) ||
-        w.nationality.toLowerCase().includes(q) ||
-        w.email.toLowerCase().includes(q) ||
-        w.phone.toLowerCase().includes(q) ||
+        foldSearch(w.fullName).includes(q) ||
+        foldSearch(w.workerCode).includes(q) ||
+        foldSearch(w.nationality).includes(q) ||
+        foldSearch(w.email).includes(q) ||
+        foldSearch(w.phone).includes(q) ||
         compName.includes(q)
       );
     });

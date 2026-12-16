@@ -3,6 +3,7 @@ import type { ClientCategory } from "../../types";
 import { useListMultiFilter } from "../../hooks/useListFilter";
 import { applyFacets, withCounts, type FacetOption } from "../../utils/facetedFilters";
 import { clientCategoryPath, flattenClientCategories } from "../../utils/clientCategoryTree";
+import { foldSearch } from "../../utils/searchText";
 
 export type ClientFacetId = "type" | "city" | "manager" | "category";
 
@@ -47,8 +48,8 @@ export function useClientFacets<C extends FacetClient>(input: Input<C>) {
   const base = useCallback(
     (c: C) => {
       if (input.archive === "archived" ? !c.archived : c.archived) return false;
-      const needle = input.searchQuery.toLowerCase();
-      return !needle || c.name.toLowerCase().includes(needle) || c.city.toLowerCase().includes(needle) || c.owner.toLowerCase().includes(needle);
+      const needle = foldSearch(input.searchQuery);
+      return !needle || foldSearch(c.name).includes(needle) || foldSearch(c.city).includes(needle) || foldSearch(c.owner).includes(needle);
     },
     [input.archive, input.searchQuery],
   );

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { DemoDataset, DemoDirectory } from "./demoDataset.ts";
 import type { DemoMedia } from "./demoStore.ts";
+import { foldQuery, foldSearch } from "../../../utils/searchText.ts";
 
 /** Shared by the demo's unit tests: the real sk dataset, a fixed clock and a small directory. Not imported by the app. */
 
@@ -29,12 +30,12 @@ export const directory: DemoDirectory = {
     return table[id] ?? null;
   },
   search(q) {
-    const needle = q.trim().toLowerCase();
+    const needle = foldQuery(q);
     const out: ReturnType<DemoDirectory["search"]> = [];
     for (const type of ["lead", "project"] as const) {
       const table: Record<string, { name: string; isClient: boolean }> = RECORDS[type];
       for (const [id, rec] of Object.entries(table)) {
-        if (needle && rec.name.toLowerCase().includes(needle)) out.push({ entity_type: type, crm_id: id, name: rec.name, is_client: rec.isClient, url: null });
+        if (needle && foldSearch(rec.name).includes(needle)) out.push({ entity_type: type, crm_id: id, name: rec.name, is_client: rec.isClient, url: null });
       }
     }
     return out;

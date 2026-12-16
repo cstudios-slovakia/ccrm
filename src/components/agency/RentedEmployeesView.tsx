@@ -14,6 +14,7 @@ import { formatDateLocalized } from "../../utils/localTime";
 import { hasAiConfigured } from "../../utils/aiConfig";
 import { fetchWithTimeout } from "../../utils/fetchWithTimeout";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface RentedEmployeesViewProps {
   lang: Language;
@@ -99,7 +100,7 @@ export const RentedEmployeesView: React.FC<RentedEmployeesViewProps> = ({
   }, [placements, workers, clientMap]);
 
   const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = foldQuery(search);
     return workers
       .map((w) => {
         const pl = activePlacementByWorker.get(w.id);
@@ -118,10 +119,10 @@ export const RentedEmployeesView: React.FC<RentedEmployeesViewProps> = ({
         if (!q) return true;
         const compName = effectiveCompanyId ? clientMap.get(effectiveCompanyId)?.name || "" : "";
         return (
-          worker.fullName.toLowerCase().includes(q) ||
-          worker.workerCode.toLowerCase().includes(q) ||
-          compName.toLowerCase().includes(q) ||
-          (placement?.jobRole || resolveWorkerJobTitle(worker)).toLowerCase().includes(q)
+          foldSearch(worker.fullName).includes(q) ||
+          foldSearch(worker.workerCode).includes(q) ||
+          foldSearch(compName).includes(q) ||
+          foldSearch((placement?.jobRole || resolveWorkerJobTitle(worker))).includes(q)
         );
       });
   }, [workers, activePlacementByWorker, showInactive, companyFilter, search, clientMap]);
@@ -266,7 +267,7 @@ export const RentedEmployeesView: React.FC<RentedEmployeesViewProps> = ({
   const combinedFleetProblems = useMemo(() => {
     const merged = [...fleetAiProblems];
     for (const p of rentedFleetProblems) {
-      if (!merged.some((e) => e.toLowerCase().includes(p.slice(0, 18).toLowerCase()))) {
+      if (!merged.some((e) => foldSearch(e).includes(foldSearch(p.slice(0, 18))))) {
         merged.push(p);
       }
     }

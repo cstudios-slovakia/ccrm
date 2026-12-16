@@ -27,6 +27,7 @@ import { reinsertAt } from "../utils/undoableList";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
 import { PRODUCT_NAME } from "../utils/brand";
 import { CronSetupInstructions } from "./CronSetupInstructions";
+import { foldSearch } from "../utils/searchText";
 
 const SYSTEM_COLORS = [
   { name: "Purple", hex: "#7e22ce" },
@@ -2901,7 +2902,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                                       
                                       <div className="grid grid-cols-6 gap-1 max-h-48 overflow-y-auto p-1 custom-scrollbar">
                                         {Object.keys(ALL_ICONS_MAP)
-                                          .filter(iconName => iconName.toLowerCase().includes(iconSearchQuery.toLowerCase()))
+                                          .filter(iconName => foldSearch(iconName).includes(foldSearch(iconSearchQuery)))
                                           .map(iconName => {
                                             const isSelected = (triggerConfig.buttonIcon || "Play") === iconName;
                                             return (

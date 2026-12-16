@@ -4,6 +4,7 @@ import type { Ticket, TicketStatusDef } from "../../types";
 import { isClosedTicketStatus } from "../../utils/tickets";
 import { buildTicketHash } from "../../utils/ticketEmailLinks";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface EmailTicketLinkerProps {
   tickets: Ticket[];
@@ -51,15 +52,15 @@ export const EmailTicketLinker: React.FC<EmailTicketLinkerProps> = ({
   const linkedIds = useMemo(() => new Set(linkedTickets.map((tk) => tk.id)), [linkedTickets]);
 
   const filteredTickets = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = foldQuery(query);
     const list = tickets.filter((tk) => {
       if (tk.archived || tk.isArchived) return false;
       if (!q) return true;
       return (
-        (tk.ticketNumber || "").toLowerCase().includes(q) ||
-        (tk.subject || "").toLowerCase().includes(q) ||
-        (tk.reporterName || "").toLowerCase().includes(q) ||
-        (tk.reporterEmail || "").toLowerCase().includes(q)
+        foldSearch(tk.ticketNumber).includes(q) ||
+        foldSearch(tk.subject).includes(q) ||
+        foldSearch(tk.reporterName).includes(q) ||
+        foldSearch(tk.reporterEmail).includes(q)
       );
     });
     return [...list]

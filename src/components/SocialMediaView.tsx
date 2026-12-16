@@ -18,6 +18,7 @@ import { postsCountLabel, socialStatusLabel } from "../utils/socialLabels";
 import { useListFilter } from "../hooks/useListFilter";
 import { PRODUCT_NAME } from "../utils/brand";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { matchesSearch as matchesSearchText } from "../utils/searchText";
 
 interface SocialMediaViewProps {
   systemLanguage: Language;
@@ -413,10 +414,7 @@ const getPlatformMeta = (key: string) => PLATFORM_CONFIG[key] || UNKNOWN_PLATFOR
     return posts.filter(post => {
       const matchesPlatform = selectedPlatform === "all" || post.platform === selectedPlatform;
       const matchesStatus = selectedStatus === "all" || post.status === selectedStatus;
-      const matchesSearch = !searchQuery.trim() || 
-        (post.content || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (post.accountName || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (post.accountHandle || "").toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch = matchesSearchText(searchQuery, post.content, post.accountName, post.accountHandle);
       return matchesPlatform && matchesStatus && matchesSearch;
     });
   }, [posts, selectedPlatform, selectedStatus, searchQuery]);

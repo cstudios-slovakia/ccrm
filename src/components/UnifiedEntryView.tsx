@@ -22,6 +22,7 @@ import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { skAccusative, skAdj, skGenitive } from "../utils/skNoun";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
+import { foldSearch } from "../utils/searchText";
 
 interface UnifiedEntryViewProps {
   registry: UnifiedEntryRegistry;
@@ -158,9 +159,9 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
   const currentFolderRows = rows.filter(row => {
     // If searching, show all items matching query
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const titleMatch = row.title?.toLowerCase().includes(q) ?? false;
-      const fileMatch = row.fileName?.toLowerCase().includes(q) ?? false;
+      const q = foldSearch(searchQuery);
+      const titleMatch = foldSearch(row.title).includes(q) ?? false;
+      const fileMatch = foldSearch(row.fileName).includes(q) ?? false;
       return titleMatch || fileMatch;
     }
     return row.parentId === currentFolderId;

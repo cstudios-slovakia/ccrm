@@ -114,6 +114,7 @@ import { formatLateness, minutesLate } from "../utils/taskLateness";
 import { ResizableTh } from "./ui/ResizableTh";
 import { QuietLeadsSection } from "./leads/QuietLeadsSection";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../utils/searchText";
 // Format a Date as a LOCAL calendar date (YYYY-MM-DD). Task deadlines are stored
 // as plain local date strings, so we must NOT go through toISOString() (which
 // converts to UTC and, in timezones ahead of UTC, shifts the day back by one —
@@ -1276,12 +1277,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
             // Search Query
             if (archiveSearchQuery.trim()) {
-                const query = archiveSearchQuery.toLowerCase();
-                const matchesTitle = task.title.toLowerCase().includes(query);
+                const query = foldSearch(archiveSearchQuery);
+                const matchesTitle = foldSearch(task.title).includes(query);
                 const matchesDesc =
-                    blockNotesToPlainText(task.description || "").toLowerCase().includes(query) || false;
+                    foldSearch(blockNotesToPlainText(task.description || "")).includes(query) || false;
                 const matchesConclusion =
-                    task.conclusion?.toLowerCase().includes(query) || false;
+                    foldSearch(task.conclusion).includes(query) || false;
                 if (!matchesTitle && !matchesDesc && !matchesConclusion) return false;
             }
 
@@ -1362,12 +1363,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
             // Search Query
             if (archiveSearchQuery.trim()) {
-                const query = archiveSearchQuery.toLowerCase();
-                const matchesTitle = task.title.toLowerCase().includes(query);
+                const query = foldSearch(archiveSearchQuery);
+                const matchesTitle = foldSearch(task.title).includes(query);
                 const matchesDesc =
-                    blockNotesToPlainText(task.description || "").toLowerCase().includes(query) || false;
+                    foldSearch(blockNotesToPlainText(task.description || "")).includes(query) || false;
                 const matchesConclusion =
-                    task.conclusion?.toLowerCase().includes(query) || false;
+                    foldSearch(task.conclusion).includes(query) || false;
                 if (!matchesTitle && !matchesDesc && !matchesConclusion) return false;
             }
 
@@ -4114,13 +4115,13 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         const filtered = rawEvents.filter((ev) => {
             if (timelineFilter !== "all" && ev.type !== timelineFilter) return false;
             if (timelineSearch.trim()) {
-                const q = timelineSearch.toLowerCase();
-                const titleMatch = ev.task.title.toLowerCase().includes(q);
-                const descMatch = blockNotesToPlainText(ev.task.description || "").toLowerCase().includes(q);
-                const creatorMatch = (ev.task.createdBy || "").toLowerCase().includes(q);
-                const actorMatch = ev.actor.toLowerCase().includes(q);
+                const q = foldSearch(timelineSearch);
+                const titleMatch = foldSearch(ev.task.title).includes(q);
+                const descMatch = foldSearch(blockNotesToPlainText(ev.task.description || "")).includes(q);
+                const creatorMatch = foldSearch(ev.task.createdBy).includes(q);
+                const actorMatch = foldSearch(ev.actor).includes(q);
                 const assignedMatch = (ev.task.assignedUsers || []).some((u) =>
-                    u.toLowerCase().includes(q),
+                    foldSearch(u).includes(q),
                 );
                 return titleMatch || descMatch || creatorMatch || actorMatch || assignedMatch;
             }
@@ -4482,7 +4483,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     const renderRecurringTasksView = () => {
         const filtered = recurringTasks.filter((t) => {
             if (!recurringSearch.trim()) return true;
-            return t.title.toLowerCase().includes(recurringSearch.toLowerCase().trim());
+            return foldSearch(t.title).includes(foldQuery(recurringSearch));
         });
 
         // Sort by next due date

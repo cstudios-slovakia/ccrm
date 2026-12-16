@@ -7,6 +7,7 @@ import { copyableText } from "./optimistic.ts";
 import { composerMessages, type ComposerMessages } from "./composerI18n.ts";
 import { NO_AUTOCORRECT } from "../../../../utils/noAutocorrect";
 import { backdropDismiss } from "../../../../hooks/useOutsideDismiss";
+import { foldQuery, foldSearch } from "../../../../utils/searchText";
 
 export interface ForwardDialogProps {
   client: WaaiClient;
@@ -58,9 +59,9 @@ export const ForwardDialog: React.FC<ForwardDialogProps> = ({
   }, [client, t]);
 
   const filteredConversations = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = foldQuery(search);
     if (!q) return conversations;
-    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+    return conversations.filter((c) => foldSearch(c.title).includes(q));
   }, [conversations, search]);
 
   const handleForward = async (target: ForwardTarget) => {
