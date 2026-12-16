@@ -52,6 +52,10 @@ const json = async (path, opts = {}) => {
   return { status: res.status, body, text };
 };
 
+// A deletion is a request of its own (docs/SYNC-SAFETY.md, phase 4): a save never deletes.
+const del = (items) => json("/api/record_delete.php", { method: "POST", body: JSON.stringify({ items }) });
+const deletedOk = (r, n = 1) => r.status === 200 && r.body?.success === true && (r.body?.results || []).length === n && r.body.results.every((x) => x.status === "deleted");
+
 const findings = [];
 const ok = [];
 const check = (name, cond, detail) => {
@@ -149,7 +153,8 @@ try {
   const edited = (get2.body?.leads || []).find((l) => l.id === leadId);
   check("GET after edit shows new name", edited?.name === `${PREFIX}Lead-edited`, `name=${edited?.name}`);
 
-  const del = await json("/sync.php", {
+  // A save naming the lead deleted does not delete it, and says so (phase 4): an old tab pulls instead.
+  const ignored = await json("/sync.php", {
     method: "POST",
     body: JSON.stringify({
       syncProtocol: 2,
@@ -158,13 +163,14 @@ try {
       deleted: { leads: [leadId] },
     }),
   });
+  const stillThere = ((await json("/sync.php")).body?.leads || []).some((l) => l.id === leadId);
   check(
-    "POST named delete 200",
-    del.status === 200 && del.body?.success === true,
-    `status=${del.status} deleteBlocked=${JSON.stringify(del.body?.deleteBlocked)} permissionSkipped=${JSON.stringify(del.body?.permissionSkipped)}`,
+    "a save naming a lead deleted does not delete it, and tells the tab",
+    ignored.status === 200 && stillThere && ignored.body?.deletesIgnored === true && ignored.body?.reloadRequired === true && (ignored.body?.deleteBlocked?.leads || []).includes(leadId),
+    `status=${ignored.status} present=${stillThere} deletesIgnored=${ignored.body?.deletesIgnored} deleteBlocked=${JSON.stringify(ignored.body?.deleteBlocked)}`,
   );
-  const blocked = del.body?.deleteBlocked?.leads;
-  check("named delete not circuit-broken", !Array.isArray(blocked) || blocked.length === 0, `deleteBlocked=${JSON.stringify(del.body?.deleteBlocked)}`);
+  const delLead = await del([{ entity: "lead", id: leadId }]);
+  check("POST /api/record_delete.php deletes the lead by name", deletedOk(delLead), `status=${delLead.status} body=${JSON.stringify(delLead.body)?.slice(0, 300)}`);
 
   const get3 = await json("/sync.php");
   const found3 = (get3.body?.leads || []).some((l) => l.id === leadId);
@@ -177,18 +183,10 @@ try {
     method: "POST",
     body: JSON.stringify({ syncProtocol: 2, baseSyncedAt: get3.body?.serverTime, leads: [raceLead] }),
   });
-  const d2 = await json("/sync.php", {
-    method: "POST",
-    body: JSON.stringify({
-      syncProtocol: 2,
-      baseSyncedAt: c2.body?.serverTime,
-      leads: [],
-      deleted: { leads: [raceId] },
-    }),
-  });
+  const d2 = await del([{ entity: "lead", id: raceId }]);
   const get4 = await json("/sync.php");
   const raced = (get4.body?.leads || []).some((l) => l.id === raceId);
-  check("create-then-immediate-delete stays gone", !raced && d2.body?.success === true, `present=${raced} deleteBlocked=${JSON.stringify(d2.body?.deleteBlocked)}`);
+  check("create-then-immediate-delete stays gone", !raced && deletedOk(d2), `present=${raced} body=${JSON.stringify(d2.body)?.slice(0, 200)}`);
 
   // Last remaining warehouse (empty-table breaker).
   const existingWh = get4.body?.warehouses || [];
@@ -201,21 +199,13 @@ try {
       warehouses: [{ id: whId, name: `${PREFIX}Warehouse`, code: "PROBE" }],
     }),
   });
-  const wDel = await json("/sync.php", {
-    method: "POST",
-    body: JSON.stringify({
-      syncProtocol: 2,
-      baseSyncedAt: wCreate.body?.serverTime,
-      warehouses: [],
-      deleted: { warehouses: [whId] },
-    }),
-  });
+  const wDel = await del([{ entity: "warehouse", id: whId }]);
   const get5 = await json("/sync.php");
   const whGone = !(get5.body?.warehouses || []).some((w) => w.id === whId);
   check(
     "named delete of a warehouse persists (incl. last-item case)",
-    wDel.body?.success === true && whGone,
-    `gone=${whGone} deleteBlocked=${JSON.stringify(wDel.body?.deleteBlocked)} existingBefore=${existingWh.length}`,
+    deletedOk(wDel) && whGone,
+    `gone=${whGone} body=${JSON.stringify(wDel.body)?.slice(0, 200)} existingBefore=${existingWh.length}`,
   );
 
   // Last remaining project via dedicated filter (not ccrm_delete_omitted).
@@ -242,21 +232,13 @@ try {
         }],
       }),
     });
-    const pDel = await json("/sync.php", {
-      method: "POST",
-      body: JSON.stringify({
-        syncProtocol: 2,
-        baseSyncedAt: pCreate.body?.serverTime,
-        projects: [],
-        deleted: { projects: [projId] },
-      }),
-    });
+    const pDel = await del([{ entity: "project", id: projId }]);
     const get6 = await json("/sync.php");
     const projGone = !(get6.body?.projects || []).some((p) => p.id === projId);
     check(
       "named delete of a project persists (incl. last-item case)",
-      pDel.body?.success === true && projGone,
-      `gone=${projGone} deleteBlocked=${JSON.stringify(pDel.body?.deleteBlocked)} existingBefore=${existingProj.length} createOk=${pCreate.body?.success}`,
+      deletedOk(pDel) && projGone,
+      `gone=${projGone} body=${JSON.stringify(pDel.body)?.slice(0, 200)} existingBefore=${existingProj.length} createOk=${pCreate.body?.success}`,
     );
   } else {
     console.log("SKIP  project delete — no project type on this install");
@@ -336,21 +318,13 @@ try {
       }],
     }),
   });
-  const ioDel = await json("/sync.php", {
-    method: "POST",
-    body: JSON.stringify({
-      syncProtocol: 2,
-      baseSyncedAt: ioCreate.body?.serverTime,
-      invoicesOffers: [],
-      deleted: { invoicesOffers: [ioId] },
-    }),
-  });
+  const ioDel = await del([{ entity: "invoice_offer", id: ioId }]);
   const get7 = await json("/sync.php");
   const ioGone = !(get7.body?.invoicesOffers || []).some((o) => o.id === ioId);
   check(
     "named delete of a price offer persists",
-    ioDel.body?.success === true && ioGone,
-    `gone=${ioGone} deleteBlocked=${JSON.stringify(ioDel.body?.deleteBlocked)} createOk=${ioCreate.body?.success}`,
+    deletedOk(ioDel) && ioGone,
+    `gone=${ioGone} body=${JSON.stringify(ioDel.body)?.slice(0, 200)} createOk=${ioCreate.body?.success}`,
   );
 
   // ---------------------------------------------------------------------------
@@ -630,7 +604,9 @@ echo 'ok';`);
   }
 
   // Child rows move their parent's updated_at, and only on a real change.
-  await changeVisibilityChecks({ post, clock, check, phpFile, json, types: (await json("/sync.php")).body?.projectTypes || [] });
+  await changeVisibilityChecks({ post, clock, check, phpFile, json, del, deletedOk, types: (await json("/sync.php")).body?.projectTypes || [] });
+
+  await incidentReplays({ json, post, clock, check, phpFile, del });
 
   phpFile("ccrm-cleanup-rows.php", `<?php
 require '/var/www/html/config.php';
@@ -681,7 +657,7 @@ if (findings.length) {
  * is any later value and "unchanged" is exactly the aged one.
  * RC7b, tombstones: a named delete leaves one deleted_records row (name, who, client flag), a child rewrite none.
  */
-async function changeVisibilityChecks({ post, clock, check, phpFile, json, types }) {
+async function changeVisibilityChecks({ post, clock, check, phpFile, json, del, deletedOk, types }) {
   const AGED = 1590998400;
   const t = Date.now();
   const stamp = (table, id) => Number(phpFile("ccrm-child-ts.php", `<?php
@@ -754,7 +730,7 @@ echo 'aged';
   const tomb = (entityId) => JSON.parse(phpFile("ccrm-tomb-q.php", `<?php
 require '/var/www/html/config.php';
 $pdo = get_db_connection();
-$st = $pdo->prepare('SELECT entity, entity_id, label, deleted_by, extra FROM deleted_records WHERE entity_id LIKE ? ORDER BY id');
+$st = $pdo->prepare('SELECT id, entity, entity_id, label, deleted_by, extra, batch_id, deleted_by_id, (snapshot IS NOT NULL) AS has_snapshot FROM deleted_records WHERE entity_id LIKE ? ORDER BY id');
 $st->execute([${JSON.stringify(entityId)}]);
 echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
 `));
@@ -764,15 +740,17 @@ echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
   const clientId = `client-ccrm-del-probe-tomb-${t}`;
   const leadRec = (id, clientType) => ({ id, name: `ccrm-del-probe tomb ${clientType}`, clientType, status: "new", source: "website", owner: "Probe", value: 0, rating: 3, city: "Probe", createdAt: "2026-01-01", timeline: [], categories: [] });
   await post({ baseSyncedAt: await clock(), leads: [leadRec(personId, "person"), leadRec(clientId, "business")] });
-  const del = await post({ baseSyncedAt: await clock(), leads: [], deleted: { leads: [personId, clientId] } });
-  check("tombstone: named lead and client delete accepted", del.status === 200 && del.body?.success === true, `status=${del.status} blocked=${JSON.stringify(del.body?.deleteBlocked)}`);
+  const delBoth = await del([{ entity: "lead", id: personId }, { entity: "lead", id: clientId }]);
+  check("tombstone: named lead and client delete accepted", deletedOk(delBoth, 2), `status=${delBoth.status} body=${JSON.stringify(delBoth.body)?.slice(0, 300)}`);
   const lt = tomb(personId)[0];
   check("tombstone: a deleted lead is logged with its name, who deleted it and client:false", lt?.entity === "leads" && lt.label === "ccrm-del-probe tomb person" && lt.deleted_by === "Probe" && lt.extra === '{"client":false}', JSON.stringify(lt));
   const ct = tomb(clientId)[0];
   check("tombstone: a deleted client record is logged with client:true", ct?.entity === "leads" && ct.extra === '{"client":true}', JSON.stringify(ct));
 
-  const gone = await post({ baseSyncedAt: await clock(), meetingNotes: [], invoicesOffers: [], warehouseMovements: [], projects: [], deleted: { meetingNotes: [mid], invoicesOffers: [ioId], warehouseMovements: [movId], ...(typeId && admin ? { projects: [pid] } : {}) } });
-  check("tombstone: named delete of a meeting, invoice, movement and project accepted", gone.status === 200 && gone.body?.success === true, `status=${gone.status} blocked=${JSON.stringify(gone.body?.deleteBlocked)}`);
+  // Recycle bin (docs/SYNC-SAFETY.md phase 2): the same request keeps a snapshot and one batch id for everything it deleted.
+  check("tombstone: a deleted lead keeps a snapshot, and one request shares one batch id", Number(lt?.has_snapshot) === 1 && !!lt.batch_id && lt.batch_id === ct?.batch_id, JSON.stringify([lt, ct]));
+  const gone = await del([{ entity: "meeting", id: mid }, { entity: "invoice_offer", id: ioId }, { entity: "warehouse_movement", id: movId }, ...(typeId && admin ? [{ entity: "project", id: pid }] : [])]);
+  check("tombstone: named delete of a meeting, invoice, movement and project accepted", deletedOk(gone, typeId && admin ? 4 : 3), `status=${gone.status} body=${JSON.stringify(gone.body)?.slice(0, 300)}`);
   const mt = tomb(mid)[0];
   check("tombstone: a deleted meeting is logged with its title", mt?.entity === "meeting_notes" && mt.label === "ccrm-del-probe bump meeting", JSON.stringify(mt));
   const it = tomb(ioId)[0];
@@ -785,6 +763,310 @@ echo json_encode($st->fetchAll(PDO::FETCH_ASSOC));
   }
   check("tombstone: deleting a record logs the record only, not its child rows", tomb(`ccrm-del-probe-bump-%`).every((r) => ["meeting_notes", "invoices_offers", "warehouse_movements", "projects"].includes(r.entity)), JSON.stringify(tomb(`ccrm-del-probe-bump-%`)));
   const again = tomb(personId).length;
-  await post({ baseSyncedAt: await clock(), leads: [], deleted: { leads: [personId] } });
+  const twice = await del([{ entity: "lead", id: personId }]);
+  check("a record that is already gone is answered not_found", twice.body?.results?.[0]?.status === "not_found", JSON.stringify(twice.body));
   check("tombstone: deleting a record that is already gone logs nothing more", tomb(personId).length === again, `before=${again} after=${tomb(personId).length}`);
+  // Restore from the recycle bin: the lead comes back, the tombstone is marked, a second restore is refused.
+  const restoreOut = JSON.parse(phpFile("ccrm-restore-q.php", `<?php
+require '/var/www/html/config.php';
+require_once '/var/www/html/api/deleted_records_restore.php';
+$pdo = get_db_connection();
+$tid = (int)$pdo->query("SELECT MIN(id) FROM deleted_records WHERE entity = 'leads' AND entity_id = " . $pdo->quote(${JSON.stringify(personId)}))->fetchColumn();
+$first = ccrm_restore_deleted($pdo, $tid, null);
+$second = ccrm_restore_deleted($pdo, $tid, null);
+$back = (int)$pdo->query("SELECT COUNT(*) FROM leads WHERE id = " . $pdo->quote(${JSON.stringify(personId)}))->fetchColumn();
+$pdo->exec("DELETE FROM leads WHERE id = " . $pdo->quote(${JSON.stringify(personId)})); // leave nothing behind
+echo json_encode(['first' => $first['ok'], 'second' => $second['code'], 'back' => $back]);
+`));
+  check("recycle bin: a deleted lead is restored once; a second restore is refused", restoreOut.first === true && restoreOut.second === "already_restored" && restoreOut.back === 1, JSON.stringify(restoreOut));
+}
+
+/**
+ * Incident replays (docs/SYNC-SAFETY.md, phase 5). Each one is a save that, before phase 4, deleted
+ * business records or reset stored settings. After it: zero rows deleted, zero passkeys / remembered
+ * logins lost, nothing stored changed, and the answer tells the tab (deletesIgnored / reloadRequired).
+ *
+ * Safety first: this script runs against whatever backend CCRM_PROBE_URL serves. A sentinel save naming one
+ * probe lead deleted runs first; if that lead is gone afterwards the server still deletes through
+ * sync.php, and no replay runs (they would wipe the install they are pointed at).
+ */
+async function incidentReplays({ json, post, clock, check, phpFile, del }) {
+  const stamp = Date.now();
+  const sentinelId = `ccrm-del-probe-sentinel-${stamp}`;
+  const lead = { id: sentinelId, name: "ccrm-del-probe sentinel", clientType: "person", status: "new", source: "website", owner: "Probe", value: 0, rating: 3, city: "Probe", createdAt: "2026-01-01", timeline: [], categories: [] };
+  await post({ baseSyncedAt: await clock(), leads: [lead] });
+  const sentinel = await post({ baseSyncedAt: await clock(), leads: [], deleted: { leads: [sentinelId] } });
+  const survived = ((await json("/sync.php")).body?.leads || []).some((l) => l.id === sentinelId);
+  if (!survived) {
+    check("replays: this server no longer deletes through sync.php (sentinel)", false, `the probe lead was deleted by a save: status=${sentinel.status}. Replays NOT run.`);
+    return;
+  }
+  check("replays: a save naming a probe lead deleted leaves it (sentinel)", sentinel.body?.deletesIgnored === true, JSON.stringify(sentinel.body)?.slice(0, 200));
+  await del([{ entity: "lead", id: sentinelId }]);
+
+  const COUNT_TABLES = ["leads", "projects", "tasks", "employees", "warehouses", "warehouse_items", "financial_records", "invoices_offers", "orders", "tickets", "users", "user_passkeys", "user_remember_tokens", "custom_dashboards", "meeting_notes", "client_contacts", "project_types"];
+  const counts = () => JSON.parse(phpFile("ccrm-replay-counts.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$out = [];
+foreach (${JSON.stringify(COUNT_TABLES)} as $t) {
+    try { $out[$t] = (int)$pdo->query("SELECT COUNT(*) FROM \`$t\`")->fetchColumn(); } catch (\\Throwable $e) { $out[$t] = -1; }
+}
+echo json_encode($out);
+`));
+  const unchanged = (before, after) => COUNT_TABLES.filter((t) => before[t] !== after[t]).map((t) => `${t}:${before[t]}->${after[t]}`);
+  const idsOf = (body, key) => (body?.[key] || []).map((r) => r?.id).filter(Boolean);
+  const everyId = async () => {
+    const g = (await json("/sync.php")).body || {};
+    const deleted = {};
+    for (const key of ["leads", "projects", "tasks", "meetingNotes", "users", "employees", "warehouses", "warehouseItems", "financialRecords", "invoicesOffers", "orders", "tickets", "clientContacts", "customDashboards", "projectTypes"]) {
+      const ids = idsOf(g, key);
+      if (ids.length) deleted[key] = ids;
+    }
+    return { deleted, serverTime: g.serverTime };
+  };
+  const replay = async (name, makeBody, legacy = false) => {
+    const before = counts();
+    const { deleted, serverTime } = await everyId();
+    const body = makeBody({ deleted, serverTime });
+    const res = await json("/sync.php", { method: "POST", body: JSON.stringify(legacy ? body : { syncProtocol: 2, ...body }) });
+    const after = counts();
+    const changed = unchanged(before, after);
+    check(`replay ${name}: zero rows deleted (counts of ${COUNT_TABLES.length} tables)`, res.status === 200 && changed.length === 0, `status=${res.status} changed=${changed.join(",") || "(none)"} body=${JSON.stringify(res.body)?.slice(0, 200)}`);
+    check(`replay ${name}: zero passkeys and remembered logins lost`, before.user_passkeys === after.user_passkeys && before.user_remember_tokens === after.user_remember_tokens, `passkeys ${before.user_passkeys}->${after.user_passkeys} tokens ${before.user_remember_tokens}->${after.user_remember_tokens}`);
+    return res;
+  };
+  const empty = { leads: [], tasks: [], recurringTasks: [], projects: [], projectTypes: [], meetingNotes: [], customDashboards: [], warehouses: [], suppliers: [], warehouseItems: [], warehouseStock: [], warehouseBatches: [], warehouseMovements: [], financialCategories: [], financialRecords: [], invoicesOffers: [], aiCustomTemplates: [], clientCategories: [], clientContacts: [], offerCategories: [], employees: [], employeeSalaries: [], employeeVacations: [], orders: [], tickets: [], supportContracts: [], unifiedEntriesData: {} };
+
+  // (a) the 2026-12-15 shape: an empty v2 state naming every record deleted.
+  const a = await replay("(a) empty state naming every record", ({ deleted, serverTime }) => ({ baseSyncedAt: serverTime, ...empty, deleted }));
+  check("replay (a): the answer tells the tab to pull", a.body?.deletesIgnored === true && a.body?.reloadRequired === true, JSON.stringify({ d: a.body?.deletesIgnored, r: a.body?.reloadRequired }));
+
+  // (b) a legacy (v1) full snapshot with empty collections: omission used to mean deletion.
+  const b = await replay("(b) legacy full snapshot with empty collections", ({ serverTime }) => ({ baseSyncedAt: serverTime, ...empty, users: [] }), true);
+  check("replay (b): the answer tells the tab to pull", b.body?.deletesIgnored === true && b.body?.reloadRequired === true, JSON.stringify({ d: b.body?.deletesIgnored, r: b.body?.reloadRequired }));
+
+  // (c) a users block naming every account (and a full snapshot omitting them).
+  const c = await replay("(c) users block naming every account", ({ deleted, serverTime }) => ({ baseSyncedAt: serverTime, users: [], deleted: { users: deleted.users || [] } }));
+  check("replay (c): the answer tells the tab to pull", c.body?.deletesIgnored === true, JSON.stringify(c.body?.deletesIgnored));
+  const c2 = await replay("(c2) legacy snapshot with an empty users list", ({ serverTime }) => ({ baseSyncedAt: serverTime, users: [] }), true);
+  check("replay (c2): the answer tells the tab to pull", c2.body?.deletesIgnored === true, JSON.stringify(c2.body?.deletesIgnored));
+
+  // (d) a signed-in tab pushing right after login: empty refs, default settings, empty finance blobs.
+  const defaults = { leadStates: ["nový", "kontaktovaný", "ponuka odoslaná", "prijatý", "zamietnutý"], leadSources: ["showroom", "facebook", "instagram", "web"], leadCategories: ["Produkty", "Služby"], divisions: [], divisionColors: {}, leadStateColors: {}, leadStageGroups: {}, leadStateFollowUp: {}, integrationsConfig: {}, clearSecrets: [] };
+  // The install must hold values worth losing first: a fresh one stores the defaults already, and defaults over
+  // defaults prove nothing. The originals are restored afterwards.
+  const SEED = {
+    LEAD_STATES: ["ccrm-del-probe nový", "ccrm-del-probe rozpracovaný", "ccrm-del-probe hotový", "ccrm-del-probe stratený"],
+    LEAD_SOURCES: ["ccrm-del-probe web", "ccrm-del-probe odporúčanie", "ccrm-del-probe veľtrh", "ccrm-del-probe telefón"],
+    DIVISIONS: ["ccrm-del-probe A", "ccrm-del-probe B", "ccrm-del-probe C"],
+    FINANCIAL_MODE: "simplified",
+    FINANCIAL_TREND: { weeklyBankBalances: { "2026-W50": 1200, "2026-W51": 1500 }, currentBankBalance: 1500 },
+    INTEGRATIONS_CONFIG: { disabledModules: ["agency"], smtpHost: "ccrm-del-probe.example.test", smtpUser: "probe", smtpFrom: "probe@example.test", imapHost: "x", imapUser: "y" },
+  };
+  const readSettings = () => JSON.parse(phpFile("ccrm-replay-settings.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$rows = $pdo->query("SELECT \`key\`, \`value\` FROM system_settings WHERE \`key\` IN (${Object.keys(SEED).map((k) => `'${k}'`).join(",")})")->fetchAll(PDO::FETCH_KEY_PAIR);
+echo json_encode($rows);
+`));
+  const writeSettings = (rows) => phpFile("ccrm-replay-settings-set.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+foreach (json_decode(${JSON.stringify(JSON.stringify(rows))}, true) as $k => $v) {
+    if ($v === null) $pdo->prepare("DELETE FROM system_settings WHERE \`key\` = ?")->execute([$k]);
+    else $pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)")->execute([$k, $v]);
+}
+echo 'ok';
+`);
+  const originals = readSettings();
+  writeSettings(Object.fromEntries(Object.entries(SEED).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])));
+  try {
+    const sBefore = readSettings();
+    const d = await replay("(d) tab pushing right after login with empty refs", ({ serverTime }) => ({
+      baseSyncedAt: serverTime, ...empty, settings: defaults,
+      financialTrend: { weeklyBankBalances: {}, currentBankBalance: null }, financialMode: "connected", financialSimplifiedTable: [],
+    }));
+    const sAfter = readSettings();
+    const settingsMoved = Object.keys(SEED).filter((k) => sBefore[k] !== sAfter[k]);
+    check("replay (d): no stored setting changed (lists, finance mode, bank balances, integrations kept)", settingsMoved.length === 0, `changed=${settingsMoved.join(",")}`);
+    check("replay (d): the answer names the refused settings", (d.body?.permissionSkipped || []).some((t) => String(t).startsWith("settings:")) && Object.keys(d.body?.conflicts?.settings || d.body?.conflicts || {}).length > 0, JSON.stringify({ skipped: d.body?.permissionSkipped, conflicts: d.body?.conflicts })?.slice(0, 300));
+  } finally {
+    writeSettings(Object.fromEntries(Object.keys(SEED).map((k) => [k, originals[k] ?? null])));
+  }
+
+  // (e) install defaults over a stored, filled-in setting, with and without the proof of load.
+  const probeKey = "CUSTOM_LABELS"; // omitted means unchanged; a real key a client can send; a probe-only value is seeded
+  const original = phpFile("ccrm-replay-labels-get.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$v = $pdo->query("SELECT \`value\` FROM system_settings WHERE \`key\` = 'CUSTOM_LABELS'")->fetchColumn();
+echo $v === false ? '__none__' : $v;
+`);
+  const seeded = JSON.stringify({ "ccrm-del-probe": "x", a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" });
+  phpFile("ccrm-replay-labels-set.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES ('CUSTOM_LABELS', ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)")->execute([${JSON.stringify(seeded)}]);
+echo 'seeded';
+`);
+  try {
+    const g = (await json("/sync.php")).body || {};
+    check("settings: the pull carries the stored versions (settingsVersions)", typeof g.settingsVersions === "object" && typeof g.settingsVersions?.CUSTOM_LABELS === "string", JSON.stringify(Object.keys(g.settingsVersions || {})).slice(0, 120));
+    const noProof = await post({ baseSyncedAt: g.serverTime, settings: { customLabels: {} } });
+    const stored = () => phpFile("ccrm-replay-labels-get2.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+echo $pdo->query("SELECT \`value\` FROM system_settings WHERE \`key\` = 'CUSTOM_LABELS'")->fetchColumn();
+`);
+    check("settings: an empty value over a stored one without the proof of load is skipped", stored() === seeded && (noProof.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS") && (noProof.body?.conflicts?.settings || []).includes("CUSTOM_LABELS"), `stored=${stored()} skipped=${JSON.stringify(noProof.body?.permissionSkipped)} conflicts=${JSON.stringify(noProof.body?.conflicts)}`);
+    const wrong = await post({ baseSyncedAt: g.serverTime, settingsBase: { CUSTOM_LABELS: "0".repeat(40) }, settings: { customLabels: {} } });
+    check("settings: a stale proof (another version) is skipped too", stored() === seeded && (wrong.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS"), `stored=${stored()}`);
+    const proven = await post({ baseSyncedAt: g.serverTime, settingsBase: g.settingsVersions, settings: { customLabels: {} } });
+    check("settings: with the stored version the same write is applied (the user emptied it on purpose)", proven.status === 200 && stored() === "[]" || stored() === "{}", `stored=${stored()} body=${JSON.stringify(proven.body)?.slice(0, 200)}`);
+  } finally {
+    phpFile("ccrm-replay-labels-restore.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$orig = ${JSON.stringify(original)};
+if ($orig === '__none__') $pdo->exec("DELETE FROM system_settings WHERE \`key\` = 'CUSTOM_LABELS'");
+else $pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES ('CUSTOM_LABELS', ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)")->execute([$orig]);
+echo 'restored';
+`);
+  }
+
+  await settingsGuardReplays({ json, post, check, phpFile });
+}
+
+/**
+ * The settings guard and the version echo, end to end (docs/SYNC-SAFETY.md, phase 4):
+ *  - a save from an older bundle (no `settingsBase`) changes nothing, even a value that looks like no reset;
+ *  - every guarded key can be edited twice in a row by a tab that adopts `settingsWritten`, emptying included;
+ *  - a stale tab's roles are refused, a current tab's roles are written twice in a row;
+ *  - the pull hands out versions of the keys the person may write and of no secret-bearing row.
+ */
+async function settingsGuardReplays({ json, post, check, phpFile }) {
+  const KEYS = ["CUSTOM_LABELS", "FINANCIAL_MODE", "FINANCIAL_TREND", "FINANCIAL_SIMPLIFIED_TABLE", "EMPLOYEE_SETTINGS", "ROLES_RBAC", "VAPID_KEYS", "GITHUB_WEBHOOK_SECRET"];
+  const read = () => JSON.parse(phpFile("ccrm-guard-read.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$rows = $pdo->query("SELECT \`key\`, \`value\` FROM system_settings WHERE \`key\` IN (${KEYS.map((k) => `'${k}'`).join(",")})")->fetchAll(PDO::FETCH_KEY_PAIR);
+echo json_encode($rows);
+`));
+  const write = (rows) => phpFile("ccrm-guard-write.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+foreach (json_decode(${JSON.stringify(JSON.stringify(rows))}, true) as $k => $v) {
+    if ($v === null) $pdo->prepare("DELETE FROM system_settings WHERE \`key\` = ?")->execute([$k]);
+    else $pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)")->execute([$k, $v]);
+}
+echo 'ok';
+`);
+  const originals = read();
+  try {
+    let g = (await json("/sync.php")).body || {};
+    // The roles must be stored for them to have a version: seed what the pull shows.
+    write({ ROLES_RBAC: JSON.stringify(g.roles || []), VAPID_KEYS: JSON.stringify({ private: "ccrm-del-probe-secret" }), GITHUB_WEBHOOK_SECRET: "ccrm-del-probe-secret",
+      CUSTOM_LABELS: JSON.stringify({ "ccrm-del-probe": "x", a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" }) });
+    g = (await json("/sync.php")).body || {};
+    const vs = g.settingsVersions || {};
+    check("versions: the pull hands out the versions of the keys an administrator writes, none of a secret-bearing row", typeof vs.CUSTOM_LABELS === "string" && typeof vs.ROLES_RBAC === "string" && !("VAPID_KEYS" in vs) && !("GITHUB_WEBHOOK_SECRET" in vs), JSON.stringify(Object.keys(vs)));
+    check("versions: a version is not the plain SHA-1 of the stored text", vs.CUSTOM_LABELS !== undefined && !/^[0-9a-f]{40}$/.test(vs.CUSTOM_LABELS), vs.CUSTOM_LABELS);
+
+    // An older bundle: no settingsBase. A change that looks like no reset is refused all the same.
+    const stored = () => read();
+    const before = stored().CUSTOM_LABELS;
+    const old = await post({ baseSyncedAt: g.serverTime, settings: { customLabels: { "ccrm-del-probe": "changed", a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" } } });
+    check("old bundle: a changed setting without settingsBase is refused and the tab is told", stored().CUSTOM_LABELS === before && (old.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS") && (old.body?.conflicts?.settings || []).includes("CUSTOM_LABELS"), JSON.stringify(old.body)?.slice(0, 300));
+    const same = await post({ baseSyncedAt: g.serverTime, settings: { customLabels: JSON.parse(before) } });
+    check("old bundle: the value the key already holds is no change and raises nothing", same.status === 200 && !(same.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS"), JSON.stringify(same.body)?.slice(0, 300));
+    const oldRoles = await post({ baseSyncedAt: g.serverTime, roles: [...(g.roles || []), { name: "ccrm-del-probe-old", permissions: {} }] });
+    check("old bundle: roles without settingsBase are refused", !stored().ROLES_RBAC.includes("ccrm-del-probe-old") && (oldRoles.body?.permissionSkipped || []).includes("settings:ROLES_RBAC"), JSON.stringify(oldRoles.body)?.slice(0, 300));
+
+    // A current tab: two consecutive edits of every guarded key, emptying one deliberately, adopting settingsWritten.
+    let base = { ...vs };
+    const adopt = (res) => { base = { ...base, ...(res.body?.settingsWritten || {}) }; };
+    const send = async (name, key, body, expectStored) => {
+      const res = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: base, ...body });
+      const now = stored()[key];
+      const skipped = (res.body?.permissionSkipped || []).includes(`settings:${key}`);
+      check(`two edits in a row: ${name}`, res.status === 200 && !skipped && expectStored(now), `stored=${String(now).slice(0, 120)} skipped=${JSON.stringify(res.body?.permissionSkipped)}`);
+      adopt(res);
+      return res;
+    };
+    await send("labels, filled", "CUSTOM_LABELS", { settings: { customLabels: { x: "1", y: "2" } } }, (s) => s.includes('"x"'));
+    await send("labels, emptied on purpose", "CUSTOM_LABELS", { settings: { customLabels: {} } }, (s) => s === "[]" || s === "{}");
+    await send("labels, filled again", "CUSTOM_LABELS", { settings: { customLabels: { z: "3" } } }, (s) => s.includes('"z"'));
+    await send("finance mode, simplified", "FINANCIAL_MODE", { financialMode: "simplified" }, (s) => s === "simplified");
+    await send("finance mode, back to the default", "FINANCIAL_MODE", { financialMode: "connected" }, (s) => s === "connected");
+    await send("finance table, filled", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: { rows: [{ a: 5 }] } }, (s) => s.includes("rows"));
+    await send("finance table, a row deleted (emptied)", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: {} }, (s) => s === "[]" || s === "{}");
+    await send("finance table, filled again", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: { rows: [{ b: 6 }] } }, (s) => s.includes('"b"'));
+    await send("bank balances, filled", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: { "2026-W50": 1200 }, currentBankBalance: 1200 } }, (s) => s.includes("1200"));
+    await send("bank balances, anchors cleared", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: {}, currentBankBalance: null } }, (s) => !s.includes("1200"));
+    await send("bank balances, filled again", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: { "2026-W51": 900 }, currentBankBalance: 900 } }, (s) => s.includes("900"));
+    await send("employee settings, filled", "EMPLOYEE_SETTINGS", { employeeSettings: { probeFlag: "one", other: 1 } }, (s) => s.includes("probeFlag"));
+    await send("employee settings, emptied on purpose", "EMPLOYEE_SETTINGS", { employeeSettings: {} }, (s) => !s.includes("probeFlag"));
+    await send("employee settings, filled again", "EMPLOYEE_SETTINGS", { employeeSettings: { probeFlag: "two", other: 2 } }, (s) => s.includes("two"));
+
+    // A tab that never pulled the stored value cannot reset it (the finance blobs and the employee settings are guarded too).
+    const frozen = stored();
+    const blind = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: {}, financialSimplifiedTable: {}, employeeSettings: {}, financialMode: "connected" });
+    const after = stored();
+    check("a stale tab cannot reset the finance table, the employee settings or the mode", after.FINANCIAL_SIMPLIFIED_TABLE === frozen.FINANCIAL_SIMPLIFIED_TABLE && after.EMPLOYEE_SETTINGS === frozen.EMPLOYEE_SETTINGS
+      && (blind.body?.permissionSkipped || []).includes("settings:FINANCIAL_SIMPLIFIED_TABLE") && (blind.body?.permissionSkipped || []).includes("settings:EMPLOYEE_SETTINGS"), JSON.stringify({ s: blind.body?.permissionSkipped, c: blind.body?.conflicts, a: after.FINANCIAL_SIMPLIFIED_TABLE === frozen.FINANCIAL_SIMPLIFIED_TABLE, b: after.EMPLOYEE_SETTINGS === frozen.EMPLOYEE_SETTINGS, fz: String(frozen.EMPLOYEE_SETTINGS).slice(0, 150), af: String(after.EMPLOYEE_SETTINGS).slice(0, 150) }));
+
+    // Roles: two edits in a row with the adopted version, a stale base and a missing base refused.
+    const rolesNow = (await json("/sync.php")).body?.roles || [];
+    const staleBase = { ...base };
+    const roleA = [...rolesNow.filter((r) => !String(r.name).startsWith("ccrm-del-probe")), { name: "ccrm-del-probe-A", permissions: { leads: "view" } }];
+    await send("roles, first edit", "ROLES_RBAC", { roles: roleA }, (s) => s.includes("ccrm-del-probe-A"));
+    const roleB = roleA.map((r) => (r.name === "ccrm-del-probe-A" ? { ...r, permissions: { leads: "edit" } } : r));
+    await send("roles, second edit in a row", "ROLES_RBAC", { roles: roleB }, (s) => s.includes('"edit"') && s.includes("ccrm-del-probe-A"));
+    const rolesStored = stored().ROLES_RBAC;
+    const stale = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: staleBase, roles: roleA });
+    check("roles: a tab holding an older version of the registry is refused and told to pull", stored().ROLES_RBAC === rolesStored && (stale.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && (stale.body?.conflicts?.settings || []).includes("ROLES_RBAC"), JSON.stringify(stale.body)?.slice(0, 300));
+    const echo = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: base, roles: (await json("/sync.php")).body?.roles });
+    check("roles: the registry echoed unchanged by a current tab raises nothing", echo.status === 200 && !(echo.body?.permissionSkipped || []).includes("settings:ROLES_RBAC"), JSON.stringify(echo.body)?.slice(0, 300));
+
+    // Review round 2. (1) An administrator who did not touch roles, whose copy of the registry has since moved on (a colleague saved, a
+    // deploy migrated it), saves something else: the roles echo of an old bundle build is no conflict and writes nothing. A real edit of
+    // the moved registry is still refused visibly.
+    const loaded = (await json("/sync.php")).body || {};
+    write({ ROLES_RBAC: JSON.stringify([...(loaded.roles || []), { name: "ccrm-del-probe-F", permissions: { leads: "view" } }]) }); // a colleague saved
+    const movedStored = stored().ROLES_RBAC;
+    const quiet = await post({ baseSyncedAt: loaded.serverTime, settingsBase: loaded.settingsVersions, roles: loaded.roles, settings: {} });
+    check("roles: an unchanged echo of a registry that has since moved on raises no conflict and writes nothing",
+      quiet.status === 200 && !(quiet.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && !(quiet.body?.conflicts?.settings || []).includes("ROLES_RBAC") && stored().ROLES_RBAC === movedStored,
+      JSON.stringify(quiet.body)?.slice(0, 300));
+    const edit = await post({ baseSyncedAt: loaded.serverTime, settingsBase: loaded.settingsVersions, roles: [...(loaded.roles || []), { name: "ccrm-del-probe-G", permissions: {} }] });
+    check("roles: a real edit against the moved registry is still refused, visibly", stored().ROLES_RBAC === movedStored && (edit.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && (edit.body?.conflicts?.settings || []).includes("ROLES_RBAC"), JSON.stringify(edit.body)?.slice(0, 300));
+
+    // (2) An older bundle echoes the install defaults of keys the install never stored: no conflict, nothing written.
+    write({ CUSTOM_LABELS: null });
+    const g2 = (await json("/sync.php")).body || {};
+    const dflt = await post({ baseSyncedAt: g2.serverTime, settings: { customLabels: {} } });
+    check("old bundle: the default of a never-stored key is skipped quietly (no conflict, nothing stored)",
+      dflt.status === 200 && !(dflt.body?.permissionSkipped || []).some((t) => t.startsWith("settings:")) && !(dflt.body?.conflicts?.settings || []).length && stored().CUSTOM_LABELS === undefined,
+      JSON.stringify(dflt.body)?.slice(0, 300) + " stored=" + stored().CUSTOM_LABELS);
+    const real = await post({ baseSyncedAt: g2.serverTime, settings: { customLabels: { k: "v" } } });
+    check("old bundle: a real value for a never-stored key is still refused", (real.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS") && stored().CUSTOM_LABELS === undefined, JSON.stringify(real.body)?.slice(0, 300));
+
+    // (3) The ledger entry of a cancelled invoice is asked for by a stale tab, but money was recorded meanwhile: kept, not deleted.
+    const ledgerId = "fr-inv-ccrm-del-probe-ledger";
+    const ledger = (sql) => phpFile("ccrm-guard-ledger.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+${sql}`);
+    ledger(`$pdo->prepare("INSERT INTO financial_records (id, type, subtype, title, issue_date, status, amount_real) VALUES (?, 'income', 'invoice', 'probe', CURDATE(), 'paid', 50) ON DUPLICATE KEY UPDATE status = 'paid', amount_real = 50")->execute(['${ledgerId}']); echo 'ok';`);
+    try {
+      const kept = await json("/api/record_delete.php", { method: "POST", body: JSON.stringify({ items: [{ entity: "financial_movement", id: ledgerId, onlyIfUnsettled: true }] }) });
+      const stillThere = ledger(`$s = $pdo->prepare("SELECT COUNT(*) FROM financial_records WHERE id = ?"); $s->execute(['${ledgerId}']); echo $s->fetchColumn();`);
+      check("ledger: a settled entry asked for with onlyIfUnsettled is kept and answered as such", kept.status === 200 && kept.body?.results?.[0]?.status === "kept" && kept.body?.results?.[0]?.code === "settled" && stillThere === "1", JSON.stringify(kept.body)?.slice(0, 300));
+    } finally {
+      ledger(`$pdo->prepare("DELETE FROM financial_records WHERE id = ?")->execute(['${ledgerId}']); $pdo->prepare("DELETE FROM deleted_records WHERE entity_id = ?")->execute(['${ledgerId}']); echo 'ok';`);
+    }
+  } finally {
+    write(Object.fromEntries(KEYS.map((k) => [k, originals[k] ?? null])));
+  }
 }

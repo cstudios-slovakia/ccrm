@@ -340,7 +340,7 @@ function ccrm_delete_weekly_plan_card_for_user(\PDO $pdo, array $sessionUser, st
     $del = $pdo->prepare("DELETE FROM `weekly_plan_cards` WHERE `id` = ?");
     $del->execute([$id]);
     if ($del->rowCount() > 0 && $snap) {
-        ccrm_record_deleted($pdo, 'weekly_plan_cards', $id, $snap, $actorId);
+        ccrm_record_deleted($pdo, 'weekly_plan_cards', $id, $snap, $actorId, isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
     }
     if ($del->rowCount() === 0) return ccrm_delete_result(false, 404, 'Weekly plan card not found.', ['found' => false]);
     ccrm_delete_prefixed_audit($pdo, $sessionUser, $auditPrefix, 'weekly_plan_card.delete', "Deleted weekly plan card {$id}");
@@ -373,14 +373,15 @@ function ccrm_delete_recurring_task_for_user(\PDO $pdo, array $sessionUser, stri
     $owns = !$pdo->inTransaction();
     try {
         if ($owns) $pdo->beginTransaction();
+        $tomb = ccrm_deleted_snapshot($pdo, 'tasks', $id); // the template whole, with its tags and assignees (recycle bin)
         ccrm_delete_omitted($pdo, 'tasks', [$id], null, [], false, true, 'recurring');
-        $gone = $pdo->prepare("SELECT COUNT(*) FROM `tasks` WHERE `id` = ?");
+        $gone = $pdo->prepare("SELECT COUNT(*) FROM `tasks` WHERE `id` = ?"); /* recurring-template: confirm the template is gone */
         $gone->execute([$id]);
         if ((int)$gone->fetchColumn() !== 0) {
             if ($owns) $pdo->rollBack();
             return ccrm_delete_result(false, 409, 'The recurring task could not be deleted.');
         }
-        ccrm_record_deleted($pdo, 'tasks', $id, ['label' => mb_substr((string)$row['title'], 0, 255), 'extra' => null], ccrm_delete_actor_name($sessionUser));
+        ccrm_record_deleted($pdo, 'tasks', $id, $tomb ?? ['label' => mb_substr((string)$row['title'], 0, 255), 'extra' => null], ccrm_delete_actor_name($sessionUser), isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
         ccrm_audit_log($pdo, $sessionUser, 'recurring_task.delete', $auditPrefix . $id . ': ' . (string)$row['title']);
         if ($owns) $pdo->commit();
     } catch (\Throwable $e) {

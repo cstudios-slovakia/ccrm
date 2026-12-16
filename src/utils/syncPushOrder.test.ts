@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { adoptWrittenVersions, rolesToSend } from "./settingsDelta.ts";
+import { runInSyncOrder } from "./syncOrder.ts";
+
+/**
+ * Two saves of the same guarded key built back to back, before the first is answered (an administrator ticks two role
+ * permissions in a row, a finance table is emptied row by row): the second must carry the version the first one
+ * produced. The client reads `settingsVersionsRef` when the save RUNS in the lane (inside `doPush`), after the
+ * answer of the one before it was adopted. These tests pin both halves: the real client functions in the order
+ * App.tsx calls them, and the order of the statements in App.tsx itself.
+ */
+test("the second of two saves queued before the first answer carries the version the first one produced", async () => {
+  let versions: Record<string, string> | null = { ROLES_RBAC: "v0" };
+  let rolesBaseline: string | null = JSON.stringify([]);
+  const sent: { base: Record<string, string> | null; roles: unknown }[] = [];
+  const answerOf = (n: number) => ({ settingsWritten: { ROLES_RBAC: `v${n}` } });
+  // What pushStateToServer does: the task runs in the lane, reads the versions at its start, then adopts the answer.
+  const save = (roles: unknown[], n: number) => runInSyncOrder(async () => {
+    const base = versions;
+    sent.push({ base, roles: rolesToSend(roles, rolesBaseline) });
+    await new Promise((r) => setTimeout(r, 15)); // the request
+    versions = adoptWrittenVersions(versions, answerOf(n).settingsWritten);
+    rolesBaseline = JSON.stringify(roles);
+  });
+  const first = save([{ name: "A" }], 1);
+  const second = save([{ name: "A" }, { name: "B" }], 2); // queued before the first is answered
+  await Promise.all([first, second]);
+  assert.deepEqual(sent.map((s) => s.base?.ROLES_RBAC), ["v0", "v1"], "the second save proves the version the first one wrote");
+  assert.deepEqual(sent[1].roles, [{ name: "A" }, { name: "B" }]);
+});
+
+test("pushStateToServer reads the settings versions inside the queued task, in the same step as it builds the body", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "App.tsx"), "utf8");
+  const task = src.indexOf("const doPush = async () =>");
+  const base = src.indexOf("payload.settingsBase = settingsVersionsRef.current", task);
+  const body = src.indexOf("const body = JSON.stringify(payload)", task);
+  const lane = src.indexOf("return runInSyncOrder(doPush)", task);
+  assert.ok(task > 0 && base > task, "settingsBase is assigned inside doPush");
+  assert.ok(body > base && lane > body, "the lane runs doPush after the body is built there");
+  const between = src.slice(base, body);
+  assert.equal(/\bawait\b/.test(between), false, "nothing is awaited between reading the versions and building the body");
+  const before = src.slice(Math.max(0, src.lastIndexOf("pushStateToServer = (", task)), task);
+  assert.equal(before.includes("settingsVersionsRef.current"), false, "the versions are not captured when the save is queued");
+});

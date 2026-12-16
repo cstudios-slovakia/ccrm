@@ -5,7 +5,7 @@ import {
   Webhook, CircleDot, Sparkles, ListChecks, ListTodo, Percent, BadgePercent, CreditCard,
   LayoutTemplate, BadgeCheck, PackageCheck, Truck, BookOpen, FolderTree, Inbox, Send,
   MailCheck, Key, Bot, Megaphone, Share2, KeyRound, Database, Bug, TriangleAlert, FileText, Timer, MessageCircle, UserCheck, GitBranch,
-  SlidersHorizontal, DoorOpen, CalendarClock,
+  SlidersHorizontal, DoorOpen, CalendarClock, ArchiveRestore,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -110,6 +110,7 @@ export const SETTINGS_CATEGORIES: SettingsCategoryDef[] = [
       S("users", UserRound, "pm_managers"),
       S("roles", ShieldCheck, "pm_managers"),
       S("audit", ScrollText, "general_config", { adminOnly: true }),
+      S("deleted", ArchiveRestore, "pm_managers"),
     ],
     related: [rel("modules/visible", "what_people_see"), rel("leads/assignment", "who_gets_leads")],
   },

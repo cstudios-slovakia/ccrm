@@ -34,7 +34,7 @@ in the audit.
 | `custom_calendar_events` | `id` | `calendar_id`, `related_lead_id`, `related_project_id` | `owner` (A), `created_by` (B) |
 | `custom_calendars` | `id` | — | `created_by` (B) |
 | `custom_dashboards` | `id` | — | — |
-| `deleted_records` | `id` | `entity_id` | `deleted_by` (B) |
+| `deleted_records` | `id` | `entity_id`, `deleted_by_id`, `restored_by_id` | `deleted_by` (B) |
 | `demo_mail_messages` | `id` | `message_id` | — |
 | `document_index` | (composite) | — | `uploaded_by` (B) |
 | `document_views` | `id` | `owner_user_id` | — |
@@ -680,6 +680,8 @@ Global system configurations.
 
 The `LIST_ICONS` setting is a JSON object of icon ids (Twemoji names from `public/list-icons.svg`) per list: `{"leadSources": {"web .sk - cp": "flag-slovakia"}, "offerCategories": {"oc-1": "hammer"}}`. Kinds: `leadSources`, `divisions`, `leadCategories` (keyed by the lower-cased name; a rename moves the entry) and `offerCategories`, `financialCategories` (keyed by category id). Written only by `api/list_icons.php`, one change per request under a row lock, and never by `sync.php`; read by the client through the same endpoint (`src/utils/listIconStore.ts`). The `icon` columns of `offer_categories` / `financial_categories` are unrelated: they hold the automatic level marker (`Layers` / `Folder` / `Tag`).
 
+The mass-deletion alarm (`api/delete_alarm.php`, docs/SYNC-SAFETY.md phase 3) keeps four `system_settings` keys, written only by `api/delete_alarm_settings.php` (administrators, Settings → Audit log) and the alarm itself, never by `sync.php`: `DELETE_ALARM_ENABLED` (`0` = off, absent = on), `DELETE_ALARM_THRESHOLD` (records deleted by one request above which the e-mail goes out, default 20, minimum 5), `DELETE_ALARM_EMAILS` (extra addresses, comma separated) and `DELETE_ALARM_LAST_SENT` (epoch seconds of the last e-mail, the 10-minute rate limit; claimed by compare-and-swap).
+
 ### `plugins`
 Installed feature extensions.
 * `id` VARCHAR(50) [PK]
@@ -719,7 +721,14 @@ Deletion tombstones: one row per business record `sync.php` really deleted, so "
 * `deleted_by` VARCHAR(255) [NULLable] (name of the acting user)
 * `label` VARCHAR(255) [NULLable] (name or title the record had)
 * `extra` TEXT [NULLable] (JSON; for a `leads` row `{"client":true|false}`: a client record is a `client-*` id or adjustment > 0, so the leads/clients module split applies on read)
-* Indexes: `(deleted_at, id)`, `(entity, entity_id)`
+* `snapshot` LONGTEXT [NULLable] (recycle bin: JSON `{"v":1,"summary":{...},"data":{"table","row","children","nulled","dropped"}}`: the whole row, the rows its delete took with it (database cascades read from the FOREIGN KEYs plus the explicit child deletes), the ids of references the delete set NULL, and counts of rows deliberately not kept (remembered logins, API keys, OAuth grants, task and agency files whose bytes are gone). Children are streamed with a byte budget of min(4 MB, `max_allowed_packet` - 64 KB); rows beyond it are left out and `summary.children_omitted` is set. Cascades are followed down several levels (children of children). A users row keeps its password hash: it is needed to restore the account; no API returns snapshot contents. Set to NULL after 30 days by the cron (`ccrm_prune_deleted_records()`); the tombstone stays)
+* `batch_id` VARCHAR(40) [NULLable] (one value per HTTP request or CLI run: what one action deleted; Settings restores a batch together)
+* `deleted_by_id` VARCHAR(191) [NULLable] (`users.id` of the acting user; `deleted_by` stays as the label)
+* `restored_at` TIMESTAMP(3) [NULLable] (set when the record was put back; the tombstone is never deleted)
+* `restored_by_id` VARCHAR(191) [NULLable] (`users.id` of the person who restored it)
+* `summary` TEXT [NULLable] (small JSON `{"children":{table:n},"nulled":n,"dropped":{table:n},"children_omitted":bool}`: the counts of the snapshot, so the Settings list never reads the snapshot itself; `children_omitted` is true when the snapshot left rows out (over the size budget). Older rows without it fall back to the front of `snapshot`)
+* Indexes: `(deleted_at, id)`, `(entity, entity_id)`, `(batch_id)`
+* Written by `ccrm_record_deleted()` (`api/deleted_records.php`, snapshot built by `api/deleted_records_snapshot.php`), restored by `ccrm_restore_deleted()` / `ccrm_restore_deleted_batch()` (`api/deleted_records_restore.php`), listed and restored in Settings -> Deleted records through `api/deleted_records_admin.php` (permission `pm_managers` at edit; deleted accounts need an Admin). Entities also include `users` (not shown by the MCP tool). Healing: `ccrm_heal_deleted_records()` before `beginTransaction()` in `sync.php`.
 
 ### `integration_clients`
 One external system allowed to use the machine API (`/api/v1`, today only `waai`). JSON-valued columns are TEXT holding JSON.

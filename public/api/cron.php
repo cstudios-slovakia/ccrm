@@ -232,6 +232,19 @@ try {
     if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
 }
 
+// Recycle bin (docs/SYNC-SAFETY.md phase 2): snapshots of deleted records older than 30 days are dropped
+// (the tombstone stays). Cron only, never the poll, never a migration. It runs in the first ten minutes
+// of every sixth hour (the cron fires every minute, the prune is idempotent) and keeps NO stamp: a stamp
+// in system_settings would change the data version and make every open tab refetch everything.
+try {
+    if ((int)date('G') % 6 === 0 && (int)date('i') < 10) {
+        require_once __DIR__ . '/deleted_records_restore.php';
+        ccrm_prune_deleted_records($pdo);
+    }
+} catch (Throwable $e) {
+    if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
+}
+
 // 2d2. Time tracking rate card (docs/TIME-TRACKING-V2.md D4.3): once a day, recompute the monthly
 // rate of the current and previous month for every monthly employee, which re-prices a month whose
 // leave, salary or holidays changed since its last entry. Equal inputs write nothing.

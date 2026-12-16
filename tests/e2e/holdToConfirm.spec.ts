@@ -6,6 +6,7 @@ import {
   holdToConfirm,
   SHORT_HOLD_MS,
   holdWithKeyboard,
+  trackUndoToastAge,
   undoButton,
   undoToast,
 } from './helpers/hold';
@@ -169,6 +170,7 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     const sync = await captureSync(page);
     await gotoView(page, '#leads');
     await expect(inMain(page, LEAD_NAME).first()).toBeVisible();
+    const toastClock = await trackUndoToastAge(page);
 
     const del = holdButton(page, 'Zmazať', LEAD_NAME);
     await del.click();
@@ -180,8 +182,10 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     await holdToConfirm(del);
     await expect(inMain(page, LEAD_NAME)).toHaveCount(0);
     await expect(undoToast(page)).toBeVisible();
-    await page.waitForTimeout(UNDO_WINDOW_MS - 2500);
-    expect(sync.hasDeleted('leads', LEAD_ID)).toBe(false);
+    // Measured from the toast's own mount time (the page clock), not from when Playwright saw it: the hold, the
+    // visibility check and a fixed wait used to eat the 2.5 s margin on a loaded runner. The request must not
+    // exist while the toast is younger than 5 s of its 6 s window; watched until it is 3 s old, so Undo is still there to press.
+    await toastClock.expectNotSentBefore(UNDO_WINDOW_MS - 1000, () => sync.hasDeleted('leads', LEAD_ID), 3000);
 
     await undoButton(page).click();
     await expect(inMain(page, LEAD_NAME).first()).toBeVisible();
@@ -189,7 +193,7 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     expect(sync.hasDeleted('leads', LEAD_ID)).toBe(false);
   });
 
-  test('lead: without Undo the id is in `deleted` once the toast has expired', async ({ page }) => {
+  test('lead: without Undo the delete request goes out once the toast has expired', async ({ page }) => {
     await startSession(page);
     const sync = await captureSync(page);
     await gotoView(page, '#leads');
@@ -199,19 +203,15 @@ test.describe('Hold to confirm — leads, projects, clients', () => {
     await expect.poll(() => sync.hasDeleted('leads', LEAD_ID), { timeout: UNDO_WINDOW_MS + 4000 }).toBe(true);
   });
 
-  test('lead: under protocol v1 the held lead stays in the snapshot until expiry', async ({ page }) => {
+  test('lead: no save ever carries a deletion; the delete is its own request', async ({ page }) => {
     await startSession(page);
-    const sync = await captureSync(page, 1);
+    const sync = await captureSync(page);
     await gotoView(page, '#leads');
     await holdToConfirm(holdButton(page, 'Zmazať', LEAD_NAME));
     await expect(undoToast(page)).toBeVisible();
-    // Any push sent now must still carry the lead, or the server would delete it by omission.
-    await page.waitForTimeout(1500);
-    for (const push of sync.pushes) {
-      expect(push.leads.some((l: any) => l.id === LEAD_ID)).toBe(true);
-    }
-    await expect(undoToast(page)).toHaveCount(0, { timeout: UNDO_WINDOW_MS + 2000 });
-    await expect.poll(() => sync.pushes.some((p) => !p.leads.some((l: any) => l.id === LEAD_ID)), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => sync.deleteRequests.length, { timeout: UNDO_WINDOW_MS + 4000 }).toBe(1);
+    expect(sync.deleteRequests[0].items).toEqual([{ entity: 'lead', id: LEAD_ID }]);
+    expect(sync.pushedDeletions()).toBe(false);
   });
 
   test('project: hold deletes and Undo restores it', async ({ page }) => {

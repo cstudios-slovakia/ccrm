@@ -8,7 +8,8 @@
  *
  * Visibility follows the list tool of the same record: a row is returned only when the key's owner
  * may view that record's module (see mcp_deleted_entity_rules()). The filter runs in SQL, so a page
- * is full. This file never deletes anything: it only reads.
+ * is full. A tombstone whose record was restored from the recycle bin (`restored_at`) is not listed: the
+ * record is not deleted any more. This file never deletes anything: it only reads.
  */
 
 /**
@@ -122,11 +123,19 @@ function mcp_list_deleted_records(\PDO $pdo, array $args): array {
     $where[] = '(' . implode(' OR ', $visible) . ')';
 
     $dir = strtoupper($order);
-    $sql = 'SELECT entity, entity_id, label, deleted_by, extra, ' . mcp_moment_select('deleted_at', 'deleted_at') . ' FROM deleted_records WHERE '
-        . implode(' AND ', $where) . " ORDER BY deleted_at $dir, id $dir LIMIT $limit OFFSET $offset";
+    // A record that was restored from the recycle bin is not deleted any more: leave its tombstone out.
+    // A table from before the recycle bin has no `restored_at` column (42S22): then every row counts.
+    $build = static fn(array $w) => 'SELECT entity, entity_id, label, deleted_by, extra, ' . mcp_moment_select('deleted_at', 'deleted_at') . ' FROM deleted_records WHERE '
+        . implode(' AND ', $w) . " ORDER BY deleted_at $dir, id $dir LIMIT $limit OFFSET $offset";
     try {
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
+        try {
+            $stmt = $pdo->prepare($build(array_merge($where, ['restored_at IS NULL'])));
+            $stmt->execute($params);
+        } catch (\PDOException $e) {
+            if ($e->getCode() !== '42S22') throw $e;
+            $stmt = $pdo->prepare($build($where));
+            $stmt->execute($params);
+        }
     } catch (\PDOException $e) {
         // The table is created by the schema step on the next app request; until then nothing was recorded.
         if ($e->getCode() === '42S02') return [];

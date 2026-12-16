@@ -6,6 +6,7 @@ import { ContactTagInput } from "./ContactTagInput";
 import { contactTagsSummary, normalizeContactTags, resolveContactTags } from "../../utils/contactTags";
 import { contactNameShown } from "../../utils/contactName";
 import { todayLocal } from "../../utils/localTime";
+import { runDeleteNow } from "../../utils/undoable";
 
 interface CompanyProfileLike {
   primaryId: string;
@@ -130,7 +131,15 @@ export const ClientCompanyContacts: React.FC<ClientCompanyContactsProps> = ({
 
   const handleDelete = (contactId: string) => {
     if (!setClientContacts) return;
-    setClientContacts((prev) => prev.filter((c) => c.id !== contactId));
+    const target = clientContacts.find((c) => c.id === contactId);
+    if (!target) return;
+    // A deletion is a request of its own (api/record_delete.php): a save never deletes.
+    runDeleteNow({
+      deletions: [{ key: "clientContacts", records: [target] }],
+      apply: () => setClientContacts((prev) => prev.filter((c) => c.id !== contactId)),
+      revert: () => setClientContacts((prev) => (prev.some((c) => c.id === contactId) ? prev : [...prev, target])),
+      failureMessage: t("Contact was not removed", "Kontakt sa nepodarilo odstrániť", "A kapcsolattartót nem sikerült törölni"),
+    });
     (window as any).showToast?.(t("Contact removed", "Kontakt odstránený", "Kapcsolattartó törölve"));
   };
 

@@ -69,7 +69,7 @@ if (!function_exists('ccrm_delete_room_reservation_for_user')) {
             foreach ($ids as $rid) {
                 $delAtt->execute([$rid]);
                 $delRow->execute([$rid]);
-                if ($delRow->rowCount() > 0 && $snaps[$rid]) ccrm_record_deleted($pdo, 'room_reservations', $rid, $snaps[$rid], $userName);
+                if ($delRow->rowCount() > 0 && $snaps[$rid]) ccrm_record_deleted($pdo, 'room_reservations', $rid, $snaps[$rid], $userName, isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
             }
             if ($owns) $pdo->commit();
         } catch (\Throwable $e) {
@@ -143,7 +143,7 @@ if (!function_exists('ccrm_delete_room_for_user')) {
             $pdo->prepare("DELETE FROM `room_remote_cache` WHERE `room_id` = ?")->execute([$id]);
             $del = $pdo->prepare("DELETE FROM `rooms` WHERE `id` = ?");
             $del->execute([$id]);
-            if ($del->rowCount() > 0 && $snap) ccrm_record_deleted($pdo, 'rooms', $id, $snap, $userName);
+            if ($del->rowCount() > 0 && $snap) ccrm_record_deleted($pdo, 'rooms', $id, $snap, $userName, isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
             if ($owns) $pdo->commit();
         } catch (\Throwable $e) {
             if ($owns && $pdo->inTransaction()) $pdo->rollBack();

@@ -422,7 +422,7 @@ switch ($method) {
         $del = $pdo->prepare("DELETE FROM `orders` WHERE `id` = ?");
         $del->execute([$id]);
         if ($del->rowCount() > 0 && $snap) {
-            ccrm_record_deleted($pdo, 'orders', (string)$id, $snap, (string)($user['email'] ?? $user['id'] ?? ''));
+            ccrm_record_deleted($pdo, 'orders', (string)$id, $snap, (string)($user['name'] ?? $user['email'] ?? $user['id'] ?? ''), isset($user['id']) ? (string)$user['id'] : null);
         }
         echo json_encode(['success' => true]);
         break;

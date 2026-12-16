@@ -46,6 +46,7 @@ import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
+import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, rolesToSend, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
 import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
@@ -97,7 +98,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, refuseLikelyWipe, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -105,10 +106,12 @@ import { ReadScopeContext } from "./hooks/useReadScope";
 import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
-import { confirmedDeletionIds, forgetConfirmedDeletions, parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { beginPull, onDeletionRefused, pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
 import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
+import { fetchWithTimeout, runInSyncOrder, setPageClosing, SYNC_WRITE_TIMEOUT_MS, syncTail, whenWritesSettled } from "./utils/syncOrder";
+import { runDeleteNow } from "./utils/undoable";
 import { UndoToast } from "./components/ui/UndoToast";
 import { hasPersistentStorage } from "./utils/safeStorage";
 import { LicenseBanner } from "./components/LicenseBanner";
@@ -253,22 +256,15 @@ function App() {
   const usersRef = useRef<UserProfile[]>([]);
   const meetingNotesRef = useRef<MeetingNote[]>([]);
   const integrationsConfigRef = useRef<any>(null);
-  // True once a pull has actually applied the server's settings. Until then the
-  // settings in memory are this file's hard-coded defaults, and pushing them
-  // overwrote the stored ones — the initial pull can resolve without data (401
-  // then login, a failed or skipped fetch). That is how the saved vector DB
-  // connection vanished: the server's secret merge kept the password, the
-  // default integrationsConfig wiped vectorDb, host, user and database name.
-  const serverSettingsAppliedRef = useRef(false);
+  // What this tab may save of the settings (utils/settingsDelta.ts): only the keys the user changed since the
+  // server last gave them, never before a pull for the signed-in user, never from a render older than the
+  // last pull. The pull number, the baseline and the stored versions the server echoes back (settingsBase).
+  const settingsEpochRef = useRef(0);
+  const settingsBaselineRef = useRef<SettingsBaseline | null>(null);
+  const settingsVersionsRef = useRef<Record<string, string> | null>(null);
   // Integration secrets the user emptied since the last push. Sent once as
   // `clearSecrets`; without it the server keeps a stored secret when it receives a blank.
   const pendingClearSecretsRef = useRef<Set<string>>(new Set());
-  // The integrations config as this tab last received it from, or confirmed to, the
-  // server. A push carries the config only when it differs: every push used to send
-  // it whole, so a tab holding an older copy (a background tab, one that missed a
-  // pull) wrote it back with any unrelated edit and wiped the SMTP server another
-  // tab had just saved. sync.php keeps the stored config when the key is absent.
-  const integrationsSigRef = useRef<string | null>(null);
   // The unified-entry registry as the server last sent or accepted it. Every push
   // carries the registry whole (sync.php walks it to reach each entry's rows), and
   // sync.php refuses it from anyone without general_config edit. That refusal is
@@ -307,6 +303,8 @@ function App() {
   // save; when it still matches, leave it out so a role that may read People but
   // not edit general settings is not told the echo failed to save.
   const employeeSettingsSigRef = useRef<string | null>(null);
+  // The role registry as the server last gave it (or this tab last saved): a save carries roles only when they differ.
+  const rolesSigRef = useRef<string | null>(null);
   // The same for the three finance blobs, which are sent whole on every push. A
   // role without finance edit (or read) was told after every save — the first one
   // right after login — that these had not reached the server.
@@ -321,7 +319,6 @@ function App() {
   // Serializes outbound pushes so two near-simultaneous saves (e.g. a rename that
   // triggers both a leads push and the settings-effect push) commit in order and
   // cannot revert each other on the server.
-  const pushChainRef = useRef<Promise<void>>(Promise.resolve());
   // Signature of the settings we last knew the SERVER held. The settings-sync
   // effect pushes ONLY when the live settings diverge from this — i.e. a genuine
   // user edit — and never when the change came from applying the server's own
@@ -346,7 +343,6 @@ function App() {
   // Stays at 1 until proven otherwise: sending a delta payload to a sync.php that
   // predates protocol v2 would have it read every unsent record as deleted and
   // empty the database, so this must never be optimistic.
-  const serverProtocolRef = useRef(1);
   // Per-entity baseline of what the server is known to hold (see diffRecords).
   // Rebuilt from every full pull, advanced after every accepted push. Empty means
   // "nothing confirmed yet" and forces a full send.
@@ -482,6 +478,8 @@ function App() {
   const flushSyncRef = useRef<() => void>(() => {});
   // Set while the finance ledger still holds the movement of an invoice deleted under an open undo window.
   const ledgerStaleRef = useRef(false);
+  // The invoices that were deleted under an open undo window; their movements go once it has closed.
+  const ledgerHeldRef = useRef<InvoiceOffer[]>([]);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
   const toastIdRef = useRef(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -579,9 +577,14 @@ function App() {
       setUndoToast({ actionId, message: opts.message, undoLabel: opts.undoLabel, durationMs: opts.durationMs ?? 6000 });
     };
     window.ccrmFlushSync = () => flushSyncRef.current();
+    // Invoices the server did not delete keep their ledger entries.
+    const offRefused = onDeletionRefused((key, ids) => {
+      if (key === "invoicesOffers") ledgerHeldRef.current = ledgerHeldRef.current.filter((inv) => !ids.includes(inv.id));
+    });
     return () => {
       delete window.showUndoToast;
       delete window.ccrmFlushSync;
+      offRefused();
     };
   }, []);
 
@@ -590,13 +593,13 @@ function App() {
   // keepalive, so the request outlives the page).
   useEffect(() => {
     const commitAll = (unloading: boolean) => {
-      if (unloading) unloadingRef.current = true;
+      if (unloading) { unloadingRef.current = true; setPageClosing(true); }
       if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
     };
     const onPageHide = () => commitAll(true);
     const onVisibility = () => {
       if (document.visibilityState === "hidden") commitAll(false);
-      else unloadingRef.current = false;
+      else { unloadingRef.current = false; setPageClosing(false); }
     };
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
@@ -1334,6 +1337,49 @@ ${log.payload || ''}
   });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
+  // Everything the settings screens hold, as the settings block of a save. Built from this render's state.
+  const buildSettingsBlock = (nextIntegrationsConfig?: any) => ({
+    systemName: systemNameOverride,
+    systemLanguage,
+    systemCurrency,
+    leadStates,
+    leadSources,
+    leadCategories,
+    divisions,
+    divisionColors,
+    leadSourceIds,
+    leadCategoryIds,
+    leadStateColors,
+    leadSourceColors,
+    leadCategoryColors,
+    leadStageGroups,
+    leadStateParents,
+    leadStateFollowUp,
+    leadStateSla,
+    leadAssignment,
+    leadAttributes,
+    projectAutoCreate,
+    taskStates,
+    taskStateColors,
+    taskStateTimerActions,
+    taskSettings,
+    projectStatuses,
+    offerStatuses,
+    invoiceStatuses,
+    priceLevels,
+    orderStatuses,
+    ticketStatuses,
+    ticketSettings,
+    integrationsConfig: nextIntegrationsConfig ?? integrationsConfigRef.current,
+    clearSecrets: [...pendingClearSecretsRef.current],
+    companyBillingSettings: companyBillingSettingsRef.current,
+    invoicingIntegrations: invoicingIntegrationsRef.current,
+    financialMode: financialModeRef.current,
+    financialSimplifiedTable: financialSimplifiedTableRef.current
+  });
+  const settingsRenderEpoch = settingsEpochRef.current;
+  const settingsCtx = () => ({ userId: String(currentUser?.id ?? ""), renderEpoch: settingsRenderEpoch, currentEpoch: settingsEpochRef.current });
+
   const pushStateToServer = (
     nextLeads?: Lead[],
     nextTasks?: Task[],
@@ -1361,24 +1407,18 @@ ${log.payload || ''}
     nextOfferCategories?: OfferCategory[],
     options?: { showIndicator?: boolean }
   ): Promise<void> => {
-    if (!isInstalled || !currentUser || !isInitialSyncResolved) return pushChainRef.current;
+    if (!isInstalled || !currentUser || !isInitialSyncResolved) return syncTail();
     const shouldShowIndicator = options?.showIndicator !== false;
     if (shouldShowIndicator) {
-      // Counted here rather than inside doPush: the change is already unsaved the
-      // instant it is queued, and showToast reads this counter synchronously to hold
-      // "…saved!" messages back until the save really lands.
+      // Counted here, not in doPush: the change is unsaved the instant it is queued, and showToast holds "…saved!" until it lands.
       visiblePushesRef.current++;
       setIsSyncIndicatorVisible(true);
     }
-    // Queue this push behind any in-flight one. Chaining (rather than firing in
-    // parallel) guarantees the server applies saves in the order they were made,
-    // so a stale settings snapshot can never land after the fresh one.
+    // Queued behind any in-flight save (and delete): the server applies them in the order they were made.
     const doPush = async () => {
     setIsSyncing(true);
     activePushesRef.current++;
     lastPushTimeRef.current = Date.now();
-    // Everything the client currently believes, before deciding how much of it to
-    // actually transmit.
     const liveLeads = nextLeads ?? leadsRef.current;
     const liveTasks = nextTasks ?? tasksRef.current;
     const liveRecurringTasks = recurringTasksRef.current;
@@ -1409,6 +1449,7 @@ ${log.payload || ''}
     const liveOrders = nextOrders ?? ordersRef.current;
     const liveTickets = ticketsRef.current;
     const liveSupportContracts = supportContractsRef.current;
+    const liveRoles = nextRoles ?? rolesRef.current;
 
     const payload: any = {
       baseSyncedAt: baseSyncedAtRef.current,
@@ -1416,7 +1457,7 @@ ${log.payload || ''}
       tasks: liveTasks,
       recurringTasks: liveRecurringTasks,
       users: liveUsers,
-      roles: nextRoles ?? rolesRef.current,
+      roles: liveRoles,
       meetingNotes: liveMeetingNotes,
       unifiedEntries: liveUnifiedEntries,
       unifiedEntriesData: liveUnifiedEntriesData,
@@ -1448,84 +1489,34 @@ ${log.payload || ''}
       // from a client that predates the key.
       financialTrend: financialTrendRef.current,
       financialMode: financialModeRef.current,
-      financialSimplifiedTable: financialSimplifiedTableRef.current,
-      settings: {
-        systemName: systemNameOverride,
-        systemLanguage,
-        systemCurrency,
-        leadStates,
-        leadSources,
-        leadCategories,
-        divisions,
-        divisionColors,
-        leadSourceIds,
-        leadCategoryIds,
-        leadStateColors,
-        leadSourceColors,
-        leadCategoryColors,
-        leadStageGroups,
-        leadStateParents,
-        leadStateFollowUp,
-        leadStateSla,
-        leadAssignment,
-        leadAttributes,
-        projectAutoCreate,
-        taskStates,
-        taskStateColors,
-        taskStateTimerActions,
-        taskSettings,
-        projectStatuses,
-        offerStatuses,
-        invoiceStatuses,
-        priceLevels,
-        orderStatuses,
-        ticketStatuses,
-        ticketSettings,
-        integrationsConfig: nextIntegrationsConfig ?? integrationsConfigRef.current,
-        clearSecrets: [...pendingClearSecretsRef.current],
-        companyBillingSettings: companyBillingSettingsRef.current,
-        invoicingIntegrations: invoicingIntegrationsRef.current,
-        financialMode: financialModeRef.current,
-        financialSimplifiedTable: financialSimplifiedTableRef.current
-      }
+      financialSimplifiedTable: financialSimplifiedTableRef.current
     };
-    // No server settings seen yet → these are defaults, not edits. sync.php
-    // leaves every stored setting untouched when the block is absent.
-    if (!serverSettingsAppliedRef.current) delete payload.settings;
-    if (
-      payload.settings &&
-      payload.settings.clearSecrets.length === 0 &&
-      integrationsSigRef.current !== null &&
-      JSON.stringify(payload.settings.integrationsConfig ?? null) === integrationsSigRef.current
-    ) {
-      delete payload.settings.integrationsConfig;
-    }
-    if (
-      employeeSettingsSigRef.current !== null &&
-      JSON.stringify(payload.employeeSettings ?? null) === employeeSettingsSigRef.current
-    ) {
+    // Only the settings this tab changed, none before a pull for this user (utils/settingsDelta.ts).
+    const settingsOk = settingsEligible(settingsBaselineRef.current, settingsCtx());
+    const sentSettings = changedSettings(buildSettingsBlock(nextIntegrationsConfig), settingsBaselineRef.current, settingsCtx());
+    if (sentSettings) payload.settings = sentSettings;
+    // Always a map (empty = "none stored"): a save without one is an older bundle, whose changes the server refuses.
+    if (settingsOk) payload.settingsBase = settingsVersionsRef.current ?? {};
+    if (rolesToSend(liveRoles, rolesSigRef.current) === undefined) delete payload.roles;
+    // The employee settings and the finance blobs follow the same rule (sync.php keeps a blob whose key is absent).
+    if (!settingsOk || employeeSettingsSigRef.current === null || JSON.stringify(payload.employeeSettings ?? null) === employeeSettingsSigRef.current) {
       delete payload.employeeSettings;
     }
-    // sync.php keeps a finance blob untouched when its key is absent.
     for (const key of FINANCIAL_BLOB_KEYS) {
       const sig = financialBlobSigRef.current[key];
-      if (sig !== null && JSON.stringify(payload[key] ?? null) === sig) delete payload[key];
+      if (!settingsOk || sig === null || JSON.stringify(payload[key] ?? null) === sig) delete payload[key];
     }
 
-    // Narrow the payload to what actually changed, but only once the server has
-    // said it speaks v2. Under v1 an omitted record means "deleted", so sending a
-    // delta to an older sync.php would wipe the database — hence the capability
-    // check rather than a version assumption.
+    // Narrow the payload to what actually changed. A save never deletes (docs/SYNC-SAFETY.md,
+    // phase 4): a record that left this tab's copy is simply not sent, and its deletion is a request of
+    // its own (utils/recordDeleteApi.ts). So no deleted-ids list is built and an empty or half-loaded
+    // tab can name nothing deleted.
     const pendingBaselines: Record<string, RecordBaseline> = {};
     const pendingUeBaselines: Record<string, RecordBaseline> = {};
-    if (serverProtocolRef.current >= 2) {
-      const deleted: Record<string, unknown> = {};
+    {
       const narrow = (key: string, records: any[]) => {
-        const { changed, deletedIds, next } = diffRecords(records, syncedRecordsRef.current[key], pendingDeletionIds(key));
-        // Empty or half-loaded state names every record deleted: send nothing for it and re-pull instead.
-        if (refuseLikelyWipe(key, syncedRecordsRef.current[key], deletedIds, confirmedDeletionIds(key))) { payload[key] = []; pullAfterConflictRef.current = true; return; }
+        const { changed, next } = diffRecords(records, syncedRecordsRef.current[key]);
         payload[key] = key === "projects" ? omitUnchangedGithubPairing(changed, syncedRecordsRef.current[key]) : changed;
-        if (deletedIds.length) deleted[key] = deletedIds;
         pendingBaselines[key] = next;
       };
       narrow("leads", liveLeads);
@@ -1561,39 +1552,14 @@ ${log.payload || ''}
       // The registry list stays whole on purpose: sync.php walks unifiedEntries to
       // reach each entry's dynamic table, so an entry omitted here would silently
       // stop its rows syncing. It is a handful of definitions, not user data.
-      const ueDeleted: Record<string, string[]> = {};
       const ueChanged: Record<string, any[]> = {};
       for (const [ueId, rows] of Object.entries(liveUnifiedEntriesData ?? {})) {
-        const { changed, deletedIds, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId], pendingDeletionIds(unifiedEntryKey(ueId)));
-        if (refuseLikelyWipe(unifiedEntryKey(ueId), ueSyncedRecordsRef.current[ueId], deletedIds, confirmedDeletionIds(unifiedEntryKey(ueId)))) { pullAfterConflictRef.current = true; continue; }
+        const { changed, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId]);
         ueChanged[ueId] = changed;
-        if (deletedIds.length) ueDeleted[ueId] = deletedIds;
         pendingUeBaselines[ueId] = next;
       }
       payload.unifiedEntriesData = ueChanged;
-      if (Object.keys(ueDeleted).length) deleted.unifiedEntriesData = ueDeleted;
-
       payload.syncProtocol = 2;
-      if (Object.keys(deleted).length) payload.deleted = deleted;
-    } else {
-      // Under protocol v1 a record missing from the payload means "delete it", so a
-      // deletion the user can still undo has to be put back into the snapshot.
-      for (const key of pendingDeletionKeys()) {
-        const held = pendingDeletionRecords(key) as any[];
-        const entryId = parseUnifiedEntryKey(key);
-        if (entryId !== null) {
-          const rows = payload.unifiedEntriesData?.[entryId];
-          if (!Array.isArray(rows)) continue;
-          const present = new Set(rows.map((r: any) => String(r?.id)));
-          payload.unifiedEntriesData = {
-            ...payload.unifiedEntriesData,
-            [entryId]: [...rows, ...held.filter((r) => !present.has(String(r?.id)))],
-          };
-        } else if (Array.isArray(payload[key])) {
-          const present = new Set(payload[key].map((r: any) => String(r?.id)));
-          payload[key] = [...payload[key], ...held.filter((r) => !present.has(String(r?.id)))];
-        }
-      }
     }
 
     try {
@@ -1603,14 +1569,14 @@ ${log.payload || ''}
           sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, JSON.stringify({ at: Date.now(), body }));
         }
       } catch { /* private mode or a full quota — the request itself still goes out */ }
-      const res = await fetch("/sync.php", {
+      // No answer ends by itself (an abort is a network failure: the tab keeps its changes and retries), not holding the lane.
+      const res = await fetchWithTimeout(fetch, "/sync.php", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
-        // The page is closing: let the request outlive it. Browsers cap keepalive
-        // bodies at 64 KB, which a delta push (ids + changed records) stays well under.
+        // The page is closing: let the request outlive it (keepalive bodies are capped at 64 KB).
         keepalive: unloadingRef.current && body.length < 60000
-      });
+      }, unloadingRef.current ? 0 : SYNC_WRITE_TIMEOUT_MS);
       if (res.status === 401) {
         setCurrentUser(null);
         // Only treat this as a lost edit worth replaying after re-login if the
@@ -1618,7 +1584,7 @@ ${log.payload || ''}
         // the server last confirmed. Otherwise this was an automatic background
         // push (e.g. the settings-resync effect) that happened to land after the
         // session had already died — nothing was really lost, so stay quiet.
-        const pushSig = computePushSig(payload);
+        const pushSig = computePushSig({ ...payload, roles: liveRoles });
         const isRealUnsavedChange =
           lastConfirmedPushSigRef.current !== null &&
           pushSig !== lastConfirmedPushSigRef.current;
@@ -1631,12 +1597,9 @@ ${log.payload || ''}
         try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
         // The server now holds this exact payload — remember it so a later 401
         // can tell a genuine unsaved edit apart from an echoed no-op push.
-        lastConfirmedPushSigRef.current = computePushSig(payload);
+        lastConfirmedPushSigRef.current = computePushSig({ ...payload, roles: liveRoles });
         // The clears this push carried are stored now; a failed push keeps them queued.
         for (const k of payload.settings?.clearSecrets ?? []) pendingClearSecretsRef.current.delete(k);
-        if (payload.settings?.integrationsConfig !== undefined) {
-          integrationsSigRef.current = JSON.stringify(payload.settings.integrationsConfig);
-        }
         let out: any = null;
         try {
           out = await res.json();
@@ -1661,19 +1624,21 @@ ${log.payload || ''}
               if (Array.isArray(ids) && ids.length) conflicted[k] = ids.map(String);
             }
           }
-          const deleteBlockedKeys = new Set<string>();
-          if (out?.deleteBlocked && typeof out.deleteBlocked === "object") {
-            for (const [table, ids] of Object.entries(out.deleteBlocked as Record<string, unknown>)) {
-              if (Array.isArray(ids) && ids.length && DELETE_BLOCKED_TABLE_TO_KEY[table]) {
-                deleteBlockedKeys.add(DELETE_BLOCKED_TABLE_TO_KEY[table]);
-              }
-            }
+          // The settings this save carried are stored now, unless the server refused one (then it asks us
+          // to pull, which re-bases everything and brings the stored versions).
+          if (payload.settings && settingsBaselineRef.current && !conflicted.settings && ![...skipped].some((tag) => tag.startsWith("settings:"))) {
+            settingsBaselineRef.current = advanceSettingsBaseline(settingsBaselineRef.current, payload.settings);
           }
+          // Adopt the versions of exactly the keys this save wrote (any block); never others, the tab has not seen them change.
+          settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
+          // The server ignored deletions this save asked for (only a body replayed from an older
+          // build can): our copy is not what the server holds, so pull.
+          if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
           for (const [key, next] of Object.entries(pendingBaselines)) {
             // A reason suffix (users:nameTaken, leads:outside-scope, …) refuses
             // the collection the same way a bare name does: keep the previous
             // baseline so the edit is sent again instead of looking saved.
-            if (skipHoldsBaseline(skipped, key) || deleteBlockedKeys.has(key)) {
+            if (skipHoldsBaseline(skipped, key)) {
               continue;
             }
             const conflictIds = conflicted[key] ?? [];
@@ -1688,11 +1653,11 @@ ${log.payload || ''}
             } else {
               syncedRecordsRef.current[key] = next;
             }
-            if (Array.isArray(payload.deleted?.[key])) forgetConfirmedDeletions(key, payload.deleted[key]);
           }
           if (!skipHoldsBaseline(skipped, "unifiedEntriesData")) {
             Object.assign(ueSyncedRecordsRef.current, pendingUeBaselines);
           }
+          if (payload.roles !== undefined && !conflicted.settings && !skipped.has("settings:ROLES_RBAC")) rolesSigRef.current = JSON.stringify(payload.roles);
           if (payload.employeeSettings !== undefined && !skipHoldsBaseline(skipped, "employeeSettings")) {
             employeeSettingsSigRef.current = JSON.stringify(payload.employeeSettings ?? null);
           }
@@ -1711,8 +1676,7 @@ ${log.payload || ''}
           const skippedWork = [...skipped].filter((tag) => skipIsLostWork(tag, workPayload as { [key: string]: unknown }));
           const conflictCount = Object.values(conflicted).reduce((n, ids) => n + ids.length, 0);
           if (conflictCount > 0) pullAfterConflictRef.current = true;
-          const blockedCount = [...deleteBlockedKeys].length;
-          if ((skippedWork.length || conflictCount || blockedCount) && typeof (window as any).showToast === "function") {
+          if ((skippedWork.length || conflictCount) && typeof (window as any).showToast === "function") {
             (window as any).showToast(
               t(
                 "Some changes were not saved on the server. They will be retried, or revert after refresh.",
@@ -1817,25 +1781,24 @@ ${log.payload || ''}
       }
     }
     };
-    pushChainRef.current = pushChainRef.current.then(doPush, doPush);
-    return pushChainRef.current;
+    return runInSyncOrder(doPush);
   };
   flushSyncRef.current = () => {
     // Invoices deleted under an open undo window kept their ledger movement; now
     // that the window has closed, let the ledger catch up (this also pushes).
     if (ledgerStaleRef.current && pendingDeletionIds("invoicesOffers").size === 0) {
-      updateInvoicesOffersAndSync(invoicesOffersRef.current);
+      const held = ledgerHeldRef.current;
+      ledgerHeldRef.current = [];
+      updateInvoicesOffersAndSync(invoicesOffersRef.current, held);
       return;
     }
     void pushStateToServer();
   };
 
-  // Settles every pending archive/delete and waits for the push that carries it.
-  // Logging out kills the session, so anything still held back for Undo has to
-  // reach the server first.
+  // Logout kills the session: settle every pending archive/delete and wait (bounded, 20 s) for the writes behind it.
   const commitPendingUndos = async () => {
     if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
-    try { await pushChainRef.current; } catch { /* the push reports its own failure */ }
+    try { await whenWritesSettled(); } catch { /* the push reports its own failure */ }
   };
 
   const updateUnifiedEntriesAndSync = (
@@ -1907,7 +1870,6 @@ ${log.payload || ''}
 
   const syncIntegrationsConfig = (config: any) => {
     if (!config) return;
-    integrationsSigRef.current = JSON.stringify(config);
     setIntegrationsConfig((prev: any) => {
       if (JSON.stringify(config) === JSON.stringify(prev)) return prev;
       return config;
@@ -2088,7 +2050,12 @@ ${log.payload || ''}
    * the refs rather than inside a state updater, so both collections change
    * together and go out in one push.
    */
-  const updateInvoicesOffersAndSync = (newOffers: InvoiceOffer[] | ((prev: InvoiceOffer[]) => InvoiceOffer[])) => {
+  const updateInvoicesOffersAndSync = (
+    newOffers: InvoiceOffer[] | ((prev: InvoiceOffer[]) => InvoiceOffer[]),
+    forgotten: InvoiceOffer[] = [],
+  ) => {
+    // `forgotten`: invoices whose deletion has just been confirmed. They left the list under the Undo window, so
+    // this call is the first to see them gone and removes their movements.
     const prev = invoicesOffersRef.current;
     const next = typeof newOffers === "function" ? newOffers(prev) : newOffers;
     invoicesOffersRef.current = next;
@@ -2101,8 +2068,12 @@ ${log.payload || ''}
     const heldInvoices = (pendingDeletionRecords("invoicesOffers") as InvoiceOffer[])
       .filter((inv) => !next.some((o) => o.id === inv.id));
     ledgerStaleRef.current = heldInvoices.length > 0;
+    if (heldInvoices.length) {
+      const known = new Set(ledgerHeldRef.current.map((inv) => inv.id));
+      ledgerHeldRef.current = [...ledgerHeldRef.current, ...heldInvoices.filter((inv) => !known.has(inv.id))];
+    }
     const nextRecords = reconcileInvoiceMovements(
-      prev,
+      forgotten.length ? [...prev, ...forgotten.filter((inv) => !prev.some((o) => o.id === inv.id))] : prev,
       heldInvoices.length ? [...next, ...heldInvoices] : next,
       prevRecords,
       undefined,
@@ -2112,6 +2083,24 @@ ${log.payload || ''}
     if (nextRecords !== prevRecords) {
       financialRecordsRef.current = nextRecords;
       setFinancialRecords(nextRecords);
+      // A movement the bridge removed (its invoice was deleted, cancelled, rejected or retyped) is a deletion:
+      // a save never deletes, so the server is asked, in order before the save below. Refused: it comes back.
+      const kept = new Set(nextRecords.map((r) => r.id));
+      const removed = prevRecords.filter((r) => !kept.has(r.id));
+      if (removed.length) {
+        runDeleteNow({
+          // onlyIfUnsettled: this tab judged them unsettled from its own copy; the server checks again.
+          deletions: [{ key: "financialRecords", records: removed, onlyIfUnsettled: true }],
+          apply: () => {},
+          revert: () => {
+            const back = removed.filter((r) => !financialRecordsRef.current.some((o) => o.id === r.id));
+            financialRecordsRef.current = [...back, ...financialRecordsRef.current];
+            setFinancialRecords(financialRecordsRef.current);
+          },
+          failureMessage: t("The ledger entry of the invoice could not be removed", "Záznam faktúry vo financiách sa nepodarilo odstrániť", "A számla főkönyvi tétele nem törölhető"),
+          lang: asLang(userLanguage),
+        });
+      }
     }
     pushStateToServer(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, nextRecords !== prevRecords ? nextRecords : undefined, next);
   };
@@ -2544,7 +2533,7 @@ ${log.payload || ''}
     // this push (sampled once everything queued ahead of it has settled) means
     // the server accepted it.
     let confirmedBefore: string | null = null;
-    pushChainRef.current = pushChainRef.current.then(() => {
+    void runInSyncOrder(() => {
       confirmedBefore = lastConfirmedPushSigRef.current;
     });
     pushStateToServer(undefined, undefined, undefined, undefined, nextUsers).then(() => {
@@ -2740,6 +2729,7 @@ ${log.payload || ''}
     // freshly-loaded data (the cause of the indicator flashing on every reload).
     if (lastSyncedSettingsSigRef.current === null) {
       lastSyncedSettingsSigRef.current = currentSig;
+      settingsBaselineRef.current = takeSettingsBaseline(buildSettingsBlock(), settingsCtx().userId, settingsRenderEpoch);
       return;
     }
     // Identical to what the server last gave us → this change came from applying
@@ -2843,12 +2833,12 @@ ${log.payload || ''}
     const sameOr = <T,>(next: T) => (prev: T): T =>
       JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 
-    const applyServerData = (rawData: any, adoptSession = false) => {
+    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number) => {
       // The server still holds records the user just deleted and can undo; applying
       // its answer as-is would bring them back on screen for the undo window.
       // `rawData` stays untouched for the delta baseline below, which must keep
       // knowing the server has them.
-      const data = withoutPendingDeletions(rawData);
+      const data = withoutPendingDeletions(rawData, pullStart);
       setIsInstalled(true);
       setIsDemoMode(data.demoMode === true);
       // Not a real read: with DEMO_MODE on, an unauthenticated GET answers 200
@@ -2933,6 +2923,7 @@ ${log.payload || ''}
         setDbInfo(data.db_info);
       }
       if (data.roles && Array.isArray(data.roles)) {
+        rolesSigRef.current = JSON.stringify(data.roles);
         setRoles((prev) => JSON.stringify(prev) === JSON.stringify(data.roles) ? prev : data.roles);
       }
       if (data.meetingNotes && Array.isArray(data.meetingNotes)) {
@@ -3126,19 +3117,13 @@ ${log.payload || ''}
           return JSON.stringify(next) !== JSON.stringify(prev) ? next : prev;
         });
         if (s.integrationsConfig) syncIntegrationsConfig(s.integrationsConfig);
-        serverSettingsAppliedRef.current = true;
+        settingsEpochRef.current += 1; // renders and baselines from before this pull no longer count
         // The settings-sync effect adopts the state this pull leaves as the server's, so
         // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
         // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
         lastSyncedSettingsSigRef.current = null;
+        if (data.settingsVersions && typeof data.settingsVersions === "object") settingsVersionsRef.current = data.settingsVersions;
         setSettingsPullTick((n) => n + 1);
-      }
-      // Whether this server understands delta pushes. Read from its own response
-      // rather than assumed, so a client that is newer than the backend it happens
-      // to be talking to keeps sending full snapshots instead of silently asking
-      // it to delete everything it did not mention.
-      if (typeof data.syncProtocol === "number") {
-        serverProtocolRef.current = data.syncProtocol;
       }
       // Re-anchor the delta baseline on server truth. This is what makes the whole
       // scheme self-healing: however far local bookkeeping drifted — a lost
@@ -3221,6 +3206,7 @@ ${log.payload || ''}
 
     const fetchFull = async (adoptSession = false) => {
       const pollStartTime = Date.now();
+      const pullStart = beginPull();
       const res = await fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
       if (adoptSession && (res.ok || res.status === 401)) sessionAdoptionOpenRef.current = false;
       if (res.status === 401) {
@@ -3248,7 +3234,7 @@ ${log.payload || ''}
         return;
       }
       if (data && data.installed === true) {
-        applyServerData(data, adoptSession);
+        applyServerData(data, adoptSession, pullStart);
         pullAfterConflictRef.current = false;
         if (typeof data.dataVersion !== "undefined") lastDataVersion = data.dataVersion;
       }

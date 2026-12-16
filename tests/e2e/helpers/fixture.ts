@@ -1228,6 +1228,22 @@ export async function installBackendMocks(
     });
   });
 
+  // A deletion is a request of its own (api/record_delete.php); every record asked for is reported deleted.
+  await page.route('**/api/record_delete.php', (route) => {
+    let items: { entity?: string; id?: string }[] = [];
+    try {
+      items = route.request().postDataJSON()?.items ?? [];
+    } catch {
+      /* not JSON */
+    }
+    const results = items.map((i) => ({ entity: i.entity, id: i.id, status: 'deleted', message: '' }));
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, deleted: results.length, results }),
+    });
+  });
+
   await page.route('**/api/mail_broker.php**', (route) =>
     route.fulfill({
       status: 200,

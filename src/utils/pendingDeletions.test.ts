@@ -10,6 +10,7 @@ import {
   pendingDeletionIds,
   pendingDeletionRecords,
   releaseDeletion,
+  beginPull,
   unifiedEntryKey,
   withoutPendingDeletions,
 } from "./pendingDeletions.ts";
@@ -33,34 +34,19 @@ test("registry marks, reports and releases ids", () => {
   assert.equal(hasPendingDeletions(), false);
 });
 
-test("diff without hold-back reports the deletion", () => {
+test("the diff never reports a deletion: a record that left the list is simply not sent", () => {
   const baseline = baselineOf([a, b, c]);
-  const { deletedIds } = diffRecords([a, c], baseline);
-  assert.deepEqual(deletedIds, ["b"]);
+  const out = diffRecords([a, c], baseline);
+  assert.deepEqual(out.changed, []);
+  assert.equal("deletedIds" in out, false);
+  assert.deepEqual([...out.next.keys()], ["a", "c"]);
 });
 
-test("a held-back id is not deleted and stays in the next baseline", () => {
+test("undo: restoring the record after a push makes it a plain re-send, never a deletion", () => {
   const baseline = baselineOf([a, b, c]);
-  const { deletedIds, next } = diffRecords([a, c], baseline, new Set(["b"]));
-  assert.deepEqual(deletedIds, []);
-  assert.ok(next.has("b"), "baseline must keep the row so a later diff still deletes it");
-  // After the undo window closes the deletion goes out.
-  const later = diffRecords([a, c], next);
-  assert.deepEqual(later.deletedIds, ["b"]);
-});
-
-test("undo: restoring the record makes the diff empty — nothing is ever pushed", () => {
-  const baseline = baselineOf([a, b, c]);
-  const first = diffRecords([a, c], baseline, new Set(["b"]));
+  const first = diffRecords([a, c], baseline);
   const restored = diffRecords([a, b, c], first.next);
-  assert.deepEqual(restored.changed, []);
-  assert.deepEqual(restored.deletedIds, []);
-});
-
-test("only held-back ids are protected; others still delete", () => {
-  const baseline = baselineOf([a, b, c]);
-  const { deletedIds } = diffRecords([c], baseline, new Set(["b"]));
-  assert.deepEqual(deletedIds, ["a"]);
+  assert.deepEqual(restored.changed, [b]);
 });
 
 test("a pull does not resurrect a pending deletion", () => {
@@ -111,4 +97,21 @@ test("restoreFields removes a field that did not exist before", () => {
   const back = restoreFields(changed, snap, fields);
   assert.deepEqual(back, original);
   assert.equal(JSON.stringify(back), JSON.stringify(original));
+});
+
+test("a pull already in flight when the delete was answered still hides the record; the next pull shows the server's truth", () => {
+  markDeletionPending("tasks", [b]);
+  const inFlight = beginPull(); // the pull started while the delete request was out
+  releaseDeletion("tasks", ["b"]); // the delete was answered
+  const answer = { tasks: [a, b, c] }; // that pull was answered by the server before the delete
+  assert.deepEqual(withoutPendingDeletions(answer, inFlight).tasks, [a, c], "not shown again for a moment");
+  const later = beginPull(); // a pull that began after the answer
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b, c] }, later).tasks, [a, b, c], "a refused delete comes back with it");
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b, c] }, later).tasks, [a, b, c], "and the hold is gone");
+});
+
+test("a caller that gives no pull start never keeps a released record hidden", () => {
+  markDeletionPending("tasks", [b]);
+  releaseDeletion("tasks", ["b"]);
+  assert.deepEqual(withoutPendingDeletions({ tasks: [a, b] }).tasks, [a, b]);
 });

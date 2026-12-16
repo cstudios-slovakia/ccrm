@@ -1,27 +1,32 @@
 /**
- * Records that were deleted in the UI but whose deletion must not reach the
- * server yet, because the user can still press Undo.
+ * Records that were deleted in the UI but whose deletion is not confirmed by the server yet:
+ * the undo window is still open, or the delete request (api/record_delete.php) is in flight.
  *
- * Why this exists: sync is a delta push. A record that disappears from React
- * state goes out in the payload's `deleted` map and the server deletes the row
- * — and, through `ON DELETE CASCADE`, its children (a lead's timeline rows, a
- * project's files, an invoice's items…). Some of those children are not held in
- * client state, so "delete now, re-insert on Undo" would silently lose them.
- * Instead the push layer holds the deletion back until the undo window closes:
+ * A record removed from React state is hidden from server pulls while it is held here, so a
+ * poll answering before the delete lands does not bring it back on screen. A save never
+ * carries the deletion (docs/SYNC-SAFETY.md, phase 4): the request is made by
+ * recordDeleteApi.ts when the undo window closes.
  *
- *   - while pending, the id is left out of `deleted` and stays in the baseline,
- *     so the server still has the full row;
- *   - Undo puts the snapshot back into state; the diff then matches the baseline
- *     and nothing is ever sent;
- *   - commit releases the id; the next push carries the deletion.
+ *   - Undo puts the snapshot back into state and cancels the hold;
+ *   - the delete request answering (any outcome) releases the hold: a deleted record is gone
+ *     from the next pull, a refused one comes back with it. "Next" means a pull that STARTED after the
+ *     answer ({@link beginPull}): one already in flight was answered before the delete and still lists
+ *     the record, so a released id stays hidden from pulls until the first pull that began after it.
  *
  * Pure module (no React, no DOM) so it can be unit-tested with `node --test`.
- * Keys are the sync collection names ("leads", "tasks"…); unified-entry rows
+ * Keys are the sync collection names ("leads", "tasks"...); unified-entry rows
  * use `unifiedEntriesData:<entryId>` (see {@link unifiedEntryKey}).
  */
 type IdRecord = { id?: unknown };
 
 const registry = new Map<string, Map<string, unknown>>();
+
+/** Released holds: key -> id -> the release number, hidden from pulls that began before it. */
+const released = new Map<string, Map<string, number>>();
+let releaseSeq = 0;
+
+/** Call when a pull STARTS and give the result to {@link withoutPendingDeletions} when its answer is applied. */
+export const beginPull = (): number => releaseSeq;
 
 const UE_PREFIX = "unifiedEntriesData:";
 
@@ -37,11 +42,7 @@ const idOf = (record: unknown): string | null => {
   return id == null ? null : String(id);
 };
 
-/**
- * Holds the deletion of these records back. The records are kept as snapshots so
- * a protocol-v1 push (where an omitted record means "delete it") can re-attach
- * them to the payload.
- */
+/** Hides these records from pulls until their deletion is confirmed or undone. */
 export function markDeletionPending(key: string, records: ReadonlyArray<unknown>): void {
   let bucket = registry.get(key);
   for (const record of records) {
@@ -63,43 +64,43 @@ const drop = (key: string, ids: Iterable<string | number>): void => {
 };
 
 /**
- * Ids the user deleted on purpose whose undo window has closed, per collection.
- * The push layer's wipe guard (see `isLikelyWipe` in syncDiff.ts) counts only
- * deletions it cannot trace back to a user action, so a deliberate bulk delete
- * still goes out while a tab pushing from empty or half-loaded state does not.
+ * The deletion is settled (confirmed, or refused and about to be pulled back): stop holding the records, except
+ * against a pull that began before this moment (see the header).
  */
-const confirmed = new Map<string, Set<string>>();
-
-/** The undo window closed: the deletion may now be sent. */
 export function releaseDeletion(key: string, ids: Iterable<string | number>): void {
-  const list = [...ids];
+  const list = [...ids].map(String);
   drop(key, list);
-  let bucket = confirmed.get(key);
-  for (const id of list) {
-    if (!bucket) {
-      bucket = new Set();
-      confirmed.set(key, bucket);
-    }
-    bucket.add(String(id));
-  }
-}
-
-/** Ids of one collection the user deleted on purpose and that have not been confirmed by the server yet. */
-export function confirmedDeletionIds(key: string): ReadonlySet<string> {
-  return confirmed.get(key) ?? EMPTY;
-}
-
-/** The server holds these deletions now (or never will): stop treating them as intended. */
-export function forgetConfirmedDeletions(key: string, ids: Iterable<string>): void {
-  const bucket = confirmed.get(key);
-  if (!bucket) return;
-  for (const id of ids) bucket.delete(String(id));
-  if (bucket.size === 0) confirmed.delete(key);
+  if (list.length === 0) return;
+  const seq = ++releaseSeq;
+  let bucket = released.get(key);
+  if (!bucket) released.set(key, (bucket = new Map()));
+  for (const id of list) bucket.set(id, seq);
 }
 
 /** The user pressed Undo: the deletion never happens. */
 export function cancelDeletion(key: string, ids: Iterable<string | number>): void {
   drop(key, ids);
+}
+
+type RefusedListener = (key: string, ids: string[]) => void;
+const refusedListeners = new Set<RefusedListener>();
+
+/**
+ * Tells whoever derives something from a deletion (the invoice ledger waits for its invoices to be gone) that the
+ * server did NOT delete these records, or that the deletion failed: they stay, so the derived work must not run.
+ * Returns the unsubscribe function.
+ */
+export function onDeletionRefused(listener: RefusedListener): () => void {
+  refusedListeners.add(listener);
+  return () => void refusedListeners.delete(listener);
+}
+
+export function notifyDeletionRefused(key: string, ids: Iterable<string | number>): void {
+  const list = [...ids].map(String);
+  if (list.length === 0) return;
+  for (const listener of [...refusedListeners]) {
+    try { listener(key, list); } catch { /* a listener never blocks the others */ }
+  }
 }
 
 export function isDeletionPending(key: string, id: string | number): boolean {
@@ -122,15 +123,24 @@ export function hasPendingDeletions(): boolean {
   return registry.size > 0;
 }
 
-/** Every key that currently holds something back. */
-export function pendingDeletionKeys(): string[] {
-  return [...registry.keys()];
-}
-
 /** Test helper / logout: forget everything without committing or cancelling. */
 export function clearPendingDeletions(): void {
   registry.clear();
-  confirmed.clear();
+  released.clear();
+  releaseSeq = 0;
+}
+
+/** Ids hidden from a pull that started at `pullStart`: the pending ones and those released after it started. */
+function hiddenFor(key: string, pullStart: number | undefined): ReadonlySet<string> {
+  const bucket = released.get(key);
+  if (bucket) {
+    for (const [id, seq] of [...bucket]) if (pullStart === undefined || seq <= pullStart) bucket.delete(id);
+    if (bucket.size === 0) released.delete(key);
+  }
+  const pending = pendingDeletionIds(key);
+  const late = released.get(key);
+  if (!late || late.size === 0) return pending;
+  return new Set([...pending, ...late.keys()]);
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -138,18 +148,20 @@ const EMPTY: ReadonlySet<string> = new Set();
 /**
  * A server pull for the poller. The server still holds the records the user just
  * deleted, so applying its answer as-is would resurrect them on screen for the
- * length of the undo window. Returns the same object when nothing is pending.
+ * length of the undo window, and a pull in flight when the delete was answered would
+ * do it again afterwards. `pullStart` is {@link beginPull} taken when this pull began.
+ * Returns the same object when nothing is held.
  */
-export function withoutPendingDeletions<T extends Record<string, any>>(data: T): T {
-  if (registry.size === 0 || !data || typeof data !== "object") return data;
+export function withoutPendingDeletions<T extends Record<string, any>>(data: T, pullStart?: number): T {
+  if ((registry.size === 0 && released.size === 0) || !data || typeof data !== "object") return data;
   let out: Record<string, any> | null = null;
   const own = () => (out ??= { ...data });
-  for (const key of registry.keys()) {
+  for (const key of new Set([...registry.keys(), ...released.keys()])) {
     if (key.startsWith(UE_PREFIX)) {
       const entryId = key.slice(UE_PREFIX.length);
       const rows = data.unifiedEntriesData?.[entryId];
       if (Array.isArray(rows)) {
-        const hidden = pendingDeletionIds(key);
+        const hidden = hiddenFor(key, pullStart);
         const kept = rows.filter((r: unknown) => {
           const id = idOf(r);
           return id == null || !hidden.has(id);
@@ -163,7 +175,7 @@ export function withoutPendingDeletions<T extends Record<string, any>>(data: T):
     }
     const list = data[key];
     if (!Array.isArray(list)) continue;
-    const hidden = pendingDeletionIds(key);
+    const hidden = hiddenFor(key, pullStart);
     const kept = list.filter((r: unknown) => {
       const id = idOf(r);
       return id == null || !hidden.has(id);

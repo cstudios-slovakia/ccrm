@@ -117,7 +117,7 @@ function ccrm_delete_agency_worker_for_user(\PDO $pdo, array $sessionUser, strin
         $delWorker = $pdo->prepare("DELETE FROM `agency_workers` WHERE `id` = ?");
         $delWorker->execute([$id]);
         $deleted = $delWorker->rowCount() > 0;
-        if ($deleted && $snap) ccrm_record_deleted($pdo, 'agency_workers', $id, $snap, $userName);
+        if ($deleted && $snap) ccrm_record_deleted($pdo, 'agency_workers', $id, $snap, $userName, isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
         if ($owns) $pdo->commit();
     } catch (\Throwable $e) {
         if ($owns && $pdo->inTransaction()) $pdo->rollBack();

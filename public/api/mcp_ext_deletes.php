@@ -207,6 +207,7 @@ function mcp_delete_visible_task(\PDO $pdo, array $user, string $taskId): array 
 }
 
 function mcp_ext_deletes_execute(\PDO $pdo, array $user, string $tool, array $args) {
+    ccrm_deleted_set_actor($user); // the recycle bin records who deleted (deleted_by_id)
     foreach (['mcp_ext_deletes_tasks_execute', 'mcp_ext_deletes_modules_execute'] as $area) {
         $r = $area($pdo, $user, $tool, $args);
         if ($r !== MCP_NOT_MINE) return $r;
