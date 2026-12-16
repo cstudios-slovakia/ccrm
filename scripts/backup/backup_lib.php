@@ -59,13 +59,55 @@ function ccrm_backup_size_text(int $bytes): string
     return $bytes >= 1048576 ? round($bytes / 1048576, 1) . ' MB' : round($bytes / 1024) . ' KB';
 }
 
-/** The two cron lines an operator should install, with this install's real paths. */
+/**
+ * The two cron lines an operator should install, with this install's real paths. The directory is
+ * created by the line itself (`mkdir -p`): the shell opens the `>> backup.log` redirect BEFORE php
+ * starts, so on a fresh install the line would fail without a word if it relied on the script to
+ * create the folder.
+ */
 function ccrm_backup_cron_lines(string $appDir): string
 {
     $php = 'php';
     $dir = escapeshellarg(rtrim(str_replace('\\', '/', $appDir), '/'));
-    return "17 * * * * cd {$dir} && {$php} scripts/backup/db_backup.php --tier=hourly >> \$HOME/db_backups/backup.log 2>&1\n"
-         . "43 3 * * * cd {$dir} && {$php} scripts/backup/db_backup.php >> \$HOME/db_backups/backup.log 2>&1\n";
+    $mk = 'mkdir -p $HOME/db_backups && ';
+    return "17 * * * * {$mk}cd {$dir} && {$php} scripts/backup/db_backup.php --tier=hourly >> \$HOME/db_backups/backup.log 2>&1\n"
+         . "43 3 * * * {$mk}cd {$dir} && {$php} scripts/backup/db_backup.php >> \$HOME/db_backups/backup.log 2>&1\n";
+}
+
+/**
+ * Whether a dump may start: the free space must be at least 3x the newest dump (a dump of the same
+ * database is about as big again; the 3x leaves room for growth and for the previous file still being
+ * there). With no earlier dump there is nothing to compare with, so it may start.
+ *
+ * @return array{ok:bool,message:string}
+ */
+function ccrm_backup_space_check(?float $freeBytes, int $newestSize): array
+{
+    if ($freeBytes === null || $newestSize <= 0) {
+        return ['ok' => true, 'message' => ''];
+    }
+    $need = 3 * $newestSize;
+    if ($freeBytes >= $need) {
+        return ['ok' => true, 'message' => ''];
+    }
+    return [
+        'ok' => false,
+        'message' => 'not enough free disk space: ' . ccrm_backup_size_text((int) $freeBytes) . ' free, at least '
+            . ccrm_backup_size_text($need) . ' needed (3x the newest dump of ' . ccrm_backup_size_text($newestSize) . ')',
+    ];
+}
+
+/** Size of the newest dump of any tier in the directory (0 when there is none). */
+function ccrm_backup_newest_size(string $dir): int
+{
+    $best = null;
+    foreach (array_keys(ccrm_backup_tiers()) as $tier) {
+        $rows = ccrm_backup_list($dir, $tier);
+        if ($rows && ($best === null || $rows[0]['mtime'] > $best['mtime'])) {
+            $best = $rows[0];
+        }
+    }
+    return $best ? $best['size'] : 0;
 }
 
 /** Prints the newest dump per tier; used by `php kprnq backup status`. */

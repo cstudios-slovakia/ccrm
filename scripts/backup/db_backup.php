@@ -10,6 +10,9 @@
  *
  * A dump is written to a hidden .part file and renamed only after the dump tool exited 0
  * and the file is a plausible size, so a failed run never leaves a truncated "newest backup".
+ * The 0600 defaults-file that carries the database password (and the .part file) are removed by a
+ * shutdown function on EVERY way out, a fatal error included. The run is skipped, with a clear
+ * message, when zlib is missing or the free space is below 3x the newest dump.
  *
  * Env overrides: CCRM_BACKUP_DIR, CCRM_BACKUP_KEEP_DAYS, CCRM_BACKUP_HOURLY_KEEP_DAYS,
  * CCRM_BACKUP_OFFSITE_CMD (command run after a good dump with the dump path appended).
@@ -65,15 +68,17 @@ $prefix  = $tiers[$tier]['prefix'];
 $outFile = "{$destDir}/{$prefix}" . date('Ymd_His') . '.sql.gz';
 $partFile = "{$destDir}/." . basename($outFile) . '.part';
 
-// Credentials go in a 0600 defaults-file so the password never appears in the
-// process list or shell history. mysqldump and mariadb-dump read different groups.
-$cnf = tempnam(sys_get_temp_dir(), 'ccrmdump');
-chmod($cnf, 0600);
-$cnfBody = "host=" . DB_HOST . "\nport=" . DB_PORT . "\nuser=" . DB_USER . "\npassword=\"" . addcslashes(DB_PASS, "\\\"") . "\"\n";
-file_put_contents($cnf, "[mysqldump]\n{$cnfBody}[mariadb-dump]\n{$cnfBody}");
-$errFile = $cnf . '.err';
+// Temporary files of this run: removed on every exit path (see the file header).
+$cleanupFiles = [];
+register_shutdown_function(function () use (&$cleanupFiles) {
+    foreach ($cleanupFiles as $f) {
+        if (is_string($f) && $f !== '' && file_exists($f)) {
+            @unlink($f);
+        }
+    }
+});
 
-function ccrm_backup_fail(string $msg, array $cleanup): void
+function ccrm_backup_fail(string $msg, array $cleanup = []): void
 {
     foreach ($cleanup as $f) {
         @unlink($f);
@@ -81,6 +86,30 @@ function ccrm_backup_fail(string $msg, array $cleanup): void
     fwrite(STDERR, date('c') . " BACKUP FAILED: {$msg}\n");
     exit(1);
 }
+
+// The dump is compressed by PHP: without zlib there is no way to write it.
+if (!function_exists('gzopen')) {
+    ccrm_backup_fail('the PHP zlib extension is not installed (gzopen is missing); enable it or ask the host');
+}
+
+// Hourly dumps for 7 days are up to 168 files: do not fill the disk of a small hosting plan.
+$free = @disk_free_space($destDir);
+$space = ccrm_backup_space_check($free === false ? null : (float) $free, ccrm_backup_newest_size($destDir));
+if (!$space['ok']) {
+    ccrm_backup_fail($space['message']);
+}
+
+// Credentials go in a 0600 defaults-file so the password never appears in the
+// process list or shell history. mysqldump and mariadb-dump read different groups.
+$cnf = tempnam(sys_get_temp_dir(), 'ccrmdump');
+if ($cnf === false) {
+    ccrm_backup_fail('cannot create a temporary file for the database credentials');
+}
+$errFile = $cnf . '.err';
+$cleanupFiles = [$cnf, $errFile, $partFile];
+chmod($cnf, 0600);
+$cnfBody = "host=" . DB_HOST . "\nport=" . DB_PORT . "\nuser=" . DB_USER . "\npassword=\"" . addcslashes(DB_PASS, "\\\"") . "\"\n";
+file_put_contents($cnf, "[mysqldump]\n{$cnfBody}[mariadb-dump]\n{$cnfBody}");
 
 // Prefer mysqldump; fall back to mariadb-dump (newer MariaDB ships only that name).
 $tool = null;

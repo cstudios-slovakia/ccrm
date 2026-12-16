@@ -290,13 +290,13 @@ retired branch into its successor.
 The host's own backup is not enough: it is usually one dump a morning, and on 2026-12-15 an install lost a day of data because that was all there was. Each install takes its own dumps. Shared hosting has no API for cron, so add these two lines by hand (`crontab -e`, with the real path of the install; `php kprnq update` prints them with the right path when no recent dump exists):
 
 ```cron
-17 * * * * cd /path/to/app && php scripts/backup/db_backup.php --tier=hourly >> $HOME/db_backups/backup.log 2>&1
-43 3 * * * cd /path/to/app && php scripts/backup/db_backup.php >> $HOME/db_backups/backup.log 2>&1
+17 * * * * mkdir -p $HOME/db_backups && cd /path/to/app && php scripts/backup/db_backup.php --tier=hourly >> $HOME/db_backups/backup.log 2>&1
+43 3 * * * mkdir -p $HOME/db_backups && cd /path/to/app && php scripts/backup/db_backup.php >> $HOME/db_backups/backup.log 2>&1
 ```
 
 - Hourly dumps are `ccrm_hourly_<time>.sql.gz` in `~/db_backups` and are kept 7 days (`CCRM_BACKUP_HOURLY_KEEP_DAYS`); daily dumps are `ccrm_auto_<time>.sql.gz`, kept 14 days (`CCRM_BACKUP_KEEP_DAYS`). `CCRM_BACKUP_DIR` moves the directory. Files named `ccrm_full_*` and anything else are never deleted.
 - `php kprnq backup` takes one dump now (`--tier=hourly` or `--tier=daily`). `php kprnq backup status` shows the directory, the newest dump of each tier, its age and size.
-- A dump is written under a hidden temporary name and renamed only when the dump tool exited cleanly, so a failed run never leaves a truncated "newest backup". `php kprnq update` warns (it never blocks) when the newest dump is older than 26 hours.
+- The `mkdir -p` matters: the shell opens the `>> backup.log` redirect before PHP starts, so on a fresh install the line fails silently if the folder does not exist yet. A dump is written under a hidden temporary name and renamed only when the dump tool exited cleanly, so a failed run never leaves a truncated "newest backup". A run is skipped with a clear message in the log when the PHP zlib extension is missing or the free disk space is below 3x the newest dump (hourly dumps for 7 days are up to 168 files). `php kprnq update` warns (it never blocks) when the newest dump is older than 26 hours.
 - **Restore:** `gunzip -c ~/db_backups/ccrm_hourly_<time>.sql.gz | mysql -u <user> -p <database>`. Restore into a spare database first and copy back only the rows you need; a restore over the live database also discards everything saved since the dump.
 - **Off-site copy (optional, off by default):** set `CCRM_BACKUP_OFFSITE_CMD` in the environment of the cron line (or `define('CCRM_BACKUP_OFFSITE_CMD', '...')` in `config.php`), for example a small script that runs `rclone copyto "$1" remote:path/`. After every good dump it runs the command with the dump path appended as the last argument. A failure is reported in the log but does not fail the backup.
 
