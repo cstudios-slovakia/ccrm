@@ -14,7 +14,7 @@
 import type { Lead, Project } from "../types/index.ts";
 import { isClientRecord } from "./clientRecord.ts";
 
-type LeadRow = Pick<Lead, "id" | "name"> & Partial<Pick<Lead, "clientId" | "adjustment" | "referralLeadId" | "city">>;
+type LeadRow = Pick<Lead, "id" | "name"> & Partial<Pick<Lead, "clientId" | "clientUnlinked" | "adjustment" | "referralLeadId" | "city">>;
 type ProjectRow = Pick<Project, "id" | "name"> & Partial<Pick<Project, "leadId" | "clientId" | "referralLeadId">>;
 
 /** One party a referrer brought, with its projects. `party` is null for a project paired with nobody. */
@@ -65,6 +65,7 @@ export function buildReferralIndex<L extends LeadRow, P extends ProjectRow>(
     const r = byId.get(id);
     if (!r || isClientRecord(r)) return id;
     if (r.clientId && byId.has(r.clientId)) return r.clientId;
+    if (r.clientUnlinked) return id; // unlinked from its client on purpose: no name fallback
     return clientByName.get(nameKey(r.name))?.id ?? id;
   };
 

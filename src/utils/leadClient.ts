@@ -31,6 +31,13 @@ const nameKey = (name?: string): string => (name || "").trim().toLowerCase();
 export const isDeliberatelyUnlinked = (lead: LeadLike): boolean =>
   !!lead.clientUnlinked && !lead.clientId && !isClientRecord(lead);
 
+/**
+ * True when `lead` takes part in the client profile called `clientName` by name: the
+ * same name, and not unlinked from it on purpose. For code that still groups by name.
+ */
+export const sharesClientName = (lead: LeadLike, clientName?: string): boolean =>
+  nameKey(lead.name) === nameKey(clientName) && !isDeliberatelyUnlinked(lead);
+
 /** The client record this lead is linked to, or null when it has none. */
 export const resolveLinkedClient = <T extends LeadLike>(lead: T, all: T[]): T | null => {
   // An explicit link wins even when the names differ. If it points at a row that is

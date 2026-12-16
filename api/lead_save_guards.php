@@ -211,7 +211,9 @@ if (!function_exists('ccrm_ensure_timeline_written_at')) {
      * Applies ccrm_client_unlink_write() after the lead row is written (inside the save transaction).
      * It is part of the tab's own edit of this lead, so the row is marked as written, not derived.
      */
-    function ccrm_apply_client_unlink(PDO $pdo, array $incoming, string $leadId): void {
+    function ccrm_apply_client_unlink(PDO $pdo, array $incoming, string $leadId, ?array $stored = null): void {
+        // Nothing to do for the usual save: stored without the flag, and the push does not unlink.
+        if ($stored !== null && empty($stored['client_unlinked']) && empty($incoming['clientUnlinked'])) return;
         $w = ccrm_client_unlink_write($incoming, $leadId);
         if ($w === null) return;
         $stmt = $pdo->prepare($w[0]);

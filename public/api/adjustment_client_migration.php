@@ -144,7 +144,9 @@ if (!function_exists('ccrm_plan_adjustment_clients')) {
     }
 
     function ccrm_migrate_adjustment_clients(PDO $pdo, bool $apply = false): array {
-        $rows = $pdo->query("SELECT `id`, `name`, `email`, `phone`, `client_id`, `adjustment`, `created_at` FROM `leads`")->fetchAll(PDO::FETCH_ASSOC);
+        $hasUnlinked = (bool)$pdo->query("SHOW COLUMNS FROM `leads` LIKE 'client_unlinked'")->fetch();
+        $unlinkedCol = $hasUnlinked ? ', `client_unlinked`' : '';
+        $rows = $pdo->query("SELECT `id`, `name`, `email`, `phone`, `client_id`, `adjustment`, `created_at`{$unlinkedCol} FROM `leads`")->fetchAll(PDO::FETCH_ASSOC);
         $plan = ccrm_plan_adjustment_clients($rows);
         $done = [];
         $failed = [];
@@ -173,7 +175,7 @@ if (!function_exists('ccrm_plan_adjustment_clients')) {
                     // updated_at moves (a stale push of them is then refused as a conflict, not applied).
                     $mv = $pdo->prepare("UPDATE `leads` SET `adjustment` = 0, `client_id` = ? WHERE `id` = ?");
                     foreach ($e['moved_from'] as $id) $mv->execute([$e['client_id'], $id]);
-                    $ln = $pdo->prepare("UPDATE `leads` SET `client_id` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND (`client_id` IS NULL OR `client_id` = '')");
+                    $ln = $pdo->prepare("UPDATE `leads` SET `client_id` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND (`client_id` IS NULL OR `client_id` = '')" . ($hasUnlinked ? " AND (`client_unlinked` IS NULL OR `client_unlinked` = 0)" : ""));
                     foreach (array_diff($e['link_ids'], $e['moved_from']) as $id) $ln->execute([$e['client_id'], $id]);
 
                     $pdo->prepare("INSERT INTO `client_adjustment_migration` (`client_id`, `name`, `adjustment`, `moved_from`, `linked_ids`, `migrated_at`) VALUES (?,?,?,?,?,NOW())")

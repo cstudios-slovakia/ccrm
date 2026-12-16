@@ -1004,7 +1004,9 @@ function mcp_crm_plus_convert_lead(\PDO $pdo, array $user, array $args): array {
                  VALUES (?, ?, 'note', ?, 'Client Registered', ?, ?)"
             )->execute([mcp_new_id('ev_'), $clientId, mcp_now_local(), 'Converted from lead ' . $id . ' via MCP.', $user['name']]);
         }
-        $pdo->prepare("UPDATE leads SET client_id = ? WHERE id = ?")->execute([$clientId, $id]);
+        // A new link ends a deliberate unlink (leads.client_unlinked, api/lead_save_guards.php).
+        $clearUnlinked = ccrm_column_exists($pdo, 'leads', 'client_unlinked') ? ', client_unlinked = NULL' : '';
+        $pdo->prepare("UPDATE leads SET client_id = ?{$clearUnlinked} WHERE id = ?")->execute([$clientId, $id]);
         ccrm_bump_version($pdo, 'leads', $id);
         $projectId = null;
         if (!empty($args['create_project'])) {

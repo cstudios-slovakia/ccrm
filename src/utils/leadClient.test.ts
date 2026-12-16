@@ -258,3 +258,9 @@ test("a new link wins over a stale unlinked flag", () => {
   const lead: LeadLike = { id: "lead-1", name: "Other", clientId: "client-1", clientUnlinked: true };
   assert.equal(resolveLinkedClient(lead, [c, lead]), c);
 });
+
+test("sharesClientName leaves out a lead unlinked from that client", async () => {
+  const { sharesClientName } = await import("./leadClient.ts");
+  assert.equal(sharesClientName({ id: "lead-1", name: " acme " }, "Acme"), true);
+  assert.equal(sharesClientName({ id: "lead-1", name: "Acme", clientUnlinked: true }, "Acme"), false);
+});

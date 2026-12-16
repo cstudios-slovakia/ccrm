@@ -4627,7 +4627,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE `leads` SET `price_level_id` = ? WHERE `id` = ?")
                         ->execute([($l['priceLevelId'] ?? '') !== '' ? (string)$l['priceLevelId'] : null, $leadId]);
                 }
-                ccrm_apply_client_unlink($pdo, $l, $leadId); // unlink on purpose / clear the flag (api/lead_save_guards.php)
+                ccrm_apply_client_unlink($pdo, $l, $leadId, $dbLeads[$leadId] ?? null); // unlink on purpose / clear the flag (api/lead_save_guards.php)
                 // Person contact-to-company attachment (`leads.company_client_id`, `leads.contact_role`).
                 if (array_key_exists('companyClientId', $l)) {
                     $pdo->prepare("UPDATE `leads` SET `company_client_id` = ? WHERE `id` = ?")

@@ -24,7 +24,7 @@ import { orderStatusColor, orderStatusLabel, calculateOrderTotals } from "../uti
 import { OrderDetailView } from "./OrderDetailView";
 import { ClientNewsletterStatus } from "./newsletter/ClientNewsletterStatus";
 import { isClientRecord } from "../utils/clientRecord";
-import { applyClientProfile, clientProfileGroups } from "../utils/leadClient";
+import { applyClientProfile, clientProfileGroups, sharesClientName } from "../utils/leadClient";
 import { getDefaultVatRate } from "../utils/vat";
 import { issuedInvoiceStatus, type OfferStatusDef } from "../utils/offerStatuses";
 import { FULL_MODULE_ACCESS } from "../utils/permissions";
@@ -458,7 +458,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             autoCheckedVatRef.current = activeClient ? vatCacheKey(activeClient.name, cleanVat) : null;
             if (persist && activeClient && vatVerdictChanged(activeClient.vatValidationResult, valResult)) {
               setLeads(prev => prev.map(lead => {
-                if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+                if (sharesClientName(lead, activeClient.name)) {
                   return { ...lead, vatValidationResult: valResult };
                 }
                 return lead;
@@ -476,7 +476,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             autoCheckedVatRef.current = activeClient ? vatCacheKey(activeClient.name, cleanVat) : null;
             if (persist && activeClient && vatVerdictChanged(activeClient.vatValidationResult, invResult)) {
               setLeads(prev => prev.map(lead => {
-                if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+                if (sharesClientName(lead, activeClient.name)) {
                   return { ...lead, vatValidationResult: invResult };
                 }
                 return lead;
@@ -986,7 +986,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       profile.timeline.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     });
 
-    return Object.values(profilesMap);
+    // A lead unlinked from its client on purpose is a profile of its own (`lead:<id>`) that may
+    // still carry the client's name; it goes last so a lookup by name finds the client first.
+    const ownLast = (k: string) => (k.startsWith("lead:") ? 1 : 0);
+    return Object.entries(profilesMap)
+      .sort(([a], [b]) => ownLast(a) - ownLast(b))
+      .map(([, profile]) => profile);
   }, [leads, leadSources]);
 
   // A profile in the Clients registry must either have an explicit client record
@@ -1632,7 +1637,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     const associated = activeClient.associatedLeads || [];
     const target =
       associated.find(isClientRecord) ||
-      leads.find(l => l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) ||
+      leads.find(l => sharesClientName(l, activeClient.name)) ||
       associated[0];
     if (!target) return;
     const back = `clients/${encodeURIComponent(activeClient.name)}?tab=orders`;
@@ -2018,7 +2023,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       const result = await res.json();
       if (result.success && result.summary) {
         setLeads(prev => prev.map(lead => {
-          if (lead.name.trim().toLowerCase() === client.name.trim().toLowerCase()) {
+          if (sharesClientName(lead, client.name)) {
             return {
               ...lead,
               financialSummary: result.summary
@@ -2066,7 +2071,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       const result = await res.json();
       if (result.success && result.report) {
         setLeads(prev => prev.map(lead => {
-          if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+          if (sharesClientName(lead, activeClient.name)) {
             return {
               ...lead,
               financialSummary: result.report
@@ -2484,7 +2489,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         if (data.success && data.summary) {
           setLocalSummary(data.summary);
           setLeads(prev => prev.map(l => {
-            if (l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+            if (sharesClientName(l, activeClient.name)) {
               return {
                 ...l,
                 aiSummary: data.summary,
@@ -2890,7 +2895,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     // The note itself is already saved as a note; only files picked with it still need an entry.
     const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
     setLeads(prev => prev.map(lead => {
-      if (stored && lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (stored && sharesClientName(lead, activeClient.name)) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         const updatedLead = {
@@ -2914,7 +2919,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       let deadlineVal = logDate;
 
       // Find original lead from activeClient
-      const matchedLead = leads.find(l => l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase());
+      const matchedLead = leads.find(l => sharesClientName(l, activeClient.name));
       // The owner drives the task, but the assignee list is what puts it on a
       // calendar — so the person who logged the event is always on it too, and a
       // stale owner name that is no longer a user can never orphan the task.
@@ -3007,7 +3012,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     };
 
     setLeads(prev => prev.map(lead => {
-      if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (sharesClientName(lead, activeClient.name)) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         return {

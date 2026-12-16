@@ -24,6 +24,7 @@ import {
     contactDetailsFor,
     isLinkedById,
     resolveLinkedClient,
+    sharesClientName,
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
 import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
@@ -3721,11 +3722,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
         setLeads((prev) =>
             prev.map((lead) => {
-                // Match leads by the old client name
-                if (
-                    lead.name.trim().toLowerCase() ===
-                    selectedClientName.trim().toLowerCase()
-                ) {
+                // Match leads by the old client name (not one unlinked from it on purpose)
+                if (sharesClientName(lead, selectedClientName)) {
                     return {
                         ...lead,
                         name: editClientName.trim(),
