@@ -36,7 +36,7 @@ On 2026-12-15 one ordinary save from an empty browser tab wiped the CRM, because
 - **A tab does not save before it has loaded**, and an old copy does not overwrite a newer one (record versions, `ccrm_bump_version()`).
 - **Existing rows are rewritten or deleted only with a backup and the owner's go-ahead**, on a live install after `php kprnq backup`.
 - **Never loosen a guard, cap or baseline to make a check pass.**
-- **Before shipping**: `npm run check` must pass, including the stages "sync never deletes" and "record versions"; run the database suites and the two-tab test listed in the full rule when the save path changed, and report what you ran.
+- **Before shipping**: `npm run check` must pass, including the stage "sync never deletes" (and "record versions" once it is in your branch); run the database suites and the two-tab test listed in the full rule when the save path changed, and report what you ran.
 - Full rule with the checklists: [`.agents/rules/data-safety.md`](.agents/rules/data-safety.md). Design: [`docs/SYNC-SAFETY.md`](docs/SYNC-SAFETY.md).
 
 ### 1. Commit & Version Bumping Protocol

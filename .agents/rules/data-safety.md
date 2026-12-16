@@ -80,6 +80,10 @@ Read it before you touch any of these:
 | Two browsers on one record | `npm run sync:backend`, then `node scripts/e2e-two-tabs/run.mjs --tag <tag>` | 8/8, when the change touches the save path |
 | Affected screens | `node scripts/qa/run-qa.mjs --files <changed files>` | no new finding |
 
+Record versions (rule 6, the "record versions" stage, `test-record-versions-db.php` and the two-tab
+test) arrive with the release after 1.14.38. Where those files are not in your branch yet, say "not
+present"; the other rules and checks apply in full.
+
 Report which of these you ran and what they showed. "Not run" is a valid answer; "should be
 fine" is not.
 
