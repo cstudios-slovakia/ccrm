@@ -77,6 +77,8 @@ import { fillEmptyFromLead } from "../utils/leadToProject";
 import { ProjectNotesSection } from "./notes/ProjectNotesSection";
 import { isNoteActivity } from "../utils/noteActivity";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
+import { AttachmentDeletedRow } from "./timeline/AttachmentDeleted";
+import { isAttachmentDeletedTrace } from "../utils/timelineFiles";
 import { useEntityNotes } from "../utils/useEntityNotes";
 import { projectTimelineWithNotes } from "../utils/noteTimeline";
 import { TimelineNoteCard, TimelineNoteComposer } from "./notes/TimelineNote";
@@ -3677,7 +3679,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                     {t("No events logged for this project yet.", "Zatiaľ neboli zaznamenané žiadne udalosti.", "Még nincsenek események rögzítve.")}
                   </div>
                 ) : (
-                  timelineEntries.map(event => isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : noteOnTimeline(event.id) ? <TimelineNoteCard key={event.id} note={noteOnTimeline(event.id)!} store={projectNotes} language={userLanguage} users={users} canEdit={canEdit} canDelete={canDelete} /> : (
+                  timelineEntries.map(event => isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : isAttachmentDeletedTrace(event) ? <AttachmentDeletedRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : noteOnTimeline(event.id) ? <TimelineNoteCard key={event.id} note={noteOnTimeline(event.id)!} store={projectNotes} language={userLanguage} users={users} canEdit={canEdit} canDelete={canDelete} /> : (
                     <div key={event.id} className="p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-2xs text-ui font-medium relative group flex gap-3.5 animate-fade-in">
                       <div className="p-2 rounded-md bg-white border border-gray-200 shrink-0 self-start shadow-2xs">
                         {getTimelineIcon(event.type, event.eventType)}

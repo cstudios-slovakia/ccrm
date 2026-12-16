@@ -97,7 +97,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, refuseLikelyWipe, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -105,7 +105,8 @@ import { ReadScopeContext } from "./hooks/useReadScope";
 import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
-import { parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { confirmedDeletionIds, forgetConfirmedDeletions, parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
 import { UndoToast } from "./components/ui/UndoToast";
@@ -161,13 +162,8 @@ const AI_DEPENDENT_TABS = ["rag_ai", "automation", "meetings", "email"];
 // is abandoned so the next 5s tick can try again instead of waiting on a hung socket.
 const SYNC_REQUEST_TIMEOUT_MS = 30_000;
 
-// A push that was in flight when the tab was refreshed. Replayed once the next
-// page has loaded and signed in, so a reload during a freeze does not drop the
-// edit. Only bodies written before this page opened are replayed.
-const PENDING_PUSH_STORAGE_KEY = "ccrm_pending_push_v1";
 /** The company's own brand name only ("" = default). Not `crm_system_name`, which holds the resolved name for index.html's boot title. */
 const SYSTEM_NAME_OVERRIDE_KEY = "crm_system_name_override";
-const pageOpenedAt = Date.now();
 
 // Helper for resilient lazy loading: automatically reloads page if a build update changed chunk hash filenames
 const safeLazy = <T extends ComponentType<any>>(importFn: () => Promise<{ default: T }>) =>
@@ -216,6 +212,7 @@ const RagAiView = safeLazy(() => import("./components/RagAiView").then(m => ({ d
 const SaiModule = safeLazy(() => import("./components/sai/SaiModule").then(m => ({ default: m.SaiModule })));
 const ProjectsView = safeLazy(() => import("./components/ProjectsView").then(m => ({ default: m.ProjectsView })));
 import { RoomsDialogHost } from "./components/rooms/RoomsDialogHost";
+import { backdropDismiss } from "./hooks/useOutsideDismiss";
 const MeetingRoomView = safeLazy(() => import("./components/MeetingRoomView").then(m => ({ default: m.MeetingRoomView })));
 const UnifiedEntryView = safeLazy(() => import("./components/UnifiedEntryView").then(m => ({ default: m.UnifiedEntryView })));
 const DynamicDashboardView = safeLazy(() => import("./components/DynamicDashboardView").then(m => ({ default: m.DynamicDashboardView })));
@@ -355,6 +352,11 @@ function App() {
   // "nothing confirmed yet" and forces a full send.
   const syncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
   const ueSyncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
+  // A pull's baseline, held until the render that puts the pulled records into the
+  // state refs commits (see the layout effect after the refs). Adopted any earlier,
+  // a push in between diffed the old, possibly still empty, state against the new
+  // baseline and named every record deleted.
+  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline> } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncIndicatorVisible, setIsSyncIndicatorVisible] = useState(false);
   const [isInstalled, setIsInstalled] = useState(true);
@@ -1326,6 +1328,10 @@ ${log.payload || ''}
   ordersRef.current = orders;
   ticketsRef.current = tickets;
   supportContractsRef.current = supportContracts;
+  useLayoutEffect(() => {
+    const staged = stagedBaselineRef.current;
+    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current] = [null, staged.records, staged.ue];
+  });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
   const pushStateToServer = (
@@ -1516,6 +1522,8 @@ ${log.payload || ''}
       const deleted: Record<string, unknown> = {};
       const narrow = (key: string, records: any[]) => {
         const { changed, deletedIds, next } = diffRecords(records, syncedRecordsRef.current[key], pendingDeletionIds(key));
+        // Empty or half-loaded state names every record deleted: send nothing for it and re-pull instead.
+        if (refuseLikelyWipe(key, syncedRecordsRef.current[key], deletedIds, confirmedDeletionIds(key))) { payload[key] = []; pullAfterConflictRef.current = true; return; }
         payload[key] = key === "projects" ? omitUnchangedGithubPairing(changed, syncedRecordsRef.current[key]) : changed;
         if (deletedIds.length) deleted[key] = deletedIds;
         pendingBaselines[key] = next;
@@ -1557,6 +1565,7 @@ ${log.payload || ''}
       const ueChanged: Record<string, any[]> = {};
       for (const [ueId, rows] of Object.entries(liveUnifiedEntriesData ?? {})) {
         const { changed, deletedIds, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId], pendingDeletionIds(unifiedEntryKey(ueId)));
+        if (refuseLikelyWipe(unifiedEntryKey(ueId), ueSyncedRecordsRef.current[ueId], deletedIds, confirmedDeletionIds(unifiedEntryKey(ueId)))) { pullAfterConflictRef.current = true; continue; }
         ueChanged[ueId] = changed;
         if (deletedIds.length) ueDeleted[ueId] = deletedIds;
         pendingUeBaselines[ueId] = next;
@@ -1654,22 +1663,9 @@ ${log.payload || ''}
           }
           const deleteBlockedKeys = new Set<string>();
           if (out?.deleteBlocked && typeof out.deleteBlocked === "object") {
-            const tableToKey: Record<string, string> = {
-              leads: "leads", meeting_notes: "meetingNotes", users: "users",
-              project_types: "projectTypes", projects: "projects",
-              custom_dashboards: "customDashboards", warehouses: "warehouses",
-              suppliers: "suppliers", warehouse_items: "warehouseItems",
-              warehouse_batches: "warehouseBatches", warehouse_movements: "warehouseMovements",
-              financial_categories: "financialCategories", client_categories: "clientCategories", client_contacts: "clientContacts", offer_categories: "offerCategories",
-              financial_records: "financialRecords", invoices_offers: "invoicesOffers",
-              ai_custom_templates: "aiCustomTemplates",
-              employees: "employees", employee_salaries: "employeeSalaries",
-              employee_vacations: "employeeVacations",
-              tickets: "tickets", support_contracts: "supportContracts",
-            };
             for (const [table, ids] of Object.entries(out.deleteBlocked as Record<string, unknown>)) {
-              if (Array.isArray(ids) && ids.length && tableToKey[table]) {
-                deleteBlockedKeys.add(tableToKey[table]);
+              if (Array.isArray(ids) && ids.length && DELETE_BLOCKED_TABLE_TO_KEY[table]) {
+                deleteBlockedKeys.add(DELETE_BLOCKED_TABLE_TO_KEY[table]);
               }
             }
           }
@@ -1692,6 +1688,7 @@ ${log.payload || ''}
             } else {
               syncedRecordsRef.current[key] = next;
             }
+            if (Array.isArray(payload.deleted?.[key])) forgetConfirmedDeletions(key, payload.deleted[key]);
           }
           if (!skipHoldsBaseline(skipped, "unifiedEntriesData")) {
             Object.assign(ueSyncedRecordsRef.current, pendingUeBaselines);
@@ -2719,31 +2716,7 @@ ${log.payload || ''}
     return () => window.removeEventListener("beforeunload", handler);
   }, [isSyncing]);
 
-  // Replay a save that was in flight when this page was reloaded. The body was
-  // written before the previous page closed; a save started on this page is newer
-  // than pageOpenedAt and is left for its own request.
-  useEffect(() => {
-    if (!currentUser || !isInitialSyncResolved) return;
-    let raw: string | null = null;
-    try { raw = sessionStorage.getItem(PENDING_PUSH_STORAGE_KEY); } catch { return; }
-    if (!raw) return;
-    let saved: { at?: number; body?: string };
-    try { saved = JSON.parse(raw); } catch {
-      try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
-      return;
-    }
-    if (!saved.body || typeof saved.at !== "number" || saved.at >= pageOpenedAt) return;
-    try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
-    fetch("/sync.php", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: saved.body,
-    }).then((res) => {
-      if (!res.ok) throw new Error(String(res.status));
-    }).catch(() => {
-      try { sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, raw as string); } catch { /* ignore */ }
-    });
-  }, [currentUser, isInitialSyncResolved]);
+  usePendingPushReplay(currentUser, isInitialSyncResolved);
 
   // Sync settings when modified (only AFTER the initial database sync is resolved to prevent overwriting with defaults)
   useEffect(() => {
@@ -3171,7 +3144,7 @@ ${log.payload || ''}
       // scheme self-healing: however far local bookkeeping drifted — a lost
       // response, a rejected conflict, a record the server skipped — the next full
       // pull restores an accurate picture of what the server actually holds.
-      syncedRecordsRef.current = {
+      const stagedRecords: Record<string, RecordBaseline> = {
         leads: baselineOf(rawData.leads ?? leadsRef.current),
         tasks: baselineOf(rawData.tasks ? tasksFromServer(rawData.tasks) : tasksRef.current),
         recurringTasks: baselineOf(rawData.recurringTasks ?? recurringTasksRef.current),
@@ -3205,7 +3178,7 @@ ${log.payload || ''}
       for (const [ueId, rows] of Object.entries(ueData)) {
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
-      ueSyncedRecordsRef.current = nextUeBaselines;
+      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines };
       // Baseline for the "was this a real unsaved edit" check on a future 401
       // (see pushStateToServer) — local state now matches what the server holds.
       lastConfirmedPushSigRef.current = computePushSig({
@@ -5427,7 +5400,7 @@ ${log.payload || ''}
 
       {/* Exception Detail Popup Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" {...backdropDismiss(() => setSelectedLog(null))}>
           <div className="glass-panel w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] text-left">
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2 text-red-600">

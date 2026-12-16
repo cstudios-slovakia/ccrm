@@ -77,6 +77,13 @@ test.describe('Leads without movement', () => {
     await expect(section).toBeVisible();
     await expect(section.getByRole('heading', { name: /Leady bez pohybu\s*\(2\)/ })).toBeVisible();
 
+    // Collapsed by default: no rows until the header is clicked.
+    const toggle = page.getByTestId('quiet-leads-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(section.getByTestId('quiet-lead-row')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
     const rows = section.getByTestId('quiet-lead-row');
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: 'Bez Vlastníka' })).toContainText('Bez vlastníka');
@@ -92,6 +99,7 @@ test.describe('Leads without movement', () => {
     await mockBackend(page, 14);
     await gotoView(page, '#tasks');
 
+    await page.getByTestId('quiet-leads-toggle').click();
     await page.getByTestId('quiet-lead-row').filter({ hasText: 'Dlhé Ticho' }).getByRole('button').first().click();
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#lead-lead-quiet');
   });
@@ -109,6 +117,7 @@ test.describe('Leads without movement', () => {
     const snoozes = await mockBackend(page, 14);
     await gotoView(page, '#tasks');
 
+    await page.getByTestId('quiet-leads-toggle').click();
     const row = page.getByTestId('quiet-lead-row').filter({ hasText: 'Dlhé Ticho' });
     await row.getByRole('button', { name: /Odložiť/ }).click();
     await page.getByRole('option', { name: '14 dní' }).click();

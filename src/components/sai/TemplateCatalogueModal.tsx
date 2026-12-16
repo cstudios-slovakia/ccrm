@@ -13,6 +13,7 @@ import {
   type UseCaseTemplate 
 } from './useCasesCatalogue';
 import { PRODUCT_NAME } from "../../utils/brand";
+import { backdropDismiss } from "../../hooks/useOutsideDismiss";
 
 interface TemplateCatalogueModalProps {
   isOpen: boolean;
@@ -79,7 +80,7 @@ export const TemplateCatalogueModal: React.FC<TemplateCatalogueModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-gray-900/70  animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-hidden bg-gray-900/70  animate-in fade-in duration-200" {...backdropDismiss(onClose)}>
       <div 
         className="relative w-full max-w-6xl max-h-[92vh] bg-white rounded-lg shadow-xl border border-gray-200 flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}

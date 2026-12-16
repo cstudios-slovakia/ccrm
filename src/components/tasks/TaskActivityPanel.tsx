@@ -48,6 +48,7 @@ import {
   prependOlderActivities,
   toggleReactionMap,
 } from "../../utils/taskActivityFormat";
+import { useOutsideDismiss } from "../../hooks/useOutsideDismiss";
 
 interface PendingUpload {
   localId: string;
@@ -134,6 +135,8 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const [lightboxImage, setLightboxImage] = useState<TaskChatImage | null>(null);
 
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const composerPanelRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(mentionQuery !== null, composerPanelRef, () => setMentionQuery(null));
   const cursorUpdatedRef = useRef<string>("1970-01-01 00:00:00.000");
   const maxIdRef = useRef<number>(0);
   const pollInFlightRef = useRef(false);
@@ -922,7 +925,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
       </div>
 
       {/* Composer */}
-      <div className="relative p-3 border-t border-gray-200 bg-white space-y-2 shrink-0">
+      <div ref={composerPanelRef} className="relative p-3 border-t border-gray-200 bg-white space-y-2 shrink-0">
         {mentionCandidates.length > 0 && (
           <div className="absolute bottom-full left-3 right-3 mb-1 bg-white border border-gray-200 rounded-lg shadow-lg p-1 z-40 max-h-40 overflow-y-auto">
             {mentionCandidates.map((u) => (

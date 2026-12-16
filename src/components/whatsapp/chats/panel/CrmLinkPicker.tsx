@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { AlertTriangle, ExternalLink, Link2, Loader2, Search, X } from "lucide-react";
 import type { ChatCrmEntity, ChatCrmLinks } from "../../api/contract.ts";
 import { getPanelI18n } from "./panelI18n.ts";
@@ -9,6 +9,8 @@ interface Props {
   crmLinks: ChatCrmLinks;
   isOpen: boolean;
   onClose: () => void;
+  /** The chip that opens the picker: pressing it is not "outside" (its own click toggles the picker). */
+  triggerRef?: RefObject<HTMLElement | null>;
   language?: string;
   onLink: (entity: ChatCrmEntity) => Promise<void>;
   onUnlink: (entity: ChatCrmEntity) => Promise<void>;
@@ -23,6 +25,7 @@ export const CrmLinkPicker = ({
   crmLinks,
   isOpen,
   onClose,
+  triggerRef,
   language = "en",
   onLink,
   onUnlink,
@@ -43,6 +46,7 @@ export const CrmLinkPicker = ({
       if (e.key === "Escape") onClose();
     };
     const handleClickOutside = (e: MouseEvent) => {
+      if (triggerRef?.current?.contains(e.target as Node)) return;
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         onClose();
       }

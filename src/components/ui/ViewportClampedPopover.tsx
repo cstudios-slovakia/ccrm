@@ -6,11 +6,12 @@ const MARGIN = 8;
  * A positioned panel (give it its own `absolute …` classes) that never leaves the viewport.
  * A popover pinned to its button's edge runs off the screen when the button sits near the
  * opposite edge or the window is narrow; this nudges it sideways by exactly the overhang,
- * on mount and whenever the window is resized. The shift uses the individual `translate`
+ * after every render and whenever the window is resized. The shift uses the individual `translate`
  * property, so it does not fight an `animate-in` slide that uses `transform`.
  */
 export const ViewportClampedPopover: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className = "",
+  style,
   children,
   ...rest
 }) => {
@@ -31,10 +32,14 @@ export const ViewportClampedPopover: React.FC<React.HTMLAttributes<HTMLDivElemen
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+    // Every render: the button it hangs from can move (a longer label, a toolbar that re-wraps)
+    // without this component's own props changing, and a shift measured earlier would be stale.
+  });
 
   return (
-    <div ref={ref} className={`${className} max-w-[calc(100vw-1rem)]`} {...rest}>
+    // No transition: the fit clears the shift to measure the popup where it would naturally sit, and a
+    // transition (`duration-*` classes turn on `transition: all`) would report the half-way position instead.
+    <div ref={ref} className={`${className} max-w-[calc(100vw-1rem)]`} style={{ ...style, transition: "none" }} {...rest}>
       {children}
     </div>
   );

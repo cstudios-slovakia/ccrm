@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import { getTranslation } from "../../utils/translations";
-import { calendarRowCount, isoWeekNumber, shiftMonth } from "./rangeCalendarMath";
+import { calendarRowCount, initialRangeView, isoWeekNumber, shiftMonth } from "./rangeCalendarMath";
 
 // The range-picker calendar used by the overview, the legacy dashboard, the offers
 // filter in the leads grid and the task date filter. One month per pane; the header
@@ -232,8 +232,9 @@ export const CalendarPane: React.FC<{
 };
 
 /**
- * Two consecutive months side by side. Opens on the current month; ‹ and › page both
- * panes together, and either pane's month or year jumps straight to another month.
+ * Two consecutive months side by side. Opens on the month the chosen range starts in (the current
+ * month with no range yet); ‹ and › page both panes together, and either pane's month or year
+ * jumps straight to another month.
  */
 export const DualMonthCalendars: React.FC<{
   selectedStart: Date | null;
@@ -241,11 +242,28 @@ export const DualMonthCalendars: React.FC<{
   onSelect: (date: Date) => void;
   systemLanguage: Language;
   className?: string;
-}> = ({ selectedStart, selectedEnd, onSelect, systemLanguage, className = "flex flex-col ws-sm:flex-row gap-6" }) => {
-  const [view, setView] = useState(() => {
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() };
-  });
+  /**
+   * The first pane's month, when the caller keeps it. A popup that its parent can rebuild (a toolbar
+   * filter that moves between rows) would otherwise fall back to the current month each time.
+   * Left out, the calendar keeps its own month; `onViewChange` reports every change either way.
+   */
+  view?: { year: number; month: number };
+  onViewChange?: (view: { year: number; month: number }) => void;
+}> = ({
+  selectedStart,
+  selectedEnd,
+  onSelect,
+  systemLanguage,
+  className = "flex flex-col ws-sm:flex-row gap-6",
+  view: givenView,
+  onViewChange,
+}) => {
+  const [ownView, setOwnView] = useState(() => initialRangeView(selectedStart, selectedEnd));
+  const view = givenView ?? ownView;
+  const setView = (next: { year: number; month: number }) => {
+    setOwnView(next);
+    onViewChange?.(next);
+  };
   const next = shiftMonth(view.year, view.month, 1);
   const go = (delta: number) => setView(shiftMonth(view.year, view.month, delta));
 

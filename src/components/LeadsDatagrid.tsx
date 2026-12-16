@@ -52,6 +52,8 @@ import { isLeadAttributeMissing } from "../utils/leadAttributes";
 import { EntityNotes } from "./notes/EntityNotes";
 import { NoteActivityRow } from "./notes/NoteActivityRow";
 import { isNoteActivity } from "../utils/noteActivity";
+import { isAttachmentDeletedTrace, isEmptiedAttachmentEntry } from "../utils/timelineFiles";
+import { AttachmentDeletedBadge, AttachmentDeletedRow, EMPTIED_ATTACHMENT_CARD, EMPTIED_ATTACHMENT_TEXT } from "./timeline/AttachmentDeleted";
 import { NoteBlocksEditor } from "./notes/NoteBlocksEditor";
 import { EditorMentions } from "./notes/EditorMentions";
 import { NoteEditedMark } from "./notes/TimelineNote";
@@ -165,7 +167,10 @@ import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNo
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { getTranslation } from "../utils/translations";
 import { DualMonthCalendars } from "./ui/RangeCalendar";
+import { LeadDateBasisPicker } from "./leads/LeadDateBasisPicker";
+import { isLeadDateBasis, leadDateBasisLabel, type LeadDateBasis } from "./leads/leadDateBasis";
 import { ViewportClampedPopover } from "./ui/ViewportClampedPopover";
+import { useOutsideDismiss } from "../hooks/useOutsideDismiss";
 import type { Language } from "../utils/translations";
 import {
     todayLocal,
@@ -1558,11 +1563,28 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Filters and Search
     const [searchQuery, setSearchQuery] = useState("");
-    // Offer date filter states
-    const [filterOfferStartDate, setFilterOfferStartDate] = useListDateFilter("leads.offerStart");
-    const [filterOfferEndDate, setFilterOfferEndDate] = useListDateFilter("leads.offerEnd");
-    const [offerPresetName, setOfferPresetName] = useListFilter<string>("leads.offerPreset", "All Time");
-    const [isOfferDatePickerOpen, setIsOfferDatePickerOpen] = useState(false);
+    // Date filter states. The three "leads.offer…" keys keep their old names: until the date
+    // could be chosen the filter only knew the last offer, and that is where a remembered range lives.
+    const [filterDateStart, setFilterDateStart] = useListDateFilter("leads.offerStart");
+    const [filterDateEnd, setFilterDateEnd] = useListDateFilter("leads.offerEnd");
+    const [datePresetName, setDatePresetName] = useListFilter<string>("leads.offerPreset", "All Time");
+    // null = never chosen: a range remembered from before the choice existed was an offer range,
+    // otherwise the creation date (the column next to it). Choosing, or setting a range, stores it.
+    const [storedDateBasis, setStoredDateBasis] = useListFilter<string | null>("leads.dateBasis", null);
+    const dateBasis: LeadDateBasis = isLeadDateBasis(storedDateBasis)
+        ? storedDateBasis
+        : datePresetName !== "All Time"
+          ? "offer"
+          : "created";
+    const pinDateBasis = () => {
+        if (storedDateBasis === null) setStoredDateBasis(dateBasis);
+    };
+    const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
+    const datePickerRef = useRef<HTMLDivElement>(null);
+    useOutsideDismiss(isDatePickerOpen, datePickerRef, () => setIsDatePickerOpen(false));
+    // The month the date popup's calendar shows. Kept here because the popup is rebuilt when the
+    // filter moves between the toolbar rows, which would send the calendar back to this month.
+    const [dateCalView, setDateCalView] = useState<{ year: number; month: number } | null>(null);
 
     // Collapsed bar: search, lead state, PM, list/kanban, favorites, view.
     // The rest open from the chevron. Persisted per user; default is collapsed.
@@ -1570,7 +1592,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const showFilters = storedShowFilters ?? false;
     const setShowFilters = (v: boolean | ((prev: boolean) => boolean)) => {
         const next = typeof v === "function" ? v(showFilters) : v;
-        if (!next) setIsOfferDatePickerOpen(false);
+        if (!next) setIsDatePickerOpen(false);
         setStoredShowFilters(next);
     };
     const [selectedArchiveFilter, setSelectedArchiveFilter] = useListFilter<"active" | "archived" | "all">("leads.archive", "active");
@@ -1615,9 +1637,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         favoritesOnly: filterFavoritesOnly,
         isFavorite,
         archive: selectedArchiveFilter,
-        offerPreset: offerPresetName,
-        offerStart: filterOfferStartDate,
-        offerEnd: filterOfferEndDate,
+        dateBasis,
+        datePreset: datePresetName,
+        dateStart: filterDateStart,
+        dateEnd: filterDateEnd,
         t,
         systemLanguage,
     });
@@ -1629,20 +1652,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const bulkToolbarRef = useRef<HTMLDivElement>(null);
 
     // Close bulk floating dropdowns on click outside
-    useEffect(() => {
-        const handleClickOutside = (e: MouseEvent) => {
-            if (bulkToolbarRef.current && !bulkToolbarRef.current.contains(e.target as Node)) {
-                setActiveBulkMenu(null);
-            }
-        };
-        if (activeBulkMenu) {
-            document.addEventListener("mousedown", handleClickOutside);
-        }
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, [activeBulkMenu]);
-
+    useOutsideDismiss(activeBulkMenu !== null, bulkToolbarRef, () => setActiveBulkMenu(null));
 
     const [collapsedGroups, setCollapsedGroups] = useState<
         Record<string, boolean>
@@ -1656,7 +1666,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     };
 
     // Check if any filters are active
-    const hasActiveFilters = facets.anyActive || selectedArchiveFilter !== "active" || offerPresetName !== "All Time";
+    const hasActiveFilters = facets.anyActive || selectedArchiveFilter !== "active" || datePresetName !== "All Time";
 
     // How many of LEAD_OVERFLOW_FILTERS fit on the first row after search, stage, PM and the view controls.
     const [inlineFilterCount, setInlineFilterCount] = useState<number>(LEAD_OVERFLOW_FILTERS.length);
@@ -1714,7 +1724,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const leadFilterIsActive = (key: LeadOverflowFilter) => {
         switch (key) {
             case "time":
-                return offerPresetName !== "All Time";
+                return datePresetName !== "All Time";
             case "employees":
             case "type":
             case "division":
@@ -1738,10 +1748,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const clearLeadFilters = () => {
         facets.clearFacets();
         setSelectedArchiveFilter("active");
-        setFilterOfferStartDate(null);
-        setFilterOfferEndDate(null);
-        setOfferPresetName("All Time");
-        setIsOfferDatePickerOpen(false);
+        setFilterDateStart(null);
+        setFilterDateEnd(null);
+        setDatePresetName("All Time");
+        setStoredDateBasis(null);
+        setIsDatePickerOpen(false);
     };
 
     const renderLeadViewMenu = () => (
@@ -1878,6 +1889,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const [isEditingLead, setIsEditingLead] = useState(false);
     const [isConvertDropdownOpen, setIsConvertDropdownOpen] = useState(false);
+    const convertDropdownRef = useRef<HTMLDivElement>(null);
+    useOutsideDismiss(isConvertDropdownOpen, convertDropdownRef, () => setIsConvertDropdownOpen(false));
 
     const handleConvertToProject = (type: ProjectType) => {
         if (!canEdit) return;
@@ -4708,7 +4721,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     projectTypes.length > 0 &&
                     setProjects &&
                     setActiveTab && (
-                        <div className="relative select-none inline-block">
+                        <div ref={convertDropdownRef} className="relative select-none inline-block">
                             <button
                                 onClick={() =>
                                     setIsConvertDropdownOpen(
@@ -6765,6 +6778,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         {/* PAST EVENTS */}
                                         {shownPastEvents.map((event) => {
                                             if (isNoteActivity(event)) return <div key={event.id} className="ws-md:ml-33"><NoteActivityRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
+                                            if (isAttachmentDeletedTrace(event)) return <div key={event.id} className="ws-md:ml-33"><AttachmentDeletedRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
+                                            const emptied = isEmptiedAttachmentEntry(event);
                                             const colors = getEventColors(
                                                 event.type,
                                             );
@@ -6827,11 +6842,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         // ...along with the e-mail-only affordances on the box below:
                                                         // ${event.type === "email" ? "cursor-pointer hover:border-indigo-400 active:scale-[0.99]" : ""}
                                                     }
-                                                    <div className="flex-1 bg-white p-4.5 rounded-[22px] border-2 border-slate-200 shadow-md group-hover:shadow-lg transition-all duration-200 relative select-text">
+                                                    <div className={`flex-1 bg-white p-4.5 rounded-[22px] border-2 border-slate-200 shadow-md group-hover:shadow-lg transition-all duration-200 relative select-text ${emptied ? EMPTIED_ATTACHMENT_CARD : ""}`}>
                                                         <div className="absolute -left-1.75 top-3.5 w-3 h-3 bg-white border-l-2 border-b-2 border-slate-200 transform rotate-45 hidden ws-md:block"></div>
 
                                                         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b-2 border-slate-100 pb-2 mb-2.5">
-                                                            <h4 className="font-heading type-overline text-slate-800 leading-snug break-words min-w-0 flex-1 basis-[60%] pt-0.5">
+                                                            <h4 className={`font-heading type-overline text-slate-800 leading-snug break-words min-w-0 flex-1 basis-[60%] pt-0.5 ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`}>
                                                                 {event.title}
                                                             </h4>
                                                             {event.type ===
@@ -6925,6 +6940,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 </div>
                                                             ) : (
                                                                 <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+                                                                    {emptied && <AttachmentDeletedBadge language={systemLanguage} />}
                                                                     <TimelineAuthorBadge
                                                                         name={
                                                                             event.author
@@ -7117,7 +7133,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 }
 
                                                                 return (
-                                                                    <p className="text-caption text-slate-700 font-bold select-text whitespace-pre-wrap" style={{ lineHeight: 1.35 }}>
+                                                                    <p className={`text-caption text-slate-700 font-bold select-text whitespace-pre-wrap ${emptied ? EMPTIED_ATTACHMENT_TEXT : ""}`} style={{ lineHeight: 1.35 }}>
                                                                         {
                                                                             event.content
                                                                         }
@@ -7987,25 +8003,29 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 );
             case "time":
                 return (
-                        <div className="relative z-50 shrink-0 w-max">
+                        <div ref={interactive ? datePickerRef : undefined} className="relative z-50 shrink-0 w-max">
                                 <button
                                     type="button"
-                                    title={t("Last offer sent", "Posledná ponuka odoslaná", "Utolsó ajánlat elküldve")}
-                                    onClick={() =>
-                                        setIsOfferDatePickerOpen(
-                                            !isOfferDatePickerOpen,
-                                        )
-                                    }
+                                    title={`${t("Date filter", "Filter podľa dátumu", "Dátumszűrő")}: ${leadDateBasisLabel(dateBasis, t)}`}
+                                    onClick={() => {
+                                        if (!isDatePickerOpen) setDateCalView(null);
+                                        setIsDatePickerOpen(!isDatePickerOpen);
+                                    }}
                                     className="w-max h-10 flex items-center justify-between gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 text-left text-ui font-semibold text-slate-700 hover:border-slate-300 transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                     <div className="flex items-center gap-1.5 whitespace-nowrap">
                                         <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                        {datePresetName !== "All Time" && (
+                                            <span className="whitespace-nowrap font-medium text-slate-400">
+                                                {leadDateBasisLabel(dateBasis, t, true)}:
+                                            </span>
+                                        )}
                                         <span className="whitespace-nowrap">
-                                            {offerPresetName ===
+                                            {datePresetName ===
                                                 "Custom Range" &&
-                                            filterOfferStartDate
-                                                ? `${filterOfferStartDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" })} - ${filterOfferEndDate ? filterOfferEndDate.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" }) : ""}`
-                                                : offerPresetName === "All Time"
+                                            filterDateStart
+                                                ? `${filterDateStart.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" })} - ${filterDateEnd ? filterDateEnd.toLocaleDateString(systemLanguage === "sk" ? "sk-SK" : systemLanguage === "hu" ? "hu-HU" : "en-GB", { day: "numeric", month: "numeric" }) : ""}`
+                                                : datePresetName === "All Time"
                                                   ? systemLanguage === "sk"
                                                       ? "Všetok čas"
                                                       : systemLanguage === "hu"
@@ -8014,20 +8034,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                   : getTranslation(
                                                         systemLanguage,
                                                         getPresetTranslationKey(
-                                                            offerPresetName,
+                                                            datePresetName,
                                                         ) as any,
-                                                    ) || offerPresetName}
+                                                    ) || datePresetName}
                                         </span>
                                     </div>
-                                    {offerPresetName !== "All Time" && (
+                                    {datePresetName !== "All Time" && (
                                         <button
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                setFilterOfferStartDate(null);
-                                                setFilterOfferEndDate(null);
-                                                setOfferPresetName("All Time");
-                                                setIsOfferDatePickerOpen(false);
+                                                setFilterDateStart(null);
+                                                setFilterDateEnd(null);
+                                                setDatePresetName("All Time");
+                                                setStoredDateBasis(null);
+                                                setIsDatePickerOpen(false);
                                             }}
                                             className="text-slate-400 hover:text-slate-600 rounded-full"
                                         >
@@ -8036,10 +8057,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     )}
                                 </button>
 
-                                {interactive && isOfferDatePickerOpen && (
+                                {interactive && isDatePickerOpen && (
                                     <ViewportClampedPopover className="absolute top-12 right-0 bg-white border-2 border-slate-100 shadow-2xl rounded-[24px] p-4 flex flex-col ws-md:flex-row gap-4 z-[999] animate-in fade-in slide-in-from-top-4 duration-200 w-70 ws-md:w-170">
-                                        {/* Left sidebar: Preset quick intervals */}
+                                        {/* Left sidebar: which date to filter by, then the preset quick intervals */}
                                         <div className="w-full ws-md:w-45 border-r border-slate-100 pr-3 flex flex-col space-y-1 justify-start text-left shrink-0">
+                                            <LeadDateBasisPicker
+                                                value={dateBasis}
+                                                onChange={setStoredDateBasis}
+                                                t={t}
+                                            />
                                             <span className="type-overline text-slate-400 mb-1 pl-1">
                                                 {getTranslation(
                                                     systemLanguage,
@@ -8266,28 +8292,29 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     },
                                                 ].map((preset) => {
                                                     const isSelected =
-                                                        offerPresetName ===
+                                                        datePresetName ===
                                                         preset.name;
                                                     return (
                                                         <button
                                                             key={preset.name}
                                                             type="button"
                                                             onClick={() => {
+                                                                pinDateBasis();
                                                                 const {
                                                                     start,
                                                                     end,
                                                                 } =
                                                                     preset.getRange();
-                                                                setFilterOfferStartDate(
+                                                                setFilterDateStart(
                                                                     start,
                                                                 );
-                                                                setFilterOfferEndDate(
+                                                                setFilterDateEnd(
                                                                     end,
                                                                 );
-                                                                setOfferPresetName(
+                                                                setDatePresetName(
                                                                     preset.name,
                                                                 );
-                                                                setIsOfferDatePickerOpen(
+                                                                setIsDatePickerOpen(
                                                                     false,
                                                                 );
                                                             }}
@@ -8318,18 +8345,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             <div className="flex flex-col ws-sm:flex-row gap-4">
                                                 <DualMonthCalendars
                                                     className="contents"
-                                                    selectedStart={filterOfferStartDate}
-                                                    selectedEnd={filterOfferEndDate}
+                                                    view={dateCalView ?? undefined}
+                                                    onViewChange={setDateCalView}
+                                                    selectedStart={filterDateStart}
+                                                    selectedEnd={filterDateEnd}
                                                     onSelect={(date) => {
-                                                        if (!filterOfferStartDate || filterOfferEndDate) {
-                                                            setFilterOfferStartDate(date);
-                                                            setFilterOfferEndDate(null);
-                                                        } else if (date < filterOfferStartDate) {
-                                                            setFilterOfferStartDate(date);
+                                                        pinDateBasis();
+                                                        if (!filterDateStart || filterDateEnd) {
+                                                            setFilterDateStart(date);
+                                                            setFilterDateEnd(null);
+                                                        } else if (date < filterDateStart) {
+                                                            setFilterDateStart(date);
                                                         } else {
-                                                            setFilterOfferEndDate(date);
+                                                            setFilterDateEnd(date);
                                                         }
-                                                        setOfferPresetName("Custom Range");
+                                                        setDatePresetName("Custom Range");
                                                     }}
                                                     systemLanguage={systemLanguage}
                                                 />
@@ -8347,16 +8377,17 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => {
-                                                            setFilterOfferStartDate(
+                                                            setFilterDateStart(
                                                                 null,
                                                             );
-                                                            setFilterOfferEndDate(
+                                                            setFilterDateEnd(
                                                                 null,
                                                             );
-                                                            setOfferPresetName(
+                                                            setDatePresetName(
                                                                 "All Time",
                                                             );
-                                                            setIsOfferDatePickerOpen(
+                                                            setStoredDateBasis(null);
+                                                            setIsDatePickerOpen(
                                                                 false,
                                                             );
                                                         }}
@@ -8370,7 +8401,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() =>
-                                                            setIsOfferDatePickerOpen(
+                                                            setIsDatePickerOpen(
                                                                 false,
                                                             )
                                                         }

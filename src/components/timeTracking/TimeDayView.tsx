@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Surface } from "../layout";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
@@ -32,6 +32,7 @@ import { useEntriesFocus, useViewingAsOptional, viewingFromScope } from "./Viewi
 import { useMoneyPresent } from "./MoneyShield";
 import { initials, useMoney, useTimeLookups, type TimeDeps } from "./shared";
 import { recoverTaskRequired } from "./timeCreateBridge";
+import { useOutsideDismiss } from "../../hooks/useOutsideDismiss";
 
 interface Props {
   deps: TimeDeps;
@@ -106,6 +107,8 @@ export function TimeDayView({ deps, scope, recentProjectIds, secondsByProject, o
   const [rowBillable, setRowBillable] = useState(settings.billableByDefault);
   const [busy, setBusy] = useState(false);
   const suggestions = useMemo(() => (rowTask ? [] : matchOpenTasks(deps.tasks, rowTaskQuery, deps.isTaskDone)), [deps.tasks, deps.isTaskDone, rowTaskQuery, rowTask]);
+  const rowTaskRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(suggestions.length > 0, rowTaskRef, () => setRowTaskQuery(""));
 
   const saveRow = async (): Promise<boolean> => {
     const sec = parseDurationInput(rowHours);
@@ -239,7 +242,7 @@ export function TimeDayView({ deps, scope, recentProjectIds, secondsByProject, o
               onCreateProject={deps.onCreateProject}
               disabled={!deps.canPickProject}
             />
-            <div className="relative min-w-40 flex-1">
+            <div ref={rowTaskRef} className="relative min-w-40 flex-1">
               {rowTask ? (
                 <div className="flex h-9 items-center justify-between gap-2 rounded-md bg-entity-subtle px-3 text-ui font-semibold text-entity-text">
                   <span className="truncate">{rowTask.title}</span>

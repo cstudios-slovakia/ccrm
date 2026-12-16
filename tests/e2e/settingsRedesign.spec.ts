@@ -37,7 +37,7 @@ test.describe('Settings home — tiles', () => {
 
     await expect(page.getByTestId('settings-home')).toBeVisible(SETTLE);
     for (const id of CATEGORY_IDS) await expect(page.getByTestId(`settings-tile-${id}`)).toBeVisible();
-    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(14);
+    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(15);
     await expect(page.getByTestId('settings-layout-switch')).toBeVisible();
 
     // Every tile is one link, with no section chips inside it.
@@ -65,7 +65,7 @@ test.describe('Settings home — tiles', () => {
     await page.getByTestId('settings-tile-leads').click();
 
     await expect(page.getByTestId('settings-category')).toHaveAttribute('data-category', 'leads', SETTLE);
-    await expect(page.getByTestId('settings-section-tabs').getByRole('tab')).toHaveCount(5);
+    await expect(page.getByTestId('settings-section-tabs').getByRole('tab')).toHaveCount(6);
     // Real tabs: the first one is open, the others are not even rendered.
     await expect(page.getByRole('tab', { name: /Pipeline stages|Fázy pipeline|Pipeline-fázisok/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('settings-section-leads-stages')).toBeVisible();
@@ -104,8 +104,8 @@ test.describe('Settings home — tiles', () => {
     await page.getByTestId('settings-nav-leads').click();
 
     await expect(page.getByTestId('settings-category')).toHaveAttribute('data-category', 'leads', SETTLE);
-    await expect(page.locator('[data-testid^="settings-nav-"]')).toHaveCount(14);
-    await expect(page.getByTestId('settings-nav').locator('ul a')).toHaveCount(5);
+    await expect(page.locator('[data-testid^="settings-nav-"]')).toHaveCount(15);
+    await expect(page.getByTestId('settings-nav').locator('ul a')).toHaveCount(6);
   });
 
   test('sidebar stacks every section, and a sub-link scrolls to it', async ({ page }) => {
@@ -216,7 +216,7 @@ test.describe('Settings — inline search', () => {
     expect(sameCard).toBe(true);
 
     await page.getByRole('button', { name: /Clear search|Vymazať hľadanie|Keresés törlése/ }).click();
-    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(14);
+    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(15);
     await expect(field).toHaveValue('');
   });
 
@@ -248,7 +248,7 @@ test.describe('Settings — inline search', () => {
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Escape');
     await expect(field).toHaveValue('');
-    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(14);
+    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(15);
 
     await field.fill('pipeline');
     await page.keyboard.press('ArrowDown');
@@ -436,7 +436,7 @@ test.describe('Settings — on a phone', () => {
         return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) };
       }),
     );
-    expect(boxes).toHaveLength(14);
+    expect(boxes).toHaveLength(15);
     expect(new Set(boxes.map((b) => b.h)).size).toBe(1);
     expect(new Set(boxes.map((b) => b.x)).size).toBe(2); // two columns
     // Nothing is clipped by the fixed height, even for the longest two-line title.
@@ -490,10 +490,10 @@ test.describe('Settings — on a phone', () => {
     await expect(page.getByTestId('settings-section-tabs')).toHaveCount(0);
 
     const menu = page.getByTestId('settings-section-menu');
-    await expect(menu).toContainText(/1\D+5/); // "Section 1 of 5"
+    await expect(menu).toContainText(/1\D+6/); // "Section 1 of 6"
     await menu.click();
     const list = page.getByTestId('settings-section-menu-list');
-    await expect(list.getByRole('link')).toHaveCount(5);
+    await expect(list.getByRole('link')).toHaveCount(6);
 
     // Esc closes it; tapping outside closes it; picking a section scrolls and closes it.
     await page.keyboard.press('Escape');
@@ -547,7 +547,7 @@ test.describe('Settings — on a phone', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(0);
     await page.getByRole('button', { name: /Clear search|Vymazať hľadanie|Keresés törlése/ }).click();
-    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(14);
+    await expect(page.locator('[data-testid^="settings-tile-"]')).toHaveCount(15);
   });
 
   test('an edited company form saves itself: no save bar, no save button, a "Saved" chip', async ({ page }) => {

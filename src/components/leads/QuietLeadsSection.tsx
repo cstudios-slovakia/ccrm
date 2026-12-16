@@ -34,7 +34,8 @@ const activityLabel = (kind: string, t: QuietLeadsSectionProps["t"]): string => 
     case "delivery_note": return t("Document", "Doklad", "Dokumentum");
     case "status_change": return t("Stage change", "Zmena fázy", "Fázisváltás");
     case "whatsapp": return t("WhatsApp", "WhatsApp", "WhatsApp");
-    case "attachment": return t("Attachment", "Príloha", "Melléklet");
+    case "attachment":
+    case "attachment_deleted": return t("Attachment", "Príloha", "Melléklet");
     case "task": return t("Task", "Úloha", "Feladat");
     default: return t("Lead created", "Lead vytvorený", "Lead létrehozva");
   }
@@ -42,7 +43,7 @@ const activityLabel = (kind: string, t: QuietLeadsSectionProps["t"]): string => 
 
 /**
  * "Leads without movement (N)" at the top of My Tasks: open leads nobody has touched for the
- * configured number of days, each with a snooze of 7 / 14 / 21 / 28 days. The rule is
+ * configured number of days, each with a snooze of 7 / 14 / 21 / 28 days. Starts collapsed. The rule is
  * utils/quietLeads.ts; the setting is Settings -> Leads. Renders nothing while the feature is off
  * or the list is empty.
  */
@@ -55,7 +56,8 @@ export const QuietLeadsSection: React.FC<QuietLeadsSectionProps> = ({
   leadStateParents,
 }) => {
   const thresholdDays = useLeadQuietDays();
-  const [open, setOpen] = useState(true);
+  // Collapsed by default: the header and count say enough until someone opens it.
+  const [open, setOpen] = useState(false);
   // Snoozes just made here, until the next sync brings the stored value back: lead id -> first day it may return.
   const [snoozed, setSnoozed] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState(false);

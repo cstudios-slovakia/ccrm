@@ -30,6 +30,16 @@
 // Tunable if a deployment legitimately needs large bulk deletes through sync.
 if (!defined('CCRM_MASS_DELETE_MIN_ROWS')) define('CCRM_MASS_DELETE_MIN_ROWS', 5);
 if (!defined('CCRM_MASS_DELETE_FRACTION')) define('CCRM_MASS_DELETE_FRACTION', 0.5);
+// Named (delta-sync) deletions are trusted as user intent, but a tab that pushes
+// from empty or half-loaded state names EVERY record it no longer sees: on
+// 2026-12-15 one such push named every lead, project, employee, salary and
+// financial record of an install and the server deleted them all. A named delete
+// may still empty a tiny table (removing your only two price offers sticks), but
+// never one of NAMED_WIPE_MIN_ROWS rows or more, nor NAMED_WIPE_FRACTION of a
+// table once it removes NAMED_WIPE_MIN_COUNT rows or more in one request.
+if (!defined('CCRM_NAMED_WIPE_MIN_ROWS')) define('CCRM_NAMED_WIPE_MIN_ROWS', 3);
+if (!defined('CCRM_NAMED_WIPE_FRACTION')) define('CCRM_NAMED_WIPE_FRACTION', 0.9);
+if (!defined('CCRM_NAMED_WIPE_MIN_COUNT')) define('CCRM_NAMED_WIPE_MIN_COUNT', 20);
 
 /**
  * The write-side counterpart of ccrm_delete_omitted: true when the stored row
@@ -232,7 +242,19 @@ function ccrm_filter_mass_delete(PDO $pdo, string $table, array $toDelete, bool 
     // half a table in one push. $strict tables (users, project_types) keep the
     // empty-table block even when named, so the last project type cannot DROP
     // its data tables through a single-item delete.
-    if ($wouldEmptyTable || ($massFraction && !$explicit)) {
+    // (c) Named deletions get caps of their own (see CCRM_NAMED_WIPE_*): they may
+    //     not empty a table of a few rows or more, nor take nearly all of a big
+    //     one. In $strict mode a named delete of two or more rows also keeps the
+    //     fraction cap, so a stale push cannot remove most of the users at once
+    //     while deleting one colleague still works.
+    $namedWipe = false;
+    if ($explicit && $serverTotal > 0) {
+        $namedWipe = ($deleteCount >= $serverTotal && $serverTotal >= CCRM_NAMED_WIPE_MIN_ROWS)
+            || ($deleteCount >= CCRM_NAMED_WIPE_MIN_COUNT && ($deleteCount / $serverTotal) >= CCRM_NAMED_WIPE_FRACTION)
+            || ($strict && $deleteCount >= 2 && ($deleteCount / $serverTotal) >= CCRM_MASS_DELETE_FRACTION);
+    }
+
+    if ($wouldEmptyTable || ($massFraction && !$explicit) || $namedWipe) {
         error_log(sprintf(
             '[ccrm] BLOCKED delete-by-omission on `%s`: %d of %d rows (%.0f%%%s%s) — likely an empty/stale client push; no rows deleted.',
             $table, $deleteCount, $serverTotal, 100 * $deleteCount / max(1, $serverTotal), $strict ? ', strict' : '', $explicit ? ', named' : ''
@@ -245,9 +267,18 @@ function ccrm_filter_mass_delete(PDO $pdo, string $table, array $toDelete, bool 
     return $toDelete;
 }
 
-function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?string $baseSyncedAt, array $skipIds = [], bool $strict = false, bool $explicit = false, ?string $taskKind = null): void {
+/**
+ * Deletes the ids that pass the protected-id skip and the mass-delete circuit
+ * breaker, and returns the ids of the rows that were actually removed. Callers that
+ * clean up after a deletion (a user's passkeys, remembered logins, the audit line)
+ * act on the returned list, never on the ids they asked for: the breaker may have
+ * refused them, or a row may have been edited after the client's snapshot.
+ *
+ * @return string[]
+ */
+function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?string $baseSyncedAt, array $skipIds = [], bool $strict = false, bool $explicit = false, ?string $taskKind = null): array {
     if (empty($idsToDelete)) {
-        return;
+        return [];
     }
 
     // Resolve the rows this sync would actually remove (excluding protected ids
@@ -261,7 +292,7 @@ function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?strin
 
     $toDelete = ccrm_filter_mass_delete($pdo, $table, $toDelete, $strict, $explicit, $taskKind);
     if (empty($toDelete)) {
-        return;
+        return [];
     }
 
     if ($table === 'tasks') {
@@ -285,6 +316,7 @@ function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?strin
             $stmt = $pdo->prepare("DELETE FROM `{$table}` WHERE `id` = ?");
         }
     }
+    $deleted = [];
     foreach ($toDelete as $id) {
         // Tombstone (deleted_records): the label is read first, written only if a row went.
         $tomb = ($table === 'tasks' && $taskKind === 'recurring') ? null : ccrm_deleted_snapshot($pdo, $table, (string)$id);
@@ -293,7 +325,11 @@ function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?strin
         } else {
             $stmt->execute([$id]);
         }
-        if ($tomb !== null && $stmt->rowCount() > 0) ccrm_record_deleted($pdo, $table, (string)$id, $tomb);
+        if ($stmt->rowCount() > 0) {
+            $deleted[] = (string)$id;
+            if ($tomb !== null) ccrm_record_deleted($pdo, $table, (string)$id, $tomb);
+        }
     }
+    return $deleted;
 }
 

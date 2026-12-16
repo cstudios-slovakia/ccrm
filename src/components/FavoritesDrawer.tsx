@@ -330,59 +330,57 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
         </div>
 
         {/* Sort & View toolbar */}
-        {favorites.length > 0 && (
-          <div className="px-4 sm:px-6 py-2 border-b border-gray-100 flex items-center justify-end gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label={t("Sort", "Zoradenie", "Rendezés")}
-              className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+        <div className="px-4 sm:px-6 py-2 border-b border-gray-100 flex items-center justify-end gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label={t("Sort", "Zoradenie", "Rendezés")}
+            className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+          >
+            <button
+              type="button"
+              aria-pressed={sort === "newest"}
+              onClick={() => setSort("newest")}
+              className={segmentClass(sort === "newest")}
             >
-              <button
-                type="button"
-                aria-pressed={sort === "newest"}
-                onClick={() => setSort("newest")}
-                className={segmentClass(sort === "newest")}
-              >
-                {t("Newest", "Najnovšie", "Legújabb")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={sort === "oldest"}
-                onClick={() => setSort("oldest")}
-                className={segmentClass(sort === "oldest")}
-              >
-                {t("Oldest", "Najstaršie", "Legrégebbi")}
-              </button>
-            </div>
-
-            <div
-              role="group"
-              aria-label={t("View", "Zobrazenie", "Nézet")}
-              className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+              {t("Newest", "Najnovšie", "Legújabb")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={sort === "oldest"}
+              onClick={() => setSort("oldest")}
+              className={segmentClass(sort === "oldest")}
             >
-              <button
-                type="button"
-                aria-pressed={viewMode === "grid"}
-                onClick={() => setViewMode("grid")}
-                className={segmentClass(viewMode === "grid")}
-                title={t("Grid", "Mriežka", "Rács")}
-                aria-label={t("Grid", "Mriežka", "Rács")}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "list"}
-                onClick={() => setViewMode("list")}
-                className={segmentClass(viewMode === "list")}
-                title={t("List", "Zoznam", "Lista")}
-                aria-label={t("List", "Zoznam", "Lista")}
-              >
-                <List className="h-3.5 w-3.5" />
-              </button>
-            </div>
+              {t("Oldest", "Najstaršie", "Legrégebbi")}
+            </button>
           </div>
-        )}
+
+          <div
+            role="group"
+            aria-label={t("View", "Zobrazenie", "Nézet")}
+            className="flex items-center p-0.5 rounded-md border border-gray-300 bg-white shrink-0"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "grid"}
+              onClick={() => setViewMode("grid")}
+              className={segmentClass(viewMode === "grid")}
+              title={t("Grid", "Mriežka", "Rács")}
+              aria-label={t("Grid", "Mriežka", "Rács")}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={segmentClass(viewMode === "list")}
+              title={t("List", "Zoznam", "Lista")}
+              aria-label={t("List", "Zoznam", "Lista")}
+            >
+              <List className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
 
         {/* Content Body / Cards Grid */}
         <div className={`p-3.5 sm:p-5 overflow-y-auto ${isListView ? "min-h-0" : "max-h-[65vh]"}`}>

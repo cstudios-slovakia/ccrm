@@ -4052,18 +4052,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ? $deletionsFor('users', $existingUserIds)
                     : array_diff($existingUserIds, $processedUserIds);
                 if (!empty($usersToDelete)) {
-                    ccrm_delete_omitted($pdo, 'users', $usersToDelete, $baseSyncedAt, [$sessionUser['id']], true, $isDeltaSync);
-                    try {
-                        $delPkStmt = $pdo->prepare("DELETE FROM `user_passkeys` WHERE `user_id` = ?");
-                        foreach ($usersToDelete as $delUid) {
-                            $delPkStmt->execute([$delUid]);
+                    // Clean up only after accounts that are really gone. The session
+                    // user is skipped and the circuit breaker may refuse the rest; acting
+                    // on the requested list deleted the passkeys and remembered logins of
+                    // accounts that stayed, so they could no longer sign in (2026-12-14).
+                    $removedUserIds = ccrm_delete_omitted($pdo, 'users', $usersToDelete, $baseSyncedAt, [$sessionUser['id']], true, $isDeltaSync);
+                    if (!empty($removedUserIds)) {
+                        try {
+                            $delPkStmt = $pdo->prepare("DELETE FROM `user_passkeys` WHERE `user_id` = ?");
+                            foreach ($removedUserIds as $delUid) {
+                                $delPkStmt->execute([$delUid]);
+                            }
+                        } catch (\Throwable $e) { /* ignore if table missing */ }
+                        // A removed account must not be signed back in by a remembered browser.
+                        foreach ($removedUserIds as $delUid) {
+                            ccrm_remember_revoke_user($pdo, (string)$delUid);
                         }
-                    } catch (\Throwable $e) { /* ignore if table missing */ }
-                    // A removed account must not be signed back in by a remembered browser.
-                    foreach ($usersToDelete as $delUid) {
-                        ccrm_remember_revoke_user($pdo, (string)$delUid);
+                        ccrm_audit_log($pdo, $sessionUser, 'user.delete', 'Removed users: ' . implode(', ', $removedUserIds));
                     }
-                    ccrm_audit_log($pdo, $sessionUser, 'user.delete', 'Removed users: ' . implode(', ', $usersToDelete));
+                    $refusedUserIds = array_values(array_diff(array_map('strval', $usersToDelete), $removedUserIds, [(string)$sessionUser['id']]));
+                    if (!empty($refusedUserIds)) {
+                        ccrm_audit_log($pdo, $sessionUser, 'user.delete_refused', 'Refused to remove users: ' . implode(', ', $refusedUserIds));
+                    }
                 }
             } elseif ($isDeltaSync) {
                 $refusedUserDeletes = array_diff($deletionsFor('users', $existingUserIds), [$sessionUser['id']]);
@@ -4961,7 +4971,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // client sends it flagged `hidden`, and the row stays behind as
                     // a tombstone — deleting it would let the next mailbox read
                     // file the message again.
-                    $allowedEventTypes = ['phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment'];
+                    $allowedEventTypes = ['phone', 'email', 'note', 'offer', 'appointment', 'order', 'proforma_invoice', 'advance_receipt', 'invoice', 'delivery_note', 'status_change', 'whatsapp', 'note_activity', 'attachment', 'attachment_deleted'];
                     foreach ($l['timeline'] as $te) {
                         $teId = $te['id'] ?? ('ev-' . uniqid());
                         if (strpos($teId, 'email-') === 0) {

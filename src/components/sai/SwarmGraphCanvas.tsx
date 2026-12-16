@@ -3,6 +3,7 @@ import { typePx, useViewSize } from '../../utils/viewSize';
 import type { SwarmKnowledgeGraph, SwarmEntityNode, SwarmAgentProfile } from '../../utils/swarm/types';
 import { ZoomIn, ZoomOut, RotateCcw, X, Sparkles, Loader2, Network, Users } from 'lucide-react';
 import { PRODUCT_NAME } from "../../utils/brand";
+import { useOutsideDismiss } from "../../hooks/useOutsideDismiss";
 
 interface SwarmGraphCanvasProps {
   graph: SwarmKnowledgeGraph;
@@ -155,6 +156,7 @@ export const SwarmGraphCanvas: React.FC<SwarmGraphCanvasProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [selectedNode, setSelectedNode] = useState<SwarmEntityNode | null>(null);
+  useOutsideDismiss(selectedNode !== null, containerRef, () => setSelectedNode(null));
   const [zoomLevel, setZoomLevel] = useState(1);
 
   const isSynthesizing = isPreparing || graph.nodes.length === 0;

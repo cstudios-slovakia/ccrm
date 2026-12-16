@@ -7,6 +7,7 @@ import { MERGE_TAGS, formatMergeTag, htmlEscape } from './mergeTags.ts';
 import { headingStyle, reactStyle, richEditorCss, textBlockStyle, STYLE_DEFAULTS } from './styles.ts';
 import { cleanEditedHtml, cleanPastedHtml, plainTextToRich } from './richText.ts';
 import { CHROME } from './canvasChrome.tsx';
+import { useOutsideDismiss } from "../../../hooks/useOutsideDismiss";
 
 type Popover = 'link' | 'merge' | null;
 
@@ -38,6 +39,8 @@ export const InlineTextEditor: React.FC<{ block: TextBlock | HeadingBlock; onExi
   const lastEmitted = useRef<string | null>(null);
   const savedRange = useRef<Range | null>(null);
   const [popover, setPopover] = useState<Popover>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useOutsideDismiss(popover !== null, toolbarRef, () => setPopover(null));
   const [linkUrl, setLinkUrl] = useState('');
   const [textColor, setTextColor] = useState(theme.textColor);
 
@@ -188,6 +191,7 @@ export const InlineTextEditor: React.FC<{ block: TextBlock | HeadingBlock; onExi
     <div className="relative">
       <style>{richEditorCss('.nl-edit', theme)}</style>
       <div
+        ref={toolbarRef}
         className="absolute left-0 top-0 z-50 flex -translate-y-full items-center rounded-md px-0.5 shadow-md"
         style={{ background: CHROME.white, border: `1px solid ${CHROME.line}` }}
         onClick={(e) => e.stopPropagation()}

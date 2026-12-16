@@ -112,7 +112,7 @@ export const CategoryPage: React.FC<{
       <div className="flex flex-col" data-testid="settings-category" data-category={def.id}>
         <div
           data-testid="settings-sticky-bar"
-          className="sticky top-[calc(var(--gutter)*-1)] z-20 -mx-(--gutter) -mt-(--gutter) flex flex-col gap-3 border-b border-gray-200 bg-gray-50 px-(--gutter) pb-2.5 pt-3.5"
+          className="sticky top-[calc(var(--gutter)*-1)] z-20 flex flex-col gap-3 border-b border-gray-200 bg-gray-50 pb-2.5 pt-3.5"
         >
           <div className="flex items-center gap-2.5">
             <a

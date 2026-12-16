@@ -58,6 +58,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const emojiTriggerRef = useRef<HTMLButtonElement>(null);
   const [showTextAssist, setShowTextAssist] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -404,6 +405,7 @@ export const Composer: React.FC<ComposerProps> = ({
           <div className="flex items-center gap-0.5 pb-1">
             {/* Emoji Picker toggle button */}
             <button
+              ref={emojiTriggerRef}
               type="button"
               onClick={() => setShowEmojiPicker((prev) => !prev)}
               title={t.emoji}
@@ -509,6 +511,7 @@ export const Composer: React.FC<ComposerProps> = ({
           <EmojiPicker
             onSelect={handleEmojiSelect}
             onClose={() => setShowEmojiPicker(false)}
+            triggerRef={emojiTriggerRef}
             t={t}
           />
         </div>

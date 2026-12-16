@@ -48,6 +48,7 @@ import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { SidebarEditPanel } from "./menuEdit/SidebarEditPanel";
 import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashboardSection";
 import { isNavItemActive } from "../utils/navActive";
+import { backdropDismiss } from "../hooks/useOutsideDismiss";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -1607,7 +1608,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Icon Search Modal */}
       {isIconSearchOpen && (
-        <div className="fixed inset-0 z-[100005] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100005] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200" {...backdropDismiss(() => setIsIconSearchOpen(false))}>
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col text-left overflow-hidden m-4 animate-in zoom-in-95 duration-200">
             <div className="p-6 border-b border-slate-100 flex items-center justify-between">
               <div>

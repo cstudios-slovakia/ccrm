@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Pause, Plus, Square } from "lucide-react";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { deliveredSeconds, workedClockSeconds } from "../../utils/timeContainer.ts";
+import { orderTimers, readTimerSlots, writeTimerSlots } from "../../utils/timerOrder.ts";
 import { elapsedSeconds, formatDuration, projectColor, type TimeEntry } from "../../utils/timeTracking.ts";
 import { ClockDigits } from "./ClockDigits";
 import { CycleRing } from "./CycleRing";
@@ -21,6 +22,9 @@ interface Props {
   touch?: boolean;
 }
 
+/** The remembered row order, shared by every container on the page (bar, header panel, phone sheet). */
+let timerSlots: string[] | null = null;
+
 const BTN =
   "inline-flex items-center justify-center gap-1.5 rounded-full font-semibold transition-all active:scale-95 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-entity motion-reduce:transition-none motion-reduce:active:scale-100";
 
@@ -36,6 +40,16 @@ export function TimerContainer({ projectName, renderAdd, onAdd, footer, touch = 
   const size = touch ? "min-h-11 min-w-11 px-3" : "h-9 px-3.5";
   const round = touch ? "touch" : "md";
   const stopLabel = t("Stop", "Zastaviť", "Leállítás");
+  // Rows keep the order in which the items were added: pausing or resuming one does not move it.
+  const rows = useMemo(() => {
+    const pausedIds = new Set(paused.map((e) => e.id));
+    const { ordered, slots } = orderTimers([...running, ...paused], timerSlots ?? (timerSlots = readTimerSlots()));
+    if (slots.join() !== timerSlots.join()) {
+      timerSlots = slots;
+      writeTimerSlots(slots);
+    }
+    return ordered.map((e) => ({ e, isPaused: pausedIds.has(e.id) }));
+  }, [running, paused]);
 
   const act = async (fn: () => Promise<unknown>) => {
     if (busy) return;
@@ -89,8 +103,7 @@ export function TimerContainer({ projectName, renderAdd, onAdd, footer, touch = 
   return (
     <div className="rounded-lg border border-gray-200/80 bg-white p-2 shadow-sm ws-sm:p-3" data-testid="timer-container">
       <ul className="flex flex-col gap-0.5">
-        {running.map((e) => row(e, false))}
-        {paused.map((e) => row(e, true))}
+        {rows.map(({ e, isPaused }) => row(e, isPaused))}
       </ul>
       {adding && renderAdd && <div className="mt-2 border-t border-gray-100 pt-2">{renderAdd(() => setAdding(false))}</div>}
       <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 px-1 pt-2" data-testid="timer-container-footer">

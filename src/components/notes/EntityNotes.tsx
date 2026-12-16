@@ -269,10 +269,9 @@ export const EntityNotes = ({
                   <div className="mt-2 flex flex-wrap items-center gap-x-2 text-micro font-medium text-yellow-800/70">
                     {note.author && <span className="font-semibold">{note.author}</span>}
                     <span>{formatTimestampLocalized(note.createdAt.slice(0, 16), language)}</span>
-                    {wasEdited && <span>· {pick("edited", language)}</span>}
-                  </div>
+                    {wasEdited && <span data-testid="note-edited-label">· {pick("edited", language)} {formatTimestampLocalized(note.updatedAt.slice(0, 16), language)}</span>}
                   {(canEdit || canDelete) && (
-                    <div className="absolute right-2 top-2 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                    <div className="-my-1.5 -mr-1.5 ml-auto flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
                       {canEdit && (
                         <button
                           type="button"
@@ -297,6 +296,7 @@ export const EntityNotes = ({
                       )}
                     </div>
                   )}
+                  </div>
                 </>
               )}
             </li>

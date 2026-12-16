@@ -18,6 +18,7 @@ import { deleteRecordsWithUndo } from "../utils/recordActions";
 import { runUndoable } from "../utils/undoable";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
 import { PROJECT_AUTO_CREATE_ENABLED } from "../utils/featureFlags";
+import { backdropDismiss, useOutsideDismiss } from "../hooks/useOutsideDismiss";
 
 // PROJECT_AUTO_CREATE_ENABLED lives in utils/featureFlags.ts (Settings reads it too).
 
@@ -300,6 +301,8 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
   const [newTeTypeColor, setNewTeTypeColor] = useState("#a855f7");
   const [newTeTypeIcon, setNewTeTypeIcon] = useState("Activity");
   const [isTeIconPickerOpen, setIsTeIconPickerOpen] = useState(false);
+  const teIconPickerRef = React.useRef<HTMLDivElement>(null);
+  useOutsideDismiss(isTeIconPickerOpen, teIconPickerRef, () => setIsTeIconPickerOpen(false));
   const [teIconSearchQuery, setTeIconSearchQuery] = useState("");
 
   // Timeline Attribute builder states
@@ -1167,7 +1170,7 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
                       <label className="block type-overline text-gray-400 mb-1">
                         {t("Icon", "Ikona", "Ikon")}
                       </label>
-                      <div className="relative">
+                      <div className="relative" ref={teIconPickerRef}>
                         <button
                           type="button"
                           onClick={() => setIsTeIconPickerOpen(!isTeIconPickerOpen)}
@@ -1880,7 +1883,7 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
 
         {/* Icon Picker Modal */}
         {isIconPickerOpen && (
-          <div className="fixed inset-0 bg-gray-900/40 z-[2000] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-gray-900/40 z-[2000] flex items-center justify-center p-4" {...backdropDismiss(() => setIsIconPickerOpen(false))}>
             <div className="bg-white rounded-lg max-w-md w-full p-6 shadow-xs animate-in scale-in duration-200">
               <div className="flex items-center justify-between border-b border-gray-200 pb-3 mb-4">
                 <span className="font-heading font-bold text-body text-gray-800">

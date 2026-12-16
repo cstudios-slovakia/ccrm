@@ -8,6 +8,7 @@ import { parseAppHash } from "../../utils/hash";
 import { ratingFacetValues, ratingFilterOptions } from "../../utils/rating";
 import { getTranslation } from "../../utils/translations";
 import { referrerLabel, type ReferralIndex } from "../../utils/referrals";
+import { leadDateInRange, type LeadDateBasis } from "./leadDateBasis";
 
 export type LeadFacetId = "state" | "owner" | "employees" | "source" | "division" | "type" | "city" | "rating" | "referral";
 const FACET_IDS: LeadFacetId[] = ["state", "owner", "employees", "source", "division", "type", "city", "rating", "referral"];
@@ -32,9 +33,11 @@ interface Input {
   favoritesOnly: boolean;
   isFavorite: (id: string) => boolean;
   archive: "active" | "archived" | "all";
-  offerPreset: string;
-  offerStart: Date | null;
-  offerEnd: Date | null;
+  /** The date filter: which date of a lead it looks at, the chosen preset ("All Time" = off) and the range. */
+  dateBasis: LeadDateBasis;
+  datePreset: string;
+  dateStart: Date | null;
+  dateEnd: Date | null;
   t: Translate;
   systemLanguage: Parameters<typeof getTranslation>[0];
 }
@@ -48,17 +51,6 @@ function leadStatusFromHash(): string {
 }
 
 const lower = (v: string | undefined | null) => (v || "").trim().toLowerCase();
-
-/** Did the lead's latest offer fall inside the chosen range? A lead that never had an offer does not. */
-function offerInRange(lead: Lead, start: Date | null, end: Date | null): boolean {
-  const offers = (lead.timeline || []).filter((e) => e.type === "offer" && e.timestamp);
-  if (offers.length === 0) return false;
-  const latest = offers.reduce((a, b) => (new Date(b.timestamp) > new Date(a.timestamp) ? b : a));
-  const at = new Date(latest.timestamp);
-  if (start && at < new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, 0, 0)) return false;
-  if (end && at > new Date(end.getFullYear(), end.getMonth(), end.getDate(), 23, 59, 59, 999)) return false;
-  return true;
-}
 
 /**
  * The referral filter's options: "No referral", then every client (or lead) who referred one of these
@@ -134,7 +126,7 @@ export function useLeadFacets(input: Input) {
     (lead: Lead) => {
       if (input.favoritesOnly && !input.isFavorite(lead.id)) return false;
       if (input.archive === "archived" ? !lead.archived : input.archive === "active" ? !!lead.archived : false) return false;
-      if (input.offerPreset !== "All Time" && (input.offerStart || input.offerEnd) && !offerInRange(lead, input.offerStart, input.offerEnd)) return false;
+      if (input.datePreset !== "All Time" && (input.dateStart || input.dateEnd) && !leadDateInRange(lead, input.dateBasis, input.dateStart, input.dateEnd)) return false;
       const q = input.searchQuery.toLowerCase();
       return (
         (lead.name || "").toLowerCase().includes(q) ||
@@ -147,7 +139,7 @@ export function useLeadFacets(input: Input) {
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input.favoritesOnly, input.isFavorite, input.archive, input.offerPreset, input.offerStart, input.offerEnd, input.searchQuery, input.leadAttributes, input.resolveContactName],
+    [input.favoritesOnly, input.isFavorite, input.archive, input.dateBasis, input.datePreset, input.dateStart, input.dateEnd, input.searchQuery, input.leadAttributes, input.resolveContactName],
   );
 
   const result = useMemo(() => {
