@@ -53,6 +53,9 @@ switch ($command) {
     case 'user:password':
         ccrm_user_password_cli(isset($args[2]) ? $args[2] : '');
         break;
+    case 'backup':
+        ccrm_backup_cli(array_slice($args, 2));
+        break;
     case 'help':
     default:
         ccrm_help();
@@ -76,7 +79,64 @@ function ccrm_help() {
     echo "  php kprnq license check     - Forces an immediate re-check with the licence server\n";
     echo "  php kprnq user:password <email> - Sets a new password for a user and signs them out everywhere;\n";
     echo "                             asks for the password (hidden), or reads KPRNQ_NEW_PASSWORD from the environment\n";
+    echo "  php kprnq backup [--tier=daily|hourly] - Takes one database dump now (default tier: daily)\n";
+    echo "  php kprnq backup status     - Shows the backup directory, the newest dump of each tier, its age and size\n";
     echo "  php kprnq help              - Shows this help message\n";
+}
+
+/**
+ * `php kprnq backup [--tier=...]` runs one dump through scripts/backup/db_backup.php (the same
+ * script cron runs); `php kprnq backup status` lists the newest dump of each tier.
+ */
+function ccrm_backup_cli(array $opts) {
+    $lib = __DIR__ . '/scripts/backup/backup_lib.php';
+    if (!is_file($lib)) {
+        echo "Backup scripts not found (scripts/backup). Run: php kprnq update\n";
+        exit(1);
+    }
+    require_once __DIR__ . '/scripts/backup/backup_lib.php';
+    if (isset($opts[0]) && $opts[0] === 'status') {
+        ccrm_backup_print_status(ccrm_backup_dir());
+        return;
+    }
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/scripts/backup/db_backup.php');
+    foreach ($opts as $o) {
+        if (strpos($o, '--tier=') === 0) {
+            $cmd .= ' ' . escapeshellarg($o);
+        } else {
+            echo "Unknown option: $o\n";
+            exit(2);
+        }
+    }
+    chdir(__DIR__);
+    passthru($cmd, $rc);
+    exit($rc);
+}
+
+/**
+ * Warns (never fails, never blocks) when no database dump is recent. Called at the end of
+ * `php kprnq update`.
+ */
+function ccrm_backup_update_warning() {
+    $lib = __DIR__ . '/scripts/backup/backup_lib.php';
+    if (!is_file($lib)) {
+        return;
+    }
+    try {
+        require_once __DIR__ . '/scripts/backup/backup_lib.php';
+        $newest = ccrm_backup_newest_time(ccrm_backup_dir());
+        if ($newest !== null && time() - $newest <= 26 * 3600) {
+            return;
+        }
+        echo "\n" . ccrm_color('WARNING:', '33') . ' '
+            . ($newest === null
+                ? "no database backup found in " . ccrm_backup_dir() . ".\n"
+                : "the newest database backup is " . ccrm_backup_age_text(time() - $newest) . " old.\n");
+        echo "Add these cron lines (crontab -e), then check with: php kprnq backup status\n";
+        echo ccrm_backup_cron_lines(__DIR__);
+    } catch (\Throwable $e) {
+        // A warning must never break an update.
+    }
 }
 
 /**
@@ -755,6 +815,8 @@ function ccrm_update() {
 
     // 7. git housekeeping, in the foreground with small memory limits (never fatal).
     ccrm_update_git_housekeeping(__DIR__);
+
+    ccrm_backup_update_warning();
 
     $newVersion = ccrm_read_version($versionFile);
     if ($newVersion !== null && $oldVersion !== null && $oldVersion !== $newVersion) {
