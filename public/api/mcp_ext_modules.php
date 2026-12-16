@@ -1583,6 +1583,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                 ]);
 
                 $insItem = $pdo->prepare(
+                    // rv-exempt: the order above is new, so are its lines
                     "INSERT INTO order_items (id, order_id, item_type, item_id, sku, name, quantity, unit, unit_price, discount_percent, tax_rate, total_net_amount, total_gross_amount, sort_order)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 );

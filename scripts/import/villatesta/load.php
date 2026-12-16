@@ -252,7 +252,9 @@ if ($want('clients')) {
     foreach ($clients as $c) $owners[$c['owner']] = ($owners[$c['owner']] ?? 0) + 1;
     vt_check_owners($pdo, $owners, $dry ? array_column(vt_json_read("{$dataDir}/users.json"), 'name') : []);
     vt_tx($pdo, $dry, function () use ($pdo, $clients, $clientCats, $report, $addOnly, $existingIds, $native, &$redirect) {
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $delCat = $pdo->prepare("DELETE FROM `lead_categories` WHERE `lead_id` = ?");
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $insCat = $pdo->prepare("INSERT IGNORE INTO `lead_categories` (`lead_id`, `category_name`) VALUES (?, ?)");
         foreach ($clients as $c) {
             if ($addOnly && isset($existingIds[$c['id']])) {
@@ -294,7 +296,9 @@ if ($want('leads')) {
     $current = [];
     if ($addOnly) foreach ($pdo->query("SELECT `id`, `status`, `owner`, `archived` FROM `leads` WHERE `id` LIKE 'lead-vt-%'")->fetchAll() as $r) $current[$r['id']] = $r;
     vt_tx($pdo, $dry, function () use ($pdo, $leads, $report, $clientIds, $dry, $addOnly, $existingIds, $native, $skipLeads, $current, $resolve, &$redirect) {
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $delCat = $pdo->prepare("DELETE FROM `lead_categories` WHERE `lead_id` = ?");
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $insCat = $pdo->prepare("INSERT IGNORE INTO `lead_categories` (`lead_id`, `category_name`) VALUES (?, ?)");
         foreach ($leads as $l) {
             if ($addOnly && isset($existingIds[$l['id']])) {
@@ -348,14 +352,18 @@ if ($want('projects')) {
     $typeExists = (int)$pdo->query("SELECT COUNT(*) FROM `project_types` WHERE `id` = " . $pdo->quote(VT_PROJECT_TYPE_ID))->fetchColumn() === 1;
     vt_tx($pdo, $dry, function () use ($pdo, $projects, $report, $safe, $tablesOk, $typeExists, $userIdByName, $addOnly, $existingProjects, $resolve) {
         if (!$typeExists) { $report->warn('projects', 'the project type is missing - run the config step first'); return; }
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $delMgr = $pdo->prepare("DELETE FROM `project_managers` WHERE `project_id` = ?");
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $insMgr = $pdo->prepare("INSERT IGNORE INTO `project_managers` (`project_id`, `user_id`) VALUES (?, ?)");
+        // rv-exempt: one-off migration of another system's data, run by an operator
         $delTl = $tablesOk ? $pdo->prepare("DELETE FROM `proj_timeline_{$safe}` WHERE `project_id` = ?") : null;
         $cols = $tablesOk ? array_flip($pdo->query("SHOW COLUMNS FROM `proj_data_{$safe}`")->fetchAll(PDO::FETCH_COLUMN)) : [];
         foreach ($projects as $p) {
             if ($addOnly && isset($existingProjects[$p['id']])) {
                 // keep the project, its managers, attributes and timeline; add only timeline entries it does not have
                 if ($tablesOk) {
+                    // rv-exempt: one-off migration of another system's data, run by an operator
                     $ins = $pdo->prepare("INSERT IGNORE INTO `proj_timeline_{$safe}` (`id`, `project_id`, `type`, `event_type`, `timestamp`, `title`, `content`) VALUES (?, ?, ?, NULL, ?, ?, ?)");
                     foreach ($p['timeline'] as $e) {
                         $ins->execute([$e['id'], $p['id'], in_array($e['type'], ['phone', 'email'], true) ? $e['type'] : 'note', vt_ts($e['timestamp'] ?? '', $p['createdAt'] . ' 00:00:00'), vt_cut($e['title'] ?: 'Záznam', 250), vt_cut(($e['content'] ?? null) !== null ? $e['content'] : null, 60000)]);
@@ -388,6 +396,7 @@ if ($want('projects')) {
                 $delTl->execute([$p['id']]);
                 foreach ($p['timeline'] as $e) {
                     $ts = vt_ts($e['timestamp'] ?? '', $p['createdAt'] . ' 00:00:00');
+                    // rv-exempt: one-off migration of another system's data, run by an operator
                     $pdo->prepare("INSERT INTO `proj_timeline_{$safe}` (`id`, `project_id`, `type`, `event_type`, `timestamp`, `title`, `content`) VALUES (?, ?, ?, NULL, ?, ?, ?)")
                         ->execute([$e['id'], $p['id'], in_array($e['type'], ['phone', 'email'], true) ? $e['type'] : 'note', $ts, vt_cut($e['title'] ?: 'Záznam', 250), vt_cut(($e['content'] ?? null) !== null ? $e['content'] : null, 60000)]);
                     $report->count('project timeline entries');

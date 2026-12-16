@@ -966,6 +966,7 @@ function mcp_do_create_invoice(\PDO $pdo, array $user, array $args): array {
                 $title, $title, $notes, $subtotal, $vatTotal, $total, $currency, mcp_today(), $issuedAt, $dueDate, $user['name'],
             ]);
             $ins = $pdo->prepare(
+                // rv-exempt: the invoice above is new, so are its lines
                 "INSERT INTO invoice_offer_items (id, invoice_offer_id, warehouse_item_id, sku, name, description, quantity, unit, unit_price, vat_rate, discount_pct, total_price)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );

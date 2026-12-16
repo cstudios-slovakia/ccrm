@@ -1219,6 +1219,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                                     }
                                     $colsStr = implode(', ', array_map(function ($c) { return '`' . $c . '`'; }, $cols));
                                     $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+                                    // rv-exempt: the custom data of the project this branch has just created
                                     $pdo->prepare("INSERT IGNORE INTO `{$dataTable}` ({$colsStr}) VALUES ({$placeholders})")
                                         ->execute($vals);
                                 }

@@ -38,6 +38,7 @@ echo "Seeding Demo Warehouse Data...\n";
 // and the new data sets do not pile up side by side (document numbers would clash).
 $pdo->beginTransaction();
 try {
+    // rv-exempt: demo seed data, re-created right below
     $pdo->exec("DELETE FROM `warehouse_movement_items` WHERE `movement_id` IN ('mov-1','mov-2','mov-3')");
     $pdo->exec("DELETE FROM `warehouse_movements` WHERE `id` IN ('mov-1','mov-2','mov-3')");
     $pdo->exec("DELETE FROM `warehouse_batches` WHERE `id` IN ('bat-1','bat-2','bat-3')");
