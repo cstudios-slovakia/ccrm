@@ -1,2 +1,1 @@
-### Fixed
-- A save can no longer delete a record, whatever the browser sends: deleting leads, projects, tasks templates, employees, orders, warehouse records, users and the rest is a request of its own, and a tab that still asks for it through a save is told to reload instead.
+- **A save never deletes a record** (`sync.php`, `sync_deletes_ignored.php`): a record missing from a browser's copy no longer counts as deleted, and a `deleted` block in a save is ignored. A tab that still asks for it is told (`deletesIgnored`, `reloadRequired`, `conflicts`, `deleteBlocked`) and pulls the real records again. Accounts, passkeys and remembered logins are untouched by a save.
