@@ -1,5 +1,6 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { buildSyncPayload } from './fixture';
+import { RECORD_DELETE_ENTITY } from '../../../src/utils/recordDeleteApi';
 
 /**
  * Clears the 500 ms hold with room to spare. The app measures the hold on animation
@@ -35,21 +36,23 @@ export async function holdWithKeyboard(locator: Locator, ms = HOLD_OK_MS, key = 
 export interface SyncCapture {
   /** Every POST body sent to /sync.php, in order. */
   pushes: any[];
-  /** Ids sent in `deleted[collection]` across all pushes so far. */
+  /** Every body sent to /api/record_delete.php, in order (a deletion is a request of its own). */
+  deleteRequests: { items: { entity: string; id: string; registry?: string }[] }[];
+  /** Ids the app asked the server to delete from this sync collection so far. */
   deletedIds: (collection: string) => string[];
-  /** True once any push carried this id in `deleted[collection]`. */
+  /** True once the app asked the server to delete this id of this collection. */
   hasDeleted: (collection: string, id: string) => boolean;
+  /** True when any save carried a `deleted` block: it must never happen. */
+  pushedDeletions: () => boolean;
   /** Whether any push still carried the record in a collection array. */
   carried: (collection: string, id: string) => boolean;
 }
 
 /**
- * Replaces the fixture's /sync.php mock with one that speaks protocol v2 (delta
- * pushes with an explicit `deleted` map) and records what the app sends. Call
- * AFTER startSession(), since the most recently registered route wins.
- *
- * `protocol: 1` keeps the legacy full-snapshot behaviour, where a deletion is
- * an omission.
+ * Replaces the fixture's /sync.php mock and records what the app sends: saves to
+ * /sync.php (`pushes`, delta protocol v2, never carrying a deletion) and deletions to
+ * /api/record_delete.php (`deleteRequests`, answered as deleted). Call AFTER
+ * startSession(), since the most recently registered route wins.
  */
 export async function captureSync(
   page: Page,
@@ -57,6 +60,22 @@ export async function captureSync(
   mutate?: (payload: ReturnType<typeof buildSyncPayload>) => void,
 ): Promise<SyncCapture> {
   const pushes: any[] = [];
+  const deleteRequests: SyncCapture['deleteRequests'] = [];
+  await page.route('**/api/record_delete.php', (route: Route) => {
+    let body: any = { items: [] };
+    try {
+      body = route.request().postDataJSON();
+    } catch {
+      /* not JSON */
+    }
+    deleteRequests.push(body);
+    const results = (body.items ?? []).map((item: any) => ({ entity: item.entity, id: item.id, status: 'deleted', message: '' }));
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, deleted: results.length, results }),
+    });
+  });
   await page.route('**/sync.php**', (route: Route) => {
     const request = route.request();
     if (request.method() === 'GET') {
@@ -79,11 +98,16 @@ export async function captureSync(
       body: JSON.stringify({ success: true, serverTime: new Date().toISOString(), dataVersion: 1 }),
     });
   });
+  const deletedIds = (collection: string) =>
+    deleteRequests.flatMap((r) =>
+      (r.items ?? []).filter((i) => i.entity === RECORD_DELETE_ENTITY[collection]).map((i) => String(i.id)),
+    );
   return {
     pushes,
-    deletedIds: (collection) => pushes.flatMap((p) => (p?.deleted?.[collection] as string[] | undefined) ?? []),
-    hasDeleted: (collection, id) =>
-      pushes.some((p) => ((p?.deleted?.[collection] as string[] | undefined) ?? []).includes(id)),
+    deleteRequests,
+    deletedIds,
+    hasDeleted: (collection, id) => deletedIds(collection).includes(id),
+    pushedDeletions: () => pushes.some((p) => p?.deleted != null),
     carried: (collection, id) =>
       pushes.some((p) => Array.isArray(p?.[collection]) && p[collection].some((r: any) => r?.id === id)),
   };

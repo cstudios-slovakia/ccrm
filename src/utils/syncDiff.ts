@@ -66,25 +66,23 @@ export const baselineOf = (records: any[] | undefined): RecordBaseline => {
 };
 
 /**
- * Records that differ from the baseline, and ids the baseline had but the current
- * list does not. A missing baseline means "we have never confirmed anything with
- * the server", so everything is treated as changed and nothing as deleted — the
- * safe direction, since inventing deletions is how data disappears.
+ * Records that differ from the baseline. A missing baseline means "we have never
+ * confirmed anything with the server", so everything is treated as changed.
  *
- * `holdBack` names ids whose deletion the user can still undo (see
- * pendingDeletions.ts). They are left out of `deletedIds` and kept in the next
- * baseline, so the server still holds the row — and its cascade children — until
- * the undo window closes, and a later diff still knows to delete it.
+ * A save never deletes (docs/SYNC-SAFETY.md, phase 4): a record that is in the
+ * baseline but no longer in `records` is simply not sent, and a deletion is a request
+ * of its own (recordDeleteApi.ts). The diff therefore no longer computes
+ * "deleted ids" at all, which is how a tab that had not finished loading used to name
+ * every record of an install deleted (2026-07-06, 2026-07-10, 2026-12-15).
  */
 export const diffRecords = (
   records: any[] | undefined,
   baseline: RecordBaseline | undefined,
-  holdBack?: ReadonlySet<string>
-): { changed: any[]; deletedIds: string[]; next: RecordBaseline } => {
+): { changed: any[]; next: RecordBaseline } => {
   const list = records ?? [];
   const next = baselineOf(list);
   if (!baseline) {
-    return { changed: list, deletedIds: [], next };
+    return { changed: list, next };
   }
   const changed: any[] = [];
   for (const r of list) {
@@ -102,16 +100,7 @@ export const diffRecords = (
     const id = String(r.id);
     if (baseline.get(id) !== next.get(id)) changed.push(r);
   }
-  const deletedIds: string[] = [];
-  for (const [id, hash] of baseline) {
-    if (next.has(id)) continue;
-    if (holdBack?.has(id)) {
-      next.set(id, hash);
-      continue;
-    }
-    deletedIds.push(id);
-  }
-  return { changed, deletedIds, next };
+  return { changed, next };
 };
 
 /**
@@ -128,61 +117,6 @@ export const adoptServerChange = (baseline: RecordBaseline | undefined, before: 
   const synced = baseline.get(id);
   if (before === undefined ? synced !== undefined : synced !== hashRecord(before)) return;
   baseline.set(id, hashRecord(after));
-};
-
-/**
- * A push may name a whole collection deleted only when the user deleted it. A tab
- * that pushes from empty or half-loaded state (a pull whose records had not reached
- * the state yet, a stale tab after signing in again) diffs nothing against a full
- * baseline and names every record deleted; on 2026-12-15 one such push emptied an
- * install's leads, projects, employees and finances. Deletions the user made on
- * purpose (`intended`, released by the undo window) never count; the rest may not
- * remove every record of a collection of WIPE_MIN_RECORDS or more, nor
- * WIPE_FRACTION of one once WIPE_MIN_COUNT records or more go. The server keeps
- * caps of its own (sync_write_guards.php, CCRM_NAMED_WIPE_*).
- */
-export const WIPE_MIN_RECORDS = 3;
-export const WIPE_FRACTION = 0.9;
-export const WIPE_MIN_COUNT = 20;
-
-export const isLikelyWipe = (
-  baseline: RecordBaseline | undefined,
-  deletedIds: readonly string[],
-  intended: ReadonlySet<string> = new Set(),
-): boolean => {
-  const size = baseline?.size ?? 0;
-  if (size === 0 || deletedIds.length === 0) return false;
-  const unexplained = deletedIds.filter((id) => !intended.has(id)).length;
-  if (unexplained === 0) return false;
-  if (deletedIds.length >= size && size >= WIPE_MIN_RECORDS && unexplained >= WIPE_MIN_RECORDS) return true;
-  return unexplained >= WIPE_MIN_COUNT && unexplained / size >= WIPE_FRACTION;
-};
-
-/** {@link isLikelyWipe}, reported to the console so a refused push leaves a trace. */
-export const refuseLikelyWipe = (
-  key: string,
-  baseline: RecordBaseline | undefined,
-  deletedIds: readonly string[],
-  intended?: ReadonlySet<string>,
-): boolean => {
-  if (!isLikelyWipe(baseline, deletedIds, intended)) return false;
-  console.warn(`[ccrm sync] refused to delete ${deletedIds.length} of ${baseline?.size ?? 0} ${key}: the local copy looks empty or stale; pulling from the server instead.`);
-  return true;
-};
-
-/** Database table named in a push response's `deleteBlocked` → the sync collection it belongs to. */
-export const DELETE_BLOCKED_TABLE_TO_KEY: Record<string, string> = {
-  leads: "leads", meeting_notes: "meetingNotes", users: "users",
-  project_types: "projectTypes", projects: "projects",
-  custom_dashboards: "customDashboards", warehouses: "warehouses",
-  suppliers: "suppliers", warehouse_items: "warehouseItems",
-  warehouse_batches: "warehouseBatches", warehouse_movements: "warehouseMovements",
-  financial_categories: "financialCategories", client_categories: "clientCategories", client_contacts: "clientContacts", offer_categories: "offerCategories",
-  financial_records: "financialRecords", invoices_offers: "invoicesOffers",
-  ai_custom_templates: "aiCustomTemplates",
-  employees: "employees", employee_salaries: "employeeSalaries",
-  employee_vacations: "employeeVacations",
-  tickets: "tickets", support_contracts: "supportContracts",
 };
 
 /** The finance blobs a push carries whole; each is left out while it still matches the server. */

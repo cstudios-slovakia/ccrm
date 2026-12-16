@@ -2,7 +2,7 @@ import type { Lead } from "../types";
 import { recordKind } from "./clientRecord.ts";
 import { runUndoable } from "./undoable.ts";
 import { pickFields, reinsertAt, removeByIds, restoreFields } from "./undoableList.ts";
-import { bulkMessage, singleMessage, undoLabel, type EntityKey, type Lang } from "./undoMessages.ts";
+import { bulkMessage, deleteFailedMessage, singleMessage, undoLabel, type EntityKey, type Lang } from "./undoMessages.ts";
 
 type SetLeads = (updater: (prev: Lead[]) => Lead[]) => void;
 
@@ -62,7 +62,7 @@ export function archiveLeadsWithUndo({
 }
 
 /**
- * Deletes leads or clients (strategy B). The server delete is held back until the
+ * Deletes leads or clients (strategy B). The server is asked to delete only when the
  * undo window closes: a lead's timeline, files and linked rows cascade with it
  * and not all of those live in client state, so deleting now and re-inserting on
  * Undo would lose them.
@@ -96,5 +96,6 @@ export function deleteLeadsWithUndo({
       onApplied?.();
     },
     revert: () => setLeads((prev) => reinsertAt(prev, removed, idOf)),
+    failureMessage: deleteFailedMessage(lang),
   });
 }

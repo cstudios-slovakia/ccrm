@@ -2,7 +2,7 @@ import type { RecurringTaskTemplate, Task } from "../types";
 import { requestTaskDeletion } from "./taskApi.ts";
 import { runUndoable } from "./undoable.ts";
 import { reinsertAt, removeByIds } from "./undoableList.ts";
-import { singleMessage, undoLabel, type Lang } from "./undoMessages.ts";
+import { deleteFailedMessage, singleMessage, undoLabel, type Lang } from "./undoMessages.ts";
 
 const idOf = (task: Task | RecurringTaskTemplate) => task.id;
 
@@ -160,6 +160,7 @@ export function deleteRecurringSeriesWithUndo({
       });
       setRecurringTasks((prev) => [template, ...prev.filter((t) => t.id !== template.id)]);
     },
+    failureMessage: deleteFailedMessage(lang),
     onCommit: async () => {
       if (openId) {
         await requestTaskDeletion(openId, { tolerateMissing: true });

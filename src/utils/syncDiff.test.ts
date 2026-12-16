@@ -149,9 +149,8 @@ test("an order whose project link is set, changed or cleared goes out in the nex
   const baseline = baselineOf(server);
   // The same moves the order editor and the project's Orders tab make: a spread copy with the new link.
   const local = [{ ...server[0], projectId: "p2" }, { ...server[1], projectId: null }, server[2]];
-  const { changed, deletedIds } = diffRecords(local, baseline);
+  const { changed } = diffRecords(local, baseline);
   assert.deepEqual(changed.map((o) => [o.id, o.projectId]), [["o1", "p2"], ["o2", null]]);
-  assert.deepEqual(deletedIds, []);
 });
 
 test("a server-assigned owner joins the baseline, so the next push does not resend the lead", () => {

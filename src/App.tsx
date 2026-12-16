@@ -97,7 +97,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, refuseLikelyWipe, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -105,7 +105,7 @@ import { ReadScopeContext } from "./hooks/useReadScope";
 import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
-import { confirmedDeletionIds, forgetConfirmedDeletions, parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
 import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
@@ -346,7 +346,6 @@ function App() {
   // Stays at 1 until proven otherwise: sending a delta payload to a sync.php that
   // predates protocol v2 would have it read every unsent record as deleted and
   // empty the database, so this must never be optimistic.
-  const serverProtocolRef = useRef(1);
   // Per-entity baseline of what the server is known to hold (see diffRecords).
   // Rebuilt from every full pull, advanced after every accepted push. Empty means
   // "nothing confirmed yet" and forces a full send.
@@ -1512,20 +1511,16 @@ ${log.payload || ''}
       if (sig !== null && JSON.stringify(payload[key] ?? null) === sig) delete payload[key];
     }
 
-    // Narrow the payload to what actually changed, but only once the server has
-    // said it speaks v2. Under v1 an omitted record means "deleted", so sending a
-    // delta to an older sync.php would wipe the database — hence the capability
-    // check rather than a version assumption.
+    // Narrow the payload to what actually changed. A save never deletes (docs/SYNC-SAFETY.md,
+    // phase 4): a record that left this tab's copy is simply not sent, and its deletion is a request of
+    // its own (utils/recordDeleteApi.ts). So no deleted-ids list is built and an empty or half-loaded
+    // tab can name nothing deleted.
     const pendingBaselines: Record<string, RecordBaseline> = {};
     const pendingUeBaselines: Record<string, RecordBaseline> = {};
-    if (serverProtocolRef.current >= 2) {
-      const deleted: Record<string, unknown> = {};
+    {
       const narrow = (key: string, records: any[]) => {
-        const { changed, deletedIds, next } = diffRecords(records, syncedRecordsRef.current[key], pendingDeletionIds(key));
-        // Empty or half-loaded state names every record deleted: send nothing for it and re-pull instead.
-        if (refuseLikelyWipe(key, syncedRecordsRef.current[key], deletedIds, confirmedDeletionIds(key))) { payload[key] = []; pullAfterConflictRef.current = true; return; }
+        const { changed, next } = diffRecords(records, syncedRecordsRef.current[key]);
         payload[key] = key === "projects" ? omitUnchangedGithubPairing(changed, syncedRecordsRef.current[key]) : changed;
-        if (deletedIds.length) deleted[key] = deletedIds;
         pendingBaselines[key] = next;
       };
       narrow("leads", liveLeads);
@@ -1561,39 +1556,14 @@ ${log.payload || ''}
       // The registry list stays whole on purpose: sync.php walks unifiedEntries to
       // reach each entry's dynamic table, so an entry omitted here would silently
       // stop its rows syncing. It is a handful of definitions, not user data.
-      const ueDeleted: Record<string, string[]> = {};
       const ueChanged: Record<string, any[]> = {};
       for (const [ueId, rows] of Object.entries(liveUnifiedEntriesData ?? {})) {
-        const { changed, deletedIds, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId], pendingDeletionIds(unifiedEntryKey(ueId)));
-        if (refuseLikelyWipe(unifiedEntryKey(ueId), ueSyncedRecordsRef.current[ueId], deletedIds, confirmedDeletionIds(unifiedEntryKey(ueId)))) { pullAfterConflictRef.current = true; continue; }
+        const { changed, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId]);
         ueChanged[ueId] = changed;
-        if (deletedIds.length) ueDeleted[ueId] = deletedIds;
         pendingUeBaselines[ueId] = next;
       }
       payload.unifiedEntriesData = ueChanged;
-      if (Object.keys(ueDeleted).length) deleted.unifiedEntriesData = ueDeleted;
-
       payload.syncProtocol = 2;
-      if (Object.keys(deleted).length) payload.deleted = deleted;
-    } else {
-      // Under protocol v1 a record missing from the payload means "delete it", so a
-      // deletion the user can still undo has to be put back into the snapshot.
-      for (const key of pendingDeletionKeys()) {
-        const held = pendingDeletionRecords(key) as any[];
-        const entryId = parseUnifiedEntryKey(key);
-        if (entryId !== null) {
-          const rows = payload.unifiedEntriesData?.[entryId];
-          if (!Array.isArray(rows)) continue;
-          const present = new Set(rows.map((r: any) => String(r?.id)));
-          payload.unifiedEntriesData = {
-            ...payload.unifiedEntriesData,
-            [entryId]: [...rows, ...held.filter((r) => !present.has(String(r?.id)))],
-          };
-        } else if (Array.isArray(payload[key])) {
-          const present = new Set(payload[key].map((r: any) => String(r?.id)));
-          payload[key] = [...payload[key], ...held.filter((r) => !present.has(String(r?.id)))];
-        }
-      }
     }
 
     try {
@@ -1661,19 +1631,14 @@ ${log.payload || ''}
               if (Array.isArray(ids) && ids.length) conflicted[k] = ids.map(String);
             }
           }
-          const deleteBlockedKeys = new Set<string>();
-          if (out?.deleteBlocked && typeof out.deleteBlocked === "object") {
-            for (const [table, ids] of Object.entries(out.deleteBlocked as Record<string, unknown>)) {
-              if (Array.isArray(ids) && ids.length && DELETE_BLOCKED_TABLE_TO_KEY[table]) {
-                deleteBlockedKeys.add(DELETE_BLOCKED_TABLE_TO_KEY[table]);
-              }
-            }
-          }
+          // The server ignored deletions this save asked for (only a body replayed from an older
+          // build can): our copy is not what the server holds, so pull.
+          if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
           for (const [key, next] of Object.entries(pendingBaselines)) {
             // A reason suffix (users:nameTaken, leads:outside-scope, …) refuses
             // the collection the same way a bare name does: keep the previous
             // baseline so the edit is sent again instead of looking saved.
-            if (skipHoldsBaseline(skipped, key) || deleteBlockedKeys.has(key)) {
+            if (skipHoldsBaseline(skipped, key)) {
               continue;
             }
             const conflictIds = conflicted[key] ?? [];
@@ -1688,7 +1653,6 @@ ${log.payload || ''}
             } else {
               syncedRecordsRef.current[key] = next;
             }
-            if (Array.isArray(payload.deleted?.[key])) forgetConfirmedDeletions(key, payload.deleted[key]);
           }
           if (!skipHoldsBaseline(skipped, "unifiedEntriesData")) {
             Object.assign(ueSyncedRecordsRef.current, pendingUeBaselines);
@@ -1711,8 +1675,7 @@ ${log.payload || ''}
           const skippedWork = [...skipped].filter((tag) => skipIsLostWork(tag, workPayload as { [key: string]: unknown }));
           const conflictCount = Object.values(conflicted).reduce((n, ids) => n + ids.length, 0);
           if (conflictCount > 0) pullAfterConflictRef.current = true;
-          const blockedCount = [...deleteBlockedKeys].length;
-          if ((skippedWork.length || conflictCount || blockedCount) && typeof (window as any).showToast === "function") {
+          if ((skippedWork.length || conflictCount) && typeof (window as any).showToast === "function") {
             (window as any).showToast(
               t(
                 "Some changes were not saved on the server. They will be retried, or revert after refresh.",
@@ -3132,13 +3095,6 @@ ${log.payload || ''}
         // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
         lastSyncedSettingsSigRef.current = null;
         setSettingsPullTick((n) => n + 1);
-      }
-      // Whether this server understands delta pushes. Read from its own response
-      // rather than assumed, so a client that is newer than the backend it happens
-      // to be talking to keeps sending full snapshots instead of silently asking
-      // it to delete everything it did not mention.
-      if (typeof data.syncProtocol === "number") {
-        serverProtocolRef.current = data.syncProtocol;
       }
       // Re-anchor the delta baseline on server truth. This is what makes the whole
       // scheme self-healing: however far local bookkeeping drifted — a lost

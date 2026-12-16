@@ -1,22 +1,18 @@
 /**
- * Records that were deleted in the UI but whose deletion must not reach the
- * server yet, because the user can still press Undo.
+ * Records that were deleted in the UI but whose deletion is not confirmed by the server yet:
+ * the undo window is still open, or the delete request (api/record_delete.php) is in flight.
  *
- * Why this exists: sync is a delta push. A record that disappears from React
- * state goes out in the payload's `deleted` map and the server deletes the row
- * — and, through `ON DELETE CASCADE`, its children (a lead's timeline rows, a
- * project's files, an invoice's items…). Some of those children are not held in
- * client state, so "delete now, re-insert on Undo" would silently lose them.
- * Instead the push layer holds the deletion back until the undo window closes:
+ * A record removed from React state is hidden from server pulls while it is held here, so a
+ * poll answering before the delete lands does not bring it back on screen. A save never
+ * carries the deletion (docs/SYNC-SAFETY.md, phase 4): the request is made by
+ * recordDeleteApi.ts when the undo window closes.
  *
- *   - while pending, the id is left out of `deleted` and stays in the baseline,
- *     so the server still has the full row;
- *   - Undo puts the snapshot back into state; the diff then matches the baseline
- *     and nothing is ever sent;
- *   - commit releases the id; the next push carries the deletion.
+ *   - Undo puts the snapshot back into state and cancels the hold;
+ *   - the delete request answering (any outcome) releases the hold: a deleted record is gone
+ *     from the next pull, a refused one comes back with it.
  *
  * Pure module (no React, no DOM) so it can be unit-tested with `node --test`.
- * Keys are the sync collection names ("leads", "tasks"…); unified-entry rows
+ * Keys are the sync collection names ("leads", "tasks"...); unified-entry rows
  * use `unifiedEntriesData:<entryId>` (see {@link unifiedEntryKey}).
  */
 type IdRecord = { id?: unknown };
@@ -37,11 +33,7 @@ const idOf = (record: unknown): string | null => {
   return id == null ? null : String(id);
 };
 
-/**
- * Holds the deletion of these records back. The records are kept as snapshots so
- * a protocol-v1 push (where an omitted record means "delete it") can re-attach
- * them to the payload.
- */
+/** Hides these records from pulls until their deletion is confirmed or undone. */
 export function markDeletionPending(key: string, records: ReadonlyArray<unknown>): void {
   let bucket = registry.get(key);
   for (const record of records) {
@@ -62,39 +54,9 @@ const drop = (key: string, ids: Iterable<string | number>): void => {
   if (bucket.size === 0) registry.delete(key);
 };
 
-/**
- * Ids the user deleted on purpose whose undo window has closed, per collection.
- * The push layer's wipe guard (see `isLikelyWipe` in syncDiff.ts) counts only
- * deletions it cannot trace back to a user action, so a deliberate bulk delete
- * still goes out while a tab pushing from empty or half-loaded state does not.
- */
-const confirmed = new Map<string, Set<string>>();
-
-/** The undo window closed: the deletion may now be sent. */
+/** The deletion is settled (confirmed, or refused and about to be pulled back): stop hiding the records. */
 export function releaseDeletion(key: string, ids: Iterable<string | number>): void {
-  const list = [...ids];
-  drop(key, list);
-  let bucket = confirmed.get(key);
-  for (const id of list) {
-    if (!bucket) {
-      bucket = new Set();
-      confirmed.set(key, bucket);
-    }
-    bucket.add(String(id));
-  }
-}
-
-/** Ids of one collection the user deleted on purpose and that have not been confirmed by the server yet. */
-export function confirmedDeletionIds(key: string): ReadonlySet<string> {
-  return confirmed.get(key) ?? EMPTY;
-}
-
-/** The server holds these deletions now (or never will): stop treating them as intended. */
-export function forgetConfirmedDeletions(key: string, ids: Iterable<string>): void {
-  const bucket = confirmed.get(key);
-  if (!bucket) return;
-  for (const id of ids) bucket.delete(String(id));
-  if (bucket.size === 0) confirmed.delete(key);
+  drop(key, [...ids]);
 }
 
 /** The user pressed Undo: the deletion never happens. */
@@ -122,15 +84,9 @@ export function hasPendingDeletions(): boolean {
   return registry.size > 0;
 }
 
-/** Every key that currently holds something back. */
-export function pendingDeletionKeys(): string[] {
-  return [...registry.keys()];
-}
-
 /** Test helper / logout: forget everything without committing or cancelling. */
 export function clearPendingDeletions(): void {
   registry.clear();
-  confirmed.clear();
 }
 
 const EMPTY: ReadonlySet<string> = new Set();

@@ -75,6 +75,9 @@ const pick = <T,>(lang: Lang, sk: T, hu: T, en: T): T => (lang === "sk" ? sk : l
 
 export const undoLabel = (lang: Lang): string => pick(lang, "Krok späť", "Visszavonás", "Undo");
 export const restoredMessage = (lang: Lang): string => pick(lang, "Obnovené", "Visszaállítva", "Restored");
+/** Headline of the error toast when the server did not delete what the person asked it to. */
+export const deleteFailedMessage = (lang: Lang): string =>
+  pick(lang, "Nepodarilo sa vymazať", "A törlés nem sikerült", "Could not be deleted");
 
 /** Hint shown when the button is released before the hold finishes. */
 export const holdHint = (lang: Lang, verb: Verb): string =>

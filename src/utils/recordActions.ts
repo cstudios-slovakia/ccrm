@@ -1,6 +1,6 @@
 import { runUndoable, type DeletionGroup } from "./undoable.ts";
 import { pickFields, reinsertAt, removeByIds, restoreFields } from "./undoableList.ts";
-import { bulkMessage, singleMessage, undoLabel, type EntityKey, type Lang } from "./undoMessages.ts";
+import { bulkMessage, deleteFailedMessage, singleMessage, undoLabel, type EntityKey, type Lang } from "./undoMessages.ts";
 
 /**
  * Generic hold-to-confirm helpers for any sync-backed collection (projects,
@@ -46,8 +46,8 @@ export interface DeleteRecordsOptions<T extends { id?: Id | null }> {
   /** Overrides the generated toast text. */
   message?: string;
   /**
-   * Strategy C: the direct endpoint call. When given, sync is not what deletes
-   * the record, so it runs on commit and a failure rolls everything back.
+   * Strategy C: a direct endpoint call that runs on commit, before the delete request;
+   * a failure rolls everything back.
    */
   onCommit?: () => void | Promise<void>;
   failureMessage?: string;
@@ -55,7 +55,7 @@ export interface DeleteRecordsOptions<T extends { id?: Id | null }> {
 
 const idOf = (record: { id?: Id | null }) => record.id;
 
-/** Strategy B: remove now, hold the server delete until the undo window closes. */
+/** Strategy B: remove now; ask the server to delete when the undo window closes (recordDeleteApi.ts). */
 export function deleteRecordsWithUndo<T extends { id?: Id | null }>(opts: DeleteRecordsOptions<T>): void {
   const { targets } = opts;
   if (targets.length === 0) return;
@@ -93,7 +93,7 @@ export function deleteRecordsWithUndo<T extends { id?: Id | null }>(opts: Delete
       opts.revertExtra?.();
     },
     onCommit: opts.onCommit,
-    failureMessage: opts.failureMessage,
+    failureMessage: opts.failureMessage ?? deleteFailedMessage(opts.lang),
   });
 }
 
