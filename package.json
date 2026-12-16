@@ -31,6 +31,7 @@
     "test:delete-alarm": "php scripts/test-delete-alarm.php",
     "test:recycle-bin:db": "php scripts/test-recycle-bin-db.php",
     "test:backup": "php scripts/test-backup-lib.php",
+    "test:record-delete:db": "php scripts/test-record-delete-db.php",
     "test:meeting-rooms:shared": "php scripts/test-meeting-rooms-shared.php",
     "test:offer-statuses": "php scripts/test-offer-statuses.php",
     "test:task-automation": "php scripts/test-task-automation.php",

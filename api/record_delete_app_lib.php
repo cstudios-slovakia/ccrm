@@ -143,6 +143,7 @@ function ccrm_app_delete_after_commit(\PDO $pdo, array $post): void {
     if ($tables) {
         $rag = null;
         try {
+            if (!is_file(dirname(__DIR__) . '/config.php')) throw new \RuntimeException('no config');
             require_once __DIR__ . '/agent_utils.php';
             $rag = get_rag_db_connection(ccrm_load_integrations_config($pdo));
         } catch (\Throwable $e) { /* no second database */ }
