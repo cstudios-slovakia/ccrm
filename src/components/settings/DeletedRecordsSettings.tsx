@@ -8,6 +8,7 @@ import {
   EMPTY_FILTERS,
   batchTitle,
   canRestoreItem,
+  caveatLines,
   codeMessage,
   entityBreakdown,
   entityLabel,
@@ -16,13 +17,17 @@ import {
   fetchDeletedList,
   formatChildren,
   formatWhen,
+  incompleteCopyLabel,
+  incompleteCopyNote,
   isBatchGroup,
   itemTitle,
   personName,
+  progressText,
   reasonHint,
   reasonLabel,
   recordsCount,
   restoreBatch,
+  restoreCaveats,
   restoreRecord,
   restoreSuccessText,
   skippedHeading,
@@ -67,6 +72,7 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
   const [open, setOpen] = React.useState<Record<string, BatchState>>({});
   const [busy, setBusy] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<Feedback>(null);
+  const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null);
   const reqRef = React.useRef(0);
 
   // The search box waits for a pause in typing before it asks the server.
@@ -130,19 +136,25 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
       }
       if (r.skipped.length > 10) lines.push(`+${r.skipped.length - 10}`);
     }
+    // Everything that came back incomplete is said plainly: a restore that looks whole but is not is worse than a refusal.
+    const caveats = caveatLines(restoreCaveats(r), language);
+    lines.push(...caveats);
     if (lines.length === 0) lines.push(codeMessage("generic", language));
-    setFeedback({ tone: r.skipped.length > 0 ? (r.restored.length > 0 ? "warn" : "error") : "ok", lines });
+    const partial = r.skipped.length > 0 || caveats.length > 0;
+    setFeedback({ tone: partial ? (r.restored.length > 0 ? "warn" : "error") : "ok", lines });
   };
 
   const run = async (busyKey: string, action: () => Promise<RestoreResult>) => {
     setBusy(busyKey);
     setFeedback(null);
+    setProgress(null);
     try {
       showResult(await action());
     } catch (e) {
       setFeedback({ tone: "error", lines: [errorMessage(e, language)] });
     } finally {
       setBusy(null);
+      setProgress(null);
       load();
     }
   };
@@ -152,7 +164,7 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
       title: t("Restore this record?", "Obnoviť tento záznam?", "Visszaállítja ezt a rekordot?"),
       message: `${entityLabel(item.entity, language)}: ${itemTitle(item, language)}${
         formatChildren(item.children, language) ? `\n${formatChildren(item.children, language)}` : ""
-      }`,
+      }${item.children_omitted ? `\n\n${incompleteCopyNote(1, language)}` : ""}`,
       confirmLabel: t("Restore", "Obnoviť", "Visszaállítás"),
       cancelLabel: t("Cancel", "Zrušiť", "Mégse"),
     });
@@ -162,15 +174,16 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
   const onRestoreBatch = async (g: DeletedGroup) => {
     const ok = await confirm({
       title: t("Restore all records of this action?", "Obnoviť všetky záznamy tejto akcie?", "Visszaállítja a művelet összes rekordját?"),
-      message: t(
-        `Up to ${g.restorable_count} records are restored. Records that cannot be restored are skipped and left as they are.`,
-        `Obnoví sa najviac ${g.restorable_count} záznamov. Záznamy, ktoré sa obnoviť nedajú, sa preskočia a ostanú tak, ako sú.`,
-        `Legfeljebb ${g.restorable_count} rekord áll vissza. A nem visszaállítható rekordok kimaradnak, és változatlanok maradnak.`,
-      ),
+      message:
+        t(
+          `Up to ${g.restorable_count} records are restored. Records that cannot be restored are skipped and left as they are.`,
+          `Obnoví sa najviac ${g.restorable_count} záznamov. Záznamy, ktoré sa obnoviť nedajú, sa preskočia a ostanú tak, ako sú.`,
+          `Legfeljebb ${g.restorable_count} rekord áll vissza. A nem visszaállítható rekordok kimaradnak, és változatlanok maradnak.`,
+        ) + (g.omitted_count ? `\n\n${incompleteCopyNote(g.omitted_count, language)}` : ""),
       confirmLabel: t("Restore all", "Obnoviť všetko", "Összes visszaállítása"),
       cancelLabel: t("Cancel", "Zrušiť", "Mégse"),
     });
-    if (ok) run(`b${g.batch_id}`, () => restoreBatch(g.batch_id as string));
+    if (ok) run(`b${g.batch_id}`, () => restoreBatch(g.batch_id as string, (done, total) => setProgress({ done, total })));
   };
 
   const totalPages = Math.max(1, Math.ceil((data?.total_groups || 0) / PER_PAGE));
@@ -191,6 +204,14 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
             {item.restored_at && (
               <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 type-overline">{reasonLabel("restored", language)}</span>
             )}
+            {item.children_omitted && !item.restored_at && (
+              <span
+                title={incompleteCopyNote(1, language)}
+                className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 type-overline"
+              >
+                {incompleteCopyLabel(language)}
+              </span>
+            )}
             {!item.restorable && !item.restored_at && item.reason && (
               <span
                 title={reasonHint(item.reason, language)}
@@ -205,7 +226,6 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
             {item.restored_at &&
               ` · ${t("restored by", "obnovené používateľom", "visszaállította")}: ${personName(item.restored_by, language)}, ${formatWhen(item.restored_at, language)}`}
             {children && ` · ${children}`}
-            {item.children_omitted && " …"}
           </div>
         </div>
         {restorable && (
@@ -360,6 +380,13 @@ export const DeletedRecordsSettings: React.FC<Props> = ({ language }) => {
             {t("Show restored", "Zobraziť obnovené", "Visszaállítottak mutatása")}
           </label>
         </div>
+
+        {progress && (
+          <div role="status" className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-ui font-bold text-gray-700 flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {progressText(progress.done, progress.total, language)}
+          </div>
+        )}
 
         {feedback && (
           <div

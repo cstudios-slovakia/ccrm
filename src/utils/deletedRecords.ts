@@ -36,6 +36,8 @@ export interface DeletedGroup {
   batch_id: string | null;
   count: number;
   restorable_count: number;
+  /** Records of this action whose saved copy is incomplete (a very large record: some dependent rows were not kept). */
+  omitted_count?: number;
   restored_count: number;
   deleted_at: string;
   by: DeletedPerson | null;
@@ -69,6 +71,12 @@ export interface RestoredItem {
   entity_id: string;
   label: string | null;
   children: Record<string, number>;
+  /** Dependent rows that could not be put back, per table (a parent they need is gone). */
+  children_lost?: Record<string, number>;
+  /** Links to other records that stayed empty because the record they pointed at is gone. */
+  cleared_references?: number;
+  /** The saved copy was incomplete when the record was deleted (it was too large to keep in full). */
+  children_omitted?: boolean;
 }
 
 export interface SkippedItem {
@@ -83,6 +91,9 @@ export interface RestoreResult {
   skipped: SkippedItem[];
   message?: string;
 }
+
+/** Progress of a batch restore: records handled so far out of the total that were waiting. */
+export type RestoreProgress = (done: number, total: number) => void;
 
 export interface DeletedFilters {
   q: string;
@@ -181,13 +192,49 @@ export async function restoreRecord(id: number): Promise<RestoreResult> {
   return { restored: (data.restored as RestoredItem[]) || [], skipped: [], message: data.message as string | undefined };
 }
 
-export async function restoreBatch(batchId: string): Promise<RestoreResult> {
-  const data = await post({ action: "restore_batch", batch_id: batchId });
-  return {
-    restored: (data.restored as RestoredItem[]) || [],
-    skipped: (data.skipped as SkippedItem[]) || [],
-    message: data.message as string | undefined,
-  };
+type PostFn = (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+/** Records restored per request: a whole wipe is thousands, one request would time out. */
+export const RESTORE_CHUNK = 100;
+
+/**
+ * Restores everything one action deleted, one chunk per request: the server restores the next
+ * `RESTORE_CHUNK` records (its own transaction, safe to repeat) and says where to continue, until it is
+ * done; then a final pass puts the "set empty" links back. `postFn` is injectable for tests.
+ */
+export async function runBatchRestore(batchId: string, onProgress?: RestoreProgress, postFn: PostFn = post): Promise<RestoreResult> {
+  const restored: RestoredItem[] = [];
+  const skipped: SkippedItem[] = [];
+  let after = 0;
+  let total = 0;
+  let handled = 0;
+  for (let guard = 0; guard < 5000; guard++) {
+    const data = await postFn({ action: "restore_batch", batch_id: batchId, after_id: after, limit: RESTORE_CHUNK });
+    if (guard === 0) total = Number(data.total) || 0;
+    const got = (data.restored as RestoredItem[]) || [];
+    const skip = (data.skipped as SkippedItem[]) || [];
+    restored.push(...got);
+    skipped.push(...skip);
+    handled += got.length + skip.length;
+    onProgress?.(Math.min(handled, total || handled), total || handled);
+    const next = Number(data.next_after_id) || 0;
+    if (data.done === true) break;
+    if (next <= after) break; // the server made no progress: stop instead of looping forever
+    after = next;
+  }
+  // The final pass: references a record's delete emptied (a task's client) are put back on rows restored in later chunks.
+  let relinkAfter = 0;
+  for (let guard = 0; guard < 5000; guard++) {
+    const data = await postFn({ action: "relink_batch", batch_id: batchId, after_id: relinkAfter });
+    const next = Number(data.next_after_id) || 0;
+    if (data.done === true || next <= relinkAfter) break;
+    relinkAfter = next;
+  }
+  return { restored, skipped, message: `${restored.length} restored.` };
+}
+
+export async function restoreBatch(batchId: string, onProgress?: RestoreProgress): Promise<RestoreResult> {
+  return runBatchRestore(batchId, onProgress);
 }
 
 // ── Texts ───────────────────────────────────────────────────────────────────
@@ -419,4 +466,101 @@ export function skippedHeading(count: number, lang: Language): string {
   if (lang === "sk") return `Preskočených: ${count}`;
   if (lang === "hu") return `Kihagyva: ${count}`;
   return `Skipped: ${count}`;
+}
+
+// ── What a restore could not do completely ──────────────────────────────────
+
+export interface RestoreCaveats {
+  /** Links to other records that stayed empty (the record they pointed at is gone). */
+  clearedLinks: number;
+  /** Dependent rows that could not be put back. */
+  lostRows: number;
+  /** Restored records whose saved copy was incomplete from the start. */
+  incompleteRecords: number;
+}
+
+export function restoreCaveats(r: Pick<RestoreResult, "restored">): RestoreCaveats {
+  let clearedLinks = 0;
+  let lostRows = 0;
+  let incompleteRecords = 0;
+  for (const it of r.restored) {
+    clearedLinks += it.cleared_references || 0;
+    lostRows += Object.values(it.children_lost || {}).reduce((a, n) => a + n, 0);
+    if (it.children_omitted) incompleteRecords += 1;
+  }
+  return { clearedLinks, lostRows, incompleteRecords };
+}
+
+/** The warning lines under a restore result; empty when everything came back whole. */
+export function caveatLines(c: RestoreCaveats, lang: Language): string[] {
+  const lines: string[] = [];
+  if (c.incompleteRecords > 0) {
+    lines.push(
+      pick(
+        {
+          en: `${c.incompleteRecords} restored record(s) were too large to be saved in full when they were deleted: part of their dependent rows (for example timeline entries) did not come back.`,
+          sk: `Počet obnovených záznamov, ktoré boli pri zmazaní príliš veľké na uloženie celé: ${c.incompleteRecords}. Časť ich závislých riadkov (napríklad záznamy časovej osi) sa nevrátila.`,
+          hu: `${c.incompleteRecords} visszaállított rekord törléskor túl nagy volt a teljes mentéshez: a függő sorok egy része (például idővonal-bejegyzések) nem tért vissza.`,
+        },
+        lang,
+      ),
+    );
+  }
+  if (c.lostRows > 0) {
+    lines.push(
+      pick(
+        {
+          en: `${c.lostRows} dependent row(s) could not be put back because a record they need no longer exists.`,
+          sk: `Počet závislých riadkov, ktoré sa nepodarilo vrátiť, lebo záznam, ktorý potrebujú, už neexistuje: ${c.lostRows}.`,
+          hu: `${c.lostRows} függő sort nem sikerült visszaállítani, mert a hozzájuk szükséges rekord már nem létezik.`,
+        },
+        lang,
+      ),
+    );
+  }
+  if (c.clearedLinks > 0) {
+    lines.push(
+      pick(
+        {
+          en: `${c.clearedLinks} link(s) to other records stayed empty because the record they pointed at is gone.`,
+          sk: `Počet odkazov na iné záznamy, ktoré ostali prázdne, lebo záznam, na ktorý smerovali, je preč: ${c.clearedLinks}.`,
+          hu: `${c.clearedLinks} másik rekordra mutató hivatkozás üres maradt, mert a rekord, amelyre mutatott, már nincs meg.`,
+        },
+        lang,
+      ),
+    );
+  }
+  return lines;
+}
+
+/** Warning for a confirm dialog when the saved copy of a record (or of some records of an action) is incomplete. */
+export function incompleteCopyNote(count: number, lang: Language): string {
+  if (count <= 0) return "";
+  return pick(
+    {
+      en:
+        count === 1
+          ? "This record was too large to be saved in full. It comes back, but part of its dependent rows (for example timeline entries) will be missing."
+          : `${count} of these records were too large to be saved in full. They come back, but part of their dependent rows (for example timeline entries) will be missing.`,
+      sk:
+        count === 1
+          ? "Tento záznam bol príliš veľký na uloženie celý. Obnoví sa, ale časť jeho závislých riadkov (napríklad záznamy časovej osi) bude chýbať."
+          : `Počet záznamov, ktoré boli príliš veľké na uloženie celé: ${count}. Obnovia sa, ale časť ich závislých riadkov (napríklad záznamy časovej osi) bude chýbať.`,
+      hu:
+        count === 1
+          ? "Ez a rekord túl nagy volt a teljes mentéshez. Visszaáll, de a függő sorok egy része (például idővonal-bejegyzések) hiányozni fog."
+          : `${count} rekord túl nagy volt a teljes mentéshez. Visszaállnak, de a függő soraik egy része (például idővonal-bejegyzések) hiányozni fog.`,
+    },
+    lang,
+  );
+}
+
+export function incompleteCopyLabel(lang: Language): string {
+  return pick({ en: "Incomplete copy", sk: "Neúplná kópia", hu: "Hiányos másolat" }, lang);
+}
+
+/** "Restoring: 300 / 1370" while a batch restore runs. */
+export function progressText(done: number, total: number, lang: Language): string {
+  const head = pick({ en: "Restoring", sk: "Obnovuje sa", hu: "Visszaállítás" }, lang);
+  return `${head}: ${done} / ${total}`;
 }
