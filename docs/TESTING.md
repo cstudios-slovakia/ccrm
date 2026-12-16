@@ -530,6 +530,10 @@ wipe, the re-seed or a module's SQL should also be run once with `test:demo-seed
 
 `scripts/test-lead-save-guards.php`, no database: a lead save from an older browser copy only deletes timeline rows written up to its snapshot (`api/lead_save_guards.php`), a renamed lead or client keeps the name-matched leads on the client by `client_id`, and an admin's save of a colleague's account keeps the colleague's mailbox settings (`ccrm_merge_user_metadata()`). No local PHP: run it in the `crm` container (copy `public/api` and the script under one directory).
 
+### 5f-5. Record versions (`npm run test:record-versions:db`)
+
+`scripts/test-record-versions-db.php` on an EMPTY scratch MySQL / MariaDB (`CCRM_TEST_DSN`, `CCRM_TEST_USER`, `CCRM_TEST_PASS`; it refuses a database with tables): a stale save is refused with its row and child list untouched, a fresh one is accepted and bumped, two saves in a row, a new record, a legacy row at version 0, healing of a table from before the column, a writer outside `sync.php`, the pull. The guard `scripts/agent/record-version-guard.mjs` (step "record versions" of `npm run check`) fails on a writer of a versioned table that does not count its write; two-tab replays live in `scripts/probe-record-versions.mjs`, run by `probe-persistence.mjs`. Design: `docs/SYNC-SAFETY.md`, phase 6.
+
 ### 5g. Module screenshots (`npm run shots:modules`)
 
 The module setup wizard shows a real screenshot of every module. They are
