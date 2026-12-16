@@ -26,6 +26,8 @@ import {
     resolveLinkedClient,
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
+import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
+import { isClientRecord } from "../utils/clientRecord";
 import { isOutgoingMail, mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
 import { hasAiConfigured } from "../utils/aiConfig";
 import { FiledMailBody, MailAccountBadge } from "./FiledMail";
@@ -1833,9 +1835,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         );
     }, [leads]);
 
-    const handleSelectExistingClient = (clientName: string) => {
-        setSelectedExistingClient(clientName);
-        const found = existingClients.find((c) => c.name === clientName);
+    const handleSelectExistingClient = (clientId: string) => {
+        setSelectedExistingClient(clientId);
+        const found = existingClients.find((c) => c.id === clientId);
         if (found) {
             setNewLeadName(found.name);
             setNewLeadCity(found.city);
@@ -2261,7 +2263,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             setLeads((prev) => [
                 newClientRecord,
                 ...prev.map((l) =>
-                    l.id === lead.id ? { ...l, clientId: newClientId } : l,
+                    l.id === lead.id ? { ...l, clientId: newClientId, clientUnlinked: false } : l,
                 ),
             ]);
 
@@ -2276,18 +2278,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         [setLeads, t],
     );
 
-    // Link this lead to an existing client profile
+    // Link this lead to an existing client profile, or move it to another one. Picked by id.
     const handleLinkLeadToExistingClient = useCallback(
-        (clientName: string) => {
-            if (!activeLead || !clientName) return;
-            const found = existingClients.find((c) => c.name === clientName);
+        (clientId: string) => {
+            if (!activeLead || !clientId) return;
+            const found = existingClients.find((c) => c.id === clientId);
+            if (!found) return;
+            const clientName = found.name;
             setLeads((prev) =>
                 prev.map((l) => {
                     if (l.id !== activeLead.id) return l;
                     return {
                         ...l,
                         name: clientName,
-                        clientId: found?.id ?? l.clientId,
+                        clientId: found.id,
+                        clientUnlinked: false,
                         city: l.city || found?.city || "",
                         phone: l.phone || found?.phone || undefined,
                         email: l.email || found?.email || undefined,
@@ -2305,6 +2310,19 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         },
         [activeLead, existingClients, setLeads, t],
     );
+
+    // Remove the client link on purpose; `clientUnlinked` keeps the same-name fallback off.
+    const handleUnlinkLeadFromClient = useCallback(() => {
+        if (!activeLead) return;
+        setLeads((prev) =>
+            prev.map((l) =>
+                l.id === activeLead.id ? { ...l, clientId: null, clientUnlinked: true } : l,
+            ),
+        );
+        (window as any).showToast?.(
+            t("Lead unlinked from its client.", "Prepojenie leadu s klientom bolo zrušené.", "A lead és az ügyfél kapcsolata megszűnt."),
+        );
+    }, [activeLead, setLeads, t]);
 
     // Event Logging states
     const [logType, setLogType] = useState<LeadEventType | null>(null);
@@ -3955,7 +3973,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             clientMode === "new"
                 ? newClientRowId
                 : clientMode === "existing"
-                  ? existingClients.find((c) => c.name === selectedExistingClient)?.id
+                  ? existingClients.find((c) => c.id === selectedExistingClient)?.id
                   : undefined;
 
         const newLead: Lead = {
@@ -5096,7 +5114,16 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         )}
                                     </div>
 
-                                    <div className="flex justify-end pt-1">
+                                    <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
+                                        {canEdit && !isClientRecord(activeLead) ? (
+                                            <LeadClientLinkControls
+                                                clients={existingClients}
+                                                currentClientId={resolveLinkedClient(activeLead, leads)?.id}
+                                                onChange={handleLinkLeadToExistingClient}
+                                                onUnlink={handleUnlinkLeadFromClient}
+                                                t={t}
+                                            />
+                                        ) : <span />}
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -5173,18 +5200,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 searchable
                                                 size="sm"
                                                 value=""
-                                                onChange={(clientName) => {
-                                                    if (clientName) handleLinkLeadToExistingClient(clientName);
+                                                onChange={(clientId) => {
+                                                    if (clientId) handleLinkLeadToExistingClient(clientId);
                                                 }}
                                                 placeholder={t(
                                                     "-- Choose Client to Link --",
                                                     "-- Vyberte klienta na prepojenie --",
                                                     "-- Válasszon ügyfelet --",
                                                 )}
-                                                options={existingClients.map((c) => ({
-                                                    value: c.name,
-                                                    label: `${c.name} (${c.city || t("No City", "Bez mesta", "Nincs város")})`,
-                                                }))}
+                                                options={linkableClientOptions(existingClients, t)}
                                             />
                                         </div>
                                     )}
@@ -10219,19 +10243,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             "-- Vyberte existujúceho klienta --",
                                             "-- Válasszon meglévő ügyfelet --",
                                         )}
-                                        options={existingClients.map(
-                                            (client) => ({
-                                                value: client.name,
-                                                label: `${client.name} (${
-                                                    client.city ||
-                                                    t(
-                                                        "No City",
-                                                        "Bez mesta",
-                                                        "Nincs város",
-                                                    )
-                                                })`,
-                                            }),
-                                        )}
+                                        options={linkableClientOptions(existingClients, t)}
                                     />
                                 ) : clientMode === "new" ? (
                                     <div className="space-y-1">

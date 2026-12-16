@@ -273,6 +273,7 @@ Main table representing potential deals, customers, and client accounts.
 * `custom_fields_json` LONGTEXT [NULLable] (JSON object mapping configured Lead custom attribute IDs from `LEAD_ATTRIBUTES` to values; absent `data` on sync leaves column unchanged)
 * `referral_lead_id` VARCHAR(50) [NULLable] (the lead or client who referred this one, a `leads.id`; deliberately not a foreign key)
 * `client_id` VARCHAR(50) [NULLable, indexed] (the client record - a `client-*` row of this table - the lead belongs to; not a foreign key. NULL = not linked, the app then falls back to matching by name)
+* `client_unlinked` TINYINT(1) [NULLable] (1 = the client link was removed on purpose from the lead page; the app then never matches the lead to a client by name and the rename/backfill rules never link it again. NULL/0 = normal. Written by `sync.php` through `ccrm_apply_client_unlink()` in `api/lead_save_guards.php`, cleared by a new link)
 * `price_level_id` VARCHAR(50) [NULLable] (the price level - an `id` of the `PRICE_LEVELS` setting - this client buys on; NULL = the items' default sell prices)
 * `company_client_id` VARCHAR(50) [NULLable, indexed] (for person clients: optional parent Business/Partner company `leads.id` where they act as a client-side contact; rented agency employees never live in `leads`)
 * `contact_role` VARCHAR(120) [NULLable] (role/title of an attached person contact at their company, e.g. HR Manager)

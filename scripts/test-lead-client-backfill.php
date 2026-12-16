@@ -81,5 +81,11 @@ $check('a lead with no client of that name is counted, not reported', $plan['noC
 $check('an already linked lead is left alone', $plan['already'] === 1 && $plan['links'] === []);
 $check('client rows, the synthetic bucket and nameless rows are never linked', count($plan['links']) === 0);
 
+$plan = ccrm_plan_lead_client_links([
+    $row('client-1', 'Acme'),
+    $row('lead-1', 'Acme') + ['client_unlinked' => 1],
+]);
+$check('a lead unlinked on purpose is never linked back', $plan['links'] === []);
+
 echo $fails === 0 ? "\nAll passed.\n" : "\n$fails FAILED.\n";
 exit($fails === 0 ? 0 : 1);

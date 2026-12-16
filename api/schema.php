@@ -94,6 +94,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `interest_note` TEXT NULL COMMENT 'What the client is interested in / the problem to solve',
               `referral_lead_id` VARCHAR(50) NULL COMMENT 'Lead/client who referred this one. Deliberately NOT a foreign key: a sync payload can carry the referring lead after this one, and deleting the referrer must not delete or block this lead',
               `client_id` VARCHAR(50) NULL COMMENT 'The client record (a client-* row) this lead belongs to. Not a foreign key, for the same reason as referral_lead_id; the app falls back to matching by name when it is empty or points at a deleted row',
+              `client_unlinked` TINYINT(1) NULL COMMENT '1 = someone removed the client link on purpose: no same-name fallback, no automatic re-link. NULL/0 = normal',
               `metadata_json` TEXT NULL COMMENT 'Plugin support',
               `task_kind` VARCHAR(20) NULL COMMENT 'NULL = normal task, recurring = series template',
               `recurrence_json` TEXT NULL COMMENT 'Template only: recurrence schedule config and cursor',
@@ -2355,6 +2356,11 @@ if (!function_exists('ccrm_schema_statements')) {
                 $backfill['linked'],
                 count($backfill['ambiguous_groups'])
             ));
+        }
+        // A lead unlinked from its client on purpose (lead page → Unlink). Without it the
+        // name fallback and the rename/backfill rules linked the lead straight back.
+        if (!ccrm_column_exists($pdo, 'leads', 'client_unlinked')) {
+            $pdo->exec("ALTER TABLE `leads` ADD COLUMN `client_unlinked` TINYINT(1) NULL AFTER `client_id`");
         }
         // The contact person as typed first and last name (docs/NEWSLETTER.md C18). The full
         // `contact_person` stays; the parts feed {{first_name}}. Existing rows are split once

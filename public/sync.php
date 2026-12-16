@@ -497,6 +497,7 @@ function ccrm_leads_are_identical($inc, $db, $defaultOwner = '') {
         $dbClient = ($db['client_id'] ?? '') !== '' ? $db['client_id'] : null;
         if ($incClient !== $dbClient) return false;
     }
+    if (array_key_exists('clientUnlinked', $inc) && !empty($inc['clientUnlinked']) !== !empty($db['client_unlinked'])) return false;
 
     // Contact first / last name (docs/NEWSLETTER.md C18): an older bundle never sends them, so
     // their absence is "no opinion" as well.
@@ -934,6 +935,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'interestNote' => $row['interest_note'] ?? '',
                 'referralLeadId' => $row['referral_lead_id'] ?? '',
                 'clientId' => ($row['client_id'] ?? '') !== '' ? $row['client_id'] : null,
+                'clientUnlinked' => !empty($row['client_unlinked']),
                 'establishmentDate' => $row['establishment_date'] ?? '',
                 'legalForm' => $row['legal_form'] ?? '',
                 'skNace' => $row['sk_nace'] ?? '',
@@ -3312,6 +3314,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!ccrm_column_exists($pdo, 'leads', 'contact_role')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_role` VARCHAR(120) NULL AFTER `company_client_id`");
             }
+            ccrm_ensure_lead_client_unlinked($pdo); // api/lead_save_guards.php
             if (!ccrm_column_exists($pdo, 'leads', 'contact_tags')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_tags` TEXT NULL AFTER `contact_role`");
             }
@@ -4624,6 +4627,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE `leads` SET `price_level_id` = ? WHERE `id` = ?")
                         ->execute([($l['priceLevelId'] ?? '') !== '' ? (string)$l['priceLevelId'] : null, $leadId]);
                 }
+                ccrm_apply_client_unlink($pdo, $l, $leadId); // unlink on purpose / clear the flag (api/lead_save_guards.php)
                 // Person contact-to-company attachment (`leads.company_client_id`, `leads.contact_role`).
                 if (array_key_exists('companyClientId', $l)) {
                     $pdo->prepare("UPDATE `leads` SET `company_client_id` = ? WHERE `id` = ?")
