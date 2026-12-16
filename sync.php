@@ -23,6 +23,7 @@ require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
 require_once __DIR__ . '/api/sync_deletes_ignored.php';
+require_once __DIR__ . '/api/settings_write_guard.php';
 require_once __DIR__ . '/api/record_delete_lib.php'; require_once __DIR__ . '/api/task_people.php'; // people on a task by users.id
 require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/lead_quiet_lib.php';
@@ -2761,6 +2762,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // ones. They used to live in each browser's localStorage, which meant
         // the person who reconciled a week against the bank statement saw one
         // projection and every colleague saw another.
+        // The version of each stored setting; the tab echoes them in its next save (settings_write_guard.php).
+        'settingsVersions' => ccrm_settings_versions($settings),
         'financialTrend' => ccrm_can($scope, 'financial') ? ccrm_normalize_financial_trend($settings['FINANCIAL_TREND'] ?? null) : (object)[],
         'financialMode' => ccrm_can($scope, 'financial') ? ($settings['FINANCIAL_MODE'] ?? 'connected') : 'connected',
         'financialSimplifiedTable' => ccrm_can($scope, 'financial') ? (json_decode($settings['FINANCIAL_SIMPLIFIED_TABLE'] ?? '{}', true) ?: (object)[]) : (object)[],
@@ -3625,6 +3628,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $permissionSkipped[] = $skipTag;
                         error_log('[ccrm] permissionSkipped: ' . $skipTag . ' (setting this role may not write differs from the stored value)');
                     }
+                    continue;
+                }
+                // A value that would reset a stored setting (empty, the install default, or most of its
+                // content gone) is written only by a tab that proves it loaded the stored one
+                // (settings_write_guard.php); otherwise it is skipped and the tab pulls again.
+                $storedRawForGuard = array_key_exists($k, $storedSettingsForSkip) ? (string)$storedSettingsForSkip[$k] : null;
+                if (!ccrm_settings_write_allowed($k, $storedRawForGuard, (string)$v, $payload['settingsBase'] ?? null)) {
+                    ccrm_settings_refuse_reset($k, $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
                     continue;
                 }
                 $insSet->execute([$k, $v]);
@@ -6130,7 +6141,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             && !$ccrm_skip_writes('financial', 'financialTrend')) {
             $trend = ccrm_normalize_financial_trend($payload['financialTrend']);
             $insTrend = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_TREND', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $insTrend->execute([json_encode($trend)]);
+            if (ccrm_settings_write_allowed('FINANCIAL_TREND', ccrm_stored_setting($pdo, 'FINANCIAL_TREND'), json_encode($trend), $payload['settingsBase'] ?? null)) {
+                $insTrend->execute([json_encode($trend)]);
+            } else {
+                ccrm_settings_refuse_reset('FINANCIAL_TREND', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+            }
         }
 
         // 4.14c. Financial mode and simplified table matrix
@@ -6138,12 +6153,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             && !$ccrm_skip_writes('financial', 'financialMode')) {
             $fMode = in_array($payload['financialMode'], ['connected', 'simplified'], true) ? $payload['financialMode'] : 'connected';
             $insFMode = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_MODE', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $insFMode->execute([$fMode]);
+            if (ccrm_settings_write_allowed('FINANCIAL_MODE', ccrm_stored_setting($pdo, 'FINANCIAL_MODE'), $fMode, $payload['settingsBase'] ?? null)) {
+                $insFMode->execute([$fMode]);
+            } else {
+                ccrm_settings_refuse_reset('FINANCIAL_MODE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+            }
         }
         if (isset($payload['financialSimplifiedTable']) && is_array($payload['financialSimplifiedTable'])
             && !$ccrm_skip_writes('financial', 'financialSimplifiedTable')) {
             $insFSimp = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_SIMPLIFIED_TABLE', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $insFSimp->execute([json_encode($payload['financialSimplifiedTable'])]);
+            if (ccrm_settings_write_allowed('FINANCIAL_SIMPLIFIED_TABLE', ccrm_stored_setting($pdo, 'FINANCIAL_SIMPLIFIED_TABLE'), json_encode($payload['financialSimplifiedTable']), $payload['settingsBase'] ?? null)) {
+                $insFSimp->execute([json_encode($payload['financialSimplifiedTable'])]);
+            } else {
+                ccrm_settings_refuse_reset('FINANCIAL_SIMPLIFIED_TABLE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+            }
         }
 
         // 4.15. Synchronize Invoices & Price Offers
@@ -7330,7 +7353,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // later sync.
         $serverTime = ccrm_db_clock($pdo);
         $ignoredDeletes = ccrm_sync_ignored_deletes_report(ccrm_sync_ignored_deletes($payload, $isDeltaSync), $conflictedIds);
-        echo json_encode($ignoredDeletes + [
+        echo json_encode($ignoredDeletes + ['settingsVersions' => ccrm_settings_versions(fetch_system_settings($pdo))] + [
             'success' => true,
             'message' => (KOPERNIQ_PRODUCT_NAME . ' Database Synced Successfully!'),
             'dataVersion' => ccrm_compute_data_version($pdo),
