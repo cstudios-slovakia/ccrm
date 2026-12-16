@@ -61,6 +61,7 @@ import { formatTimestampLocalized } from "../utils/localTime";
 import { LicenseSettings } from "./LicenseSettings";
 import { AuditLogSettings } from "./AuditLogSettings";
 import { DeleteAlarmSettings } from "./settings/DeleteAlarmSettings";
+import { DeletedRecordsSettings } from "./settings/DeletedRecordsSettings";
 import { linkedEmployeeOf } from "../utils/employeeLink";
 import { isAtSeatLimit } from "../utils/license";
 import type { LicenseState } from "../utils/license";
@@ -3731,6 +3732,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         );
       case "access/audit":
         return (<div className="space-y-6"><DeleteAlarmSettings language={userLanguage} /><AuditLogSettings language={userLanguage} /></div>);
+      case "access/deleted":
+        return <DeletedRecordsSettings language={userLanguage} />;
       case "modules/visible":
         return (
                   <div className="space-y-6">
