@@ -130,6 +130,46 @@ export const adoptServerChange = (baseline: RecordBaseline | undefined, before: 
   baseline.set(id, hashRecord(after));
 };
 
+/**
+ * A push may name a whole collection deleted only when the user deleted it. A tab
+ * that pushes from empty or half-loaded state (a pull whose records had not reached
+ * the state yet, a stale tab after signing in again) diffs nothing against a full
+ * baseline and names every record deleted; on 2026-12-15 one such push emptied an
+ * install's leads, projects, employees and finances. Deletions the user made on
+ * purpose (`intended`, released by the undo window) never count; the rest may not
+ * remove every record of a collection of WIPE_MIN_RECORDS or more, nor
+ * WIPE_FRACTION of one once WIPE_MIN_COUNT records or more go. The server keeps
+ * caps of its own (sync_write_guards.php, CCRM_NAMED_WIPE_*).
+ */
+export const WIPE_MIN_RECORDS = 3;
+export const WIPE_FRACTION = 0.9;
+export const WIPE_MIN_COUNT = 20;
+
+export const isLikelyWipe = (
+  baseline: RecordBaseline | undefined,
+  deletedIds: readonly string[],
+  intended: ReadonlySet<string> = new Set(),
+): boolean => {
+  const size = baseline?.size ?? 0;
+  if (size === 0 || deletedIds.length === 0) return false;
+  const unexplained = deletedIds.filter((id) => !intended.has(id)).length;
+  if (unexplained === 0) return false;
+  if (deletedIds.length >= size && size >= WIPE_MIN_RECORDS && unexplained >= WIPE_MIN_RECORDS) return true;
+  return unexplained >= WIPE_MIN_COUNT && unexplained / size >= WIPE_FRACTION;
+};
+
+/** {@link isLikelyWipe}, reported to the console so a refused push leaves a trace. */
+export const refuseLikelyWipe = (
+  key: string,
+  baseline: RecordBaseline | undefined,
+  deletedIds: readonly string[],
+  intended?: ReadonlySet<string>,
+): boolean => {
+  if (!isLikelyWipe(baseline, deletedIds, intended)) return false;
+  console.warn(`[ccrm sync] refused to delete ${deletedIds.length} of ${baseline?.size ?? 0} ${key}: the local copy looks empty or stale; pulling from the server instead.`);
+  return true;
+};
+
 /** Database table named in a push response's `deleteBlocked` → the sync collection it belongs to. */
 export const DELETE_BLOCKED_TABLE_TO_KEY: Record<string, string> = {
   leads: "leads", meeting_notes: "meetingNotes", users: "users",

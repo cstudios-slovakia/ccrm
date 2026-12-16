@@ -97,7 +97,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
-import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
+import { adoptServerChange, baselineOf, DELETE_BLOCKED_TABLE_TO_KEY, diffRecords, FINANCIAL_BLOB_KEYS, refuseLikelyWipe, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
 import { EMPTY_READ_SCOPE, parseReadScope, sameReadScope, type ReadScope } from "./utils/readScope";
@@ -105,7 +105,7 @@ import { ReadScopeContext } from "./hooks/useReadScope";
 import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
-import { parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
+import { confirmedDeletionIds, forgetConfirmedDeletions, parseUnifiedEntryKey, pendingDeletionIds, pendingDeletionKeys, pendingDeletionRecords, unifiedEntryKey, withoutPendingDeletions } from "./utils/pendingDeletions";
 import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
@@ -352,6 +352,11 @@ function App() {
   // "nothing confirmed yet" and forces a full send.
   const syncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
   const ueSyncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
+  // A pull's baseline, held until the render that puts the pulled records into the
+  // state refs commits (see the layout effect after the refs). Adopted any earlier,
+  // a push in between diffed the old, possibly still empty, state against the new
+  // baseline and named every record deleted.
+  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline> } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncIndicatorVisible, setIsSyncIndicatorVisible] = useState(false);
   const [isInstalled, setIsInstalled] = useState(true);
@@ -1323,6 +1328,10 @@ ${log.payload || ''}
   ordersRef.current = orders;
   ticketsRef.current = tickets;
   supportContractsRef.current = supportContracts;
+  useLayoutEffect(() => {
+    const staged = stagedBaselineRef.current;
+    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current] = [null, staged.records, staged.ue];
+  });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
   const pushStateToServer = (
@@ -1513,6 +1522,8 @@ ${log.payload || ''}
       const deleted: Record<string, unknown> = {};
       const narrow = (key: string, records: any[]) => {
         const { changed, deletedIds, next } = diffRecords(records, syncedRecordsRef.current[key], pendingDeletionIds(key));
+        // Empty or half-loaded state names every record deleted: send nothing for it and re-pull instead.
+        if (refuseLikelyWipe(key, syncedRecordsRef.current[key], deletedIds, confirmedDeletionIds(key))) { payload[key] = []; pullAfterConflictRef.current = true; return; }
         payload[key] = key === "projects" ? omitUnchangedGithubPairing(changed, syncedRecordsRef.current[key]) : changed;
         if (deletedIds.length) deleted[key] = deletedIds;
         pendingBaselines[key] = next;
@@ -1554,6 +1565,7 @@ ${log.payload || ''}
       const ueChanged: Record<string, any[]> = {};
       for (const [ueId, rows] of Object.entries(liveUnifiedEntriesData ?? {})) {
         const { changed, deletedIds, next } = diffRecords(rows as any[], ueSyncedRecordsRef.current[ueId], pendingDeletionIds(unifiedEntryKey(ueId)));
+        if (refuseLikelyWipe(unifiedEntryKey(ueId), ueSyncedRecordsRef.current[ueId], deletedIds, confirmedDeletionIds(unifiedEntryKey(ueId)))) { pullAfterConflictRef.current = true; continue; }
         ueChanged[ueId] = changed;
         if (deletedIds.length) ueDeleted[ueId] = deletedIds;
         pendingUeBaselines[ueId] = next;
@@ -1676,6 +1688,7 @@ ${log.payload || ''}
             } else {
               syncedRecordsRef.current[key] = next;
             }
+            if (Array.isArray(payload.deleted?.[key])) forgetConfirmedDeletions(key, payload.deleted[key]);
           }
           if (!skipHoldsBaseline(skipped, "unifiedEntriesData")) {
             Object.assign(ueSyncedRecordsRef.current, pendingUeBaselines);
@@ -3131,7 +3144,7 @@ ${log.payload || ''}
       // scheme self-healing: however far local bookkeeping drifted — a lost
       // response, a rejected conflict, a record the server skipped — the next full
       // pull restores an accurate picture of what the server actually holds.
-      syncedRecordsRef.current = {
+      const stagedRecords: Record<string, RecordBaseline> = {
         leads: baselineOf(rawData.leads ?? leadsRef.current),
         tasks: baselineOf(rawData.tasks ? tasksFromServer(rawData.tasks) : tasksRef.current),
         recurringTasks: baselineOf(rawData.recurringTasks ?? recurringTasksRef.current),
@@ -3165,7 +3178,7 @@ ${log.payload || ''}
       for (const [ueId, rows] of Object.entries(ueData)) {
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
-      ueSyncedRecordsRef.current = nextUeBaselines;
+      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines };
       // Baseline for the "was this a real unsaved edit" check on a future 401
       // (see pushStateToServer) — local state now matches what the server holds.
       lastConfirmedPushSigRef.current = computePushSig({

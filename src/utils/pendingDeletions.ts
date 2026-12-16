@@ -62,9 +62,39 @@ const drop = (key: string, ids: Iterable<string | number>): void => {
   if (bucket.size === 0) registry.delete(key);
 };
 
+/**
+ * Ids the user deleted on purpose whose undo window has closed, per collection.
+ * The push layer's wipe guard (see `isLikelyWipe` in syncDiff.ts) counts only
+ * deletions it cannot trace back to a user action, so a deliberate bulk delete
+ * still goes out while a tab pushing from empty or half-loaded state does not.
+ */
+const confirmed = new Map<string, Set<string>>();
+
 /** The undo window closed: the deletion may now be sent. */
 export function releaseDeletion(key: string, ids: Iterable<string | number>): void {
-  drop(key, ids);
+  const list = [...ids];
+  drop(key, list);
+  let bucket = confirmed.get(key);
+  for (const id of list) {
+    if (!bucket) {
+      bucket = new Set();
+      confirmed.set(key, bucket);
+    }
+    bucket.add(String(id));
+  }
+}
+
+/** Ids of one collection the user deleted on purpose and that have not been confirmed by the server yet. */
+export function confirmedDeletionIds(key: string): ReadonlySet<string> {
+  return confirmed.get(key) ?? EMPTY;
+}
+
+/** The server holds these deletions now (or never will): stop treating them as intended. */
+export function forgetConfirmedDeletions(key: string, ids: Iterable<string>): void {
+  const bucket = confirmed.get(key);
+  if (!bucket) return;
+  for (const id of ids) bucket.delete(String(id));
+  if (bucket.size === 0) confirmed.delete(key);
 }
 
 /** The user pressed Undo: the deletion never happens. */
@@ -100,6 +130,7 @@ export function pendingDeletionKeys(): string[] {
 /** Test helper / logout: forget everything without committing or cancelling. */
 export function clearPendingDeletions(): void {
   registry.clear();
+  confirmed.clear();
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
