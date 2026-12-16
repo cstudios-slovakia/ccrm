@@ -250,6 +250,7 @@ Main table representing potential deals, customers, and client accounts.
 * `notes` TEXT
 * `client_type` VARCHAR(50) (e.g. person, business, partner)
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP
 * `street` VARCHAR(255)
 * `zip` VARCHAR(20)
@@ -485,6 +486,7 @@ Agendas, records, and AI-summaries of voice calls or in-person meetings.
 * `attached_users_json` TEXT
 * `archived` TINYINT
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP(3) (also moves when the meeting's action items (`meeting_tasks`) really change, see `api/sync_child_bumps.php`)
 
 ### `meeting_tasks`
@@ -611,6 +613,7 @@ Individual instances of active project lifecycles.
 * `github_branch` VARCHAR(200) [NULLable] (the server branch whose pushes count; NULL = the repository's default branch; at most 200 characters, no whitespace or control characters; written only when the payload carries `githubBranch`)
 * `clickup_lists_json` TEXT [NULLable] (JSON array of linked ClickUp lists `[{"id","name","folderName","spaceName"}]`; read-only mirror of tasks/subtasks from those lists runs via `api/clickup.php`, `api/clickup_webhook.php`, and cron fallback; written only when the payload carries `clickupLists`, clearing deletes synced `external_source = 'clickup'` tasks on that project)
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP [INDEX `idx_project_updated`, for the machine API's directory paging] (also moves when the project's managers (`project_managers`) or Gantt rows (`proj_gantt_*`) really change, and when the MCP creates a milestone for it: `sync.php` snapshots the set before its delete + insert and bumps only when the stored set differs, `api/sync_child_bumps.php`. An unchanged re-save leaves it alone. Timeline entries do not move it)
 
 ### `project_managers`
@@ -900,6 +903,7 @@ Stock transaction documents (Receipts, Issues, Transfers, Adjustments).
 * `file_path` VARCHAR(500)
 * `issued_at` DATETIME
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP(3) NOT NULL (`ON UPDATE CURRENT_TIMESTAMP(3)`: moves on a real change of the row's own columns or of its movement lines (`warehouse_movement_items`, bumped by `sync.php` only when the stored set really changed: `api/sync_child_bumps.php`); read by the MCP lists as `updated_at` / `updated_from`. Stamped with the migration time on rows that existed before it)
 
 ### `warehouse_movement_items`
@@ -978,11 +982,13 @@ Core financial movement records representing current and planned/future incomes,
 * `attachments_json` TEXT (JSON list of receipt/invoice file attachments)
 * `created_by` VARCHAR(100) (Author user)
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP
 
 ### `invoices_offers`
 Price offers, proformas and invoices in one table (`type`), with their line items in `invoice_offer_items`. Only the columns that carry rules are listed here; see `api/schema.php` for the rest.
 * `id` VARCHAR(50) [PK]
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP (moves on a real change of the document's own columns or of its line items (`invoice_offer_items`, bumped by `sync.php` only when the stored set really changed: `api/sync_child_bumps.php`). A payment (the `fr-inv-<id>` ledger movement) does not move it; the MCP reads that as `last_activity_at`)
 * `document_number` VARCHAR(100) (e.g. `CP-2026-001` for an offer, `FA-2026-001` for an invoice)
 * `type` ENUM('price_offer', 'proforma', 'invoice')
@@ -998,6 +1004,7 @@ Sales and purchase orders, with their lines in `order_items`. Only the columns t
 * `client_id` VARCHAR(50) [NULLable] (References `leads.id`; a client or a lead)
 * `supplier_id` VARCHAR(50) [NULLable] (References `suppliers.id` for purchase orders)
 * `project_id` VARCHAR(50) [NULLable, indexed `idx_orders_project`] (References `projects.id`: the project the order belongs to, NULL = none. Not a foreign key: a project's Orders tab lists every order with its id, newest `order_date` first, and no order is marked as current. Deleting a project leaves the id behind; the app treats an id with no project as unlinked)
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 
 ---
 
@@ -1037,6 +1044,7 @@ Staff profiles, compensation baseline, Toggl Track integration mapping, and empl
 * `is_active` TINYINT(1) (1 = Active staff, 0 = Inactive / Archived)
 * `notes` TEXT [NULLable]
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP
 
 ### `employee_salaries`
@@ -1061,6 +1069,7 @@ Periodic payroll statements (monthly or weekly) tracking multi-category salary b
 * `closed_at` DATETIME [NULLable] (The month was closed: stamped server-side (`sync.php`, MCP `record_salary_payout`) the first time the status becomes `paid`; kept when a later edit makes it partially paid again. Locks the month's time entries (`time_entries.php` `ccrm_te_paid_keys`, `src/utils/timeLock.ts`). Cleared only by an admin's reopen: the client sends `reopenClosedAt` = the stamp being reopened, and the server clears it only while it still matches, with an `audit_log` row `salary.reopen`. Backfilled from `payment_date` for months already paid)
 * `closed_by` VARCHAR(255) [NULLable] (Email of the session whose save closed the month)
 * `created_at` TIMESTAMP
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP
 
 ### `employee_vacations`
@@ -1139,6 +1148,7 @@ Support tickets, bug reports, and client inquiries attached to projects and clie
 * `satisfaction_comment` TEXT [NULLable]
 * `archived` TINYINT(1)
 * `created_at` DATETIME
+* `version` INT UNSIGNED NOT NULL DEFAULT 0 (record version: every write of the record counts one, in `sync.php` and in every other writer through `ccrm_bump_version()`; a save based on an older version is refused. `api/record_versions.php`, docs/SYNC-SAFETY.md phase 6)
 * `updated_at` TIMESTAMP
 
 ### `ticket_messages`

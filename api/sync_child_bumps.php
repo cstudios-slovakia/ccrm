@@ -25,6 +25,8 @@
  * lists expose them as `last_activity_at`.
  */
 
+require_once __DIR__ . '/record_versions.php'; // a real child change also moves the parent's record version
+
 if (!function_exists('ccrm_child_set')) {
     /**
      * The descriptor of one child set: parent table, child table, the column that points to the
@@ -100,6 +102,7 @@ if (!function_exists('ccrm_child_bump')) {
             $set = ccrm_child_set($kind, $table);
             $now = $set['precision'] > 0 ? 'CURRENT_TIMESTAMP(' . (int)$set['precision'] . ')' : 'CURRENT_TIMESTAMP';
             $pdo->prepare("UPDATE `{$set['parent']}` SET `updated_at` = {$now} WHERE `id` = ?")->execute([$parentId]);
+            ccrm_rv_mark($set['parent'], $parentId); // a real child change is a write of the parent: its record version moves too
             return true;
         } catch (\Throwable $e) {
             error_log('[ccrm] child bump of ' . $kind . ' skipped: ' . $e->getMessage());
