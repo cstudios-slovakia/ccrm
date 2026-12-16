@@ -92,3 +92,14 @@ export function advanceSettingsBaseline(baseline: SettingsBaseline, sent: Record
   for (const [key, value] of Object.entries(sent)) if (!ALWAYS.has(key)) sigs[key] = sigOf(value);
   return { ...baseline, sigs };
 }
+
+/**
+ * The role registry a save carries: only when it differs from what the server last gave this tab (or this tab last
+ * saved), never before a pull. A save used to echo the roles whole on every push, so an administrator whose copy
+ * was a little behind (a colleague saved roles, a deploy migrated the registry) was refused, with the "not saved"
+ * toast, for saving something that had nothing to do with roles.
+ */
+export function rolesToSend<T>(roles: T, baselineSig: string | null): T | undefined {
+  if (baselineSig === null) return undefined;
+  return JSON.stringify(roles ?? null) === baselineSig ? undefined : roles;
+}

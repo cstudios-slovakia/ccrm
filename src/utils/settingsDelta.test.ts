@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline } from "./settingsDelta.ts";
+import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, rolesToSend, settingsEligible, takeSettingsBaseline } from "./settingsDelta.ts";
 
 const server = { leadStates: ["new", "won", "lost"], divisions: ["North"], taskSettings: { a: 1 }, clearSecrets: [] as string[] };
 const ctx = { userId: "u1", renderEpoch: 3, currentEpoch: 3 };
@@ -87,4 +87,12 @@ test("adopting written versions never claims a key the save did not write", () =
   assert.equal(adoptWrittenVersions(base, undefined), base);
   assert.equal(adoptWrittenVersions(base, []), base);
   assert.deepEqual(adoptWrittenVersions(base, { LEAD_STATES: 5 }), base);
+});
+
+test("roles travel only when they differ from what the server last gave this tab, and never before a pull", () => {
+  const roles = [{ name: "Admin", permissions: {} }];
+  assert.equal(rolesToSend(roles, null), undefined, "no pull yet");
+  assert.equal(rolesToSend(roles, JSON.stringify(roles)), undefined, "unchanged: a save of anything else carries no roles");
+  const edited = [{ name: "Admin", permissions: { leads: "edit" } }];
+  assert.equal(rolesToSend(edited, JSON.stringify(roles)), edited, "an edit is sent");
 });

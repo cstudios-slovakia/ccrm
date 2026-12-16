@@ -185,10 +185,41 @@ function ccrm_settings_write_allowed_versioned(string $key, ?string $stored, str
 }
 
 /**
+ * An older bundle (no `settingsBase`) echoes the defaults of keys the install never stored, on every save. That is
+ * no edit and nothing to refuse: the value is empty or an install default of the key, so the save skips it quietly
+ * (no conflict, no toast, nothing written). Anything else a base-less save would change is still refused.
+ */
+function ccrm_settings_default_echo(string $key, ?string $stored, string $new, $base): bool {
+    if ($stored !== null || is_array($base)) return false;
+    $value = json_decode($new, true);
+    if ($value === null && $new !== 'null') $value = $new;
+    if (ccrm_settings_filled_leaves($value) === 0) return true;
+    foreach (ccrm_settings_install_defaults($key) as $default) {
+        if (function_exists('ccrm_json_same') && ccrm_json_same($default, $value)) return true;
+    }
+    return false;
+}
+
+/**
+ * Whether the save sends back exactly what the tab loaded (`settingsBase` version of this key equals the version of
+ * the sent text): it changed nothing, so a registry that has moved on since is not overwritten and not a conflict.
+ * Any of $texts (the same value encoded the ways the server stores it) may be the one the tab loaded.
+ */
+function ccrm_settings_echoes_base(string $key, array $texts, $base): bool {
+    if (!is_array($base) || !isset($base[$key]) || !is_string($base[$key])) return false;
+    foreach ($texts as $text) {
+        if (is_string($text) && hash_equals(ccrm_setting_version($text), $base[$key])) return true;
+    }
+    return false;
+}
+
+/**
  * The skip report for a refused reset: the tag the client reads in permissionSkipped and the id it
  * reads in `conflicts.settings` (which makes it pull). Call when ccrm_settings_write_allowed() said no.
+ * `$echo` = [stored, new, base] of the refused write lets a never-stored default echo of an older bundle pass quietly.
  */
-function ccrm_settings_refuse_reset(string $key, array &$permissionSkipped, array &$conflictedIds, $pdo = null, $sessionUser = null, string $action = 'settings.reset_refused'): void {
+function ccrm_settings_refuse_reset(string $key, array &$permissionSkipped, array &$conflictedIds, $pdo = null, $sessionUser = null, string $action = 'settings.reset_refused', ?array $echo = null): void {
+    if ($echo !== null && ccrm_settings_default_echo($key, $echo[0], $echo[1], $echo[2])) return;
     $tag = 'settings:' . $key;
     if (!in_array($tag, $permissionSkipped, true)) $permissionSkipped[] = $tag;
     $conflictedIds['settings'][] = $key;

@@ -3601,7 +3601,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // (settings_write_guard.php); otherwise it is skipped and the tab pulls again.
                 $storedRawForGuard = array_key_exists($k, $storedSettingsForSkip) ? (string)$storedSettingsForSkip[$k] : null;
                 if (!ccrm_settings_write_allowed($k, $storedRawForGuard, (string)$v, $payload['settingsBase'] ?? null)) {
-                    ccrm_settings_refuse_reset($k, $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+                    ccrm_settings_refuse_reset($k, $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'settings.reset_refused', [$storedRawForGuard, (string)$v, $payload['settingsBase'] ?? null]);
                     continue;
                 }
                 $insSet->execute([$k, $v]);
@@ -3728,8 +3728,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $insSet->execute(['ROLES_RBAC', $incomingRolesText]);
                     $settingsWritten['ROLES_RBAC'] = true;
                     ccrm_audit_log($pdo, $sessionUser, 'roles.update', 'RBAC role registry updated');
-                } else {
-                    ccrm_settings_refuse_reset('ROLES_RBAC', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'roles.write_refused');
+                } elseif (!ccrm_settings_echoes_base('ROLES_RBAC', [json_encode($payload['roles']), $incomingRolesText], $payload['settingsBase'] ?? null)) {
+                    ccrm_settings_refuse_reset('ROLES_RBAC', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'roles.write_refused', [$storedRolesText, $incomingRolesText, $payload['settingsBase'] ?? null]);
                 }
             }
         }
@@ -6124,7 +6124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insTrend->execute([json_encode($trend)]);
                 $settingsWritten['FINANCIAL_TREND'] = true;
             } else {
-                ccrm_settings_refuse_reset('FINANCIAL_TREND', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+                ccrm_settings_refuse_reset('FINANCIAL_TREND', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'settings.reset_refused', [ccrm_stored_setting($pdo, 'FINANCIAL_TREND'), json_encode($trend), $payload['settingsBase'] ?? null]);
             }
         }
 
@@ -6137,7 +6137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insFMode->execute([$fMode]);
                 $settingsWritten['FINANCIAL_MODE'] = true;
             } else {
-                ccrm_settings_refuse_reset('FINANCIAL_MODE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+                ccrm_settings_refuse_reset('FINANCIAL_MODE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'settings.reset_refused', [ccrm_stored_setting($pdo, 'FINANCIAL_MODE'), $fMode, $payload['settingsBase'] ?? null]);
             }
         }
         if (isset($payload['financialSimplifiedTable']) && is_array($payload['financialSimplifiedTable'])
@@ -6147,7 +6147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insFSimp->execute([json_encode($payload['financialSimplifiedTable'])]);
                 $settingsWritten['FINANCIAL_SIMPLIFIED_TABLE'] = true;
             } else {
-                ccrm_settings_refuse_reset('FINANCIAL_SIMPLIFIED_TABLE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+                ccrm_settings_refuse_reset('FINANCIAL_SIMPLIFIED_TABLE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'settings.reset_refused', [ccrm_stored_setting($pdo, 'FINANCIAL_SIMPLIFIED_TABLE'), json_encode($payload['financialSimplifiedTable']), $payload['settingsBase'] ?? null]);
             }
         }
 
@@ -6799,7 +6799,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insSet->execute([$empSettingsVal]);
                 $settingsWritten['EMPLOYEE_SETTINGS'] = true;
             } else {
-                ccrm_settings_refuse_reset('EMPLOYEE_SETTINGS', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+                ccrm_settings_refuse_reset('EMPLOYEE_SETTINGS', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'settings.reset_refused', [$storedEmpText, $sentEmpText, $payload['settingsBase'] ?? null]);
             }
             }
         }

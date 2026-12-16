@@ -64,6 +64,24 @@ $check('without any base the value the key already holds is no change', ccrm_set
 $check('a key missing from the base means "absent": accepted while the key is absent, a plain edit while it is stored', ccrm_settings_write_allowed('DIVISIONS', null, $j(['A']), ['LEAD_STATES' => 'x']) && ccrm_settings_write_allowed('DIVISIONS', $j(['B']), $j(['A', 'B']), ['LEAD_STATES' => 'x']));
 $check('but "absent" is no proof for a reset of a stored key', !ccrm_settings_write_allowed('DIVISIONS', $j(['B', 'C']), '[]', ['LEAD_STATES' => 'x']));
 
+// --- an older bundle echoing the defaults of keys the install never stored: skipped quietly, no conflict
+$check('a base-less echo of the install default of a never-stored key is a quiet skip', ccrm_settings_default_echo('LEAD_STATES', null, $skDefault, null) && ccrm_settings_default_echo('LEAD_STATES', null, $enDefault, null));
+$check('a base-less empty value for a never-stored key is a quiet skip', ccrm_settings_default_echo('CUSTOM_LABELS', null, '{}', null) && ccrm_settings_default_echo('DIVISIONS', null, '[]', null));
+$check('a base-less REAL value for a never-stored key is still refused (it is an edit)', !ccrm_settings_default_echo('LEAD_STATES', null, $custom, null));
+$check('a stored key, or a save that carries a base, is never a quiet skip', !ccrm_settings_default_echo('LEAD_STATES', $custom, $skDefault, null) && !ccrm_settings_default_echo('LEAD_STATES', null, $skDefault, []));
+$skipped = []; $conflicts = [];
+ccrm_settings_refuse_reset('LEAD_STATES', $skipped, $conflicts, null, null, 'settings.reset_refused', [null, $skDefault, null]);
+$check('the quiet skip raises no tag and no conflict', $skipped === [] && $conflicts === [], [$skipped, $conflicts]);
+ccrm_settings_refuse_reset('LEAD_STATES', $skipped, $conflicts, null, null, 'settings.reset_refused', [null, $custom, null]);
+$check('a refusal with the same context still reports', $skipped === ['settings:LEAD_STATES'], $skipped);
+
+// --- roles: a save that sends back exactly the registry the tab loaded changes nothing and conflicts with nothing
+$rolesLoaded = $j([['name' => 'Admin'], ['name' => 'Redaktor', 'permissions' => ['leads' => 'view']]]);
+$check('echoes_base: the text the tab loaded matches its version, another text does not', ccrm_settings_echoes_base('ROLES_RBAC', [$rolesLoaded], ['ROLES_RBAC' => ccrm_setting_version($rolesLoaded)])
+    && ccrm_settings_echoes_base('ROLES_RBAC', ['x', $rolesLoaded], ['ROLES_RBAC' => ccrm_setting_version($rolesLoaded)])
+    && !ccrm_settings_echoes_base('ROLES_RBAC', [$j([['name' => 'Admin']])], ['ROLES_RBAC' => ccrm_setting_version($rolesLoaded)])
+    && !ccrm_settings_echoes_base('ROLES_RBAC', [$rolesLoaded], null) && !ccrm_settings_echoes_base('ROLES_RBAC', [$rolesLoaded], []));
+
 // --- the role registry needs the stored version for ANY change, never a guess about the value
 $rolesStored = $j([['name' => 'Admin'], ['name' => 'Redaktor', 'permissions' => ['leads' => 'view']]]);
 $rolesNew = $j([['name' => 'Admin'], ['name' => 'Redaktor', 'permissions' => ['leads' => 'edit']]]);
