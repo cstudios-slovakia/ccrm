@@ -757,6 +757,7 @@ echo json_encode(['text' => $r['raw_context']]);`;
     const keepTicket = (title) => ticketRow('tck-probe-1', 'TCK-PROBE1', title, { messages: [probeMsg], taskLinks: [probeLink] });
     const contractRow = (id) => ({ id, clientId: 'client-probe-1', leadId: 'client-probe-1', projectId: 'proj-probe-1', name: 'Probe contract ' + id });
     const tkBefore = tkCounts();
+    const tkDelete = (key, [o, t, c]) => api(SESSIONS[key], 'api/record_delete.php', { method: 'POST', body: { items: [{ entity: 'order', id: o }, { entity: 'ticket', id: t }, { entity: 'support_contract', id: c }] } });
 
     for (const key of ['tk_none', 'tk_view']) {
       await post(key, { orders: [orderRow('ord-w-1', 'OBJ-W-1'), orderRow('ord-probe-1', TK.orderNumber, { notes: 'pwned' })], tickets: [ticketRow('tck-w-1', 'TCK-W1', 'forged'), keepTicket('pwned title')], supportContracts: [contractRow('sc-w-1')] });
@@ -765,7 +766,11 @@ echo json_encode(['text' => $r['raw_context']]);`;
       const rd = await post(key, { deleted: { orders: ['ord-probe-1'], tickets: ['tck-probe-1'], supportContracts: ['sc-probe-1'] } });
       await postV1(key, { orders: [], tickets: [], supportContracts: [] });
       check(`T-W: ${key} named deletes and empty v1 snapshots remove nothing`, tkCounts() === tkBefore, tkCounts());
-      check(`T-W: ${key} the refusal is reported back`, /orders|tickets/.test(skipped(rd)), skipped(rd));
+      // A save never deletes (docs/SYNC-SAFETY.md, phase 4): the answer says the deletions were ignored.
+      check(`T-W: ${key} the ignored deletions are reported back`, rd.data?.deletesIgnored === true, JSON.stringify(rd.data?.deletesIgnored));
+      // The explicit delete request is where the permission is decided.
+      const ep = await tkDelete(key, ['ord-probe-1', 'tck-probe-1', 'sc-probe-1']);
+      check(`T-W: ${key} api/record_delete.php refuses orders, tickets and contracts`, tkCounts() === tkBefore && !/"status":"deleted"/.test(ep.raw || ''), `${ep.status} ${(ep.raw || '').slice(0, 200)}`);
     }
 
     // edit without the delete toggle: writes yes, deletes no
@@ -778,7 +783,12 @@ echo json_encode(['text' => $r['raw_context']]);`;
     await post('tk_edit', { deleted: { orders: ['ord-w-1'], tickets: ['tck-w-1'], supportContracts: ['sc-w-1'] } });
     await postV1('tk_edit', { orders: [orderRow('ord-probe-1', TK.orderNumber, { notes: 'edited', items: [{ id: 'oi-probe-1', orderId: 'ord-probe-1', name: 'Probe item', quantity: 1, unitPrice: 100 }] })], tickets: [keepTicket('Edited title')], supportContracts: [contractRow('sc-probe-1')] });
     check('T-W: edit WITHOUT the delete toggle cannot delete (named or by omission)', tkCounts() === afterEdit, `${tkCounts()} vs ${afterEdit}`);
+    const epEdit = await tkDelete('tk_edit', ['ord-w-1', 'tck-w-1', 'sc-w-1']);
+    check('T-W: edit WITHOUT the delete toggle is refused by api/record_delete.php', tkCounts() === afterEdit && !/"status":"deleted"/.test(epEdit.raw || ''), `${epEdit.status} ${(epEdit.raw || '').slice(0, 200)}`);
     await post('tk_full', { deleted: { orders: ['ord-w-1'], tickets: ['tck-w-1'], supportContracts: ['sc-w-1'] } });
+    check('T-W: edit + delete toggle: a save still deletes nothing', tkCounts() === afterEdit, `${tkCounts()} vs ${afterEdit}`);
+    const epFull = await tkDelete('tk_full', ['ord-w-1', 'tck-w-1', 'sc-w-1']);
+    if (epFull.status !== 200) console.log(`  record_delete: ${epFull.status} ${(epFull.raw || '').slice(0, 300)}`);
     check('T-W: edit + delete toggle deletes orders, tickets and contracts',
       val("SELECT COUNT(*) FROM orders WHERE id='ord-w-1'") === '0' && val("SELECT COUNT(*) FROM tickets WHERE id='tck-w-1'") === '0' && val("SELECT COUNT(*) FROM support_contracts WHERE id='sc-w-1'") === '0', tkCounts());
     check('T-W: ... and only those', val("SELECT COUNT(*) FROM orders WHERE id='ord-probe-1'") === '1' && val("SELECT COUNT(*) FROM tickets WHERE id='tck-probe-1'") === '1');
@@ -1094,7 +1104,11 @@ echo json_encode(['text' => $r['raw_context']]);`;
 
     // --- W7: protected roles survive an admin push (kept last: it rewrites the registry) ---
     section('W7: protected roles');
+    // The registry is written only with proof that the tab loaded the stored one (settingsBase).
+    const rolesBase = (await syncGet(SESSIONS.admin)).data?.settingsVersions || {};
     await post('admin', { roles: [{ name: 'Admin', permissions: {} }, { name: 'Custom', permissions: {} }] });
+    check('W7: an Admin push without the stored version leaves the registry alone', !JSON.parse(val("SELECT value FROM system_settings WHERE `key`='ROLES_RBAC'")).some((r) => r.name === 'Custom'));
+    await post('admin', { settingsBase: rolesBase, roles: [{ name: 'Admin', permissions: {} }, { name: 'Custom', permissions: {} }] });
     const roleNames = JSON.parse(val("SELECT value FROM system_settings WHERE `key`='ROLES_RBAC'")).map((r) => r.name);
     check('W7: Admin push without Employee / Project Manager keeps them', roleNames.includes('Employee') && roleNames.includes('Project Manager') && roleNames.includes('Custom'), roleNames.join(','));
     await post('employee_a', { roles: [] });
