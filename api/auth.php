@@ -17,6 +17,7 @@
 @ini_set('log_errors', '1');
 error_reporting(E_ALL);
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/lead_attributes.php';
 require_once __DIR__ . '/settings_json.php';
 
@@ -1533,6 +1534,7 @@ if (!function_exists('ccrm_send_cors')) {
                 "INSERT INTO `projects` (`id`, `project_type_id`, `lead_id`, `client_id`, `status`)
                  VALUES (?, ?, ?, ?, ?)"
             );
+            // rv-exempt: the projects below are new (version 0), and so are their managers
             $insManager = $pdo->prepare("INSERT IGNORE INTO `project_managers` (`project_id`, `user_id`) VALUES (?, ?)");
             $ownerName = trim($ownerName);
 

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
@@ -646,6 +647,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $updateParams[] = $existingLeadId;
                 $updStmt = $pdo->prepare("UPDATE `leads` SET " . implode(', ', $updateFields) . " WHERE `id` = ?");
                 $updStmt->execute($updateParams);
+                ccrm_bump_version($pdo, 'leads', $existingLeadId);
                 if (empty($existingLead['contact_person']) && $contactPerson !== null) ccrm_set_contact_parts_from_person($pdo, (string)$existingLeadId);
             }
 
@@ -680,6 +682,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // conflict guard (ccrm_write_would_clobber) never sees that anything changed
             // and a concurrent lead edit can silently delete this note.
             $pdo->prepare("UPDATE `leads` SET `updated_at` = CURRENT_TIMESTAMP(3) WHERE `id` = ?")->execute([$existingLeadId]);
+            ccrm_bump_version($pdo, 'leads', $existingLeadId);
 
             $pdo->commit();
 
@@ -749,7 +752,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
         ccrm_set_contact_parts_from_person($pdo, $newLeadId);
 
-        // 2. Insert into lead_categories
+        // 2. Insert into lead_categories (rv-exempt: the lead above is new)
         if (!empty($categories)) {
             $insCat = $pdo->prepare("INSERT INTO `lead_categories` (`lead_id`, `category_name`) VALUES (?, ?)");
             foreach ($categories as $catName) {

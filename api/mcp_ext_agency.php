@@ -16,6 +16,7 @@
  * Non-destructive: no tool removes rows. Included by mcp.php.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/agency_lib.php';
 
 /**
@@ -1507,6 +1508,7 @@ function mcp_ext_agency_execute(\PDO $pdo, array $user, string $tool, array $arg
                 $dueDate,
                 "Draft client billing record aggregated from {$agg['cnt']} agency worker payout(s).",
             ]);
+            ccrm_bump_version($pdo, 'financial_records', $frId);
             mcp_audit($pdo, $user, 'agency_client_billing_create', "Created pending client billing {$frId} ({$amount} {$currency}) for {$companyClientId}");
             return ['success' => true, 'financialRecordId' => $frId, 'amount' => $amount, 'currency' => $currency];
         }

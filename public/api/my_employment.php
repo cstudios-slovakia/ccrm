@@ -20,6 +20,7 @@
  *    client turns them into sentences. No user-facing string is returned from here.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/read_scope.php';
@@ -344,6 +345,7 @@ if ($action === 'update_contact') {
     if ($sets) {
         $params[] = $employeeId;
         $pdo->prepare("UPDATE `employees` SET " . implode(', ', $sets) . " WHERE `id` = ?")->execute($params);
+        ccrm_bump_version($pdo, 'employees', $employeeId);
         ccrm_audit_log($pdo, $sessionUser, 'self.update_contact', $employeeId . ': ' . implode(',', $changed));
     }
     ccrm_my_emp_respond(['updated' => $changed]);

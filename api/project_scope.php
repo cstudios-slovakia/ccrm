@@ -11,6 +11,7 @@
  * ccrm_scope_resolve_write() (pure merge rules below); the approval is written only by
  * ccrm_scope_apply_action(), never by a project save. No DDL here.
  */
+require_once __DIR__ . '/record_versions.php';
 
 if (!function_exists('ccrm_scope_iso_utc')) {
     /** Any parseable instant as a UTC ISO 8601 string with `Z`, or null when empty or unreadable. */
@@ -188,10 +189,12 @@ if (!function_exists('ccrm_scope_apply_action')) {
                 $by = ccrm_scope_name($user);
                 $pdo->prepare("UPDATE `projects` SET `scope_approved_at` = ?, `scope_approved_by` = ? WHERE `id` = ?")
                     ->execute([ccrm_scope_ts_to_db($at), $by, $projectId]);
+                ccrm_bump_version($pdo, 'projects', $projectId);
             } elseif ($action === 'withdraw' && ($row['scope_approved_at'] !== null || $row['scope_approved_by'] !== null)) {
                 $at = null;
                 $by = null;
                 $pdo->prepare("UPDATE `projects` SET `scope_approved_at` = NULL, `scope_approved_by` = NULL WHERE `id` = ?")->execute([$projectId]);
+                ccrm_bump_version($pdo, 'projects', $projectId);
             }
             $pdo->commit();
             return ['scopeApprovedAt' => $at, 'scopeApprovedBy' => $by];

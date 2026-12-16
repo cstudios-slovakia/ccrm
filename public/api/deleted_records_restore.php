@@ -37,6 +37,7 @@
  */
 
 require_once __DIR__ . '/deleted_records.php';
+require_once __DIR__ . '/record_versions.php';
 
 if (!defined('CCRM_DELETED_RETENTION_DAYS')) {
     define('CCRM_DELETED_RETENTION_DAYS', 30);
@@ -196,6 +197,7 @@ if (!function_exists('ccrm_deleted_insert_row')) {
         if (!$names) return 0;
         $stmt = $pdo->prepare("INSERT INTO `{$table}` (" . implode(',', $names) . ') VALUES (' . implode(',', $marks) . ')');
         $stmt->execute($vals);
+        if ($stmt->rowCount() > 0 && $rowId !== null) ccrm_bump_version($pdo, $table, $rowId); // a restored record is a write: a tab that still holds an older copy is refused
         return $stmt->rowCount() > 0 ? 1 : 0;
     }
 }
@@ -320,6 +322,7 @@ if (!function_exists('ccrm_deleted_relink_nulled')) {
                 $u = $pdo->prepare("UPDATE `{$t}` SET `{$c}` = ? WHERE `id` IN ({$marks}) AND `{$c}` IS NULL");
                 $u->execute(array_merge([$parent], $chunk));
                 $n += $u->rowCount();
+                if ($u->rowCount() > 0) ccrm_bump_version($pdo, $t, $chunk); // a no-op for a table without record versions
             }
         }
         return $n;

@@ -6,6 +6,7 @@
  * and deterministic financial_records expense sync in one place.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
 
@@ -671,6 +672,7 @@ HTACCESS
             $paidDate,
             'Synced from Agency Workforce Leasing payout #' . $paymentId,
         ]);
+        ccrm_bump_version($pdo, 'financial_records', $frId);
         if (($paymentRow['financial_record_id'] ?? '') !== $frId) {
             $pdo->prepare("UPDATE `agency_payments` SET `financial_record_id` = ? WHERE `id` = ?")->execute([$frId, $paymentId]);
         }

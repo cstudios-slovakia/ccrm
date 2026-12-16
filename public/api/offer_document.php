@@ -7,6 +7,8 @@
  * side effects; generate_pdf_template.php and sync.php both load it.
  */
 
+require_once __DIR__ . '/record_versions.php';
+
 const CCRM_OFFER_CATALOG = [
     'company.name', 'company.subtitle', 'company.logo', 'company.street', 'company.city',
     'company.postalCode', 'company.country', 'company.companyId', 'company.taxId', 'company.vatId',
@@ -297,5 +299,6 @@ if (!function_exists('ccrm_replace_invoice_offer_items')) {
                 $l['net'],
             ]);
         }
+        ccrm_bump_version($pdo, 'invoices_offers', $docId); // the lines are part of the document's record
     }
 }

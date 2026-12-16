@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/tickets.php';
 
@@ -466,8 +467,10 @@ if ($action === 'followup') {
         }
         $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `attachments_json` = ?, `updated_at` = NOW() WHERE `id` = ?")
             ->execute([$newStatus, $reopenInc, json_encode($existingAtts, JSON_UNESCAPED_UNICODE), $ticketId]);
+        ccrm_bump_version($pdo, 'tickets', $ticketId);
     } else {
         $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `updated_at` = NOW() WHERE `id` = ?")->execute([$newStatus, $reopenInc, $ticketId]);
+        ccrm_bump_version($pdo, 'tickets', $ticketId);
     }
 
     echo json_encode([

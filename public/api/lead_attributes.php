@@ -3,6 +3,8 @@
  * Shared Lead Custom Fields helpers for auth.php and sync.php.
  */
 
+require_once __DIR__ . '/record_versions.php';
+
 if (!function_exists('ccrm_normalize_lead_attributes')) {
     /**
      * Global custom fields configured for Leads (Settings -> Leads -> Custom fields).
@@ -188,5 +190,6 @@ if (!function_exists('ccrm_replace_lead_categories')) {
             $seen[strtolower($c)] = true;
             $ins->execute([$leadId, mb_substr($c, 0, 100)]);
         }
+        ccrm_bump_version($pdo, 'leads', $leadId); // the category list is part of the lead's record
     }
 }

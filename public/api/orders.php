@@ -2,6 +2,7 @@
 /**
  * E-Shop & Commercial Orders REST API Endpoint
  */
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
@@ -207,6 +208,7 @@ switch ($method) {
                 // Link order to the newly created client
                 $updateOrder = $pdo->prepare("UPDATE `orders` SET `customer_type` = 'client', `client_id` = ? WHERE `id` = ?");
                 $updateOrder->execute([$newClientId, $orderId]);
+                ccrm_bump_version($pdo, 'orders', $orderId);
 
                 $pdo->commit();
                 echo json_encode(['success' => true, 'client_id' => $newClientId]);
@@ -361,6 +363,7 @@ switch ($method) {
                 $input['customer_note'] ?? null,
                 $user['name'] ?? ($user['email'] ?? 'System')
             ]);
+            ccrm_bump_version($pdo, 'orders', $id); // the line items below are rewritten from this request: part of the same write
 
             // Replace line items
             if (isset($input['items']) && is_array($input['items'])) {

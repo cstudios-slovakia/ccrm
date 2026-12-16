@@ -24,6 +24,7 @@
  * Loaded by api/schema.php (the written_at migration), so it is part of ccrm_schema_fingerprint().
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 
 if (!function_exists('ccrm_ensure_timeline_written_at')) {
@@ -169,6 +170,7 @@ if (!function_exists('ccrm_ensure_timeline_written_at')) {
                 "UPDATE `leads` SET `client_id` = ?, `updated_at` = CURRENT_TIMESTAMP(3)
                  WHERE `id` IN ($marks) AND (`client_id` IS NULL OR `client_id` = '')"
             )->execute(array_merge([(string)$stored['id']], $left));
+            ccrm_bump_version($pdo, 'leads', $left);
         }
     }
 }

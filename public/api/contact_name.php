@@ -142,7 +142,7 @@ if (!function_exists('ccrm_compose_contact_name')) {
                 if ($first === null && !$hasParts) {
                     return;
                 }
-                $pdo->prepare("UPDATE `leads` SET `contact_first_name` = ?, `contact_last_name` = ? WHERE `id` = ?")
+                $pdo->prepare("UPDATE `leads` SET `contact_first_name` = ?, `contact_last_name` = ? WHERE `id` = ?" /* rv-exempt: derived from the name the calling writer just stored, which counted its own write */)
                     ->execute([$first, $last, $leadId]);
                 return;
             }
@@ -152,7 +152,7 @@ if (!function_exists('ccrm_compose_contact_name')) {
                 return;
             }
             [$first, $last] = ccrm_contact_parts_from_person($person === null ? null : (string)$person);
-            $pdo->prepare("UPDATE `leads` SET `contact_first_name` = ?, `contact_last_name` = ? WHERE `id` = ?")
+            $pdo->prepare("UPDATE `leads` SET `contact_first_name` = ?, `contact_last_name` = ? WHERE `id` = ?" /* rv-exempt: derived from the name the calling writer just stored, which counted its own write */)
                 ->execute([$first, $last, $leadId]);
         } catch (\Throwable $e) {
             error_log('[ccrm] contact name parts not updated: ' . $e->getMessage());

@@ -15,6 +15,7 @@
  * request: the endpoint looks the file up by id inside the employee's own record.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 
 if (!function_exists('ccrm_employee_private_prefix')) {
@@ -216,6 +217,7 @@ HTACCESS
             if ($changed) {
                 $upd = $pdo->prepare("UPDATE `employees` SET `files_json` = ? WHERE `id` = ?");
                 $upd->execute([json_encode(array_values($files), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $row['id']]);
+                ccrm_bump_version($pdo, 'employees', $row['id']);
             }
         }
         return $moved;

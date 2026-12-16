@@ -149,7 +149,7 @@ function ccrm_delete_ticket_rows(\PDO $pdo, array $ticketIds, bool $explicit): v
     $delPh = implode(',', array_fill(0, count($ticketIds), '?'));
     $delVals = array_values($ticketIds);
     $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
-    $pdo->prepare("DELETE FROM `ticket_task_links` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
+    $pdo->prepare("DELETE FROM `ticket_task_links` WHERE `ticket_id` IN ($delPh)" /* rv-exempt: the tickets themselves are deleted */)->execute($delVals);
     $pdo->prepare("DELETE FROM `ticket_time_entries` WHERE `ticket_id` IN ($delPh)")->execute($delVals);
     ccrm_delete_omitted($pdo, 'tickets', $ticketIds, null, [], false, $explicit);
 }

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/contact_name.php';
@@ -274,6 +275,7 @@ function ccrm_assign_project_managers(\PDO $pdo, string $projectId, $managers): 
         $userId = $user['id'] ?? $mName;
         $ins->execute([$projectId, $userId]);
     }
+    ccrm_bump_version($pdo, 'projects', $projectId); // the managers are part of the project's record
 }
 
 function ccrm_ensure_project_gantt_table(\PDO $pdo, string $projectTypeId): string {
@@ -550,6 +552,7 @@ if ($action === 'update_project') {
             $sql = "UPDATE `projects` SET " . implode(', ', $updates) . " WHERE `id` = ?";
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
+            ccrm_bump_version($pdo, 'projects', $projId);
         }
 
         if (isset($payload['managers'])) {

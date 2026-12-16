@@ -15,6 +15,7 @@
  * so the app's own behaviour is unchanged.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/record_delete_lib.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
@@ -484,5 +485,6 @@ function ccrm_delete_project_file_for_user(\PDO $pdo, array $sessionUser, string
     if (!$res['ok']) return $res;
     array_splice($slots[$hit[0]]['files'], $hit[1], 1);
     $pdo->prepare("UPDATE `projects` SET `custom_files_json` = ? WHERE `id` = ?")->execute([json_encode($slots, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $projectId]);
+    ccrm_bump_version($pdo, 'projects', $projectId);
     return ccrm_delete_result(true, 200, 'Deleted.', ['id' => $projectId, 'name' => $fileName]);
 }

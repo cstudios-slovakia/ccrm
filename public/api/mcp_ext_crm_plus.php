@@ -9,6 +9,7 @@
  *
  * Loaded via require_once from public/api/mcp.php. Zero hard-delete SQL.
  */
+require_once __DIR__ . '/record_versions.php';
 
 function mcp_ext_crm_plus_permissions(): array {
     $v = fn(string ...$k) => ['view' => $k];
@@ -324,6 +325,7 @@ function mcp_crm_plus_sync_project_managers(\PDO $pdo, string $projectId, array 
     foreach (mcp_crm_plus_resolve_manager_ids($pdo, $managers) as $uid) {
         $ins->execute([$projectId, $uid]);
     }
+    ccrm_bump_version($pdo, 'projects', $projectId);
 }
 
 function mcp_crm_plus_upsert_project_data(\PDO $pdo, string $typeId, string $projectId, array $customFields): void {
@@ -347,6 +349,7 @@ function mcp_crm_plus_upsert_project_data(\PDO $pdo, string $typeId, string $pro
         if ($upd) {
             $sql = "INSERT INTO `{$table}` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $phs) . ") ON DUPLICATE KEY UPDATE " . implode(', ', $upd);
             $pdo->prepare($sql)->execute($vals);
+            ccrm_bump_version($pdo, 'projects', $projectId); // the custom fields are part of the project's record
         }
     } catch (\Throwable $e) {
         // Ignore missing optional dynamic table
@@ -430,6 +433,7 @@ function mcp_crm_plus_resolve_linked_tickets(\PDO $pdo, string $taskId): void {
             if (!$allDone) continue;
             $pdo->prepare("UPDATE `tickets` SET `status` = 'resolved', `resolved_at` = COALESCE(`resolved_at`, NOW()), `updated_at` = NOW() WHERE `id` = ? AND `status` NOT IN ('resolved', 'closed')")
                 ->execute([$tckId]);
+            ccrm_bump_version($pdo, 'tickets', $tckId);
         }
     } catch (\Throwable $e) {
         // Non-fatal if ticket tables aren't present
@@ -442,6 +446,7 @@ function mcp_crm_plus_bump_locking_projects(\PDO $pdo, string $taskId): void {
     $r = $stmt->fetch(\PDO::FETCH_ASSOC);
     if ($r && !empty($r['related_project_id']) && !empty($r['is_locking'])) {
         $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$r['related_project_id']]);
+        ccrm_bump_version($pdo, 'projects', $r['related_project_id']);
     }
 }
 
@@ -595,6 +600,7 @@ function mcp_crm_plus_create_gantt_item(\PDO $pdo, array $user, array $args): ar
     $phs = implode(', ', array_fill(0, count($rowCols), '?'));
     $pdo->prepare("INSERT INTO `{$table}` (" . implode(', ', $rowCols) . ") VALUES ($phs)")->execute($rowVals);
     $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+    ccrm_bump_version($pdo, 'projects', $projectId);
     mcp_audit($pdo, $user, 'project_gantt_create', "Added Gantt item '$title' on project $projectId");
     return ['success' => true, 'id' => $id, 'project_id' => $projectId, 'title' => $title];
 }
@@ -635,6 +641,7 @@ function mcp_crm_plus_update_gantt_item(\PDO $pdo, array $user, array $args): ar
     $params[] = $projectId;
     $pdo->prepare("UPDATE `{$table}` SET " . implode(', ', $sets) . " WHERE `id` = ? AND `project_id` = ?")->execute($params);
     $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+    ccrm_bump_version($pdo, 'projects', $projectId);
     mcp_audit($pdo, $user, 'project_gantt_update', "Updated Gantt item $itemId on project $projectId");
     return ['success' => true, 'id' => $itemId, 'project_id' => $projectId];
 }
@@ -672,6 +679,7 @@ function mcp_crm_plus_log_project_timeline(\PDO $pdo, array $user, array $args):
         $pdo->prepare("INSERT INTO `{$table}` (`id`, `project_id`, `type`, `timestamp`, `title`, `content`) VALUES (?, ?, ?, ?, ?, ?)")
             ->execute([$id, $projectId, $entryType, $when, mb_substr($title, 0, 255, 'UTF-8'), $args['content'] ?? null]);
         $pdo->prepare("UPDATE `projects` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$projectId]);
+        ccrm_bump_version($pdo, 'projects', $projectId);
         if ($ownTx) $pdo->commit();
     } catch (\Throwable $e) {
         if ($ownTx && $pdo->inTransaction()) $pdo->rollBack();
@@ -797,6 +805,7 @@ function mcp_crm_plus_create_meeting_task(\PDO $pdo, array $user, array $args): 
     $pdo->prepare("INSERT INTO `meeting_tasks` (`id`, `meeting_id`, `title`, `assigned_user`, `due_date`, `priority`, `status`) VALUES (?, ?, ?, ?, ?, ?, ?)")
         ->execute([$id, $meetingId, $title, $assignee, $dueDate, $priority, $status]);
     $pdo->prepare("UPDATE `meeting_notes` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$meetingId]);
+    ccrm_bump_version($pdo, 'meeting_notes', $meetingId);
     mcp_audit($pdo, $user, 'meeting_task_create', "Added action item '$title' to meeting $meetingId");
     return ['success' => true, 'id' => $id, 'meeting_id' => $meetingId, 'title' => $title, 'status' => $status];
 }
@@ -827,6 +836,7 @@ function mcp_crm_plus_update_meeting_task(\PDO $pdo, array $user, array $args): 
     $params[] = $id;
     $pdo->prepare("UPDATE `meeting_tasks` SET " . implode(', ', $sets) . " WHERE `id` = ?")->execute($params);
     $pdo->prepare("UPDATE `meeting_notes` SET `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?")->execute([$meetingId]);
+    ccrm_bump_version($pdo, 'meeting_notes', $meetingId);
     mcp_audit($pdo, $user, 'meeting_task_update', "Updated meeting action item $id");
     return ['success' => true, 'id' => $id, 'meeting_id' => $meetingId];
 }
@@ -907,6 +917,7 @@ function mcp_crm_plus_update_lead(\PDO $pdo, array $user, array $args): array {
     if ($updates) {
         $params[] = $id;
         $pdo->prepare("UPDATE leads SET " . implode(', ', $updates) . " WHERE id = ?")->execute($params);
+        ccrm_bump_version($pdo, 'leads', $id);
     }
     if ((array_key_exists('contact_person', $args) || array_key_exists('name', $args)) && !array_key_exists('contact_first_name', $args) && !array_key_exists('contact_last_name', $args)) {
         ccrm_set_contact_parts_from_person($pdo, $id, $previousName);
@@ -938,6 +949,7 @@ function mcp_crm_plus_transition_lead_stage(\PDO $pdo, array $user, array $args)
 
     mcp_tx($pdo, function () use ($pdo, $user, $id, $status, $fromStatus, $note) {
         $pdo->prepare("UPDATE leads SET status = ? WHERE id = ?")->execute([$status, $id]);
+        ccrm_bump_version($pdo, 'leads', $id);
         $content = $fromStatus . ' → ' . $status . ($note !== '' ? "\n\n" . $note : '');
         $pdo->prepare(
             "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author)
@@ -964,6 +976,7 @@ function mcp_crm_plus_convert_lead(\PDO $pdo, array $user, array $args): array {
     $result = mcp_tx($pdo, function () use ($pdo, $user, $lead, $id, $won, $needsMove, $args, $projectName) {
         if ($needsMove) {
             $pdo->prepare("UPDATE leads SET status = ? WHERE id = ?")->execute([$won, $id]);
+            ccrm_bump_version($pdo, 'leads', $id);
             $pdo->prepare(
                 "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author)
                  VALUES (?, ?, 'status_change', ?, 'Lead state changed', ?, ?)"
@@ -985,12 +998,14 @@ function mcp_crm_plus_convert_lead(\PDO $pdo, array $user, array $args): array {
             ]);
             $pdo->prepare("UPDATE leads SET contact_first_name = ?, contact_last_name = ? WHERE id = ?")
                 ->execute([$lead['contact_first_name'] ?? null, $lead['contact_last_name'] ?? null, $clientId]);
+            ccrm_bump_version($pdo, 'leads', $clientId);
             $pdo->prepare(
                 "INSERT INTO timeline_events (id, lead_id, type, timestamp, title, content, author)
                  VALUES (?, ?, 'note', ?, 'Client Registered', ?, ?)"
             )->execute([mcp_new_id('ev_'), $clientId, mcp_now_local(), 'Converted from lead ' . $id . ' via MCP.', $user['name']]);
         }
         $pdo->prepare("UPDATE leads SET client_id = ? WHERE id = ?")->execute([$clientId, $id]);
+        ccrm_bump_version($pdo, 'leads', $id);
         $projectId = null;
         if (!empty($args['create_project'])) {
             $projArgs = ['name' => $projectName, 'client_id' => $id];
@@ -1103,6 +1118,7 @@ function mcp_crm_plus_update_client(\PDO $pdo, array $user, array $args): array 
 
     $params[] = $id;
     $pdo->prepare("UPDATE leads SET " . implode(', ', $updates) . " WHERE id = ?")->execute($params);
+    ccrm_bump_version($pdo, 'leads', $id);
     if ((array_key_exists('contact_person', $args) || array_key_exists('name', $args)) && !array_key_exists('contact_first_name', $args) && !array_key_exists('contact_last_name', $args)) {
         ccrm_set_contact_parts_from_person($pdo, $id, (string)$row['name']);
     }
@@ -1219,6 +1235,7 @@ function mcp_crm_plus_create_milestone(\PDO $pdo, array $user, array $args): arr
         ccrm_task_assignee_insert($pdo, $id, (string)$user['name'], $uid !== '' ? $uid : null);
         ccrm_task_people_stamp($pdo, $id, ['owner' => (string)$user['name'], 'created_by' => (string)$user['name']], ['owner' => $uid, 'created_by' => $uid]);
         $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$projId]);
+        ccrm_bump_version($pdo, 'projects', $projId);
     });
     mcp_audit($pdo, $user, 'milestone_create', "Created milestone '$title' for project $projId");
     try {
@@ -1285,6 +1302,7 @@ function mcp_crm_plus_update_meeting(\PDO $pdo, array $user, array $args): array
     if (!$updates) return ['success' => true, 'message' => 'No fields updated'];
     $params[] = $id;
     $pdo->prepare("UPDATE meeting_notes SET " . implode(', ', $updates) . " WHERE id = ?")->execute($params);
+    ccrm_bump_version($pdo, 'meeting_notes', $id);
     mcp_audit($pdo, $user, 'meeting_update', "Updated meeting $id");
     return ['success' => true, 'id' => $id, 'updated_fields' => array_keys($args)];
 }

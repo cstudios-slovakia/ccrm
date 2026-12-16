@@ -17,6 +17,7 @@
  *
  * Included by mcp_ext_commercial.php. Contains no destructive SQL.
  */
+require_once __DIR__ . '/record_versions.php';
 
 function mcp_ext_settle_permissions(): array {
     return ['settle_financial_movement' => ['edit' => ['financial']]];
@@ -158,6 +159,7 @@ function mcp_settle_financial_movement(\PDO $pdo, array $user, array $args): arr
         if ($method !== '') { $sets[] = 'payment_method = ?'; $params[] = $method; }
         $params[] = $id;
         $pdo->prepare("UPDATE financial_records SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+        ccrm_bump_version($pdo, 'financial_records', $id);
         return ['row' => $row, 'id' => $id, 'real' => $real, 'paid_date' => $paidDate, 'created' => $created, 'planned' => $planned];
     });
 
