@@ -560,7 +560,7 @@ if (!function_exists('ccrm_delete_alarm_compose')) {
 
         $where = $t('Settings → Deleted records', 'Nastavenia → Zmazané záznamy', 'Beállítások → Törölt rekordok');
         $link = $f['appUrl'] !== ''
-            ? '<a href="' . $esc($f['appUrl'] . '#settings/access') . '" style="color:#4f46e5">' . $esc($where) . '</a>'
+            ? '<a href="' . $esc($f['appUrl'] . '#settings/access/deleted') . '" style="color:#4f46e5">' . $esc($where) . '</a>'
             : $esc($where);
         $look = $hasDeleted
             ? $esc($t('To check what went and to restore it, open', 'Čo sa zmazalo a ako to obnoviť, nájdete v', 'Hogy mi törlődött, és hogyan állítható vissza, itt látja:')) . ' ' . $link . '.'
