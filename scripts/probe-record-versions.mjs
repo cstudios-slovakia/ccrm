@@ -1,0 +1,82 @@
+/**
+ * Record versions end to end (docs/SYNC-SAFETY.md, phase 6), called by probe-persistence.mjs.
+ * Two tabs are two sequences of requests that each keep their own pull: tab B edits a child list of a
+ * record and saves; tab A, which pulled before, saves a different field of the same record. The stale
+ * save must be refused (answered in `conflicts`), the row and the child list must stay as B left them.
+ * An old-style request (no `recordBase`) keeps working as before.
+ */
+const PREFIX = "ccrm-del-probe-";
+
+export async function recordVersionReplays({ json, post, check, types }) {
+  const t = Date.now();
+  const pull = async () => (await json("/sync.php")).body || {};
+  const verOf = (pulled, key, id) => pulled.recordVersions?.[key]?.[id];
+  const find = (pulled, key, id) => (pulled[key] || []).find((r) => r.id === id);
+
+  const first = await pull();
+  check("versions: a pull carries recordVersions", first.recordVersions && typeof first.recordVersions === "object", JSON.stringify(first.recordVersions)?.slice(0, 200));
+
+  // ---- Lead: categories (child list) against a stale save of the name.
+  const leadId = `${PREFIX}rv-lead-${t}`;
+  const lead = (over) => ({ id: leadId, name: `${PREFIX}rv lead`, clientType: "person", status: "new", source: "website", owner: "Probe", value: 0, rating: 3, city: "Probe", createdAt: "2026-01-01", timeline: [], categories: [], ...over });
+  const made = await post({ baseSyncedAt: first.serverTime, leads: [lead({})] });
+  check("versions: a new record is created without a base", made.status === 200 && made.body?.success === true && !(made.body?.conflicts?.leads || []).length, JSON.stringify(made.body)?.slice(0, 300));
+  const v1 = made.body?.recordVersions?.leads?.[leadId];
+  check("versions: the answer to a save carries the version of what it wrote", Number.isInteger(v1), JSON.stringify(made.body?.recordVersions));
+
+  const tabA = await pull(); // tab A holds this
+  const vA = verOf(tabA, "leads", leadId);
+  check("versions: a later pull returns the same version the save answered", vA === v1, `pulled=${vA} answered=${v1}`);
+
+  const b = await post({ baseSyncedAt: tabA.serverTime, recordBase: { leads: { [leadId]: vA } }, leads: [lead({ categories: ["VIP", "Retail"] })] });
+  const vB = b.body?.recordVersions?.leads?.[leadId];
+  check("versions: tab B saves the categories, the version moves on", b.body?.success === true && Number.isInteger(vB) && vB > vA && !(b.body?.conflicts?.leads || []).length, JSON.stringify(b.body)?.slice(0, 300));
+  const b2 = await post({ baseSyncedAt: tabA.serverTime, recordBase: { leads: { [leadId]: vB } }, leads: [lead({ categories: ["VIP", "Retail", "Gold"] })] });
+  check("versions: tab B saves again with the version it adopted, no conflict with itself", b2.body?.success === true && !(b2.body?.conflicts?.leads || []).length && b2.body?.recordVersions?.leads?.[leadId] > vB, JSON.stringify(b2.body)?.slice(0, 300));
+
+  const stale = await post({ baseSyncedAt: tabA.serverTime, recordBase: { leads: { [leadId]: vA } }, leads: [lead({ name: `${PREFIX}rv lead renamed by A`, categories: [] })] });
+  const after = find(await pull(), "leads", leadId);
+  check("versions: the stale save is answered as a conflict", stale.status === 200 && (stale.body?.conflicts?.leads || []).includes(leadId), JSON.stringify(stale.body)?.slice(0, 300));
+  check("versions: ...the name is still B's and the categories survived", after?.name === `${PREFIX}rv lead` && (after?.categories || []).length === 3, JSON.stringify({ name: after?.name, categories: after?.categories }));
+
+  const old = await post({ baseSyncedAt: (await pull()).serverTime, leads: [lead({ name: `${PREFIX}rv lead by an old bundle`, categories: ["VIP", "Retail", "Gold"] })] });
+  const afterOld = find(await pull(), "leads", leadId);
+  check("versions: an old-style request (no recordBase) is not refused by the version", old.status === 200 && old.body?.success === true && !(old.body?.conflicts?.leads || []).length && afterOld?.name === `${PREFIX}rv lead by an old bundle`, JSON.stringify(old.body)?.slice(0, 300));
+
+  // ---- Invoice: line items against a stale save of the title.
+  const ioId = `${PREFIX}rv-io-${t}`;
+  const io = (over) => ({ id: ioId, type: "price_offer", documentNumber: `PROBE-RV-${t}`, clientName: `${PREFIX}rv offer`, title: `${PREFIX}rv offer`, status: "draft", items: [{ id: `${ioId}-i1`, name: "Line 1", quantity: 1, unitPrice: 10, vatRate: 0, totalPrice: 10 }], ...over });
+  const ioMade = await post({ baseSyncedAt: (await pull()).serverTime, invoicesOffers: [io({})] });
+  const ioPull = await pull();
+  const ioA = verOf(ioPull, "invoicesOffers", ioId);
+  check("versions: an invoice has a version after its first save", ioMade.body?.success === true && Number.isInteger(ioA), JSON.stringify(ioMade.body)?.slice(0, 200));
+  const twoLines = [io({}).items[0], { id: `${ioId}-i2`, name: "Line 2", quantity: 2, unitPrice: 5, vatRate: 0, totalPrice: 10 }];
+  const ioB = await post({ baseSyncedAt: ioPull.serverTime, recordBase: { invoicesOffers: { [ioId]: ioA } }, invoicesOffers: [io({ items: twoLines })] });
+  const ioStale = await post({ baseSyncedAt: ioPull.serverTime, recordBase: { invoicesOffers: { [ioId]: ioA } }, invoicesOffers: [io({ title: `${PREFIX}rv offer retitled by A` })] });
+  const ioAfter = find(await pull(), "invoicesOffers", ioId);
+  check("versions: a stale save of an invoice is refused and B's line items survive",
+    ioB.body?.success === true && (ioStale.body?.conflicts?.invoicesOffers || []).includes(ioId) && (ioAfter?.items || []).length === 2 && ioAfter?.title === `${PREFIX}rv offer`,
+    JSON.stringify({ stale: ioStale.body?.conflicts, items: (ioAfter?.items || []).length, title: ioAfter?.title }));
+
+  // ---- Project: timeline (rewritten wholesale from the tab) against a stale save of the title.
+  const typeId = types?.[0]?.id;
+  if (!typeId) {
+    console.log("SKIP  record versions on projects: no project type on this install");
+    return;
+  }
+  const pid = `${PREFIX}rv-proj-${t}`;
+  const proj = (over) => ({ id: pid, name: `${PREFIX}rv project`, projectTypeId: typeId, status: "active", managers: [], data: {}, timeline: [], gantt: [], ...over });
+  await post({ baseSyncedAt: (await pull()).serverTime, projects: [proj({})] });
+  const pPull = await pull();
+  const pA = verOf(pPull, "projects", pid);
+  check("versions: a project has a version after its first save", Number.isInteger(pA), JSON.stringify(pPull.recordVersions?.projects)?.slice(0, 120));
+  const ev = { id: `${pid}-te1`, type: "note", timestamp: "2026-01-01 10:00:00", title: "Written by B", content: "", data: {} };
+  const pB = await post({ baseSyncedAt: pPull.serverTime, recordBase: { projects: { [pid]: pA } }, projects: [proj({ timeline: [ev] })] });
+  const pStale = await post({ baseSyncedAt: pPull.serverTime, recordBase: { projects: { [pid]: pA } }, projects: [proj({ name: `${PREFIX}rv project retitled by A`, timeline: [] })] });
+  const pAfter = find(await pull(), "projects", pid);
+  check("versions: a stale save of a project is refused, B's timeline event survives, A is told",
+    pB.body?.success === true && (pStale.body?.conflicts?.projects || []).includes(pid) && (pAfter?.timeline || []).some((e) => e.id === ev.id) && pAfter?.name === `${PREFIX}rv project`,
+    JSON.stringify({ conflicts: pStale.body?.conflicts, timeline: (pAfter?.timeline || []).length, name: pAfter?.name }));
+  const pOk = await post({ baseSyncedAt: (await pull()).serverTime, recordBase: { projects: { [pid]: pB.body?.recordVersions?.projects?.[pid] } }, projects: [proj({ name: `${PREFIX}rv project, second edit`, timeline: [ev] })] });
+  check("versions: the tab that adopted B's answer saves again without a conflict", pOk.body?.success === true && !(pOk.body?.conflicts?.projects || []).length && find(await pull(), "projects", pid)?.name === `${PREFIX}rv project, second edit`, JSON.stringify(pOk.body)?.slice(0, 300));
+}

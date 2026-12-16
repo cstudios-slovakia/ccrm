@@ -11,6 +11,7 @@ import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordVersionReplays } from "./probe-record-versions.mjs";
 
 const BASE = (process.env.CCRM_PROBE_URL || "http://127.0.0.1:8085").replace(/\/$/, "");
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || "crm";
@@ -607,6 +608,8 @@ echo 'ok';`);
   await changeVisibilityChecks({ post, clock, check, phpFile, json, del, deletedOk, types: (await json("/sync.php")).body?.projectTypes || [] });
 
   await incidentReplays({ json, post, clock, check, phpFile, del });
+
+  await recordVersionReplays({ json, post, check, types: (await json("/sync.php")).body?.projectTypes || [] });
 
   phpFile("ccrm-cleanup-rows.php", `<?php
 require '/var/www/html/config.php';
