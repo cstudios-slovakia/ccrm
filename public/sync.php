@@ -2763,7 +2763,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         // the person who reconciled a week against the bank statement saw one
         // projection and every colleague saw another.
         // The version of each stored setting; the tab echoes them in its next save (settings_write_guard.php).
-        'settingsVersions' => ccrm_settings_versions($settings),
+        'settingsVersions' => ccrm_settings_versions($settings, $scope),
         'financialTrend' => ccrm_can($scope, 'financial') ? ccrm_normalize_financial_trend($settings['FINANCIAL_TREND'] ?? null) : (object)[],
         'financialMode' => ccrm_can($scope, 'financial') ? ($settings['FINANCIAL_MODE'] ?? 'connected') : 'connected',
         'financialSimplifiedTable' => ccrm_can($scope, 'financial') ? (json_decode($settings['FINANCIAL_SIMPLIFIED_TABLE'] ?? '{}', true) ?: (object)[]) : (object)[],
@@ -2858,6 +2858,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Read scope of the caller: the same resolution the GET filters by, so a write
     // is limited to what the caller was allowed to read in the first place.
     $scope = ccrm_read_scope($pdo, $sessionUser);
+    $settingsScope = $scope; // $scope is reused below; the settings guard needs the caller's own
+    $settingsWritten = []; // stored settings keys this save wrote, for the versions handed back
     // A collection that sits behind an HR toggle on top of its module (payroll
     // behind employees.salaries, leave behind employees.vacations).
     $ccrm_skip_unless = function (string $toggleKey, string $collection) use ($scope, &$permissionSkipped): bool {
@@ -3563,45 +3565,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
 
             $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $settingsAllowedKeys = [];
-            if ($canSettingsGeneral) {
-                $settingsAllowedKeys = array_merge($settingsAllowedKeys, [
-                    'SYSTEM_NAME', 'SYSTEM_LANGUAGE', 'SYSTEM_CURRENCY',
-                    'TASK_STATES', 'TASK_STATE_COLORS', 'TASK_STATE_TIMER_ACTIONS', 'CUSTOM_LABELS',
-                    'COMPANY_BILLING_SETTINGS', 'INVOICING_INTEGRATIONS',
-                    'PROJECT_AUTO_CREATE', 'PROJECT_STATUSES', 'OFFER_STATUSES', 'INVOICE_STATUSES', 'ORDER_STATUSES', 'PRICE_LEVELS', 'TASK_SETTINGS',
-                    'TICKET_STATUSES', 'TICKET_SETTINGS',
-                    'LEAD_ATTRIBUTES',
-                ]);
-            }
-            if ($canSettingsPipeline) {
-                $settingsAllowedKeys = array_merge($settingsAllowedKeys, [
-                    'LEAD_STATES', 'LEAD_CATEGORIES', 'LEAD_CATEGORY_IDS',
-                    'LEAD_STATE_COLORS', 'LEAD_CATEGORY_COLORS',
-                    'LEAD_STAGE_GROUPS', 'LEAD_STATE_PARENTS', 'LEAD_STATE_FOLLOWUP',
-                    'LEAD_STATE_SLA', 'LEAD_ASSIGNMENT', 'LEAD_ATTRIBUTES',
-                ]);
-            }
-            if ($canSettingsSources) {
-                $settingsAllowedKeys = array_merge($settingsAllowedKeys, [
-                    'LEAD_SOURCES', 'LEAD_SOURCE_IDS', 'LEAD_SOURCE_COLORS',
-                    // The settings screen gates the task-state list and the lead
-                    // category list behind this same permission (SettingsView's
-                    // getPermission("traffic_sources")). Refusing them here while the
-                    // UI accepted the edit made the rename revert on the next reload
-                    // with no message at all.
-                    'TASK_STATES', 'TASK_STATE_COLORS', 'TASK_STATE_TIMER_ACTIONS',
-                    'LEAD_CATEGORIES', 'LEAD_CATEGORY_IDS', 'LEAD_CATEGORY_COLORS',
-                    // Divisions live on the same screen behind the same gate.
-                    // Missing from every list, they were refused even for an
-                    // admin — and silently, on an install that never stored
-                    // the row, because a never-stored key counts as defaults.
-                    'DIVISIONS', 'DIVISION_COLORS',
-                ]);
-            }
-            if ($canSettingsAi) {
-                $settingsAllowedKeys[] = 'INTEGRATIONS_CONFIG';
-            }
+            // The keys each settings permission covers: one list (settings_write_guard.php), the same one the
+            // versions handed out with a pull are limited to.
+            $settingsAllowedKeys = ccrm_settings_block_keys($settingsScope);
             $settingsAllowed = array_flip($settingsAllowedKeys);
             $storedSettingsForSkip = fetch_system_settings($pdo);
             foreach ($settingsList as $k => $v) {
@@ -3639,6 +3605,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
                 $insSet->execute([$k, $v]);
+                $settingsWritten[$k] = true;
             }
             ccrm_audit_log($pdo, $sessionUser, 'settings.update', 'System settings / integrations updated');
         }
@@ -3749,9 +3716,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                 }
-                $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-                $insSet->execute(['ROLES_RBAC', json_encode($incomingRoles)]);
-                ccrm_audit_log($pdo, $sessionUser, 'roles.update', 'RBAC role registry updated');
+                // Roles decide who may do what, so a stale tab must not put its copy over the registry a colleague
+                // saved since: the save has to carry the version it was based on. A value the registry already holds
+                // is not a write (and no audit entry).
+                $storedRolesText = ($existingRolesRaw !== false && $existingRolesRaw !== null) ? (string)$existingRolesRaw : null;
+                $incomingRolesText = json_encode($incomingRoles);
+                if ($storedRolesText !== null && is_array($existingRolesDecoded ?? null) && ccrm_json_same($existingRolesDecoded, $incomingRoles)) {
+                    $settingsWritten['ROLES_RBAC'] = true;
+                } elseif (ccrm_settings_write_allowed_versioned('ROLES_RBAC', $storedRolesText, $incomingRolesText, $payload['settingsBase'] ?? null)) {
+                    $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+                    $insSet->execute(['ROLES_RBAC', $incomingRolesText]);
+                    $settingsWritten['ROLES_RBAC'] = true;
+                    ccrm_audit_log($pdo, $sessionUser, 'roles.update', 'RBAC role registry updated');
+                } else {
+                    ccrm_settings_refuse_reset('ROLES_RBAC', $permissionSkipped, $conflictedIds, $pdo, $sessionUser, 'roles.write_refused');
+                }
             }
         }
 
@@ -6143,6 +6122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $insTrend = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_TREND', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
             if (ccrm_settings_write_allowed('FINANCIAL_TREND', ccrm_stored_setting($pdo, 'FINANCIAL_TREND'), json_encode($trend), $payload['settingsBase'] ?? null)) {
                 $insTrend->execute([json_encode($trend)]);
+                $settingsWritten['FINANCIAL_TREND'] = true;
             } else {
                 ccrm_settings_refuse_reset('FINANCIAL_TREND', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
             }
@@ -6155,6 +6135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $insFMode = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_MODE', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
             if (ccrm_settings_write_allowed('FINANCIAL_MODE', ccrm_stored_setting($pdo, 'FINANCIAL_MODE'), $fMode, $payload['settingsBase'] ?? null)) {
                 $insFMode->execute([$fMode]);
+                $settingsWritten['FINANCIAL_MODE'] = true;
             } else {
                 ccrm_settings_refuse_reset('FINANCIAL_MODE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
             }
@@ -6164,6 +6145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $insFSimp = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('FINANCIAL_SIMPLIFIED_TABLE', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
             if (ccrm_settings_write_allowed('FINANCIAL_SIMPLIFIED_TABLE', ccrm_stored_setting($pdo, 'FINANCIAL_SIMPLIFIED_TABLE'), json_encode($payload['financialSimplifiedTable']), $payload['settingsBase'] ?? null)) {
                 $insFSimp->execute([json_encode($payload['financialSimplifiedTable'])]);
+                $settingsWritten['FINANCIAL_SIMPLIFIED_TABLE'] = true;
             } else {
                 ccrm_settings_refuse_reset('FINANCIAL_SIMPLIFIED_TABLE', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
             }
@@ -6805,8 +6787,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $incomingEmpSettings['timeTracking'] = $storedTimeTracking;
             }
             $empSettingsVal = json_encode($incomingEmpSettings, JSON_UNESCAPED_UNICODE);
-            $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('EMPLOYEE_SETTINGS', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $insSet->execute([$empSettingsVal]);
+            // Same guard as every other setting: a reset (an emptied blob, most of it gone) needs the proof of load,
+            // and a save with no `settingsBase` at all (an older bundle) changes nothing.
+            // The time tracking defaults merged in above would make an emptied blob look filled, so the blob the
+            // tab sent is judged as well as the stored result.
+            $storedEmpText = ($storedEmpSettingsRaw !== false && $storedEmpSettingsRaw !== null) ? (string)$storedEmpSettingsRaw : null;
+            $sentEmpText = json_encode($payload['employeeSettings'], JSON_UNESCAPED_UNICODE);
+            if (ccrm_settings_write_allowed('EMPLOYEE_SETTINGS', $storedEmpText, $empSettingsVal, $payload['settingsBase'] ?? null)
+                && (ccrm_settings_write_allowed('EMPLOYEE_SETTINGS', $storedEmpText, $sentEmpText, $payload['settingsBase'] ?? null) || ($storedEmpText !== null && ccrm_setting_value_same('EMPLOYEE_SETTINGS', $storedEmpText, $empSettingsVal)))) {
+                $insSet = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('EMPLOYEE_SETTINGS', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+                $insSet->execute([$empSettingsVal]);
+                $settingsWritten['EMPLOYEE_SETTINGS'] = true;
+            } else {
+                ccrm_settings_refuse_reset('EMPLOYEE_SETTINGS', $permissionSkipped, $conflictedIds, $pdo, $sessionUser);
+            }
             }
         }
 
@@ -7353,7 +7347,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // later sync.
         $serverTime = ccrm_db_clock($pdo);
         $ignoredDeletes = ccrm_sync_ignored_deletes_report(ccrm_sync_ignored_deletes($payload, $isDeltaSync), $conflictedIds);
-        echo json_encode($ignoredDeletes + ['settingsVersions' => ccrm_settings_versions(fetch_system_settings($pdo))] + [
+        $storedAfter = fetch_system_settings($pdo);
+        echo json_encode($ignoredDeletes + [
+            // Every version this person may write (what the previous build adopted), and the ones this save wrote:
+            // a tab adopts only the second, so it never claims to have seen a value a colleague changed meanwhile.
+            'settingsVersions' => ccrm_settings_versions($storedAfter, $settingsScope),
+            'settingsWritten' => (object) ccrm_settings_written_versions($storedAfter, $settingsWritten),
+        ] + [
             'success' => true,
             'message' => (KOPERNIQ_PRODUCT_NAME . ' Database Synced Successfully!'),
             'dataVersion' => ccrm_compute_data_version($pdo),

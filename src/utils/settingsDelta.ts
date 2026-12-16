@@ -66,6 +66,26 @@ export function changedSettings(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+/**
+ * The versions this tab echoes (`settingsBase`) after a save was answered: what it held, plus the versions
+ * of exactly the stored settings that save wrote (`settingsWritten`, any block: the settings block, the
+ * finance blobs, the employee settings, the roles). Never the versions of other keys: the tab has not seen
+ * them change, so it must not claim to have loaded them. Without this, the second edit of the same key
+ * (a finance table saved, then a row deleted; bank anchors cleared; the mode switched back) echoed the
+ * version from before the first edit, which the server read as a stale tab's reset and refused.
+ */
+export function adoptWrittenVersions(
+  current: Record<string, string> | null,
+  written: unknown,
+): Record<string, string> | null {
+  if (!written || typeof written !== "object" || Array.isArray(written)) return current;
+  const next: Record<string, string> = { ...(current ?? {}) };
+  for (const [key, version] of Object.entries(written as Record<string, unknown>)) {
+    if (typeof version === "string") next[key] = version;
+  }
+  return next;
+}
+
 /** The baseline after a save was stored: the keys that went out are now what the server holds. */
 export function advanceSettingsBaseline(baseline: SettingsBaseline, sent: Record<string, unknown>): SettingsBaseline {
   const sigs = { ...baseline.sigs };

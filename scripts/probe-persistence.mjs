@@ -934,4 +934,101 @@ else $pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES ('CU
 echo 'restored';
 `);
   }
+
+  await settingsGuardReplays({ json, post, check, phpFile });
+}
+
+/**
+ * The settings guard and the version echo, end to end (docs/SYNC-SAFETY.md, phase 4):
+ *  - a save from an older bundle (no `settingsBase`) changes nothing, even a value that looks like no reset;
+ *  - every guarded key can be edited twice in a row by a tab that adopts `settingsWritten`, emptying included;
+ *  - a stale tab's roles are refused, a current tab's roles are written twice in a row;
+ *  - the pull hands out versions of the keys the person may write and of no secret-bearing row.
+ */
+async function settingsGuardReplays({ json, post, check, phpFile }) {
+  const KEYS = ["CUSTOM_LABELS", "FINANCIAL_MODE", "FINANCIAL_TREND", "FINANCIAL_SIMPLIFIED_TABLE", "EMPLOYEE_SETTINGS", "ROLES_RBAC", "VAPID_KEYS", "GITHUB_WEBHOOK_SECRET"];
+  const read = () => JSON.parse(phpFile("ccrm-guard-read.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+$rows = $pdo->query("SELECT \`key\`, \`value\` FROM system_settings WHERE \`key\` IN (${KEYS.map((k) => `'${k}'`).join(",")})")->fetchAll(PDO::FETCH_KEY_PAIR);
+echo json_encode($rows);
+`));
+  const write = (rows) => phpFile("ccrm-guard-write.php", `<?php
+require '/var/www/html/config.php';
+$pdo = get_db_connection();
+foreach (json_decode(${JSON.stringify(JSON.stringify(rows))}, true) as $k => $v) {
+    if ($v === null) $pdo->prepare("DELETE FROM system_settings WHERE \`key\` = ?")->execute([$k]);
+    else $pdo->prepare("INSERT INTO system_settings (\`key\`, \`value\`) VALUES (?, ?) ON DUPLICATE KEY UPDATE \`value\` = VALUES(\`value\`)")->execute([$k, $v]);
+}
+echo 'ok';
+`);
+  const originals = read();
+  try {
+    let g = (await json("/sync.php")).body || {};
+    // The roles must be stored for them to have a version: seed what the pull shows.
+    write({ ROLES_RBAC: JSON.stringify(g.roles || []), VAPID_KEYS: JSON.stringify({ private: "ccrm-del-probe-secret" }), GITHUB_WEBHOOK_SECRET: "ccrm-del-probe-secret",
+      CUSTOM_LABELS: JSON.stringify({ "ccrm-del-probe": "x", a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" }) });
+    g = (await json("/sync.php")).body || {};
+    const vs = g.settingsVersions || {};
+    check("versions: the pull hands out the versions of the keys an administrator writes, none of a secret-bearing row", typeof vs.CUSTOM_LABELS === "string" && typeof vs.ROLES_RBAC === "string" && !("VAPID_KEYS" in vs) && !("GITHUB_WEBHOOK_SECRET" in vs), JSON.stringify(Object.keys(vs)));
+    check("versions: a version is not the plain SHA-1 of the stored text", vs.CUSTOM_LABELS !== undefined && !/^[0-9a-f]{40}$/.test(vs.CUSTOM_LABELS), vs.CUSTOM_LABELS);
+
+    // An older bundle: no settingsBase. A change that looks like no reset is refused all the same.
+    const stored = () => read();
+    const before = stored().CUSTOM_LABELS;
+    const old = await post({ baseSyncedAt: g.serverTime, settings: { customLabels: { "ccrm-del-probe": "changed", a: "1", b: "2", c: "3", d: "4", e: "5", f: "6" } } });
+    check("old bundle: a changed setting without settingsBase is refused and the tab is told", stored().CUSTOM_LABELS === before && (old.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS") && (old.body?.conflicts?.settings || []).includes("CUSTOM_LABELS"), JSON.stringify(old.body)?.slice(0, 300));
+    const same = await post({ baseSyncedAt: g.serverTime, settings: { customLabels: JSON.parse(before) } });
+    check("old bundle: the value the key already holds is no change and raises nothing", same.status === 200 && !(same.body?.permissionSkipped || []).includes("settings:CUSTOM_LABELS"), JSON.stringify(same.body)?.slice(0, 300));
+    const oldRoles = await post({ baseSyncedAt: g.serverTime, roles: [...(g.roles || []), { name: "ccrm-del-probe-old", permissions: {} }] });
+    check("old bundle: roles without settingsBase are refused", !stored().ROLES_RBAC.includes("ccrm-del-probe-old") && (oldRoles.body?.permissionSkipped || []).includes("settings:ROLES_RBAC"), JSON.stringify(oldRoles.body)?.slice(0, 300));
+
+    // A current tab: two consecutive edits of every guarded key, emptying one deliberately, adopting settingsWritten.
+    let base = { ...vs };
+    const adopt = (res) => { base = { ...base, ...(res.body?.settingsWritten || {}) }; };
+    const send = async (name, key, body, expectStored) => {
+      const res = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: base, ...body });
+      const now = stored()[key];
+      const skipped = (res.body?.permissionSkipped || []).includes(`settings:${key}`);
+      check(`two edits in a row: ${name}`, res.status === 200 && !skipped && expectStored(now), `stored=${String(now).slice(0, 120)} skipped=${JSON.stringify(res.body?.permissionSkipped)}`);
+      adopt(res);
+      return res;
+    };
+    await send("labels, filled", "CUSTOM_LABELS", { settings: { customLabels: { x: "1", y: "2" } } }, (s) => s.includes('"x"'));
+    await send("labels, emptied on purpose", "CUSTOM_LABELS", { settings: { customLabels: {} } }, (s) => s === "[]" || s === "{}");
+    await send("labels, filled again", "CUSTOM_LABELS", { settings: { customLabels: { z: "3" } } }, (s) => s.includes('"z"'));
+    await send("finance mode, simplified", "FINANCIAL_MODE", { financialMode: "simplified" }, (s) => s === "simplified");
+    await send("finance mode, back to the default", "FINANCIAL_MODE", { financialMode: "connected" }, (s) => s === "connected");
+    await send("finance table, filled", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: { rows: [{ a: 5 }] } }, (s) => s.includes("rows"));
+    await send("finance table, a row deleted (emptied)", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: {} }, (s) => s === "[]" || s === "{}");
+    await send("finance table, filled again", "FINANCIAL_SIMPLIFIED_TABLE", { financialSimplifiedTable: { rows: [{ b: 6 }] } }, (s) => s.includes('"b"'));
+    await send("bank balances, filled", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: { "2026-W50": 1200 }, currentBankBalance: 1200 } }, (s) => s.includes("1200"));
+    await send("bank balances, anchors cleared", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: {}, currentBankBalance: null } }, (s) => !s.includes("1200"));
+    await send("bank balances, filled again", "FINANCIAL_TREND", { financialTrend: { weeklyBankBalances: { "2026-W51": 900 }, currentBankBalance: 900 } }, (s) => s.includes("900"));
+    await send("employee settings, filled", "EMPLOYEE_SETTINGS", { employeeSettings: { probeFlag: "one", other: 1 } }, (s) => s.includes("probeFlag"));
+    await send("employee settings, emptied on purpose", "EMPLOYEE_SETTINGS", { employeeSettings: {} }, (s) => !s.includes("probeFlag"));
+    await send("employee settings, filled again", "EMPLOYEE_SETTINGS", { employeeSettings: { probeFlag: "two", other: 2 } }, (s) => s.includes("two"));
+
+    // A tab that never pulled the stored value cannot reset it (the finance blobs and the employee settings are guarded too).
+    const frozen = stored();
+    const blind = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: {}, financialSimplifiedTable: {}, employeeSettings: {}, financialMode: "connected" });
+    const after = stored();
+    check("a stale tab cannot reset the finance table, the employee settings or the mode", after.FINANCIAL_SIMPLIFIED_TABLE === frozen.FINANCIAL_SIMPLIFIED_TABLE && after.EMPLOYEE_SETTINGS === frozen.EMPLOYEE_SETTINGS
+      && (blind.body?.permissionSkipped || []).includes("settings:FINANCIAL_SIMPLIFIED_TABLE") && (blind.body?.permissionSkipped || []).includes("settings:EMPLOYEE_SETTINGS"), JSON.stringify({ s: blind.body?.permissionSkipped, c: blind.body?.conflicts, a: after.FINANCIAL_SIMPLIFIED_TABLE === frozen.FINANCIAL_SIMPLIFIED_TABLE, b: after.EMPLOYEE_SETTINGS === frozen.EMPLOYEE_SETTINGS, fz: String(frozen.EMPLOYEE_SETTINGS).slice(0, 150), af: String(after.EMPLOYEE_SETTINGS).slice(0, 150) }));
+
+    // Roles: two edits in a row with the adopted version, a stale base and a missing base refused.
+    const rolesNow = (await json("/sync.php")).body?.roles || [];
+    const staleBase = { ...base };
+    const roleA = [...rolesNow.filter((r) => !String(r.name).startsWith("ccrm-del-probe")), { name: "ccrm-del-probe-A", permissions: { leads: "view" } }];
+    await send("roles, first edit", "ROLES_RBAC", { roles: roleA }, (s) => s.includes("ccrm-del-probe-A"));
+    const roleB = roleA.map((r) => (r.name === "ccrm-del-probe-A" ? { ...r, permissions: { leads: "edit" } } : r));
+    await send("roles, second edit in a row", "ROLES_RBAC", { roles: roleB }, (s) => s.includes('"edit"') && s.includes("ccrm-del-probe-A"));
+    const rolesStored = stored().ROLES_RBAC;
+    const stale = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: staleBase, roles: roleA });
+    check("roles: a tab holding an older version of the registry is refused and told to pull", stored().ROLES_RBAC === rolesStored && (stale.body?.permissionSkipped || []).includes("settings:ROLES_RBAC") && (stale.body?.conflicts?.settings || []).includes("ROLES_RBAC"), JSON.stringify(stale.body)?.slice(0, 300));
+    const echo = await post({ baseSyncedAt: (await json("/sync.php")).body?.serverTime, settingsBase: base, roles: (await json("/sync.php")).body?.roles });
+    check("roles: the registry echoed unchanged by a current tab raises nothing", echo.status === 200 && !(echo.body?.permissionSkipped || []).includes("settings:ROLES_RBAC"), JSON.stringify(echo.body)?.slice(0, 300));
+  } finally {
+    write(Object.fromEntries(KEYS.map((k) => [k, originals[k] ?? null])));
+  }
 }

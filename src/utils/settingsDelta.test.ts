@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline } from "./settingsDelta.ts";
+import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline } from "./settingsDelta.ts";
 
 const server = { leadStates: ["new", "won", "lost"], divisions: ["North"], taskSettings: { a: 1 }, clearSecrets: [] as string[] };
 const ctx = { userId: "u1", renderEpoch: 3, currentEpoch: 3 };
@@ -47,4 +47,44 @@ test("after a save the sent keys are the baseline, so they are not sent again", 
   const sent = changedSettings(edited, baseline, ctx) as Record<string, unknown>;
   const next = advanceSettingsBaseline(baseline, sent);
   assert.equal(changedSettings(edited, next, ctx), undefined);
+});
+
+test("the versions a tab echoes follow its own writes: two edits of the same key in a row, emptying included", () => {
+  // The server's side of the contract, reduced to what matters here: a reset-like write of a key is accepted only
+  // when the echoed version is the stored one; every answer names the versions of the keys that save wrote.
+  const stored: Record<string, string> = { FINANCIAL_SIMPLIFIED_TABLE: "v1", FINANCIAL_MODE: "m1", FINANCIAL_TREND: "t1", EMPLOYEE_SETTINGS: "e1", ROLES_RBAC: "r1" };
+  let counter = 1;
+  const save = (base: Record<string, string> | null, keys: string[], reset: boolean) => {
+    const refused: string[] = [];
+    const written: Record<string, string> = {};
+    for (const key of keys) {
+      if (reset && base?.[key] !== stored[key]) { refused.push(key); continue; }
+      stored[key] = `${key}-v${++counter}`;
+      written[key] = stored[key];
+    }
+    return { refused, written };
+  };
+  let base: Record<string, string> | null = { ...stored };
+  for (const key of Object.keys(stored)) {
+    // first edit (a deliberate empty one), then a second one right behind it, then a refill
+    for (const reset of [true, true, false]) {
+      const out = save(base, [key], reset);
+      assert.deepEqual(out.refused, [], `${key} refused (reset=${reset})`);
+      base = adoptWrittenVersions(base, out.written);
+    }
+  }
+  // Without adopting, the second reset-like edit is the stale tab's and is refused.
+  const frozen = { ...stored };
+  const first = save(frozen, ["FINANCIAL_MODE"], true);
+  assert.deepEqual(first.refused, []);
+  assert.deepEqual(save(frozen, ["FINANCIAL_MODE"], true).refused, ["FINANCIAL_MODE"]);
+});
+
+test("adopting written versions never claims a key the save did not write", () => {
+  const base = { LEAD_STATES: "a", DIVISIONS: "b" };
+  assert.deepEqual(adoptWrittenVersions(base, { DIVISIONS: "b2" }), { LEAD_STATES: "a", DIVISIONS: "b2" });
+  assert.deepEqual(adoptWrittenVersions(null, { X: "1" }), { X: "1" });
+  assert.equal(adoptWrittenVersions(base, undefined), base);
+  assert.equal(adoptWrittenVersions(base, []), base);
+  assert.deepEqual(adoptWrittenVersions(base, { LEAD_STATES: 5 }), base);
 });
