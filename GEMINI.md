@@ -18,6 +18,20 @@
 The order when finishing a change: **test -> collect changelog (bumps the version) -> build
 -> commit**.
 
+### 0a. Data Safety (read before any change that saves, deletes or overwrites data)
+
+On 2026-12-15 one ordinary save from an empty browser tab wiped the CRM, because the server read "missing" as "deleted". These rules apply to **every agent** and are not optional:
+
+- **Absence is never an instruction**: a missing key, empty array, `null` or default value in a request never deletes or clears stored data.
+- **A deletion is an explicit request for one record** (`api/record_delete.php`). `public/sync.php` never runs `DELETE FROM` on a business table.
+- **Every deletion goes to the recycle bin and the audit log** before the row is removed.
+- **A setting changes only with proof that the tab loaded it** (`settingsBase`, `settings_write_guard.php`). Never write a default over a stored value.
+- **A tab does not save before it has loaded**, and an old copy does not overwrite a newer one (record versions, `ccrm_bump_version()`).
+- **Existing rows are rewritten or deleted only with a backup and the owner's go-ahead**, on a live install after `php kprnq backup`.
+- **Never loosen a guard, cap or baseline to make a check pass.**
+- **Before shipping**: `npm run check` must pass, including the stages "sync never deletes" and "record versions"; run the database suites and the two-tab test listed in the full rule when the save path changed, and report what you ran.
+- Full rule with the checklists: [`.agents/rules/data-safety.md`](.agents/rules/data-safety.md). Design: [`docs/SYNC-SAFETY.md`](docs/SYNC-SAFETY.md).
+
 ### 0b. Time Tracking Module
 
 - Built in phases from ONE file: [`docs/TIME-TRACKING.md`](docs/TIME-TRACKING.md) (status table, decisions, per-phase checklists, spec). When asked to "make phase N", follow its Part A.

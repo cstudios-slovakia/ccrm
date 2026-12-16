@@ -92,6 +92,10 @@ These live in `.agents/rules/` and apply to every change:
   status or tag is its **id**; a name is a label looked up when shown. A new name-only column fails
   `npm run check` (`scripts/agent/name-reference-baseline.json`); inventory in
   [`docs/ID-REFERENCES-AUDIT.md`](docs/ID-REFERENCES-AUDIT.md).
+- [`data-safety.md`](.agents/rules/data-safety.md) — **read before any change that saves, deletes or
+  overwrites data**: absence is never an instruction, a deletion is an explicit request for one record,
+  a setting changes only with proof of load, no save before the first pull, no rewrite of existing rows
+  without a backup and the owner's go-ahead; lists the checks to run and report. Applies to every agent.
 - [`database-schema-and-sync.md`](.agents/rules/database-schema-and-sync.md) —
   **4-place rule for every new DB column**: add to `CREATE TABLE` in
   `schema.php`, add an idempotent migration in `ccrm_apply_migrations()`, add
