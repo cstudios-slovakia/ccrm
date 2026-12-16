@@ -61,19 +61,27 @@ export function findSyncDeletes(root = ROOT, source) {
   const src = source ?? read(root, 'public/sync.php');
   const records = recordTables(root);
   const problems = [];
-  src.split('\n').forEach((line, i) => {
-    const n = i + 1;
-    const trimmed = line.trim();
-    if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('#')) return;
-    for (const m of line.matchAll(/DELETE\s+FROM\s+`?(\{\$[A-Za-z_]+\}|[A-Za-z0-9_]+)`?/gi)) {
-      const table = m[1];
-      if (records.has(table)) problems.push(`public/sync.php:${n} deletes from \`${table}\`, a business record table: use api/record_delete.php`);
-      else if (!(table in CHILD_REWRITES)) problems.push(`public/sync.php:${n} deletes from \`${table}\`, which is not an allowed child rewrite (scripts/agent/sync-delete-guard.mjs, CHILD_REWRITES)`);
-    }
-    for (const fn of FORBIDDEN_CALLS) {
-      if (new RegExp(`\\b${fn}\\s*\\(`).test(line)) problems.push(`public/sync.php:${n} calls ${fn}(): a save never deletes a record`);
-    }
-  });
+  // Comment lines are blanked (keeping the line count), then the SQL is read across line breaks: a statement
+  // split over several lines, in any case, is still a DELETE.
+  const code = src
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      return trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('#') || trimmed.startsWith('/*') ? '' : line;
+    })
+    .join('\n');
+  const lineAt = (index) => code.slice(0, index).split('\n').length;
+  const report = (table, n) => {
+    if (records.has(table)) problems.push(`public/sync.php:${n} deletes from \`${table}\`, a business record table: use api/record_delete.php`);
+    else if (!(table in CHILD_REWRITES)) problems.push(`public/sync.php:${n} deletes from \`${table}\`, which is not an allowed child rewrite (scripts/agent/sync-delete-guard.mjs, CHILD_REWRITES)`);
+  };
+  const name = '`?(\\{\\$[A-Za-z_]+\\}|[A-Za-z0-9_]+)`?';
+  // DELETE [LOW_PRIORITY|QUICK|IGNORE] [t1[, t2]] FROM <table>, over line breaks
+  for (const m of code.matchAll(new RegExp(`\\bDELETE\\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\\s+)*(?:[\\w\`.]+(?:\\s*,\\s*[\\w\`.]+)*\\s+)?FROM\\s+${name}`, 'gi'))) report(m[1], lineAt(m.index));
+  for (const m of code.matchAll(new RegExp(`\\bTRUNCATE\\s+(?:TABLE\\s+)?${name}`, 'gi'))) report(m[1], lineAt(m.index));
+  for (const fn of FORBIDDEN_CALLS) {
+    for (const m of code.matchAll(new RegExp(`\\b${fn}\\s*\\(`, 'g'))) problems.push(`public/sync.php:${lineAt(m.index)} calls ${fn}(): a save never deletes a record`);
+  }
   return problems;
 }
 

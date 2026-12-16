@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test, { beforeEach } from "node:test";
-import { DELETE_CHUNK, RECORD_DELETE_ENTITY, deleteItemsFor, isGone, requestRecordDeletes } from "./recordDeleteApi.ts";
+import { DELETE_CHUNK, OWN_ENDPOINT_COLLECTIONS, RECORD_DELETE_ENTITY, deleteItemsFor, deletionProblem, isGone, requestRecordDeletes } from "./recordDeleteApi.ts";
 import { clearPendingDeletions, hasPendingDeletions, isDeletionPending } from "./pendingDeletions.ts";
 import { runDeleteNow, runUndoable } from "./undoable.ts";
+import { runInSyncOrder, whenWritesSettled } from "./syncOrder.ts";
+import { deleteRefusalMessage } from "./undoMessages.ts";
 
 beforeEach(() => clearPendingDeletions());
 
@@ -217,4 +222,153 @@ test("a deletion with no undo window asks the server straight away and restores 
   });
   assert.deepEqual(calls, [[{ entity: "client_contact", id: "c1" }]]);
   assert.deepEqual(state, ["a"]);
+});
+
+// --- the delete never silently does nothing ---------------------------------------------------------
+
+test("a collection that is neither mapped nor an own-endpoint one, and a record without an id, are problems", () => {
+  assert.equal(deletionProblem([{ key: "leads", records: [{ id: "a" }] }, { key: "tasks", records: [{ id: "t" }] }, { key: "warehouseStock", records: [{ id: "s" }] }]), null);
+  assert.match(deletionProblem([{ key: "newCollection", records: [{ id: "a" }] }]) ?? "", /newCollection.*no delete endpoint/);
+  assert.match(deletionProblem([{ key: "leads", records: [{ id: "a" }, { name: "no id" }] }]) ?? "", /no id/);
+  assert.equal(deletionProblem([{ key: "newCollection", records: [] }]), null, "nothing to delete is not a problem");
+  assert.equal(deletionProblem([{ key: "unifiedEntriesData:ue-1", records: [{ id: "r" }] }]), null);
+});
+
+test("an unmapped collection is refused up front: nothing leaves the screen and the person is told", () => {
+  const toasts: string[] = [];
+  let applied = false;
+  const errors: string[] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a.join(" ")); };
+  (globalThis as any).window = { showToast: (m: string) => { toasts.push(m); }, showUndoToast: () => { throw new Error("no toast for a refused action"); } };
+  try {
+    runUndoable({ message: "m", undoLabel: "u", failureMessage: "Not deleted", deletions: [{ key: "newCollection", records: [{ id: "a" }] }], apply: () => { applied = true; }, revert: () => {} });
+  } finally {
+    console.error = realError;
+    delete (globalThis as any).window;
+  }
+  assert.equal(applied, false);
+  assert.deepEqual(toasts, ["Not deleted"]);
+  assert.match(errors.join("\n"), /newCollection/);
+  assert.equal(hasPendingDeletions(), false);
+});
+
+test("every collection key a deletion can name anywhere in src is mapped to a server entity or has its own endpoint", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const keys = new Set<string>();
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) { walk(full); continue; }
+      if (!/\.(ts|tsx)$/.test(name) || /\.test\.tsx?$/.test(name)) continue;
+      const text = readFileSync(full, "utf8");
+      // deletions: [{ key: "x", records ... }], deleteRecordsWithUndo({ collection: "x" ... }), cascade / alsoDelete groups,
+      // deleteListRecordNow({ collection: "x" ... })
+      for (const m of text.matchAll(/(?:key|collection):\s*"([A-Za-z]+)"\s*,\s*(?:records|allRecords|all|set|all:)/g)) keys.add(m[1]);
+      for (const m of text.matchAll(/\{\s*collection:\s*"([A-Za-z]+)"/g)) keys.add(m[1]);
+    }
+  };
+  walk(root);
+  assert.ok(keys.size >= 15, `found only ${[...keys].join(",")}: the scan lost track of the call sites`);
+  for (const key of keys) {
+    assert.ok(RECORD_DELETE_ENTITY[key] || OWN_ENDPOINT_COLLECTIONS.has(key), `"${key}" is passed to a deletion but maps to no delete endpoint`);
+  }
+});
+
+// --- order against saves and logout -----------------------------------------------------------------
+
+test("the delete request waits for a save in flight, and a save queued meanwhile waits for the delete", async () => {
+  const log: string[] = [];
+  let finishSave!: () => void;
+  const save = runInSyncOrder(() => new Promise<void>((resolve) => { log.push("save sent"); finishSave = () => { log.push("save answered"); resolve(); }; }));
+  const calls = await withFetch((items) => items.map((i) => ({ ...i, status: "not_found" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, ccrmFlushSync: () => {} };
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    commit();
+    const later = runInSyncOrder(async () => { log.push("save 2 sent"); });
+    await settled();
+    assert.deepEqual(log, ["save sent"], "no delete request while the save is in flight");
+    finishSave();
+    await Promise.all([save, later]);
+    await settled();
+    delete (globalThis as any).window;
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(log, ["save sent", "save answered", "save 2 sent"]);
+});
+
+test("logout waits for the delete whose Undo window just closed", async () => {
+  let answered = false;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const items = JSON.parse(String(init?.body)).items;
+    await new Promise((r) => setTimeout(r, 30));
+    answered = true;
+    return { ok: true, status: 200, json: async () => ({ success: true, results: items.map((i: object) => ({ ...i, status: "deleted" })) }) };
+  }) as typeof fetch;
+  try {
+    let commit = () => {};
+    (globalThis as any).window = { showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; }, ccrmFlushSync: () => {} };
+    runUndoable({ message: "m", undoLabel: "u", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    commit(); // what commitAll() does just before logout
+    assert.equal(answered, false);
+    await whenWritesSettled();
+    assert.equal(answered, true, "the session is only ended after the answer");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete (globalThis as any).window;
+  }
+});
+
+test("a tab that is closing sends every chunk at once, with keepalive while they fit", async () => {
+  const items = Array.from({ length: DELETE_CHUNK * 3 }, (_, i) => ({ entity: "lead", id: `l${i}` }));
+  const sent: { size: number; keepalive: boolean | undefined }[] = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  (globalThis as any).document = { visibilityState: "hidden" };
+  try {
+    const out = await requestRecordDeletes(items, {
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)).items as { entity: string; id: string }[];
+        sent.push({ size: body.length, keepalive: init?.keepalive });
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight--;
+        return { ok: true, status: 200, json: async () => ({ results: body.map((s) => ({ ...s, status: "deleted" })) }) };
+      },
+    });
+    assert.equal(out.length, items.length);
+    assert.ok(out.every(isGone));
+  } finally {
+    delete (globalThis as any).document;
+  }
+  assert.equal(sent.length, 3);
+  assert.equal(maxInFlight, 3, "the chunks are not sent one after the other");
+  assert.ok(sent.every((s) => s.keepalive === true), JSON.stringify(sent));
+});
+
+test("the server's refusal code is translated, an unknown code falls back to the server's text", () => {
+  assert.equal(deleteRefusalMessage("sk", "forbidden"), "Na toto nemáte oprávnenie.");
+  assert.equal(deleteRefusalMessage("hu", "in_use"), "Más rekordok még használják.");
+  assert.equal(deleteRefusalMessage("en", "own_account"), "You cannot remove your own account.");
+  assert.equal(deleteRefusalMessage("en", "something_new", "Server says no"), "Server says no");
+  assert.equal(deleteRefusalMessage("sk", undefined, undefined), "");
+});
+
+test("the refusal text of the server reaches the toast in the person's language", async () => {
+  const toasts: string[] = [];
+  await withFetch((items) => items.map((i) => ({ ...i, status: "refused", code: "forbidden", message: "Your role may not delete records of leads" })), async () => {
+    let commit = () => {};
+    (globalThis as any).window = {
+      showUndoToast: (o: { onCommit: () => void }) => { commit = o.onCommit; },
+      showToast: (m: string) => { toasts.push(m); }, dispatchEvent: () => true, ccrmFlushSync: () => {},
+    };
+    runUndoable({ message: "m", undoLabel: "u", lang: "hu", failureMessage: "A törlés nem sikerült", deletions: [{ key: "leads", records: [{ id: "a" }] }], apply: () => {}, revert: () => {} });
+    commit();
+    await settled();
+    delete (globalThis as any).window;
+  });
+  assert.deepEqual(toasts, ["A törlés nem sikerült \u2014 Ehhez nincs jogosultsága."]);
 });

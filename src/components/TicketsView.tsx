@@ -120,6 +120,8 @@ import { useTicketTimeEntries } from "../hooks/useTimeEntries";
 import { useTimeTracking } from "../hooks/useTimeTracking";
 import { createEntry, deleteEntry, listProjectUsage, updateEntry, type UsageEntry } from "../utils/timeTrackingApi";
 import { PRODUCT_NAME } from "../utils/brand";
+import { deleteListRecordNow } from "../utils/deleteListRecord";
+import { asLang } from "../utils/undoMessages";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { useQuickAddRequest } from "../utils/quickAdd";
@@ -1639,10 +1641,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         ),
                       )
                     ) {
-                      setTickets((prev) =>
-                        prev.filter((tk) => tk.id !== selectedTicket.id),
-                      );
-                      handleSelectTicket(null);
+                      deleteListRecordNow({ collection: "tickets", all: tickets, target: selectedTicket, setRecords: setTickets, lang: asLang(userLanguage), onApplied: () => handleSelectTicket(null) });
                     }
                   }}
                   className="flex items-center gap-1.5 px-3 py-2 rounded-md text-rose-500 font-heading font-semibold text-ui hover:bg-rose-50 hover:text-rose-700 transition-all active:scale-95 cursor-pointer"
@@ -5268,11 +5267,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                         {canDelete && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setSupportContracts((prev) =>
-                                prev.filter((item) => item.id !== c.id),
-                              )
-                            }
+                            onClick={() => deleteListRecordNow({ collection: "supportContracts", all: supportContracts, target: c, setRecords: setSupportContracts, lang: asLang(userLanguage) })}
                             className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />

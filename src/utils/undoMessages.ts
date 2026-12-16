@@ -65,7 +65,8 @@ export const ENTITY = {
   role: { en: ["Role", "roles"], sk: { one: "Rola", few: "roly", many: "rolí", gender: "f" }, hu: "szerepkör" },
   template: { en: ["Template", "templates"], sk: { one: "Šablóna", few: "šablóny", many: "šablón", gender: "f" }, hu: "sablon" },
   eventType: { en: ["Event type", "event types"], sk: { one: "Typ udalosti", few: "typy udalostí", many: "typov udalostí", gender: "m" }, hu: "eseménytípus" },
-  log: { en: ["Log", "logs"], sk: { one: "Záznam", few: "záznamy", many: "záznamov", gender: "m" }, hu: "napló" },
+  log: { en: ["Log", "logs"], sk: { one: "Záznam", few: "záznamy", many: "záznamov", gender: "m" }, hu: "napló" },
+
   priceLevel: { en: ["Price level", "price levels"], sk: { one: "Cenová hladina", few: "cenové hladiny", many: "cenových hladín", gender: "f" }, hu: "árszint" },
 } as const satisfies Record<string, EntityLabel>;
 
@@ -78,6 +79,33 @@ export const restoredMessage = (lang: Lang): string => pick(lang, "Obnovené", "
 /** Headline of the error toast when the server did not delete what the person asked it to. */
 export const deleteFailedMessage = (lang: Lang): string =>
   pick(lang, "Nepodarilo sa vymazať", "A törlés nem sikerült", "Could not be deleted");
+
+/**
+ * Why the server refused or could not do a delete, from the code it answers with (api/record_delete_app_lib.php).
+ * `fallback` (the server's own English text) is shown for a code this build does not know.
+ */
+export const deleteRefusalMessage = (lang: Lang, code: string | undefined, fallback?: string): string => {
+  switch (code) {
+    case "forbidden":
+      return pick(lang, "Na toto nemáte oprávnenie.", "Ehhez nincs jogosultsága.", "You do not have permission for this.");
+    case "not_found":
+      return pick(lang, "Záznam už neexistuje.", "A rekord már nem létezik.", "The record no longer exists.");
+    case "in_use":
+      return pick(lang, "Stále ho používajú iné záznamy.", "Más rekordok még használják.", "Other records still use it.");
+    case "own_account":
+      return pick(lang, "Vlastný účet nemožno odstrániť.", "A saját fiók nem törölhető.", "You cannot remove your own account.");
+    case "admin_only":
+      return pick(lang, "Účty môže odstraňovať iba administrátor.", "Fiókot csak adminisztrátor törölhet.", "Only an administrator may remove accounts.");
+    case "invalid":
+      return pick(lang, "Neplatná požiadavka.", "Érvénytelen kérés.", "The request was not valid.");
+    case "network":
+    case "http":
+    case "no_answer":
+      return pick(lang, "Server neodpovedal. Skúste to znova.", "A szerver nem válaszolt. Próbálja újra.", "The server did not answer. Try again.");
+    default:
+      return fallback ?? "";
+  }
+};
 
 /** Hint shown when the button is released before the hold finishes. */
 export const holdHint = (lang: Lang, verb: Verb): string =>

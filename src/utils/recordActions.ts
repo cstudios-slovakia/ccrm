@@ -94,6 +94,7 @@ export function deleteRecordsWithUndo<T extends { id?: Id | null }>(opts: Delete
     },
     onCommit: opts.onCommit,
     failureMessage: opts.failureMessage ?? deleteFailedMessage(opts.lang),
+    lang: opts.lang,
   });
 }
 

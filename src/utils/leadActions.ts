@@ -97,5 +97,6 @@ export function deleteLeadsWithUndo({
     },
     revert: () => setLeads((prev) => reinsertAt(prev, removed, idOf)),
     failureMessage: deleteFailedMessage(lang),
+    lang,
   });
 }

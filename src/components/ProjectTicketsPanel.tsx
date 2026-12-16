@@ -56,6 +56,8 @@ import {
 import { listProjectUsage } from "../utils/timeTrackingApi";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { useTimeTracking } from "../hooks/useTimeTracking";
+import { deleteListRecordNow } from "../utils/deleteListRecord";
+import { asLang } from "../utils/undoMessages";
 import { CustomSelect } from "./ui/CustomSelect";
 import { TicketRichHtmlEditor, isImageAttachment } from "./ui/TicketRichHtmlEditor";
 
@@ -164,14 +166,15 @@ export const ProjectTicketsPanel: React.FC<ProjectTicketsPanelProps> = ({
       },
     });
 
-    if (setSupportContracts) {
+    // Turning the retainer off removes its support contract: that is a deletion, so it is a request of its own
+    // (a save never deletes). One contract per project; the server refuses it when the person may not delete.
+    if (setSupportContracts && !nextRetainer.enabled) {
+      for (const contract of supportContracts.filter((c) => c.projectId === project.id)) {
+        deleteListRecordNow({ collection: "supportContracts", all: supportContracts, target: contract, setRecords: setSupportContracts, lang: asLang(userLanguage) });
+      }
+    } else if (setSupportContracts) {
       setSupportContracts((prev) => {
         const existingIdx = prev.findIndex((c) => c.projectId === project.id);
-        if (!nextRetainer.enabled) {
-          return existingIdx >= 0
-            ? prev.filter((c) => c.projectId !== project.id)
-            : prev;
-        }
         const contractName =
           nextRetainer.name?.trim() ||
           `${project.name || project.id} — ${tr("Mesačný paušál", "Monthly Retainer", "Havi átalány")}`;

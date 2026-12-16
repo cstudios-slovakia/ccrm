@@ -46,7 +46,7 @@ import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
 import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
-import { advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
+import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
 import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
 import { reconcileInvoiceMovements } from "./utils/invoiceFinanceBridge";
@@ -110,6 +110,8 @@ import { pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } f
 import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
+import { runInSyncOrder, syncTail, whenWritesSettled } from "./utils/syncOrder";
+import { runDeleteNow } from "./utils/undoable";
 import { UndoToast } from "./components/ui/UndoToast";
 import { hasPersistentStorage } from "./utils/safeStorage";
 import { LicenseBanner } from "./components/LicenseBanner";
@@ -315,7 +317,6 @@ function App() {
   // Serializes outbound pushes so two near-simultaneous saves (e.g. a rename that
   // triggers both a leads push and the settings-effect push) commit in order and
   // cannot revert each other on the server.
-  const pushChainRef = useRef<Promise<void>>(Promise.resolve());
   // Signature of the settings we last knew the SERVER held. The settings-sync
   // effect pushes ONLY when the live settings diverge from this — i.e. a genuine
   // user edit — and never when the change came from applying the server's own
@@ -475,6 +476,8 @@ function App() {
   const flushSyncRef = useRef<() => void>(() => {});
   // Set while the finance ledger still holds the movement of an invoice deleted under an open undo window.
   const ledgerStaleRef = useRef(false);
+  // The invoices that were deleted under an open undo window; their movements go once it has closed.
+  const ledgerHeldRef = useRef<InvoiceOffer[]>([]);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
   const toastIdRef = useRef(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1397,7 +1400,7 @@ ${log.payload || ''}
     nextOfferCategories?: OfferCategory[],
     options?: { showIndicator?: boolean }
   ): Promise<void> => {
-    if (!isInstalled || !currentUser || !isInitialSyncResolved) return pushChainRef.current;
+    if (!isInstalled || !currentUser || !isInitialSyncResolved) return syncTail();
     const shouldShowIndicator = options?.showIndicator !== false;
     if (shouldShowIndicator) {
       // Counted here rather than inside doPush: the change is already unsaved the
@@ -1491,7 +1494,9 @@ ${log.payload || ''}
     const settingsOk = settingsEligible(settingsBaselineRef.current, settingsCtx());
     const sentSettings = changedSettings(buildSettingsBlock(nextIntegrationsConfig), settingsBaselineRef.current, settingsCtx());
     if (sentSettings) payload.settings = sentSettings;
-    if (settingsOk && settingsVersionsRef.current) payload.settingsBase = settingsVersionsRef.current;
+    // Always a map when the tab may send settings (empty = "I saw none stored"): the server refuses every changed
+    // setting of a save that carries none, which is how it recognises an older bundle.
+    if (settingsOk) payload.settingsBase = settingsVersionsRef.current ?? {};
     // The employee settings and the finance blobs follow the same rule: only when changed since the server
     // last gave them, never before a pull for this user or from a render older than the last pull.
     // sync.php keeps a blob untouched when its key is absent.
@@ -1624,8 +1629,12 @@ ${log.payload || ''}
           // to pull, which re-bases everything and brings the stored versions).
           if (payload.settings && settingsBaselineRef.current && !conflicted.settings && ![...skipped].some((tag) => tag.startsWith("settings:"))) {
             settingsBaselineRef.current = advanceSettingsBaseline(settingsBaselineRef.current, payload.settings);
-            if (out?.settingsVersions && typeof out.settingsVersions === "object") settingsVersionsRef.current = out.settingsVersions;
           }
+          // The versions of the stored settings this save wrote, whichever block carried them (the settings block,
+          // the finance blobs, the employee settings, the roles). Only those: the tab has not seen any other key
+          // change, so it must not claim its version. Without this the next edit of the same key would echo a
+          // stale version and the server would take a deliberate empty or reset for a stale tab's.
+          settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
           if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
@@ -1775,14 +1784,17 @@ ${log.payload || ''}
       }
     }
     };
-    pushChainRef.current = pushChainRef.current.then(doPush, doPush);
-    return pushChainRef.current;
+    // One ordered lane with the delete requests (utils/syncOrder.ts): a delete never overtakes a save in
+    // flight, and a save queued after a delete waits for it.
+    return runInSyncOrder(doPush);
   };
   flushSyncRef.current = () => {
     // Invoices deleted under an open undo window kept their ledger movement; now
     // that the window has closed, let the ledger catch up (this also pushes).
     if (ledgerStaleRef.current && pendingDeletionIds("invoicesOffers").size === 0) {
-      updateInvoicesOffersAndSync(invoicesOffersRef.current);
+      const held = ledgerHeldRef.current;
+      ledgerHeldRef.current = [];
+      updateInvoicesOffersAndSync(invoicesOffersRef.current, held);
       return;
     }
     void pushStateToServer();
@@ -1793,7 +1805,8 @@ ${log.payload || ''}
   // reach the server first.
   const commitPendingUndos = async () => {
     if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
-    try { await pushChainRef.current; } catch { /* the push reports its own failure */ }
+    // Every delete whose Undo window just closed, and the saves behind it, must reach the server before the session ends.
+    try { await whenWritesSettled(); } catch { /* the push reports its own failure */ }
   };
 
   const updateUnifiedEntriesAndSync = (
@@ -2045,7 +2058,12 @@ ${log.payload || ''}
    * the refs rather than inside a state updater, so both collections change
    * together and go out in one push.
    */
-  const updateInvoicesOffersAndSync = (newOffers: InvoiceOffer[] | ((prev: InvoiceOffer[]) => InvoiceOffer[])) => {
+  const updateInvoicesOffersAndSync = (
+    newOffers: InvoiceOffer[] | ((prev: InvoiceOffer[]) => InvoiceOffer[]),
+    forgotten: InvoiceOffer[] = [],
+  ) => {
+    // `forgotten`: invoices whose deletion has just been confirmed. They left the list under the Undo window, so
+    // this call is the first to see them gone and removes their movements.
     const prev = invoicesOffersRef.current;
     const next = typeof newOffers === "function" ? newOffers(prev) : newOffers;
     invoicesOffersRef.current = next;
@@ -2058,8 +2076,12 @@ ${log.payload || ''}
     const heldInvoices = (pendingDeletionRecords("invoicesOffers") as InvoiceOffer[])
       .filter((inv) => !next.some((o) => o.id === inv.id));
     ledgerStaleRef.current = heldInvoices.length > 0;
+    if (heldInvoices.length) {
+      const known = new Set(ledgerHeldRef.current.map((inv) => inv.id));
+      ledgerHeldRef.current = [...ledgerHeldRef.current, ...heldInvoices.filter((inv) => !known.has(inv.id))];
+    }
     const nextRecords = reconcileInvoiceMovements(
-      prev,
+      forgotten.length ? [...prev, ...forgotten.filter((inv) => !prev.some((o) => o.id === inv.id))] : prev,
       heldInvoices.length ? [...next, ...heldInvoices] : next,
       prevRecords,
       undefined,
@@ -2069,6 +2091,23 @@ ${log.payload || ''}
     if (nextRecords !== prevRecords) {
       financialRecordsRef.current = nextRecords;
       setFinancialRecords(nextRecords);
+      // A movement the bridge removed (its invoice was deleted, cancelled, rejected or retyped) is a deletion:
+      // a save never deletes, so the server is asked, in order before the save below. Refused: it comes back.
+      const kept = new Set(nextRecords.map((r) => r.id));
+      const removed = prevRecords.filter((r) => !kept.has(r.id));
+      if (removed.length) {
+        runDeleteNow({
+          deletions: [{ key: "financialRecords", records: removed }],
+          apply: () => {},
+          revert: () => {
+            const back = removed.filter((r) => !financialRecordsRef.current.some((o) => o.id === r.id));
+            financialRecordsRef.current = [...back, ...financialRecordsRef.current];
+            setFinancialRecords(financialRecordsRef.current);
+          },
+          failureMessage: t("The ledger entry of the invoice could not be removed", "Záznam faktúry vo financiách sa nepodarilo odstrániť", "A számla főkönyvi tétele nem törölhető"),
+          lang: asLang(userLanguage),
+        });
+      }
     }
     pushStateToServer(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, nextRecords !== prevRecords ? nextRecords : undefined, next);
   };
@@ -2501,7 +2540,7 @@ ${log.payload || ''}
     // this push (sampled once everything queued ahead of it has settled) means
     // the server accepted it.
     let confirmedBefore: string | null = null;
-    pushChainRef.current = pushChainRef.current.then(() => {
+    void runInSyncOrder(() => {
       confirmedBefore = lastConfirmedPushSigRef.current;
     });
     pushStateToServer(undefined, undefined, undefined, undefined, nextUsers).then(() => {

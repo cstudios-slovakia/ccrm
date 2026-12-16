@@ -29,6 +29,15 @@ test('the library delete helpers are caught, comments are not', () => {
   assert.deepEqual(findSyncDeletes(undefined, '// ccrm_delete_omitted() used to run here\n'), []);
 });
 
+test('a DELETE split over several lines, in lower case, or by TRUNCATE is caught', () => {
+  assert.equal(findSyncDeletes(undefined, '$pdo->exec("DELETE\n    FROM `leads`\n WHERE id = 1");\n').length, 1);
+  assert.equal(findSyncDeletes(undefined, '$pdo->exec("delete from leads where 1");\n').length, 1);
+  assert.equal(findSyncDeletes(undefined, '$pdo->exec(\'delete l from leads l join tasks t on 1\');\n').length, 1);
+  assert.equal(findSyncDeletes(undefined, '$pdo->exec("TRUNCATE TABLE tasks");\n').length, 1);
+  assert.deepEqual(findSyncDeletes(undefined, '$pdo->prepare("DELETE\n FROM `order_items`\n WHERE `order_id` = ?");\n'), []);
+  assert.deepEqual(findSyncDeletes(undefined, '/* DELETE FROM leads */\n// delete from leads\n'), []);
+});
+
 test('every allowed child rewrite has a reason', () => {
   for (const [table, why] of Object.entries(CHILD_REWRITES)) assert.ok(why.length > 10, table);
 });
