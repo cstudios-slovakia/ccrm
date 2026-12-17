@@ -1205,6 +1205,8 @@ if (!function_exists('ccrm_marveen_execute_harness_tool')) {
                     $now,
                     $leadId,
                 ]);
+                require_once __DIR__ . '/../record_versions.php';
+                ccrm_bump_version($pdo, 'leads', $leadId);
             }
 
             ccrm_marveen_harness_upsert_binding($pdo, [
