@@ -2,17 +2,21 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, Cpu, LoaderCircle, MapPin, Monitor, Save, Trash2 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import { getDeviceModel, type DeviceCategoryTab, type DeviceCaps, type ExternalDevice } from "../../utils/deviceCatalog";
+import type { DeviceScreen } from "../../utils/trmnlLayout";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
 import { TrmnlDeviceEditor } from "./TrmnlDeviceEditor";
 
 export interface DeviceEditViewProps {
   deviceId: string;
   initialDevice?: ExternalDevice | null;
+  screens: DeviceScreen[];
   caps: DeviceCaps;
   lang: Language;
   onBack: (category: DeviceCategoryTab) => void;
   onUpdated: (device: ExternalDevice) => void;
   onDeleted: (id: string, category: DeviceCategoryTab) => void;
+  onScreenCreated: (screen: DeviceScreen) => void;
+  onOpenScreen: (screenId: string) => void;
   onRequest: <T>(method: "GET" | "POST", url: string, body?: unknown) => Promise<T>;
   errorText: (code: string) => string;
 }
@@ -20,11 +24,14 @@ export interface DeviceEditViewProps {
 export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
   deviceId,
   initialDevice,
+  screens,
   caps,
   lang,
   onBack,
   onUpdated,
   onDeleted,
+  onScreenCreated,
+  onOpenScreen,
   onRequest,
   errorText,
 }) => {
@@ -216,7 +223,13 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
                 <span className="inline-flex items-center rounded-md bg-entity-subtle px-2 py-0.5 text-micro font-semibold text-entity-text">
                   {typeLabel}
                 </span>
-                <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-micro font-medium text-amber-800">
+                <span
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-micro font-medium ${
+                    device.status === "configured"
+                      ? "bg-entity-subtle border-entity-border text-entity-text"
+                      : "bg-amber-50 border-amber-200 text-amber-800"
+                  }`}
+                >
                   {statusLabel}
                 </span>
                 <span className="text-micro text-gray-400 font-mono">{device.id}</span>
@@ -295,8 +308,23 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
       </form>
 
       {/* ponytail: inline editor switch; extract registry when a 2nd device family arrives */}
-      {spec?.editorKey === "trmnl" ? (
-        <TrmnlDeviceEditor device={device} spec={spec} lang={lang} />
+      {spec?.editorKey === "trmnl" && spec ? (
+        <TrmnlDeviceEditor
+          device={device}
+          liveDeviceName={name.trim() || device.name}
+          spec={spec}
+          screens={screens}
+          caps={caps}
+          lang={lang}
+          onUpdated={(updated) => {
+            setDevice(updated);
+            onUpdated(updated);
+          }}
+          onScreenCreated={onScreenCreated}
+          onOpenScreen={onOpenScreen}
+          onRequest={onRequest}
+          errorText={errorText}
+        />
       ) : (
         <section className="rounded-lg border border-gray-200 bg-white p-5 text-caption text-gray-500">
           {t(

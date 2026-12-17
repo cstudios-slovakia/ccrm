@@ -2625,6 +2625,7 @@ if (!function_exists('ccrm_schema_statements')) {
         ccrm_backfill_project_breakdown_metrics($pdo);
         require_once __DIR__ . '/rooms_schema.php'; // meeting rooms shared between instances; listed in the fingerprint
         ccrm_rooms_migrate_shared($pdo);
+        ccrm_devices_heal_columns($pdo);
         require_once __DIR__ . '/lead_quiet_lib.php'; ccrm_lead_quiet_heal($pdo); // quiet-lead columns on leads; listed in the fingerprint
         if (ccrm_table_exists($pdo, 'leads') && !ccrm_column_exists($pdo, 'leads', 'custom_fields_json')) {
             $pdo->exec("ALTER TABLE `leads` ADD COLUMN `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id' AFTER `ticket_allowed_emails`");

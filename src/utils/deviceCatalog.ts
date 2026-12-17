@@ -39,6 +39,8 @@ export interface ExternalDevice {
   deviceType: DeviceType;
   category: DeviceCategoryTab;
   editorKey: DeviceEditorKey;
+  screenId: string | null;
+  screenName: string | null;
   location: string | null;
   notes: string | null;
   config: Record<string, unknown> | null;

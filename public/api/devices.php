@@ -2,12 +2,14 @@
 /**
  * External Device Manager REST API (never routed through sync.php).
  *
- * GET  ?action=bootstrap   list devices + caller caps (requires `devices` view)
- * GET  ?action=get&id=<id> single device + caller caps (requires `devices` view)
- * POST { action: create | update | delete }
+ * GET  ?action=bootstrap          list devices, screens + caller caps (requires `devices` view)
+ * GET  ?action=get&id=<id>        single device + screens + caller caps (requires `devices` view)
+ * GET  ?action=get_screen&id=<id> single screen + devices + caller caps (requires `devices` view)
+ * GET  ?action=rooms_today        active rooms, rules, today's bookings & systemName (requires `devices` view)
+ * POST { action: create | update | delete | create_screen | update_screen | delete_screen }
  *
- * Errors: {success:false, code}. 403 forbidden / module_disabled, 404 not_found,
- * 422 invalid_input / name_required / invalid_device_model.
+ * Errors: {success:false, code}. 403 forbidden / module_disabled, 404 not_found / screen_not_found,
+ * 422 invalid_input / name_required / invalid_device_model / screen_model_mismatch.
  */
 
 require_once __DIR__ . '/auth.php';
@@ -15,6 +17,7 @@ require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/devices_schema.php';
+require_once __DIR__ . '/brand.php';
 
 if (!function_exists('ccrm_devices_catalog')) {
     /**
@@ -83,10 +86,9 @@ if (!function_exists('ccrm_devices_catalog')) {
         return str_replace(' ', 'T', $sql) . 'Z';
     }
 
-    function ccrm_devices_project(array $row): array {
+    function ccrm_devices_spec(string $modelKey): array {
         $catalog = ccrm_devices_catalog();
-        $modelKey = (string)$row['model_key'];
-        $spec = $catalog[$modelKey] ?? [
+        return $catalog[$modelKey] ?? [
             'modelKey' => $modelKey,
             'manufacturer' => 'Unknown',
             'modelName' => $modelKey,
@@ -94,13 +96,20 @@ if (!function_exists('ccrm_devices_catalog')) {
             'category' => 'other',
             'editorKey' => 'generic',
         ];
+    }
+
+    function ccrm_devices_project(array $row, ?string $screenName = null): array {
+        $modelKey = (string)$row['model_key'];
+        $spec = ccrm_devices_spec($modelKey);
         $config = null;
         if (isset($row['config_json']) && is_string($row['config_json']) && $row['config_json'] !== '') {
             $decoded = json_decode($row['config_json'], true);
             if (is_array($decoded)) $config = $decoded;
         }
-        // ponytail: status derived from config_json; add status/last_seen_at columns in Phase 2
-        $status = empty($config) ? 'unconfigured' : 'configured';
+        $screenId = isset($row['screen_id']) && $row['screen_id'] !== '' ? (string)$row['screen_id'] : null;
+        $resolvedScreenName = $screenName ?? (isset($row['screen_name']) && $row['screen_name'] !== '' ? (string)$row['screen_name'] : null);
+        // ponytail: status derived from screen_id/config_json; add status/last_seen_at columns in Phase 3
+        $status = ($screenId !== null || !empty($config)) ? 'configured' : 'unconfigured';
         return [
             'id' => (string)$row['id'],
             'name' => (string)$row['name'],
@@ -110,6 +119,8 @@ if (!function_exists('ccrm_devices_catalog')) {
             'deviceType' => $spec['deviceType'],
             'category' => $spec['category'],
             'editorKey' => $spec['editorKey'],
+            'screenId' => $screenId,
+            'screenName' => $resolvedScreenName,
             'location' => isset($row['location']) && $row['location'] !== '' ? (string)$row['location'] : null,
             'notes' => isset($row['notes']) && $row['notes'] !== '' ? (string)$row['notes'] : null,
             'config' => $config,
@@ -120,16 +131,70 @@ if (!function_exists('ccrm_devices_catalog')) {
         ];
     }
 
+    function ccrm_devices_project_screen(array $row, ?int $assignedCount = null): array {
+        $modelKey = (string)$row['model_key'];
+        $spec = ccrm_devices_spec($modelKey);
+        $layout = null;
+        if (isset($row['layout_json']) && is_string($row['layout_json']) && $row['layout_json'] !== '') {
+            $decoded = json_decode($row['layout_json'], true);
+            if (is_array($decoded)) $layout = $decoded;
+        }
+        $count = $assignedCount ?? (int)($row['assigned_count'] ?? 0);
+        return [
+            'id' => (string)$row['id'],
+            'name' => (string)$row['name'],
+            'modelKey' => $modelKey,
+            'manufacturer' => $spec['manufacturer'],
+            'modelName' => $spec['modelName'],
+            'deviceType' => $spec['deviceType'],
+            'layout' => $layout,
+            'assignedDeviceCount' => $count,
+            'createdById' => isset($row['created_by_id']) ? (string)$row['created_by_id'] : null,
+            'createdAt' => ccrm_devices_iso($row['created_at'] ?? null),
+            'updatedAt' => ccrm_devices_iso($row['updated_at'] ?? null),
+        ];
+    }
+
     function ccrm_devices_list(PDO $pdo): array {
-        $rows = $pdo->query("SELECT * FROM `external_devices` ORDER BY `created_at` DESC, `id` DESC")->fetchAll(PDO::FETCH_ASSOC);
-        return array_map('ccrm_devices_project', $rows);
+        $rows = $pdo->query(
+            "SELECT d.*, s.`name` AS `screen_name`
+             FROM `external_devices` d
+             LEFT JOIN `device_screens` s ON s.`id` = d.`screen_id`
+             ORDER BY d.`created_at` DESC, d.`id` DESC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(fn($r) => ccrm_devices_project($r), $rows);
     }
 
     function ccrm_devices_get(PDO $pdo, string $id): ?array {
-        $stmt = $pdo->prepare("SELECT * FROM `external_devices` WHERE `id` = ? LIMIT 1");
+        $stmt = $pdo->prepare(
+            "SELECT d.*, s.`name` AS `screen_name`
+             FROM `external_devices` d
+             LEFT JOIN `device_screens` s ON s.`id` = d.`screen_id`
+             WHERE d.`id` = ? LIMIT 1"
+        );
         $stmt->execute([$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ? ccrm_devices_project($row) : null;
+    }
+
+    function ccrm_devices_list_screens(PDO $pdo): array {
+        $rows = $pdo->query(
+            "SELECT s.*, (SELECT COUNT(*) FROM `external_devices` d WHERE d.`screen_id` = s.`id`) AS `assigned_count`
+             FROM `device_screens` s
+             ORDER BY s.`updated_at` DESC, s.`id` DESC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        return array_map(fn($r) => ccrm_devices_project_screen($r), $rows);
+    }
+
+    function ccrm_devices_get_screen(PDO $pdo, string $id): ?array {
+        $stmt = $pdo->prepare(
+            "SELECT s.*, (SELECT COUNT(*) FROM `external_devices` d WHERE d.`screen_id` = s.`id`) AS `assigned_count`
+             FROM `device_screens` s
+             WHERE s.`id` = ? LIMIT 1"
+        );
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ? ccrm_devices_project_screen($row) : null;
     }
 
     function ccrm_devices_res(bool $ok, int $status, string $code = '', array $extra = []): array {
@@ -141,6 +206,20 @@ if (!function_exists('ccrm_devices_catalog')) {
         $trimmed = trim($val);
         if ($trimmed === '') return null;
         return function_exists('mb_substr') ? mb_substr($trimmed, 0, $max, 'UTF-8') : substr($trimmed, 0, $max);
+    }
+
+    /** Validate an optional screenId against device model_key; returns ['ok'=>true, 'screenId'=>?string] or error result. */
+    function ccrm_devices_validate_screen_ref(PDO $pdo, $rawScreenId, string $deviceModelKey): array {
+        if ($rawScreenId === null || trim((string)$rawScreenId) === '') {
+            return ['ok' => true, 'screenId' => null];
+        }
+        $sid = trim((string)$rawScreenId);
+        $stmt = $pdo->prepare("SELECT `id`, `model_key` FROM `device_screens` WHERE `id` = ? LIMIT 1");
+        $stmt->execute([$sid]);
+        $scr = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$scr) return ccrm_devices_res(false, 404, 'screen_not_found');
+        if ((string)$scr['model_key'] !== $deviceModelKey) return ccrm_devices_res(false, 422, 'screen_model_mismatch');
+        return ['ok' => true, 'screenId' => $sid];
     }
 
     function ccrm_devices_create(PDO $pdo, array $scope, array $user, array $input): array {
@@ -156,6 +235,13 @@ if (!function_exists('ccrm_devices_catalog')) {
         $catalog = ccrm_devices_catalog();
         if (!isset($catalog[$modelKey])) return ccrm_devices_res(false, 422, 'invalid_device_model');
 
+        $screenId = null;
+        if (array_key_exists('screenId', $input)) {
+            $check = ccrm_devices_validate_screen_ref($pdo, $input['screenId'], $modelKey);
+            if (!$check['ok']) return $check;
+            $screenId = $check['screenId'];
+        }
+
         $location = ccrm_devices_clean_optional(isset($input['location']) ? (string)$input['location'] : null, 160);
         $notes = ccrm_devices_clean_optional(isset($input['notes']) ? (string)$input['notes'] : null, 10000);
         $id = 'dev-' . bin2hex(random_bytes(8));
@@ -163,10 +249,10 @@ if (!function_exists('ccrm_devices_catalog')) {
         $userId = isset($user['id']) ? (string)$user['id'] : null;
 
         $stmt = $pdo->prepare(
-            "INSERT INTO `external_devices` (`id`, `name`, `model_key`, `location`, `notes`, `config_json`, `created_by_id`, `created_at`, `updated_at`)
-             VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)"
+            "INSERT INTO `external_devices` (`id`, `name`, `model_key`, `screen_id`, `location`, `notes`, `config_json`, `created_by_id`, `created_at`, `updated_at`)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)"
         );
-        $stmt->execute([$id, $name, $modelKey, $location, $notes, $userId, $now, $now]);
+        $stmt->execute([$id, $name, $modelKey, $screenId, $location, $notes, $userId, $now, $now]);
         ccrm_audit_log($pdo, $user, 'device.create', "Created external device {$id} ({$modelKey}): \"{$name}\"");
 
         return ccrm_devices_res(true, 200, '', ['device' => ccrm_devices_get($pdo, $id)]);
@@ -188,6 +274,13 @@ if (!function_exists('ccrm_devices_catalog')) {
         if ($name === '') return ccrm_devices_res(false, 422, 'name_required');
         $name = function_exists('mb_substr') ? mb_substr($name, 0, 160, 'UTF-8') : substr($name, 0, 160);
 
+        $screenId = $existing['screen_id'] ?? null;
+        if (array_key_exists('screenId', $input)) {
+            $check = ccrm_devices_validate_screen_ref($pdo, $input['screenId'], (string)$existing['model_key']);
+            if (!$check['ok']) return $check;
+            $screenId = $check['screenId'];
+        }
+
         $location = array_key_exists('location', $input)
             ? ccrm_devices_clean_optional($input['location'] === null ? null : (string)$input['location'], 160)
             : ($existing['location'] ?? null);
@@ -205,10 +298,10 @@ if (!function_exists('ccrm_devices_catalog')) {
         // model_key is immutable after creation.
         $upd = $pdo->prepare(
             "UPDATE `external_devices`
-             SET `name` = ?, `location` = ?, `notes` = ?, `config_json` = ?, `updated_at` = ?
+             SET `name` = ?, `screen_id` = ?, `location` = ?, `notes` = ?, `config_json` = ?, `updated_at` = ?
              WHERE `id` = ?"
         );
-        $upd->execute([$name, $location, $notes, $configJson, $now, $id]);
+        $upd->execute([$name, $screenId, $location, $notes, $configJson, $now, $id]);
         ccrm_audit_log($pdo, $user, 'device.update', "Updated external device {$id}: \"{$name}\"");
 
         return ccrm_devices_res(true, 200, '', ['device' => ccrm_devices_get($pdo, $id)]);
@@ -247,6 +340,158 @@ if (!function_exists('ccrm_devices_catalog')) {
         }
         ccrm_audit_log($pdo, $user, 'device.delete', "Deleted external device {$id} ({$row['model_key']}): \"{$row['name']}\"");
         return ccrm_devices_res(true, 200, '', ['deletedId' => $id]);
+    }
+
+    function ccrm_devices_create_screen(PDO $pdo, array $scope, array $user, array $input): array {
+        $caps = ccrm_devices_caps($scope);
+        if (!$caps['edit']) return ccrm_devices_res(false, 403, 'forbidden');
+        if (!ccrm_devices_is_module_enabled($pdo)) return ccrm_devices_res(false, 403, 'module_disabled');
+
+        $name = trim((string)($input['name'] ?? ''));
+        if ($name === '') return ccrm_devices_res(false, 422, 'name_required');
+        $name = function_exists('mb_substr') ? mb_substr($name, 0, 160, 'UTF-8') : substr($name, 0, 160);
+
+        $modelKey = trim((string)($input['modelKey'] ?? ''));
+        $catalog = ccrm_devices_catalog();
+        if (!isset($catalog[$modelKey])) return ccrm_devices_res(false, 422, 'invalid_device_model');
+
+        $layoutJson = null;
+        if (isset($input['layout']) && is_array($input['layout'])) {
+            $layoutJson = json_encode($input['layout'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        $id = 'scr-' . bin2hex(random_bytes(8));
+        $now = ccrm_devices_now_sql();
+        $userId = isset($user['id']) ? (string)$user['id'] : null;
+
+        $stmt = $pdo->prepare(
+            "INSERT INTO `device_screens` (`id`, `name`, `model_key`, `layout_json`, `created_by_id`, `created_at`, `updated_at`)
+             VALUES (?, ?, ?, ?, ?, ?, ?)"
+        );
+        $stmt->execute([$id, $name, $modelKey, $layoutJson, $userId, $now, $now]);
+        ccrm_audit_log($pdo, $user, 'device_screen.create', "Created device screen {$id} ({$modelKey}): \"{$name}\"");
+
+        return ccrm_devices_res(true, 200, '', ['screen' => ccrm_devices_get_screen($pdo, $id)]);
+    }
+
+    function ccrm_devices_update_screen(PDO $pdo, array $scope, array $user, string $id, array $input): array {
+        $caps = ccrm_devices_caps($scope);
+        if (!$caps['edit']) return ccrm_devices_res(false, 403, 'forbidden');
+        if (!ccrm_devices_is_module_enabled($pdo)) return ccrm_devices_res(false, 403, 'module_disabled');
+
+        $id = trim($id);
+        if ($id === '') return ccrm_devices_res(false, 422, 'invalid_input');
+        $stmt = $pdo->prepare("SELECT * FROM `device_screens` WHERE `id` = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$existing) return ccrm_devices_res(false, 404, 'not_found');
+
+        $name = array_key_exists('name', $input) ? trim((string)$input['name']) : (string)$existing['name'];
+        if ($name === '') return ccrm_devices_res(false, 422, 'name_required');
+        $name = function_exists('mb_substr') ? mb_substr($name, 0, 160, 'UTF-8') : substr($name, 0, 160);
+
+        $layoutJson = $existing['layout_json'] ?? null;
+        if (array_key_exists('layout', $input)) {
+            $layoutJson = is_array($input['layout'])
+                ? json_encode($input['layout'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                : null;
+        }
+        $now = ccrm_devices_now_sql();
+
+        // model_key is immutable after creation so assigned devices never mismatch.
+        $upd = $pdo->prepare(
+            "UPDATE `device_screens`
+             SET `name` = ?, `layout_json` = ?, `updated_at` = ?
+             WHERE `id` = ?"
+        );
+        $upd->execute([$name, $layoutJson, $now, $id]);
+        ccrm_audit_log($pdo, $user, 'device_screen.update', "Updated device screen {$id}: \"{$name}\"");
+
+        return ccrm_devices_res(true, 200, '', ['screen' => ccrm_devices_get_screen($pdo, $id)]);
+    }
+
+    function ccrm_devices_delete_screen(PDO $pdo, array $scope, array $user, string $id): array {
+        $caps = ccrm_devices_caps($scope);
+        if (!$caps['delete']) return ccrm_devices_res(false, 403, 'forbidden');
+        if (!ccrm_devices_is_module_enabled($pdo)) return ccrm_devices_res(false, 403, 'module_disabled');
+
+        $id = trim($id);
+        if ($id === '') return ccrm_devices_res(false, 422, 'invalid_input');
+        $userId = isset($user['id']) ? (string)$user['id'] : null;
+        $userName = (string)($user['name'] ?? $user['email'] ?? 'System');
+        $now = ccrm_devices_now_sql();
+        $unassignedCount = 0;
+
+        $owns = !$pdo->inTransaction();
+        if ($owns) $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare("SELECT `id`, `name`, `model_key` FROM `device_screens` WHERE `id` = ? LIMIT 1");
+            $stmt->execute([$id]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                if ($owns) $pdo->rollBack();
+                return ccrm_devices_res(false, 404, 'not_found');
+            }
+            $snap = function_exists('ccrm_deleted_snapshot') ? ccrm_deleted_snapshot($pdo, 'device_screens', $id) : null;
+            $unassign = $pdo->prepare("UPDATE `external_devices` SET `screen_id` = NULL, `updated_at` = ? WHERE `screen_id` = ?");
+            $unassign->execute([$now, $id]);
+            $unassignedCount = $unassign->rowCount();
+
+            $del = $pdo->prepare("DELETE FROM `device_screens` WHERE `id` = ?");
+            $del->execute([$id]);
+            if ($del->rowCount() > 0 && function_exists('ccrm_record_deleted')) {
+                ccrm_record_deleted($pdo, 'device_screens', $id, $snap, $userName, $userId);
+            }
+            if ($owns) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        ccrm_audit_log($pdo, $user, 'device_screen.delete', "Deleted device screen {$id} ({$row['model_key']}): \"{$row['name']}\" (unassigned {$unassignedCount})");
+        return ccrm_devices_res(true, 200, '', ['deletedId' => $id, 'unassignedCount' => $unassignedCount]);
+    }
+
+    function ccrm_devices_rooms_today(PDO $pdo): array {
+        $systemName = kprnq_resolve_title(kprnq_system_title_override($pdo));
+        $now = time();
+        $defaultSettings = [
+            'openMinute' => 480,
+            'closeMinute' => 1080,
+            'stepMinutes' => 30,
+            'maxDaysAhead' => 30,
+            'allowWeekends' => false,
+        ];
+        try {
+            require_once __DIR__ . '/rooms_lib.php';
+            require_once __DIR__ . '/rooms_remote_lib.php';
+            $settings = ccrm_rooms_load_settings($pdo);
+            $dayStart = ccrm_rooms_day_start($now);
+            $dayEnd = ccrm_rooms_add_days($dayStart, 1);
+            $rows = $pdo->query("SELECT * FROM `rooms` ORDER BY `sort_order` ASC, `name` ASC")->fetchAll(PDO::FETCH_ASSOC);
+            $rooms = [];
+            foreach ($rows as $r) {
+                $proj = ccrm_rooms_project_room($r);
+                if (!empty($proj['active'])) $rooms[] = $proj;
+            }
+            $reservations = ccrm_rooms_window_reservations($pdo, $dayStart, $dayEnd, [
+                'seeMeetings' => false,
+                'manageOthers' => false,
+            ]);
+            return [
+                'systemName' => $systemName,
+                'now' => gmdate('Y-m-d\TH:i:s\Z', $now),
+                'settings' => $settings,
+                'rooms' => $rooms,
+                'reservations' => $reservations,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'systemName' => $systemName,
+                'now' => gmdate('Y-m-d\TH:i:s\Z', $now),
+                'settings' => $defaultSettings,
+                'rooms' => [],
+                'reservations' => [],
+            ];
+        }
     }
 }
 
@@ -296,7 +541,7 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
         if (is_array($decoded)) $body = $decoded;
     }
     $action = trim((string)($_GET['action'] ?? $body['action'] ?? ($method === 'GET' ? 'bootstrap' : '')));
-    $readActions = ['bootstrap', 'get'];
+    $readActions = ['bootstrap', 'get', 'get_screen', 'rooms_today'];
     if (in_array($action, $readActions, true) && $method !== 'GET') $fail('method_not_allowed', 405);
     if (!in_array($action, $readActions, true) && $method !== 'POST') $fail('method_not_allowed', 405);
 
@@ -305,14 +550,38 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
             case 'bootstrap':
                 if (!$caps['view']) $fail('forbidden', 403);
                 if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
-                $respond(['devices' => ccrm_devices_list($pdo), 'caps' => $caps]);
+                $respond([
+                    'devices' => ccrm_devices_list($pdo),
+                    'screens' => ccrm_devices_list_screens($pdo),
+                    'caps' => $caps,
+                ]);
                 break;
             case 'get':
                 if (!$caps['view']) $fail('forbidden', 403);
                 if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
                 $dev = ccrm_devices_get($pdo, trim((string)($_GET['id'] ?? '')));
                 if (!$dev) $fail('not_found', 404);
-                $respond(['device' => $dev, 'caps' => $caps]);
+                $respond([
+                    'device' => $dev,
+                    'screens' => ccrm_devices_list_screens($pdo),
+                    'caps' => $caps,
+                ]);
+                break;
+            case 'get_screen':
+                if (!$caps['view']) $fail('forbidden', 403);
+                if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
+                $scr = ccrm_devices_get_screen($pdo, trim((string)($_GET['id'] ?? '')));
+                if (!$scr) $fail('not_found', 404);
+                $respond([
+                    'screen' => $scr,
+                    'devices' => ccrm_devices_list($pdo),
+                    'caps' => $caps,
+                ]);
+                break;
+            case 'rooms_today':
+                if (!$caps['view']) $fail('forbidden', 403);
+                if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
+                $respond(ccrm_devices_rooms_today($pdo));
                 break;
             case 'create':
                 $emit(ccrm_devices_create($pdo, $scope, $sessionUser, $body));
@@ -322,6 +591,15 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
                 break;
             case 'delete':
                 $emit(ccrm_devices_delete($pdo, $scope, $sessionUser, (string)($body['id'] ?? '')));
+                break;
+            case 'create_screen':
+                $emit(ccrm_devices_create_screen($pdo, $scope, $sessionUser, $body));
+                break;
+            case 'update_screen':
+                $emit(ccrm_devices_update_screen($pdo, $scope, $sessionUser, (string)($body['id'] ?? ''), $body));
+                break;
+            case 'delete_screen':
+                $emit(ccrm_devices_delete_screen($pdo, $scope, $sessionUser, (string)($body['id'] ?? '')));
                 break;
             default:
                 $fail('invalid_input', 400);
