@@ -63,6 +63,25 @@ if (!function_exists('ccrm_marveen_resolve_provider_api_key')) {
     }
 }
 
+if (!function_exists('ccrm_marveen_parse_gemini_model')) {
+    /**
+     * Parses optional `:<thinkingLevel>` suffix (`low` | `medium` | `high` | `xhigh`)
+     * from a curated Gemini model ID, returning clean base model + uppercase thinkingLevel.
+     */
+    function ccrm_marveen_parse_gemini_model(string $rawModel): array {
+        $clean = preg_replace('#^models/#', '', trim($rawModel)) ?? '';
+        $thinkingLevel = '';
+        if (preg_match('/^(.+?):(low|medium|high|xhigh)$/i', $clean, $m)) {
+            $clean = trim($m[1]);
+            $thinkingLevel = strtoupper($m[2]);
+        }
+        return [
+            'model' => $clean,
+            'thinkingLevel' => $thinkingLevel,
+        ];
+    }
+}
+
 if (!function_exists('ccrm_marveen_build_api_url')) {
     function ccrm_marveen_build_api_url(string $provider, string $customEndpoint, string $model = '', string $apiKey = ''): string {
         $provider = strtolower(trim($provider));
@@ -94,7 +113,8 @@ if (!function_exists('ccrm_marveen_build_api_url')) {
         } elseif (!str_contains($base, ':generateContent') && !preg_match('#/v1(beta)?($|/)#', $base)) {
             $base .= '/v1beta';
         }
-        $cleanModel = preg_replace('#^models/#', '', trim($model)) ?: 'gemini-2.5-flash';
+        $parsedGemini = ccrm_marveen_parse_gemini_model($model);
+        $cleanModel = $parsedGemini['model'] ?: 'gemini-4-neon';
         $url = str_contains($base, ':generateContent')
             ? $base
             : ($base . '/models/' . rawurlencode($cleanModel) . ':generateContent');
@@ -144,13 +164,52 @@ if (!function_exists('ccrm_marveen_live_probe')) {
             return ['ok' => true, 'cached' => true, 'mode' => $isApiKeyType ? 'api_key' : 'verified_stamp'];
         }
 
+        // Google Antigravity Subscription (`agy` CLI) probe
+        if ($provider === 'antigravity' && !str_starts_with($token, 'AIza') && !str_starts_with($token, 'gemini-oauth:')) {
+            $agyBin = function_exists('ccrm_marveen_find_bin') ? ccrm_marveen_find_bin('agy') : null;
+            if ($agyBin !== null && ccrm_marveen_can_proc_open()) {
+                $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+                $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
+                if (str_starts_with($token, 'agy-oauth:') && function_exists('ccrm_marveen_hydrate_agy_home')) {
+                    ccrm_marveen_hydrate_agy_home($workerHome, $token, false);
+                }
+                $agyStatus = function_exists('ccrm_marveen_agy_auth_status')
+                    ? ccrm_marveen_agy_auth_status($agyBin, $workerHome)
+                    : ['authenticated' => false, 'account' => ''];
+                if (!empty($agyStatus['authenticated'])) {
+                    @file_put_contents($stampFile, $tokenHash . "\n");
+                    $slug = function_exists('ccrm_marveen_to_agy_model_slug')
+                        ? ccrm_marveen_to_agy_model_slug($agentModel)
+                        : 'gemini-4-hydrogen-low';
+                    $acctLabel = !empty($agyStatus['account']) ? (' — ' . $agyStatus['account']) : '';
+                    return [
+                        'ok' => true,
+                        'mode' => 'agy_cli',
+                        'model' => $slug,
+                        'account' => (string)($agyStatus['account'] ?? ''),
+                        'detail' => 'Google Antigravity subscription active' . $acctLabel . ' (agy CLI · ' . $slug . ')',
+                    ];
+                }
+                return [
+                    'ok' => false,
+                    'error' => 'Google Antigravity subscription is not signed in or session expired. Click "Sign in with Subscription" in Connector Settings.',
+                ];
+            }
+            if (str_starts_with($token, 'agy-oauth:')) {
+                return [
+                    'ok' => false,
+                    'error' => 'Antigravity CLI (`agy`) is not installed on this server yet. Click "Install Antigravity CLI" or run on a server with `agy`.',
+                ];
+            }
+        }
+
         $isDirectClaudeApi = $provider === 'claude_api' || ($provider === 'claude' && str_starts_with($token, 'sk-ant-api'));
         $isDirectGeminiApi = $provider === 'gemini_api' || ($provider === 'antigravity' && (str_starts_with($token, 'AIza') || str_starts_with($token, 'gemini-oauth:')));
         $isDirectOpenAiApi = $provider === 'openai_api' || ($provider === 'chatgpt' && str_starts_with($token, 'sk-') && !str_contains($token, ' ') && substr_count($token, '.') !== 2);
 
         // Pure-PHP HTTPS probe for API-key connectors (works on any web hosting without CLI/Node/proc_open)
         if ($isDirectClaudeApi) {
-            $probeModel = $agentModel !== '' ? $agentModel : 'claude-sonnet-4-6';
+            $probeModel = $agentModel !== '' ? $agentModel : 'claude-sonnet-5-5';
             $url = ccrm_marveen_build_api_url('claude_api', $agentEndpoint, $probeModel, $token);
             $ch = curl_init($url);
             curl_setopt_array($ch, [
@@ -187,10 +246,17 @@ if (!function_exists('ccrm_marveen_live_probe')) {
                 $cleanModel = preg_replace('#^models/#', '', $agentModel);
                 $probeModels = $cleanModel !== ''
                     ? [$cleanModel]
-                    : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.5-flash-lite'];
+                    : ['gemini-4-hydrogen:low', 'gemini-4-neon:medium', 'gemini-3.8-flash'];
                 $lastErr = 'Gemini API probe failed';
                 foreach ($probeModels as $idx => $tryModel) {
-                    $url = ccrm_marveen_build_api_url('gemini_api', $agentEndpoint, $tryModel, $geminiKey);
+                    $parsedTry = ccrm_marveen_parse_gemini_model($tryModel);
+                    $baseTry = $parsedTry['model'] ?: 'gemini-4-neon';
+                    $tryLevel = $parsedTry['thinkingLevel'];
+                    $probeGenCfg = ['maxOutputTokens' => 16];
+                    if ($tryLevel !== '' && !str_starts_with($baseTry, 'gemini-2.')) {
+                        $probeGenCfg['thinkingConfig'] = ['thinkingLevel' => $tryLevel];
+                    }
+                    $url = ccrm_marveen_build_api_url('gemini_api', $agentEndpoint, $baseTry, $geminiKey);
                     $ch = curl_init($url);
                     curl_setopt_array($ch, [
                         CURLOPT_POST => true,
@@ -202,7 +268,7 @@ if (!function_exists('ccrm_marveen_live_probe')) {
                         ],
                         CURLOPT_POSTFIELDS => json_encode([
                             'contents' => [['role' => 'user', 'parts' => [['text' => 'Reply with OK']]]],
-                            'generationConfig' => ['maxOutputTokens' => 16],
+                            'generationConfig' => $probeGenCfg,
                         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                     ]);
                     $rawResp = curl_exec($ch);
@@ -224,7 +290,7 @@ if (!function_exists('ccrm_marveen_live_probe')) {
         }
 
         if ($isDirectOpenAiApi) {
-            $probeModel = $agentModel !== '' ? $agentModel : 'gpt-4o';
+            $probeModel = $agentModel !== '' ? $agentModel : 'gpt-6.1-terra';
             $url = ccrm_marveen_build_api_url('openai_api', $agentEndpoint, $probeModel, $token);
             $callOpenAiProbe = static function (string $tokenParamName) use ($url, $token, $probeModel): array {
                 $ch = curl_init($url);
@@ -270,7 +336,7 @@ if (!function_exists('ccrm_marveen_live_probe')) {
         if ($bin !== null && ccrm_marveen_can_proc_open()) {
             $ctx = ccrm_marveen_ensure_worker_dir($connectorId, $provider, $token, ccrm_marveen_internal_mcp_url(), 'probe');
             $cmd = $provider === 'claude'
-                ? [$bin, '-p', 'Reply with exactly: OK', '--model', 'claude-haiku-4-5-20251001']
+                ? [$bin, '-p', 'Reply with exactly: OK', '--model', 'claude-haiku-5-5']
                 : [$bin, '--version'];
             $env = [
                 'PATH' => dirname($bin) . ':/usr/local/bin:/usr/bin:/bin',

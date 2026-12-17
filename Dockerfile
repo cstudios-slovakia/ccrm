@@ -29,7 +29,7 @@ COPY --from=mlocati/php-extension-installer:2.12.0 /usr/bin/install-php-extensio
 RUN chmod +x /usr/local/bin/install-php-extensions && \
     install-php-extensions imap pdo_mysql zip && \
     apt-get update && \
-    apt-get install -y --no-install-recommends python3 nodejs npm ca-certificates && \
+    apt-get install -y --no-install-recommends python3 nodejs npm ca-certificates curl && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /opt/ccrm-waai && \
     cd /opt/ccrm-waai && \

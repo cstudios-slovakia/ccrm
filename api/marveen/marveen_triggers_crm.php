@@ -76,12 +76,18 @@ if (!function_exists('ccrm_marveen_test_trigger')) {
                         $recordProcessedKeys[] = $lastMsgId;
                         $recordProcessedKeys[] = 'wa:' . $lastMsgId;
                     }
+                    $waConnType = strtolower((string)($waRow['settings']['connectorType'] ?? 'whatsapp'));
+                    $isGrpTest = !empty($resolved['isGroup']) || str_ends_with(strtolower($chatId), '@g.us');
                     $eventCtx = [
                         'sourceLabel' => ($waRow['name'] ?? 'WhatsApp') . ' · ' . $chatName,
+                        'sourceConnectorId' => (string)$waRow['id'],
+                        'sourceConnectorType' => $waConnType,
+                        'waAccountId' => ccrm_waai_resolve_account_id($waRow),
                         'summary' => "WhatsApp ({$chatName})",
                         'sender' => (string)($lastMsg['senderName'] ?? $chatName),
                         'chatId' => $chatId,
                         'chatName' => $chatName,
+                        'isGroup' => $isGrpTest,
                         'latestMessageText' => (string)($lastMsg['text'] ?? '(Latest conversation check)'),
                         'conversationTranscript' => $ctxWindow['transcript'],
                     ];

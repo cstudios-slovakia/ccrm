@@ -26,6 +26,7 @@ export type ConnectorType =
   | "smtp"
   | "exchange"
   | "whatsapp"
+  | "chat_interface"
   | BotManConnectorType
   | "claude"
   | "antigravity"
@@ -64,6 +65,9 @@ export const isBotManConnector = (type?: string | null): type is BotManConnector
 
 export const isMessagingConnector = (type?: string | null): boolean =>
   type === "whatsapp" || isBotManConnector(type);
+
+export const isChatInterfaceConnector = (type?: string | null): boolean =>
+  type === "chat_interface";
 
 export const isAgentConnector = (type?: string | null): boolean =>
   Boolean(type && (AGENT_CONNECTOR_TYPES as readonly string[]).includes(type));
@@ -106,10 +110,20 @@ export interface MailboxSettings {
   waStatus?: "connected" | "qr_required" | "disconnected";
   // AI Agent (Marveen Subscription / Direct API Key) fields
   subscriptionToken?: string;
+  subscriptionAccount?: string;
   apiKey?: string;
   subscriptionPlan?: string;
   agentModel?: string;
   agentEndpoint?: string;
+  skillPackId?: string;
+  // Chat Interface (Direct CRM Chat + Shareable External Link) fields
+  linkedAgentId?: string;
+  linkedSubagentId?: string;
+  chatDefaultMode?: "active" | "sentry" | "off";
+  chatDefaultProfile?: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  chatPublicEnabled?: boolean;
+  chatPublicToken?: string;
+  chatWelcomeMessage?: string;
   // BotMan Multi-Channel Driver fields
   botmanToken?: string;
   botmanAppId?: string;
@@ -191,6 +205,7 @@ export const inferConnectorType = (
     explicit === "smtp" ||
     explicit === "exchange" ||
     explicit === "whatsapp" ||
+    explicit === "chat_interface" ||
     explicit === "claude" ||
     explicit === "antigravity" ||
     explicit === "chatgpt" ||
@@ -206,6 +221,7 @@ export const inferConnectorType = (
   if (host.includes("gmail.com") || host.includes("googlemail.com")) return "gmail";
   const addr = address.toLowerCase();
   if (addr.startsWith("whatsapp:")) return "whatsapp";
+  if (addr.startsWith("chat_interface:")) return "chat_interface";
   for (const bm of BOTMAN_CONNECTOR_TYPES) {
     if (addr.startsWith(`${bm}:`)) return bm;
   }
@@ -218,19 +234,74 @@ export const inferConnectorType = (
   return "smtp";
 };
 
+export interface AgentModelOption {
+  id: string;
+  label: string;
+}
+
+export const AGENT_PROVIDER_MODELS: Record<"gemini" | "claude" | "openai", AgentModelOption[]> = {
+  gemini: [
+    { id: "gemini-4-hydrogen:low", label: "Gemini 4 Hydrogen (Low · Ultra-Fast)" },
+    { id: "gemini-4-hydrogen:medium", label: "Gemini 4 Hydrogen (Medium · Fast)" },
+    { id: "gemini-4-hydrogen:high", label: "Gemini 4 Hydrogen (High)" },
+    { id: "gemini-4-hydrogen:xhigh", label: "Gemini 4 Hydrogen (Extra High)" },
+    { id: "gemini-4-neon:low", label: "Gemini 4 Neon (Low)" },
+    { id: "gemini-4-neon:medium", label: "Gemini 4 Neon (Medium · Recommended)" },
+    { id: "gemini-4-neon:high", label: "Gemini 4 Neon (High)" },
+    { id: "gemini-4-neon:xhigh", label: "Gemini 4 Neon (Extra High)" },
+    { id: "gemini-4-carbon:low", label: "Gemini 4 Carbon (Low)" },
+    { id: "gemini-4-carbon:medium", label: "Gemini 4 Carbon (Medium · Deep Reasoning)" },
+    { id: "gemini-4-carbon:high", label: "Gemini 4 Carbon (High · Max Reasoning)" },
+    { id: "gemini-4-argon:medium", label: "Gemini 4 Argon (Flagship)" },
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Fast)" },
+  ],
+  claude: [
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Recommended)" },
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Flagship Agentic)" },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Fast · Low Cost)" },
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2 (Deep Reasoning)" },
+    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6 (Legacy)" },
+  ],
+  openai: [
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol (Flagship)" },
+    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol (High Intelligence)" },
+    { id: "gpt-6.1-terra", label: "GPT-6.1 Terra (Balanced · Recommended)" },
+    { id: "gpt-6-luna", label: "GPT-6 Luna (Fast · High Volume)" },
+    { id: "gpt-5.6-luna", label: "GPT-5.6 Luna (Cost-Efficient)" },
+    { id: "gpt-4.1", label: "GPT-4.1 (Non-Reasoning · 1M Context)" },
+    { id: "gpt-4.1-mini", label: "GPT-4.1 mini (Fast Non-Reasoning)" },
+    { id: "gpt-4o", label: "GPT-4o (Multimodal · Legacy)" },
+  ],
+};
+
+export const getProviderModelsForConnector = (
+  connectorType?: ConnectorType | string | null,
+): AgentModelOption[] => {
+  switch (connectorType) {
+    case "claude":
+    case "claude_api":
+      return AGENT_PROVIDER_MODELS.claude;
+    case "chatgpt":
+    case "openai_api":
+      return AGENT_PROVIDER_MODELS.openai;
+    case "antigravity":
+    case "gemini_api":
+    default:
+      return AGENT_PROVIDER_MODELS.gemini;
+  }
+};
+
 const defaultAgentModelFor = (connectorType: ConnectorType): string => {
   switch (connectorType) {
     case "claude":
     case "claude_api":
-      return "claude-sonnet-4-5";
+      return "claude-sonnet-5-5";
     case "antigravity":
-      return "gemini-3.5-flash-lite";
     case "gemini_api":
-      return "gemini-2.5-flash";
+      return "gemini-4-neon:medium";
     case "chatgpt":
-      return "gpt-5";
     case "openai_api":
-      return "gpt-4o";
+      return "gpt-6.1-terra";
     default:
       return "";
   }
@@ -273,6 +344,14 @@ export const emptyMailboxDraft = (connectorType: ConnectorType = "smtp"): Mailbo
     subscriptionPlan: "pro",
     agentModel: defaultAgentModelFor(connectorType),
     agentEndpoint: "",
+    skillPackId: "",
+    linkedAgentId: "",
+    linkedSubagentId: "",
+    chatDefaultMode: "active",
+    chatDefaultProfile: "whatsapp",
+    chatPublicEnabled: true,
+    chatPublicToken: "",
+    chatWelcomeMessage: "",
     botmanToken: "",
     botmanAppId: "",
     botmanAppSecret: "",
@@ -414,6 +493,8 @@ export interface MailboxList {
   userMailboxes: { id: string; name: string; email: string; folders: MailboxFolderState[] }[];
   imapAvailable: boolean;
   environment?: ConnectorEnvironment;
+  skills?: AgentSkillPack[];
+  starterTemplates?: AgentSkillPack[];
 }
 
 export interface LlmSourceConnector {
@@ -451,7 +532,12 @@ export const getAgentConnectorTypeLabel = (
 
 export const listMailboxes = () => call<MailboxList>("list");
 export const listMyConnectors = () =>
-  call<{ connectors?: CompanyMailbox[]; mailboxes?: CompanyMailbox[] }>("my");
+  call<{
+    connectors?: CompanyMailbox[];
+    mailboxes?: CompanyMailbox[];
+    skills?: AgentSkillPack[];
+    starterTemplates?: AgentSkillPack[];
+  }>("my");
 export const listLlmSourceConnectors = () =>
   call<{ connectors: LlmSourceConnector[] }>("llm_sources");
 export const saveMailbox = (draft: MailboxDraft) => call<{ mailbox: CompanyMailbox }>("save", mailboxPayload(draft));
@@ -484,7 +570,14 @@ export const submitAgentSubscriptionCode = (params: {
     ok: boolean;
     verified: boolean;
     token: string;
+    account?: string;
+    mode?: string;
   }>("agent_login_code", params);
+
+export const resetAgentSubscriptionAuth = (params: {
+  id?: string;
+  connectorType: ConnectorType;
+}) => call<{ ok: boolean }>("agent_logout", params);
 
 export const installAgentCli = (connectorType: ConnectorType) =>
   call<{
@@ -507,6 +600,8 @@ export interface AgentSubagent {
   id: string;
   name: string;
   role: string;
+  skillPackId?: string;
+  agentModel?: string;
   systemPrompt: string;
   memoryMd: string;
   avatarColor?: string;
@@ -530,6 +625,55 @@ export interface AgentEventTriggerFilter {
   eventType?: string;
 }
 
+export type ChatAiMode = "auto" | "active" | "sentry" | "off";
+
+export type AgentSkillCapability =
+  | "reply"
+  | "caller_agency_worker"
+  | "caller_lead"
+  | "caller_task"
+  | "caller_ticket";
+
+export interface AgentSkillHarnessConfig {
+  mode: "caller_isolated" | "full_crm";
+  defaultDirectMode: "active" | "sentry" | "off";
+  defaultGroupMode: "sentry" | "off" | "active";
+  escalationAssignee?: string;
+  capabilities: AgentSkillCapability[];
+  allowedMcpTools?: string[];
+  zeroPiiOutChannels: string[];
+  autoVaultAttachments: "agency_worker" | "none";
+  autoSentryOnEscalation: boolean;
+  autoSentryOnHumanReply: boolean;
+  taskDedupeHours: number;
+  allowedTaskCategories: string[];
+}
+
+export interface AgentSkillModule {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export interface AgentSkillReference {
+  name: string;
+  content: string;
+}
+
+export interface AgentSkillPack {
+  format?: string;
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  instructions?: string;
+  harness: AgentSkillHarnessConfig;
+  skills?: AgentSkillModule[];
+  references?: AgentSkillReference[];
+  skillMd: string;
+  updatedAt?: string;
+}
+
 export interface AgentEventTrigger {
   id: string;
   name: string;
@@ -537,6 +681,11 @@ export interface AgentEventTrigger {
   sourceConnectorId: string;
   targetConnectorId: string;
   targetSubagentId?: string | null;
+  skillId?: string;
+  harnessMode?: "caller_isolated" | "full_crm";
+  defaultDirectMode?: "active" | "sentry" | "off";
+  defaultGroupMode?: "sentry" | "off" | "active";
+  escalationAssignee?: string;
   filter: AgentEventTriggerFilter;
   instructions: string;
   autoReply: boolean;
@@ -616,9 +765,21 @@ export interface AgentAutonomousConfig {
   updatedAt?: string;
 }
 
+export type AgentSandboxChannel =
+  | "whatsapp"
+  | "messenger"
+  | "whatsapp_group_sentry"
+  | "admin_full_crm";
+
 export interface AgentConnectorState {
   connectorId: string;
   activeAgentId?: string;
+  agentModel?: string;
+  effectiveModel?: string;
+  agentSkillPackId?: string;
+  effectiveSkillPackId?: string;
+  activeSkill?: AgentSkillPack | null;
+  safeCatalogMcpTools?: string[];
   mcpConnected: boolean;
   mcpEndpoint?: string;
   memoryMd: string;
@@ -631,6 +792,8 @@ export interface AgentConnectorState {
   allTriggers?: AgentEventTrigger[];
   followups?: AgentProactiveFollowup[];
   allFollowups?: AgentProactiveFollowup[];
+  skills?: AgentSkillPack[];
+  starterTemplates?: AgentSkillPack[];
   autonomousMode?: AgentAutonomousConfig;
   chatHistory: AgentChatMessage[];
 }
@@ -640,6 +803,7 @@ export const runSubscriptionAgent = (params: {
   prompt: string;
   systemPrompt?: string;
   subagentId?: string;
+  sandboxChannel?: AgentSandboxChannel;
 }) =>
   call<
     AgentConnectorState & {
@@ -672,6 +836,8 @@ export const saveAgentSubagent = (params: {
   subagentId?: string;
   name: string;
   role: string;
+  skillPackId?: string;
+  agentModel?: string;
   systemPrompt: string;
   memoryMd?: string;
   avatarColor?: string;
@@ -685,6 +851,8 @@ export const saveAgentSubagent = (params: {
     subagentId: params.subagentId,
     name: params.name,
     role: params.role,
+    skillPackId: params.skillPackId,
+    agentModel: params.agentModel,
     systemPrompt: params.systemPrompt,
     memoryMd: params.memoryMd,
     avatarColor: params.avatarColor,
@@ -735,6 +903,11 @@ export const saveAgentTrigger = (params: {
   sourceType: "whatsapp" | "email" | "crm_event";
   sourceConnectorId: string;
   targetSubagentId?: string | null;
+  skillId?: string;
+  harnessMode?: "caller_isolated" | "full_crm";
+  defaultDirectMode?: "active" | "sentry" | "off";
+  defaultGroupMode?: "sentry" | "off" | "active";
+  escalationAssignee?: string;
   filter?: AgentEventTriggerFilter;
   instructions?: string;
   autoReply?: boolean;
@@ -751,6 +924,11 @@ export const saveAgentTrigger = (params: {
     sourceType: params.sourceType,
     sourceConnectorId: params.sourceConnectorId,
     targetSubagentId: params.targetSubagentId,
+    skillId: params.skillId,
+    harnessMode: params.harnessMode,
+    defaultDirectMode: params.defaultDirectMode,
+    defaultGroupMode: params.defaultGroupMode,
+    escalationAssignee: params.escalationAssignee,
     filter: params.filter,
     instructions: params.instructions,
     autoReply: params.autoReply,
@@ -832,7 +1010,8 @@ export interface WhatsAppMessageItem {
 export interface WhatsAppChatTakeoverState {
   chatId: string;
   chatName?: string;
-  mode: "active" | "paused";
+  mode: "active" | "sentry" | "off" | "paused";
+  reason?: string;
   agentConnectorId?: string;
   subagentId?: string | null;
   updatedAt?: string;
@@ -868,11 +1047,116 @@ export const setWhatsAppChatAgentTakeover = (params: {
   id: string;
   chatId: string;
   chatName?: string;
-  mode: "active" | "paused" | "auto";
+  mode: "active" | "sentry" | "off" | "paused" | "auto";
   agentConnectorId?: string;
   subagentId?: string | null;
 }) =>
   call<WhatsAppConnectorState & { takeover?: WhatsAppChatTakeoverState | null }>("wa_agent_takeover", params);
+
+export const listAgentSkills = (connectorId: string) =>
+  call<{ success: boolean; skills: AgentSkillPack[]; starterTemplates: AgentSkillPack[] }>("agent_skills_list", {
+    id: connectorId,
+  });
+
+export const saveAgentSkill = (connectorId: string, skill: AgentSkillPack) =>
+  call<AgentConnectorState & { skill: AgentSkillPack }>("agent_skill_save", {
+    id: connectorId,
+    skill,
+  });
+
+export const deleteAgentSkill = (connectorId: string, skillId: string) =>
+  call<AgentConnectorState>("agent_skill_delete", {
+    id: connectorId,
+    skillId,
+  });
+
+export const importAgentSkill = (connectorId: string, content: string) =>
+  call<AgentConnectorState & { skill: AgentSkillPack }>("agent_skill_import", {
+    id: connectorId,
+    content,
+  });
+
+export const listGlobalSkillsets = () =>
+  call<{
+    skills: AgentSkillPack[];
+    starterTemplates: AgentSkillPack[];
+    safeCatalogMcpTools: string[];
+  }>("skillsets_list");
+
+export const uploadSkillsetBundle = async (params: {
+  file: File;
+  connectorId?: string;
+  subagentId?: string;
+  attach?: boolean;
+}): Promise<
+  ApiResult<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  >
+> => {
+  const form = new FormData();
+  form.append("file", params.file);
+  form.append("fileName", params.file.name);
+  if (params.connectorId) form.append("id", params.connectorId);
+  if (params.subagentId) form.append("subagentId", params.subagentId);
+  form.append("attach", params.attach === false ? "0" : "1");
+
+  const res = await fetch("/api/company_mailboxes.php?action=skillset_upload", {
+    method: "POST",
+    body: form,
+  });
+  let data: ApiResult<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  > | null = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* handled below */
+  }
+  if (!res.ok || !data || data.success === false) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+};
+
+export const assignAgentSkillset = (params: {
+  id: string;
+  subagentId?: string;
+  skillPackId: string;
+}) => call<AgentConnectorState>("skillset_assign", params);
+
+export const saveAgentModel = (params: {
+  id: string;
+  subagentId?: string;
+  agentModel: string;
+}) => call<AgentConnectorState>("agent_model_save", params);
+
+export const saveSkillsetFile = (params: {
+  id?: string;
+  subagentId?: string;
+  skillId: string;
+  fileKey: string;
+  content?: string;
+  delete?: boolean;
+  title?: string;
+}) =>
+  call<
+    Partial<AgentConnectorState> & {
+      skill: AgentSkillPack;
+      skills: AgentSkillPack[];
+      starterTemplates: AgentSkillPack[];
+    }
+  >("skillset_file_save", params);
+
+export const getSkillsetExportUrl = (skillId: string, format: "zip" | "json" = "zip"): string =>
+  `/api/company_mailboxes.php?action=skillset_export&skillId=${encodeURIComponent(skillId)}&format=${format}`;
 
 // -----------------------------------------------------------------------------
 // Declarative BotMan Driver Registry (`botman/botman`) & Step-by-Step Setup Guides
@@ -1342,3 +1626,141 @@ export const registerBotManWebhook = (draft: MailboxDraft, webhookUrl?: string) 
     ...mailboxPayload(draft),
     webhookUrl,
   });
+
+// -----------------------------------------------------------------------------
+// Chat Interface Connector (`chat_interface`) — Direct CRM Chat + Public Link
+// -----------------------------------------------------------------------------
+
+export interface ChatInterfaceAttachment {
+  id: string;
+  fileName: string;
+  storageName?: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+  vaulted?: boolean;
+}
+
+export interface ChatInterfaceMessage {
+  id: string;
+  role: "visitor" | "coordinator" | "assistant" | "system";
+  author: string;
+  text: string;
+  timestamp: string;
+  createdAt: string;
+  model?: string;
+  silentSentry?: boolean;
+  attachments?: ChatInterfaceAttachment[];
+  steps?: AgentStepTrace[];
+}
+
+export interface ChatInterfaceThread {
+  id: string;
+  chatId: string;
+  kind: "visitor" | "simulator";
+  name: string;
+  phone?: string;
+  email?: string;
+  mode: "active" | "sentry" | "off";
+  channelProfile: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm" | "chat_interface";
+  isGroup: boolean;
+  lastMessageText: string;
+  lastMessageTs: number;
+  createdAt: string;
+  messageCount: number;
+  boundEntityId?: string | null;
+}
+
+export interface ChatInterfaceLinkedAgent {
+  id: string;
+  name: string;
+  connectorType: ConnectorType;
+  model: string;
+  subagentId: string;
+  subagentName: string;
+  skillName: string;
+  skillVersion: string;
+  ready: boolean;
+}
+
+export interface ChatInterfaceState {
+  connectorId: string;
+  publicEnabled: boolean;
+  publicToken: string;
+  publicUrl: string;
+  defaultMode: "active" | "sentry" | "off";
+  defaultProfile: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  welcomeMessage: string;
+  linkedAgent: ChatInterfaceLinkedAgent | null;
+  threads: ChatInterfaceThread[];
+  messages: Record<string, ChatInterfaceMessage[]>;
+}
+
+export const getChatInterfacePublicUrl = (token?: string | null): string => {
+  const clean = (token || "").trim();
+  if (!clean) return "";
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}/chat.html?token=${encodeURIComponent(clean)}`;
+};
+
+export const getChatInterfaceState = (id: string) =>
+  call<ChatInterfaceState>("chat_interface_state", { id });
+
+export const createChatInterfaceThread = (params: {
+  id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  channelProfile?: "whatsapp" | "messenger" | "whatsapp_group_sentry" | "admin_full_crm";
+  mode?: "active" | "sentry" | "off";
+}) =>
+  call<ChatInterfaceState & { threadId: string }>("chat_interface_thread_create", params);
+
+export const sendChatInterfaceMessage = (params: {
+  id: string;
+  threadId: string;
+  text: string;
+  attachments?: ChatInterfaceAttachment[];
+}) =>
+  call<ChatInterfaceState & { assistantMessage?: ChatInterfaceMessage | null }>(
+    "chat_interface_send",
+    params,
+  );
+
+export const uploadChatInterfaceAttachment = async (
+  id: string,
+  threadId: string,
+  file: File,
+): Promise<ChatInterfaceAttachment> => {
+  const form = new FormData();
+  form.append("id", id);
+  form.append("threadId", threadId);
+  form.append("file", file);
+  const res = await fetch("/api/company_mailboxes.php?action=chat_interface_upload", {
+    method: "POST",
+    body: form,
+  });
+  let data: { success?: boolean; attachment?: ChatInterfaceAttachment; error?: string } | null = null;
+  try {
+    data = (await res.json()) as { success?: boolean; attachment?: ChatInterfaceAttachment; error?: string };
+  } catch {
+    /* handled below */
+  }
+  if (!res.ok || !data || data.success === false || !data.attachment) {
+    throw new Error(data?.error || `Upload failed (HTTP ${res.status})`);
+  }
+  return data.attachment;
+};
+
+export const setChatInterfaceThreadMode = (params: {
+  id: string;
+  threadId: string;
+  mode: "active" | "sentry" | "off";
+}) =>
+  call<ChatInterfaceState>("chat_interface_mode", params);
+
+export const resetChatInterfaceThread = (id: string, threadId: string) =>
+  call<ChatInterfaceState>("chat_interface_thread_reset", { id, threadId });
+
+export const deleteChatInterfaceThread = (id: string, threadId: string) =>
+  call<ChatInterfaceState>("chat_interface_thread_delete", { id, threadId });

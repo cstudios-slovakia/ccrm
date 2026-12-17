@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   Bot,
@@ -40,6 +41,7 @@ import {
   isMicrosoftMailbox,
   listMailboxes,
   registerBotManWebhook,
+  resetAgentSubscriptionAuth,
   runMailbox,
   runSubscriptionAgent,
   saveMailbox,
@@ -63,6 +65,10 @@ import { MicrosoftAppSettings } from "./MicrosoftAppSettings";
 import { MicrosoftMailConnect } from "./MicrosoftMailConnect";
 export { PROVIDERS, ALL_PROVIDER_TYPES, ProviderLogo, type ProviderMeta } from "./companyMailboxProviders";
 import { COPY } from "./companyMailboxCopy";
+import { AgentSkillsetPicker } from "./email/AgentSkillsetPicker";
+import { AgentModelSelector } from "./email/AgentModelSelector";
+import { AgentSubscriptionStatusBar } from "./email/AgentSubscriptionStatusBar";
+import { ChatInterfaceConnectorFields } from "./email/ChatInterfaceConnectorFields";
 import {
   ALL_PROVIDER_TYPES,
   CONNECTOR_MENU_GROUPS,
@@ -104,7 +110,14 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
   // Marveen Subscription OAuth wizard state
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [oauthCode, setOauthCode] = useState("");
+  const [agentAuthNotice, setAgentAuthNotice] = useState<{ kind: "ok" | "info"; text: string } | null>(null);
   const [agentTestOutput, setAgentTestOutput] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAgentAuthNotice(null);
+    setOauthUrl(null);
+    setOauthCode("");
+  }, [editing?.id]);
   const [copiedKey, setCopiedKey] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [modalTypeMenuOpen, setModalTypeMenuOpen] = useState(false);
@@ -222,6 +235,7 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     setFormMsg(null);
     setOauthUrl(null);
     setOauthCode("");
+    setAgentAuthNotice(null);
     setAgentTestOutput(null);
     setWaQrModalOpen(false);
     setEditing((prev) => {
@@ -476,6 +490,7 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     if (!editing || !oauthCode.trim()) return;
     setBusy("login");
     setFormMsg(null);
+    setAgentAuthNotice(null);
     try {
       const res = await submitAgentSubscriptionCode({
         id: editing.id || undefined,
@@ -483,10 +498,67 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
         code: oauthCode.trim(),
         agentEndpoint: editing.settings.agentEndpoint,
       });
-      setSetting("subscriptionToken", res.token || oauthCode.trim());
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                subscriptionToken: res.token || oauthCode.trim(),
+                subscriptionAccount: res.account || prev.settings.subscriptionAccount || "",
+              },
+            }
+          : prev,
+      );
       setOauthCode("");
       setOauthUrl(null);
-      setFormMsg({ kind: "ok", text: "Subscription authenticated and verified with Marveen runtime." });
+      setAgentAuthNotice({
+        kind: "ok",
+        text: "Subscription authenticated and verified with runtime.",
+      });
+      if (editing.id) {
+        void reload();
+        window.dispatchEvent(new Event("ccrm:connectors-updated"));
+      }
+    } catch (e: unknown) {
+      setFormMsg({ kind: "err", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onResetSubscriptionAuth = async () => {
+    if (!editing) return;
+    setBusy("logout");
+    setFormMsg(null);
+    setAgentAuthNotice(null);
+    try {
+      await resetAgentSubscriptionAuth({
+        id: editing.id || undefined,
+        connectorType: editing.connectorType,
+      });
+      setEditing((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                subscriptionToken: "",
+                subscriptionAccount: "",
+              },
+            }
+          : prev,
+      );
+      setOauthUrl(null);
+      setOauthCode("");
+      setAgentAuthNotice({
+        kind: "info",
+        text: "Subscription session reset. Click Sign in with Subscription (OAuth) to connect a new account.",
+      });
+      if (editing.id) {
+        void reload();
+        window.dispatchEvent(new Event("ccrm:connectors-updated"));
+      }
     } catch (e: unknown) {
       setFormMsg({ kind: "err", text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -641,6 +713,13 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
     if (box.connectorType === "whatsapp") {
       return `WAAI QR Session · ${box.settings?.waAccountId || "Ready to pair"}`;
     }
+    if (box.connectorType === "chat_interface") {
+      const linked = connectors.find((c) => c.id === box.settings?.linkedAgentId);
+      const modeTag = (box.settings?.chatDefaultMode || "active").toUpperCase();
+      return linked
+        ? `Direct Chat → ${linked.name} (${modeTag})`
+        : "Direct Human Live Chat · Shareable Link";
+    }
     if (isBotManConnector(box.connectorType)) {
       const spec = BOTMAN_DRIVER_SPECS[box.connectorType];
       return `${spec.driverClass.replace("BotMan\\Drivers\\", "BotMan · ")} · ${spec.supportsLocalPolling ? "Webhook + Poll" : "Webhook"}`;
@@ -664,6 +743,26 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
         >
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate max-w-[24ch]">{err}</span>
+        </span>
+      );
+    }
+
+    if (box.connectorType === "chat_interface") {
+      const linkedId = (box.settings?.linkedAgentId || "").trim();
+      const linked = linkedId ? connectors.find((c) => c.id === linkedId) : null;
+      if (linkedId && !linked) {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-micro font-semibold text-amber-700">
+            <AlertCircle className="w-3.5 h-3.5" /> Linked Agent Missing
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-micro font-semibold text-emerald-700">
+          <CheckCircle2 className="w-3.5 h-3.5" />{" "}
+          {linked
+            ? `Linked (${(box.settings?.chatDefaultMode || "active").toUpperCase()})`
+            : "Live Chat Ready"}
         </span>
       );
     }
@@ -942,6 +1041,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                             Microsoft 365
                           </span>
                         )}
+                        {isAgentConnector(box.connectorType) && box.settings?.skillPackId && (() => {
+                          const allSk = [...(data?.skills ?? []), ...(data?.starterTemplates ?? [])];
+                          const matchedSk = allSk.find((s) => s.id === box.settings.skillPackId);
+                          return (
+                            <span
+                              data-testid="company-mailbox-agent-skillset-badge"
+                              className="px-2 py-0.5 rounded-full text-micro font-semibold border border-emerald-200 bg-emerald-50 text-emerald-800"
+                            >
+                              🧩 {matchedSk ? matchedSk.name : box.settings.skillPackId}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       {isMicrosoftMailbox(box) && (
@@ -1099,16 +1210,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
       </SectionCard>
 
       {/* Color-Coded Bottom Slide-Up Popup Modal for Creating / Editing Credentials */}
-      {editing && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-end justify-center bg-gray-100 p-0 sm:p-4 animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setEditing(null);
-              setWaQrModalOpen(false);
-            }
-          }}
-        >
+      {editing &&
+        (typeof document !== "undefined" ? createPortal(
+          <div
+            data-testid="connector-modal-backdrop"
+            className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-gray-900/45 backdrop-blur-[2px] p-0 sm:p-4 animate-fade-in"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setEditing(null);
+                setWaQrModalOpen(false);
+              }
+            }}
+          >
           <form
             data-testid="company-mailbox-form"
             onSubmit={onSave}
@@ -1932,6 +2045,18 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                 );
               })()}
 
+              {/* 4c. CHAT INTERFACE FORM */}
+              {editing.connectorType === "chat_interface" && (
+                <ChatInterfaceConnectorFields
+                  editing={editing}
+                  setSetting={setSetting}
+                  connectors={connectors}
+                  lang={lang}
+                  lbl={lbl}
+                  inp={inp}
+                />
+              )}
+
               {/* 5, 6, 7. AI AGENTS (SUBSCRIPTION OR DIRECT API KEY via PURE PHP HTTPS + CCRM MCP) */}
               {isAgentConnector(editing.connectorType) && (() => {
                 const isApiMode = isApiKeyAgentConnector(editing.connectorType);
@@ -1955,10 +2080,10 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                 const targetApiType = apiPair[editing.connectorType] ?? "claude_api";
                 const apiKeyPortal =
                   targetApiType === "claude_api"
-                    ? { url: "https://console.anthropic.com/settings/keys", name: "Anthropic Console", placeholder: "sk-ant-api03-…", modelPlaceholder: "claude-sonnet-4-5" }
+                    ? { url: "https://console.anthropic.com/settings/keys", name: "Anthropic Console", placeholder: "sk-ant-api03-…", modelPlaceholder: "claude-sonnet-5-5" }
                     : targetApiType === "gemini_api"
-                      ? { url: "https://aistudio.google.com/app/apikey", name: "Google AI Studio", placeholder: "AIzaSy…", modelPlaceholder: "gemini-2.5-flash" }
-                      : { url: "https://platform.openai.com/api-keys", name: "OpenAI Platform", placeholder: "sk-proj-…", modelPlaceholder: "gpt-4o" };
+                      ? { url: "https://aistudio.google.com/app/apikey", name: "Google AI Studio", placeholder: "AIzaSy…", modelPlaceholder: "gemini-4-neon:medium" }
+                      : { url: "https://platform.openai.com/api-keys", name: "OpenAI Platform", placeholder: "sk-proj-…", modelPlaceholder: "gpt-6.1-terra" };
 
                 return (
                   <div className={`p-4 rounded-lg border space-y-3 ${activeMeta.badgeClass}`}>
@@ -2084,12 +2209,15 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                           <div>
                             <label className={lbl}>
                               {t.agentModelLabel}
-                              <input
-                                className={inp}
-                                value={editing.settings.agentModel || ""}
-                                onChange={(e) => setSetting("agentModel", e.target.value)}
-                                placeholder={apiKeyPortal.modelPlaceholder}
-                              />
+                              <div className="mt-1">
+                                <AgentModelSelector
+                                  connectorType={editing.connectorType}
+                                  value={editing.settings.agentModel || ""}
+                                  onChange={(val) => setSetting("agentModel", val)}
+                                  placeholder={apiKeyPortal.modelPlaceholder}
+                                  testId="agent-api-model-select"
+                                />
+                              </div>
                             </label>
                           </div>
                           <div>
@@ -2111,46 +2239,24 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                       </>
                     ) : (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="type-label text-gray-900 flex items-center gap-1.5">
-                              <Sparkles className="w-4 h-4" /> {t.agentSectionTitle}
-                            </div>
-                            <p className="text-micro text-gray-600 mt-0.5">{t.agentSectionDesc}</p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {data?.environment?.mode === "local_cli" &&
-                              !data.environment.clis[editing.connectorType as "claude" | "chatgpt" | "antigravity"] && (
-                                <button
-                                  type="button"
-                                  onClick={() => void onInstallCli(editing.connectorType)}
-                                  disabled={busy !== null}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-white text-micro font-semibold disabled:opacity-40"
-                                >
-                                  {busy === "cli" ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Terminal className="w-3.5 h-3.5" />
-                                  )}
-                                  {t.agentInstallCli}
-                                </button>
-                              )}
-                            <button
-                              type="button"
-                              data-testid="agent-start-oauth-btn"
-                              onClick={() => void onStartSubscriptionOAuth()}
-                              disabled={busy !== null}
-                              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-caption font-semibold shadow-xs disabled:opacity-40 ${activeMeta.accentBtn}`}
-                            >
-                              {busy === "login" ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <KeyRound className="w-3.5 h-3.5" />
-                              )}
-                              {t.agentStartLogin}
-                            </button>
-                          </div>
-                        </div>
+                        <AgentSubscriptionStatusBar
+                          title={t.agentSectionTitle}
+                          description={t.agentSectionDesc}
+                          isConnected={Boolean(editing.settings.subscriptionToken?.trim())}
+                          account={editing.settings.subscriptionAccount}
+                          notice={agentAuthNotice}
+                          busy={busy}
+                          canInstallCli={Boolean(
+                            data?.environment?.mode === "local_cli" &&
+                              !data.environment.clis[editing.connectorType as "claude" | "chatgpt" | "antigravity"],
+                          )}
+                          installLabel={t.agentInstallCli}
+                          signInLabel={t.agentStartLogin}
+                          accentBtnClass={activeMeta.accentBtn}
+                          onInstallCli={() => void onInstallCli(editing.connectorType)}
+                          onStartOAuth={() => void onStartSubscriptionOAuth()}
+                          onReset={() => void onResetSubscriptionAuth()}
+                        />
 
                         {/* Interactive PKCE / PTY OAuth Step */}
                         {oauthUrl && (
@@ -2206,18 +2312,21 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                           <div>
                             <label className={lbl}>
                               {t.agentModelLabel}
-                              <input
-                                className={inp}
-                                value={editing.settings.agentModel || ""}
-                                onChange={(e) => setSetting("agentModel", e.target.value)}
-                                placeholder={
-                                  editing.connectorType === "claude"
-                                    ? "claude-sonnet-4-5"
-                                    : editing.connectorType === "antigravity"
-                                      ? "gemini-3.5-flash-lite"
-                                      : "gpt-5"
-                                }
-                              />
+                              <div className="mt-1">
+                                <AgentModelSelector
+                                  connectorType={editing.connectorType}
+                                  value={editing.settings.agentModel || ""}
+                                  onChange={(val) => setSetting("agentModel", val)}
+                                  placeholder={
+                                    editing.connectorType === "claude"
+                                      ? "claude-sonnet-5-5"
+                                      : editing.connectorType === "antigravity"
+                                        ? "gemini-4-neon:medium"
+                                        : "gpt-6.1-terra"
+                                  }
+                                  testId="agent-sub-model-select"
+                                />
+                              </div>
                             </label>
                           </div>
                           <div>
@@ -2234,6 +2343,38 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
                         </div>
                       </>
                     )}
+
+                    {/* Agent-Level Portable Skillset Bundle (.zip / .json) & Security Harness */}
+                    <AgentSkillsetPicker
+                      skillPackId={editing.settings.skillPackId || ""}
+                      onChangeSkillPackId={(val) => setSetting("skillPackId", val)}
+                      skills={data?.skills ?? []}
+                      starterTemplates={data?.starterTemplates ?? []}
+                      connectorId={editing.id || ""}
+                      deferPersistence={true}
+                      onUploaded={(res) => {
+                        setData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                skills: res.skills,
+                                starterTemplates: res.starterTemplates,
+                              }
+                            : prev,
+                        );
+                        setFormMsg({
+                          kind: "ok",
+                          text:
+                            lang === "sk"
+                              ? `Skillset "${res.skill.name}" (v${res.skill.version}) nahraný — uložte agenta pre priradenie.`
+                              : lang === "hu"
+                                ? `"${res.skill.name}" (v${res.skill.version}) skillset feltöltve — mentse az ügynököt a csatoláshoz.`
+                                : `Skillset "${res.skill.name}" (v${res.skill.version}) uploaded — click Save to attach it to this Agent.`,
+                        });
+                      }}
+                      onError={(err) => setFormMsg({ kind: "err", text: err })}
+                      lang={lang}
+                    />
 
                     {/* CCRM MCP Endpoint Info */}
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-micro text-gray-600">
@@ -2344,8 +2485,9 @@ export const CompanyMailboxSettings: React.FC<Props> = ({ userLanguage, systemLa
               </div>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+        document.body,
+      ) : null)}
     </div>
   );
 };

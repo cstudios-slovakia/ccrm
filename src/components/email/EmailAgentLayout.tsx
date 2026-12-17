@@ -1,8 +1,26 @@
 import { PROVIDERS, ProviderLogo } from "../CompanyMailboxSettings";
-import { isMessagingConnector, isEmailConnector, type ConnectorType, type CompanyMailbox, type AgentSubagent, type AgentEventTrigger, type AgentChatMessage, type AgentConnectorState, type WhatsAppConnectorState } from "../../utils/companyMailboxes";
-import { Zap, Bot, Plus, MessageCircle, Mail, Activity, Loader2, Play, Trash2, Sparkles, Terminal, Send, CheckCircle2, X, FileText, Clock } from "lucide-react";
+import {
+  assignAgentSkillset,
+  isMessagingConnector,
+  isEmailConnector,
+  saveAgentModel,
+  saveSkillsetFile,
+  type AgentSandboxChannel,
+  type ConnectorType,
+  type CompanyMailbox,
+  type AgentSubagent,
+  type AgentEventTrigger,
+  type AgentChatMessage,
+  type AgentConnectorState,
+  type WhatsAppConnectorState,
+} from "../../utils/companyMailboxes";
+import { AgentModelSelector } from "./AgentModelSelector";
+import { AgentSkillsetPicker } from "./AgentSkillsetPicker";
+import { AgentSkillsetSidebarFiles } from "./AgentSkillsetSidebarFiles";
+import { EmailAgentTriggerModal } from "./EmailAgentTriggerModal";
+import { Zap, Bot, Plus, MessageCircle, Mail, Activity, Loader2, Play, Trash2, Sparkles, Terminal, Send, CheckCircle2, X, FileText, Clock, ShieldCheck } from "lucide-react";
 import { Markdown } from "../../utils/markdown";
-import React from "react";
+import React, { useState } from "react";
 
 interface EmailAgentLayoutProps {
   selectedChannelType: ConnectorType;
@@ -103,6 +121,19 @@ interface EmailAgentLayoutProps {
   setTriggerDraftInstructions: React.Dispatch<React.SetStateAction<string>>;
   triggerDraftAutoReply: boolean;
   setTriggerDraftAutoReply: React.Dispatch<React.SetStateAction<boolean>>;
+  sandboxChannel: AgentSandboxChannel;
+  setSandboxChannel: React.Dispatch<React.SetStateAction<AgentSandboxChannel>>;
+  newSubSkillPackId: string;
+  setNewSubSkillPackId: React.Dispatch<React.SetStateAction<string>>;
+  newSubModel: string;
+  setNewSubModel: React.Dispatch<React.SetStateAction<string>>;
+  subSkillPackDraft: string;
+  setSubSkillPackDraft: React.Dispatch<React.SetStateAction<string>>;
+  subModelDraft: string;
+  setSubModelDraft: React.Dispatch<React.SetStateAction<string>>;
+  handleDeleteSkillsetFile: (fileKey: string) => Promise<void>;
+  applyAgentState: (connectorId: string, state: AgentConnectorState, overrideKey?: string | null, subIdOverride?: string) => void;
+  notify: (msg: string, type?: "success" | "error") => void;
   triggerDraftProactiveEnabled: boolean;
   setTriggerDraftProactiveEnabled: React.Dispatch<React.SetStateAction<boolean>>;
   triggerDraftProactiveAfterMinutes: number;
@@ -135,11 +166,20 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
   setTriggerDraftOnlyGroup, setTriggerDraftOnlyDirect, triggerDraftOnlyDirect, triggerDraftFromContains,
   setTriggerDraftFromContains, triggerDraftSubjectContains, setTriggerDraftSubjectContains,
   triggerDraftEventType, setTriggerDraftEventType, triggerDraftInstructions, setTriggerDraftInstructions,
-  triggerDraftAutoReply, setTriggerDraftAutoReply, triggerDraftProactiveEnabled,
+  triggerDraftAutoReply, setTriggerDraftAutoReply,
+  sandboxChannel, setSandboxChannel,
+  newSubSkillPackId, setNewSubSkillPackId,
+  newSubModel, setNewSubModel,
+  subSkillPackDraft, setSubSkillPackDraft,
+  subModelDraft, setSubModelDraft,
+  handleDeleteSkillsetFile,
+  applyAgentState, notify,
+  triggerDraftProactiveEnabled,
   setTriggerDraftProactiveEnabled, triggerDraftProactiveAfterMinutes, setTriggerDraftProactiveAfterMinutes,
   triggerDraftProactiveMaxAttempts, setTriggerDraftProactiveMaxAttempts, triggerDraftProactiveInstructions,
   setTriggerDraftProactiveInstructions, handleSaveTriggerDraft,
 }) => {
+  const [skillsetDrawerOpen, setSkillsetDrawerOpen] = useState(false);
   return (
         <div
           data-testid="communication-agent-layout"
@@ -156,6 +196,21 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
             const triggersList = st?.triggers ?? selectedAccount?.triggers ?? [];
             const autonomousTasks = st?.tasks ?? [];
             const activeSubagentObj = subagents.find((s) => s.id === activeChatSubagentId) ?? null;
+            const skillsList = st?.skills ?? [];
+            const starterTemplates = st?.starterTemplates ?? [];
+            const allKnownSkills = [...skillsList, ...starterTemplates.filter((tp) => !skillsList.some((sk) => sk.id === tp.id))];
+            const mainSkillId = st?.agentSkillPackId ?? selectedAccount?.settings?.skillPackId ?? "";
+            const mainSkillObj = mainSkillId ? (allKnownSkills.find((sk) => sk.id === mainSkillId) ?? null) : null;
+            const activeSkill =
+              st?.activeSkill ??
+              (activeSubagentObj?.skillPackId
+                ? (allKnownSkills.find((sk) => sk.id === activeSubagentObj.skillPackId) ?? mainSkillObj)
+                : mainSkillObj);
+            const isDeletableSkillFile =
+              Boolean(selectedArtifactKey?.startsWith("skillfile:skill:")) ||
+              Boolean(selectedArtifactKey?.startsWith("skillfile:reference:"));
+            const mainModelId = st?.agentModel ?? selectedAccount?.settings?.agentModel ?? "";
+            const headerModelValue = activeSubagentObj ? (activeSubagentObj.agentModel ?? "") : mainModelId;
             const siblingWaAccount =
               availableAccounts.find((a) => isMessagingConnector(a.connectorType)) ?? null;
 
@@ -392,6 +447,16 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                                     <div className="ws-lg:col-span-4 flex flex-col items-center justify-center gap-2 px-2">
                                       <div className="flex items-center flex-wrap justify-center gap-1.5 text-micro font-bold text-gray-700">
                                         <span>{trig.name}</span>
+                                        {trig.harnessMode === "caller_isolated" && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-micro font-bold">
+                                            🔒 Isolated
+                                          </span>
+                                        )}
+                                        {trig.skillId && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-micro font-mono">
+                                            {trig.skillId}
+                                          </span>
+                                        )}
                                         {trig.autoReply && (
                                           <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-micro font-bold">
                                             ↩ Auto-Reply
@@ -855,6 +920,69 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                                 <MessageCircle size={11} /> {siblingWaAccount.name}
                               </button>
                             )}
+                            {/* Agent-Level Skillset & Security Harness Toggle */}
+                            <button
+                              type="button"
+                              data-testid="toggle-agent-skillset-drawer-btn"
+                              onClick={() => setSkillsetDrawerOpen((v) => !v)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-micro font-bold border shadow-2xs transition-colors cursor-pointer ${
+                                activeSkill
+                                  ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700"
+                                  : "bg-white/90 hover:bg-white text-gray-700 border-gray-200"
+                              }`}
+                            >
+                              <ShieldCheck size={11} />
+                              {activeSkill
+                                ? `🧩 ${activeSkill.name} (v${activeSkill.version})`
+                                : `🧩 + ${t("Skillset (.zip / .json)", "Skillset (.zip / .json)", "Skillset (.zip / .json)")}`}
+                            </button>
+
+                            {activeSkill?.harness.mode === "caller_isolated" && (
+                              <select
+                                data-testid="agent-sandbox-channel-select"
+                                value={sandboxChannel}
+                                onChange={(e) => setSandboxChannel(e.target.value as AgentSandboxChannel)}
+                                aria-label={t("Test sandbox channel", "Testovací kanál sandboxu", "Teszt sandbox csatorna")}
+                                className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-micro font-bold text-emerald-900 cursor-pointer"
+                              >
+                                <option value="whatsapp">📱 {t("Test: WhatsApp 1:1", "Test: WhatsApp 1:1", "Teszt: WhatsApp 1:1")}</option>
+                                <option value="messenger">💬 {t("Test: Messenger (Zero-PII)", "Test: Messenger (Zero-PII)", "Teszt: Messenger (Zero-PII)")}</option>
+                                <option value="whatsapp_group_sentry">🛡️ {t("Test: Group Sentry", "Test: Skupinový Sentry", "Teszt: Csoport Sentry")}</option>
+                                <option value="admin_full_crm">🌐 {t("Admin: Full CRM MCP", "Admin: Plné CRM MCP", "Admin: Teljes CRM MCP")}</option>
+                              </select>
+                            )}
+
+                            {/* Provider-Aware LLM Model Selector */}
+                            <AgentModelSelector
+                              compact
+                              connectorType={selectedChannelType}
+                              value={headerModelValue}
+                              inheritLabel={
+                                activeSubagentObj
+                                  ? `↳ ${t("Inherit", "Zdediť", "Öröklés")} (${mainModelId || "default"})`
+                                  : undefined
+                              }
+                              testId="agent-workspace-model-select"
+                              onChange={(nextModel) => {
+                                void saveAgentModel({
+                                  id: accId,
+                                  subagentId: activeSubagentObj ? activeSubagentObj.id : undefined,
+                                  agentModel: nextModel,
+                                })
+                                  .then((nextState) => {
+                                    applyAgentState(accId, nextState, undefined, activeSubagentObj?.id || "");
+                                    notify(
+                                      nextModel
+                                        ? t(`Model updated to ${nextModel}`, `Model zmenený na ${nextModel}`, `Modell módosítva: ${nextModel}`)
+                                        : t("Model reset to inherit Main Agent", "Model zdedený z hlavného agenta", "Modell örökölve a fő ügynöktől"),
+                                    );
+                                  })
+                                  .catch((err: unknown) =>
+                                    notify(err instanceof Error ? err.message : String(err), "error"),
+                                  );
+                              }}
+                            />
+
                             {/* Dual Mode Indicator & Toggle: Reactive Triggers + Heartbeat */}
                             <button
                               type="button"
@@ -958,6 +1086,57 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {/* INLINE AGENT SKILLSET UPLOADER / SWAPPER DRAWER */}
+                    {skillsetDrawerOpen && (
+                      <div className="px-5 py-3 bg-slate-50 border-b border-gray-200 shrink-0">
+                        <AgentSkillsetPicker
+                          compact
+                          connectorId={accId}
+                          subagentId={activeSubagentObj ? activeSubagentObj.id : undefined}
+                          isSubagent={Boolean(activeSubagentObj)}
+                          inheritedSkill={mainSkillObj}
+                          skillPackId={
+                            activeSubagentObj
+                              ? (activeSubagentObj.skillPackId ?? "")
+                              : mainSkillId
+                          }
+                          onChangeSkillPackId={(nextId) => {
+                            void assignAgentSkillset({
+                              id: accId,
+                              subagentId: activeSubagentObj ? activeSubagentObj.id : undefined,
+                              skillPackId: nextId,
+                            })
+                              .then((nextState) => {
+                                applyAgentState(accId, nextState, undefined, activeSubagentObj?.id || "");
+                                notify(
+                                  nextId
+                                    ? t("Agent skillset attached!", "Skillset priradený agentovi!", "Skillset csatolva az ügynökhöz!")
+                                    : t("Skillset detached from agent.", "Skillset odpojený od agenta.", "Skillset leválasztva."),
+                                );
+                              })
+                              .catch((err: unknown) =>
+                                notify(err instanceof Error ? err.message : String(err), "error"),
+                              );
+                          }}
+                          skills={skillsList}
+                          starterTemplates={starterTemplates}
+                          onUploaded={(res) => {
+                            if (res.state?.connectorId) {
+                              applyAgentState(accId, res.state as AgentConnectorState, undefined, activeSubagentObj?.id || "");
+                            }
+                            notify(
+                              t(
+                                `Uploaded & attached "${res.skill.name}" (v${res.skill.version})!`,
+                                `Nahraný a priradený "${res.skill.name}" (v${res.skill.version})!`,
+                                `"${res.skill.name}" (v${res.skill.version}) feltöltve és csatolva!`,
+                              ),
+                            );
+                          }}
+                          onError={(msg) => notify(msg, "error")}
+                        />
+                      </div>
+                    )}
 
                     {/* 2. CHAT MESSAGES AREA */}
                     <div
@@ -1301,6 +1480,16 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                               <Trash2 size={14} />
                             </button>
                           )}
+                          {isDeletableSkillFile && selectedArtifactKey && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteSkillsetFile(selectedArtifactKey)}
+                              title={t("Delete skillset file", "Odstrániť súbor skillsetu", "Skillset fájl törlése")}
+                              className="p-1.5 rounded-md text-gray-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleSelectArtifact(null)}
@@ -1342,21 +1531,62 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                         </div>
                       )}
 
-                      {/* Optional Subagent System Prompt Field */}
+                      {/* Optional Subagent System Prompt, Model & Skillset Override Fields */}
                       {selectedSubObj && (
-                        <div className="px-5 py-2.5 border-b border-gray-100 bg-amber-50/40 space-y-1 shrink-0">
-                          <label className="block text-micro font-bold text-amber-900">
-                            {t("Subagent System Instructions", "Systémové pokyny subagenta", "Alügynök rendszerutasításai")} ({selectedSubObj.role})
-                          </label>
-                          <input
-                            type="text"
-                            value={subPromptDraft}
-                            onChange={(e) => {
-                              setSubPromptDraft(e.target.value);
-                              setIsMemoryDirty(true);
-                            }}
-                            className="w-full px-3 py-1.5 rounded-md bg-white border border-amber-200 text-caption text-gray-800 focus:outline-none focus:border-amber-500"
-                          />
+                        <div className="px-5 py-2.5 border-b border-gray-100 bg-amber-50/40 space-y-2 shrink-0">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="block text-micro font-bold text-amber-900">
+                                {t("Subagent System Instructions", "Systémové pokyny subagenta", "Alügynök rendszerutasításai")} ({selectedSubObj.role})
+                              </label>
+                              <input
+                                type="text"
+                                value={subPromptDraft}
+                                onChange={(e) => {
+                                  setSubPromptDraft(e.target.value);
+                                  setIsMemoryDirty(true);
+                                }}
+                                className="w-full px-3 py-1.5 rounded-md bg-white border border-amber-200 text-caption text-gray-800 focus:outline-none focus:border-amber-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-micro font-bold text-amber-900">
+                                {t("Subagent LLM Model", "LLM Model subagenta", "Alügynök LLM modell")}
+                              </label>
+                              <AgentModelSelector
+                                connectorType={selectedChannelType}
+                                value={subModelDraft}
+                                inheritLabel={`↳ ${mainModelId ? `${t("Inherit", "Zdediť", "Öröklés")}: ${mainModelId}` : t("Inherit Main Agent", "Zdediť z hlavného agenta", "Öröklés a fő ügynöktől")}`}
+                                testId="subagent-editor-model-select"
+                                onChange={(nextModel) => {
+                                  setSubModelDraft(nextModel);
+                                  setIsMemoryDirty(true);
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-micro font-bold text-amber-900">
+                                {t("Subagent Skillset (.zip / .json)", "Skillset subagenta", "Alügynök Skillset")}
+                              </label>
+                              <select
+                                value={subSkillPackDraft}
+                                onChange={(e) => {
+                                  setSubSkillPackDraft(e.target.value);
+                                  setIsMemoryDirty(true);
+                                }}
+                                className="w-full px-2.5 py-2 rounded-md bg-white border border-amber-200 text-caption font-semibold text-gray-800"
+                              >
+                                <option value="">
+                                  ↳ {mainSkillObj ? `${t("Inherit", "Zdediť", "Öröklés")}: ${mainSkillObj.name}` : t("Inherit Main Agent", "Zdediť z hlavného agenta", "Öröklés a fő ügynöktől")}
+                                </option>
+                                {allKnownSkills.map((sk) => (
+                                  <option key={sk.id} value={sk.id}>
+                                    🧩 {sk.name} (v{sk.version})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
                         </div>
                       )}
 
@@ -1494,6 +1724,48 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                           </button>
                         );
                       })}
+
+                      {/* Active Agent Skillset Files (INSTRUCTIONS.md, HARNESS.json, skills/*.md, references/*) */}
+                      {activeSkill && (
+                        <AgentSkillsetSidebarFiles
+                          activeSkill={activeSkill}
+                          selectedArtifactKey={selectedArtifactKey}
+                          onSelectFile={(key) => handleSelectArtifact(key)}
+                          onAddSkillModule={async (moduleId) => {
+                            const cleanId = moduleId.replace(/\.md$/i, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "new-skill";
+                            const title = cleanId.replace(/^\d+[-_]?/, "").replace(/[-_]+/g, " ");
+                            const res = await saveSkillsetFile({
+                              id: accId,
+                              subagentId: activeSubagentObj?.id,
+                              skillId: activeSkill.id,
+                              fileKey: `skill:${cleanId}`,
+                              title,
+                              content: `# ${title}\n\n`,
+                            });
+                            if (res.connectorId) {
+                              const nextKey = `skillfile:skill:${cleanId}`;
+                              applyAgentState(accId, res as AgentConnectorState, nextKey, activeSubagentObj?.id || "");
+                              handleSelectArtifact(nextKey);
+                            }
+                          }}
+                          onAddReferenceFile={async (fileName) => {
+                            const safeName = /\.(md|txt|json|yaml|yml|csv)$/i.test(fileName) ? fileName : `${fileName}.md`;
+                            const res = await saveSkillsetFile({
+                              id: accId,
+                              subagentId: activeSubagentObj?.id,
+                              skillId: activeSkill.id,
+                              fileKey: `reference:${safeName}`,
+                              content: `# ${safeName}\n\n`,
+                            });
+                            if (res.connectorId) {
+                              const nextKey = `skillfile:reference:${safeName}`;
+                              applyAgentState(accId, res as AgentConnectorState, nextKey, activeSubagentObj?.id || "");
+                              handleSelectArtifact(nextKey);
+                            }
+                          }}
+                          t={t}
+                        />
+                      )}
                     </div>
 
                     {/* Section 2: Subagents */}
@@ -1533,6 +1805,27 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
                             onChange={(e) => setNewSubPrompt(e.target.value)}
                             placeholder={t("System prompt...", "Systémový pokyn...", "Rendszerutasítás...")}
                             className="w-full px-2.5 py-1 rounded-md bg-white border border-gray-200 text-caption"
+                          />
+                          <select
+                            value={newSubSkillPackId}
+                            onChange={(e) => setNewSubSkillPackId(e.target.value)}
+                            className="w-full px-2.5 py-1 rounded-md bg-white border border-gray-200 text-caption"
+                          >
+                            <option value="">
+                              ↳ {mainSkillObj ? `${t("Inherit", "Zdediť", "Öröklés")}: ${mainSkillObj.name}` : t("Inherit Main Agent Skillset", "Zdediť skillset hlavného agenta", "Fő ügynök skillset öröklése")}
+                            </option>
+                            {allKnownSkills.map((sk) => (
+                              <option key={sk.id} value={sk.id}>
+                                🧩 {sk.name} (v{sk.version})
+                              </option>
+                            ))}
+                          </select>
+                          <AgentModelSelector
+                            connectorType={selectedChannelType}
+                            value={newSubModel}
+                            inheritLabel={`↳ ${mainModelId ? `${t("Inherit model", "Zdediť model", "Modell öröklése")}: ${mainModelId}` : t("Inherit Main Agent Model", "Zdediť model hlavného agenta", "Fő ügynök modell öröklése")}`}
+                            testId="new-subagent-model-select"
+                            onChange={setNewSubModel}
                           />
                           <div className="flex justify-end gap-1.5">
                             <button
@@ -1785,495 +2078,56 @@ export const EmailAgentLayout: React.FC<EmailAgentLayoutProps> = ({
 
                 {/* REACTIVE TRIGGER CONFIGURATION MODAL */}
                 {triggerModalOpen && (
-                  <div
-                    data-testid="agent-trigger-modal"
-                    className="fixed inset-0 z-50 bg-gray-900/45  flex items-center justify-center p-4"
-                    onClick={() => setTriggerModalOpen(false)}
-                  >
-                    <div
-                      className="w-full max-w-xl rounded-lg bg-white border border-gray-200 shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-violet-50/80 via-indigo-50/50 to-white flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-9 h-9 rounded-lg bg-violet-600 text-white flex items-center justify-center shadow-xs">
-                            <Zap size={17} />
-                          </span>
-                          <div>
-                            <div className="text-title-sm font-heading font-bold text-gray-900">
-                              {triggerDraftId
-                                ? t("Edit Reactive Event Trigger", "Upraviť reaktívny spúšťač", "Reaktív trigger szerkesztése")
-                                : t("New Reactive Event Trigger", "Nový reaktívny spúšťač", "Új reaktív esemény trigger")}
-                            </div>
-                            <div className="text-micro text-gray-500">
-                              {t(
-                                "Runs the agent immediately when an event matches ($0 idle cost)",
-                                "Spustí agenta okamžite pri zhode udalosti ($0 pri nečinnosti)",
-                                "Azonnal futtatja az ügynököt esemény egyezésekor ($0 üresjárati költség)",
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setTriggerModalOpen(false)}
-                          className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-
-                      <div className="p-6 overflow-y-auto space-y-4">
-                        {/* Trigger Name */}
-                        <div>
-                          <label className="block text-micro font-bold uppercase tracking-wider text-gray-500 mb-1">
-                            {t("Trigger Name", "Názov spúšťača", "Trigger neve")}
-                          </label>
-                          <input
-                            type="text"
-                            data-testid="trigger-name-input"
-                            value={triggerDraftName}
-                            onChange={(e) => setTriggerDraftName(e.target.value)}
-                            placeholder={t(
-                              "e.g. Managment Cstudios Haiku Auto-Reply",
-                              "napr. Automatická odpoveď WhatsApp",
-                              "pl. Managment Cstudios Haiku válaszoló",
-                            )}
-                            className="w-full px-3.5 py-2 rounded-md bg-gray-50 focus:bg-white border border-gray-200 text-body text-gray-800 focus:outline-none focus:border-violet-500"
-                          />
-                        </div>
-
-                        {/* Source Connection & Target Agent */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-micro font-bold uppercase tracking-wider text-gray-500 mb-1">
-                              1. {t("Event Source Connection", "Zdrojové spojenie", "Esemény forráskapcsolata")}
-                            </label>
-                            <select
-                              data-testid="trigger-source-type-select"
-                              value={
-                                triggerDraftSourceType !== "crm_event" &&
-                                triggerDraftSourceConnectorId &&
-                                availableAccounts.some((a) => a.id === triggerDraftSourceConnectorId)
-                                  ? `conn:${triggerDraftSourceConnectorId}`
-                                  : triggerDraftSourceType
-                              }
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (val.startsWith("conn:")) {
-                                  const accId = val.slice(5);
-                                  const acc = availableAccounts.find((a) => a.id === accId);
-                                  setTriggerDraftSourceConnectorId(accId);
-                                  setTriggerDraftSourceType(
-                                    isMessagingConnector(acc?.connectorType) ? "whatsapp" : "email",
-                                  );
-                                } else {
-                                  const nextType = val as "whatsapp" | "email" | "crm_event";
-                                  setTriggerDraftSourceType(nextType);
-                                  if (nextType === "whatsapp") {
-                                    const waAcc = availableAccounts.find((a) => isMessagingConnector(a.connectorType));
-                                    setTriggerDraftSourceConnectorId(waAcc?.id || "");
-                                  } else if (nextType === "email") {
-                                    const emAcc = availableAccounts.find((a) => isEmailConnector(a.connectorType));
-                                    setTriggerDraftSourceConnectorId(emAcc?.id || "");
-                                  } else {
-                                    setTriggerDraftSourceConnectorId("");
-                                  }
-                                }
-                              }}
-                              className="w-full px-3 py-2 rounded-md bg-gray-50 border border-gray-200 text-body font-semibold text-gray-800"
-                            >
-                              <optgroup label={t("Messaging & BotMan Connections", "Messaging & BotMan spojenia", "Messaging és BotMan kapcsolatok")}>
-                                {availableAccounts
-                                  .filter((a) => isMessagingConnector(a.connectorType))
-                                  .map((acc) => (
-                                    <option key={acc.id} value={`conn:${acc.id}`}>
-                                      💬 {acc.name} ({(acc.connectorType || "whatsapp").toUpperCase()}
-                                      {acc.address ? ` · ${acc.address}` : ""})
-                                    </option>
-                                  ))}
-                                <option value="whatsapp">
-                                  💬 {t("Any Messaging / BotMan Channel", "Akýkoľvek Messaging / BotMan kanál", "Bármely Messaging / BotMan csatorna")}
-                                </option>
-                              </optgroup>
-                              <optgroup label={t("Email Mailboxes", "E-mailové schránky", "E-mail postafiókok")}>
-                                {availableAccounts
-                                  .filter((a) => isEmailConnector(a.connectorType))
-                                  .map((acc) => (
-                                    <option key={acc.id} value={`conn:${acc.id}`}>
-                                      ✉️ {acc.name} ({(acc.connectorType || "smtp").toUpperCase()}
-                                      {acc.address ? ` · ${acc.address}` : ""})
-                                    </option>
-                                  ))}
-                                <option value="email">
-                                  ✉️ {t("Any Email Mailbox", "Akákoľvek e-mailová schránka", "Bármely e-mail postafiók")}
-                                </option>
-                              </optgroup>
-                              <optgroup label={t("CRM System Events", "Systémové udalosti CRM", "CRM rendszeresemények")}>
-                                <option value="crm_event">🔔 CRM Event (Lead / Project / Task)</option>
-                              </optgroup>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-micro font-bold uppercase tracking-wider text-gray-500 mb-1">
-                              2. {t("Target Agent", "Cieľový agent", "Cél ügynök")}
-                            </label>
-                            <select
-                              data-testid="trigger-target-agent-select"
-                              value={triggerDraftTargetSubagentId}
-                              onChange={(e) => setTriggerDraftTargetSubagentId(e.target.value)}
-                              className="w-full px-3 py-2 rounded-md bg-violet-50/70 border border-violet-200 text-body font-bold text-violet-950"
-                            >
-                              <option value="">✦ {selectedAccount?.name} (Main Agent)</option>
-                              {subagents.map((sub) => (
-                                <option key={sub.id} value={sub.id}>
-                                  🤖 {sub.name} ({sub.role})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        {/* Source-Specific Filters */}
-                        {triggerDraftSourceType === "whatsapp" && (
-                          <div className="p-3.5 rounded-lg bg-emerald-50/50 border border-emerald-200/80 space-y-3">
-                            {(() => {
-                              const draftSourceAcc = availableAccounts.find(
-                                (a) => a.id === triggerDraftSourceConnectorId,
-                              );
-                              const isNativeWa =
-                                !draftSourceAcc || (draftSourceAcc.connectorType || "whatsapp") === "whatsapp";
-                              const channelHeaderLabel = draftSourceAcc
-                                ? `${draftSourceAcc.name} (${(draftSourceAcc.connectorType || "whatsapp").toUpperCase()})`
-                                : "WhatsApp / BotMan";
-                              return (
-                                <>
-                                  <div className="text-micro font-bold uppercase tracking-wider text-emerald-800">
-                                    💬 {channelHeaderLabel} —{" "}
-                                    {t("Conversation Filter", "Filter konverzácie", "Beszélgetés szűrő")}
-                                  </div>
-
-                                  {isNativeWa && waState?.chats && waState.chats.length > 0 && (
-                                    <div>
-                                      <label className="block text-micro font-semibold text-emerald-900 mb-1">
-                                        {t(
-                                          "Quick-pick synced WhatsApp chat / group:",
-                                          "Rýchly výber chatu / skupiny:",
-                                          "Szinkronizált csoport / chat gyorsválasztó:",
-                                        )}
-                                      </label>
-                                      <select
-                                        value=""
-                                        onChange={(e) => {
-                                          if (e.target.value) setTriggerDraftChatMatch(e.target.value);
-                                        }}
-                                        className="w-full px-3 py-1.5 rounded-md bg-white border border-emerald-200 text-caption text-gray-800"
-                                      >
-                                        <option value="">
-                                          {t(
-                                            "— Select a WhatsApp chat or group —",
-                                            "— Vyberte chat alebo skupinu —",
-                                            "— Válassz WhatsApp chatet vagy csoportot —",
-                                          )}
-                                        </option>
-                                        {waState.chats.map((c) => (
-                                          <option key={c.id} value={c.name || c.id}>
-                                            {c.isGroup ? "👥 " : "👤 "}
-                                            {c.name} ({c.id})
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
-                                </>
-                              );
-                            })()}
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div>
-                                <label className="block text-micro font-semibold text-emerald-900 mb-1">
-                                  {t("Chat / Group Name or JID contains", "Názov chatu / skupiny obsahuje", "Chat / Csoport neve vagy JID tartalmazza")}
-                                </label>
-                                <input
-                                  type="text"
-                                  data-testid="trigger-chat-match-input"
-                                  value={triggerDraftChatMatch}
-                                  onChange={(e) => setTriggerDraftChatMatch(e.target.value)}
-                                  placeholder={t("e.g. Managment Cstudios (blank = all)", "napr. Managment Cstudios", "pl. Managment Cstudios (üres = mind)")}
-                                  className="w-full px-3 py-1.5 rounded-md bg-white border border-emerald-200 text-caption text-gray-800"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-micro font-semibold text-emerald-900 mb-1">
-                                  {t("Message Keyword Filter (optional)", "Kľúčové slovo v správe", "Üzenet kulcsszó szűrő (opcionális)")}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={triggerDraftKeywordContains}
-                                  onChange={(e) => setTriggerDraftKeywordContains(e.target.value)}
-                                  placeholder={t("Any message if blank", "Akákoľvek správa ak prázdne", "Üresen minden üzenet")}
-                                  className="w-full px-3 py-1.5 rounded-md bg-white border border-emerald-200 text-caption text-gray-800"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-4 pt-1">
-                              <label className="inline-flex items-center gap-1.5 text-micro font-semibold text-emerald-900 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={triggerDraftOnlyGroup}
-                                  onChange={(e) => {
-                                    setTriggerDraftOnlyGroup(e.target.checked);
-                                    if (e.target.checked) setTriggerDraftOnlyDirect(false);
-                                  }}
-                                />
-                                {t("Only Group Chats (@g.us)", "Iba skupinové chaty", "Csak csoportos chatek (@g.us)")}
-                              </label>
-                              <label className="inline-flex items-center gap-1.5 text-micro font-semibold text-emerald-900 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={triggerDraftOnlyDirect}
-                                  onChange={(e) => {
-                                    setTriggerDraftOnlyDirect(e.target.checked);
-                                    if (e.target.checked) setTriggerDraftOnlyGroup(false);
-                                  }}
-                                />
-                                {t("Only Direct 1-on-1 Chats", "Iba priame 1-na-1 správy", "Csak privát 1-1 beszélgetések")}
-                              </label>
-                            </div>
-                          </div>
-                        )}
-
-                        {triggerDraftSourceType === "email" && (
-                          <div className="p-3.5 rounded-lg bg-sky-50/60 border border-sky-200/80 space-y-2.5">
-                            <div className="text-micro font-bold uppercase tracking-wider text-sky-800">
-                              ✉️ {t("Incoming Email Filter", "Filter prichádzajúcich e-mailov", "Bejövő e-mail szűrő")}
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div>
-                                <label className="block text-micro font-semibold text-sky-900 mb-1">
-                                  {t("Sender (From) contains", "Odosielateľ obsahuje", "Feladó tartalmazza")}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={triggerDraftFromContains}
-                                  onChange={(e) => setTriggerDraftFromContains(e.target.value)}
-                                  placeholder={t("e.g. @client.com (blank = all)", "napr. @klient.sk", "pl. @ugyfel.hu (üres = mind)")}
-                                  className="w-full px-3 py-1.5 rounded-md bg-white border border-sky-200 text-caption text-gray-800"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-micro font-semibold text-sky-900 mb-1">
-                                  {t("Subject contains", "Predmet obsahuje", "Tárgy tartalmazza")}
-                                </label>
-                                <input
-                                  type="text"
-                                  value={triggerDraftSubjectContains}
-                                  onChange={(e) => setTriggerDraftSubjectContains(e.target.value)}
-                                  placeholder={t("e.g. Quote / Urgent (blank = all)", "napr. Dopyt", "pl. Árajánlat (üres = mind)")}
-                                  className="w-full px-3 py-1.5 rounded-md bg-white border border-sky-200 text-caption text-gray-800"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        {triggerDraftSourceType === "crm_event" && (
-                          <div className="p-3.5 rounded-lg bg-amber-50/60 border border-amber-200/80 space-y-2">
-                            <label className="block text-micro font-bold uppercase tracking-wider text-amber-800">
-                              🔔 {t("CRM Event Type", "Typ CRM udalosti", "CRM esemény típusa")}
-                            </label>
-                            <select
-                              value={triggerDraftEventType}
-                              onChange={(e) => setTriggerDraftEventType(e.target.value)}
-                              className="w-full px-3 py-1.5 rounded-md bg-white border border-amber-200 text-caption font-semibold text-gray-800"
-                            >
-                              <option value="lead_created">✨ New Lead Created (lead_created)</option>
-                              <option value="project_created">🚀 New Project Created (project_created)</option>
-                              <option value="ticket_created">🎫 New Support Ticket Created (ticket_created)</option>
-                              <option value="task_created">✅ New Task Created (task_created)</option>
-                            </select>
-                          </div>
-                        )}
-
-                        {/* Full Conversation Context Window Badge */}
-                        <div className="px-3.5 py-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200/80 flex items-center justify-between gap-2 text-micro text-indigo-950">
-                          <span className="font-semibold">
-                            📚 {t(
-                              "Full Conversation History: Agent automatically receives the last 50 messages AND at least the last 5 days of history (capped at 16,000 chars).",
-                              "Plná história konverzácie: Agent automaticky dostane posledných 50 správ A aspoň posledných 5 dní histórie (limit 16 000 znakov).",
-                              "Teljes beszélgetési előzmény: Az ügynök automatikusan megkapja az utolsó 50 üzenetet ÉS legalább az elmúlt 5 nap üzeneteit (16 000 karakteres limittel).",
-                            )}
-                          </span>
-                        </div>
-
-                        {/* Agent Instructions when Triggered */}
-                        <div>
-                          <label className="block text-micro font-bold uppercase tracking-wider text-gray-500 mb-1">
-                            3. {t("Instructions for the Agent when Triggered", "Pokyny pre agenta pri spustení", "Utasítások az ügynök számára aktiváláskor")}
-                          </label>
-                          <textarea
-                            rows={3}
-                            data-testid="trigger-instructions-textarea"
-                            value={triggerDraftInstructions}
-                            onChange={(e) => setTriggerDraftInstructions(e.target.value)}
-                            placeholder={t(
-                              "e.g. Read the full conversation context and reply in a Hungarian haiku (5-7-5) to the latest message.",
-                              "napr. Prečítaj si celú konverzáciu a odpovedz na najnovšiu správu.",
-                              "pl. Olvasd el a teljes beszélgetést, és válaszolj magyar haikuban (5-7-5) a legújabb üzenetre.",
-                            )}
-                            className="w-full p-3 rounded-lg bg-gray-50 focus:bg-white border border-gray-200 text-caption text-gray-800 focus:outline-none focus:border-violet-500"
-                          />
-                        </div>
-
-                        {/* Auto-Reply Toggle */}
-                        <label className="flex items-center justify-between gap-3 p-3 rounded-lg bg-violet-50/50 border border-violet-200/70 cursor-pointer">
-                          <div>
-                            <div className="text-caption font-bold text-gray-900">
-                              {t(
-                                "Authorize Automatic Reply Tools (send_whatsapp_message / send_email_reply)",
-                                "Povoliť nástroje automatickej odpovede",
-                                "Automatikus válasz eszközök engedélyezése (send_whatsapp_message / send_email_reply)",
-                              )}
-                            </div>
-                            <div className="text-micro text-gray-500">
-                              {t(
-                                "Includes loop-protection so the agent never replies to its own messages.",
-                                "Zahŕňa ochranu proti slučkám, aby agent nikdy neodpovedal na vlastné správy.",
-                                "Végtelen ciklus elleni védelemmel (az ügynök sosem válaszol a saját üzenetére).",
-                              )}
-                            </div>
-                          </div>
-                          <input
-                            type="checkbox"
-                            checked={triggerDraftAutoReply}
-                            onChange={(e) => setTriggerDraftAutoReply(e.target.checked)}
-                            className="w-4 h-4 accent-violet-600"
-                          />
-                        </label>
-
-                        {/* Proactive Conversation Re-Initiation ($0 Idle Cost) */}
-                        {triggerDraftSourceType !== "crm_event" && (
-                          <div className="p-3.5 rounded-lg bg-indigo-50/60 border border-indigo-200/80 space-y-3">
-                            <label className="flex items-center justify-between gap-3 cursor-pointer">
-                              <div>
-                                <div className="text-caption font-bold text-indigo-950 flex items-center gap-1.5">
-                                  🔄{" "}
-                                  {t(
-                                    "Proactive Conversation Re-Initiation ($0 Idle Cost)",
-                                    "Proaktívne znovuotvorenie konverzácie ($0 v nečinnosti)",
-                                    "Proaktív beszélgetés-újraindítás ($0 üresjárati költség)",
-                                  )}
-                                </div>
-                                <div className="text-micro text-gray-600">
-                                  {t(
-                                    "Automatically re-initiate conversation if the contact stops replying after an agent message, or when the agent calls schedule_conversation_followup.",
-                                    "Automaticky nadviaže kontakt, ak klient prestane odpovedať, alebo keď agent naplánuje follow-up.",
-                                    "Automatikusan újraindítja a beszélgetést, ha az ügyfél nem válaszol az ügynök üzenetére, vagy ha az ügynök follow-upot ütemez.",
-                                  )}
-                                </div>
-                              </div>
-                              <input
-                                type="checkbox"
-                                data-testid="trigger-proactive-toggle"
-                                checked={triggerDraftProactiveEnabled}
-                                onChange={(e) => setTriggerDraftProactiveEnabled(e.target.checked)}
-                                className="w-4 h-4 accent-indigo-600"
-                              />
-                            </label>
-
-                            {triggerDraftProactiveEnabled && (
-                              <div className="space-y-2.5 pt-2 border-t border-indigo-200/60">
-                                <div className="grid grid-cols-1 ws-md:grid-cols-2 gap-2.5">
-                                  <div>
-                                    <label className="block text-micro font-bold uppercase tracking-wider text-indigo-900 mb-1">
-                                      {t(
-                                        "Follow up after silence (minutes)",
-                                        "Ozvanie po tichu (minúty)",
-                                        "Utánkövetés csend után (perc)",
-                                      )}
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min={5}
-                                      max={10080}
-                                      value={triggerDraftProactiveAfterMinutes}
-                                      onChange={(e) =>
-                                        setTriggerDraftProactiveAfterMinutes(
-                                          Math.max(5, Math.min(10080, Number(e.target.value) || 120)),
-                                        )
-                                      }
-                                      className="w-full px-3 py-1.5 rounded-md bg-white border border-indigo-200 text-caption font-semibold text-gray-800"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-micro font-bold uppercase tracking-wider text-indigo-900 mb-1">
-                                      {t(
-                                        "Max unprompted follow-ups",
-                                        "Max. počet pripomenutí",
-                                        "Max. proaktív üzenet",
-                                      )}
-                                    </label>
-                                    <select
-                                      value={triggerDraftProactiveMaxAttempts}
-                                      onChange={(e) => setTriggerDraftProactiveMaxAttempts(Number(e.target.value) || 1)}
-                                      className="w-full px-3 py-1.5 rounded-md bg-white border border-indigo-200 text-caption font-semibold text-gray-800"
-                                    >
-                                      <option value={1}>1 {t("attempt (Recommended)", "pokus (Odporúčané)", "alkalom (Ajánlott)")}</option>
-                                      <option value={2}>2 {t("attempts", "pokusy", "alkalom")}</option>
-                                      <option value={3}>3 {t("attempts", "pokusy", "alkalom")}</option>
-                                    </select>
-                                  </div>
-                                </div>
-                                <div>
-                                  <label className="block text-micro font-bold uppercase tracking-wider text-indigo-900 mb-1">
-                                    {t(
-                                      "Proactive Follow-Up Instructions",
-                                      "Pokyny pre proaktívne oslovenie",
-                                      "Proaktív utánkövetési utasítások",
-                                    )}
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    value={triggerDraftProactiveInstructions}
-                                    onChange={(e) => setTriggerDraftProactiveInstructions(e.target.value)}
-                                    placeholder={t(
-                                      "e.g. Check if they still need help with their quote or have any questions. If the conversation ended naturally, reply with [SKIP_FOLLOWUP].",
-                                      "napr. Spýtaj sa, či ešte potrebujú pomoc s ponukou. Ak sa rozhovor prirodzene skončil, odpovedz [SKIP_FOLLOWUP].",
-                                      "pl. Kérdezd meg udvariasan, tudunk-e még segíteni az ajánlattal kapcsolatban. Ha a beszélgetés természetesen lezárult, válaszolj [SKIP_FOLLOWUP]-pal.",
-                                    )}
-                                    className="w-full p-2.5 rounded-md bg-white border border-indigo-200 text-caption text-gray-800 focus:outline-none focus:border-indigo-500"
-                                  />
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="px-6 py-3.5 border-t border-gray-100 bg-gray-50/80 flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTriggerModalOpen(false)}
-                          className="px-4 py-2 rounded-md text-caption font-semibold text-gray-600 hover:bg-gray-200/60 cursor-pointer"
-                        >
-                          {t("Cancel", "Zrušiť", "Mégse")}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="save-agent-trigger-btn"
-                          onClick={() => void handleSaveTriggerDraft()}
-                          className="px-5 py-2 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-caption font-bold shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Zap size={13} />
-                          {triggerDraftId
-                            ? t("Save Trigger", "Uložiť spúšťač", "Trigger mentése")
-                            : t("Connect Trigger", "Prepojiť spúšťač", "Trigger bekötése")}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <EmailAgentTriggerModal
+                    selectedAccount={selectedAccount}
+                    availableAccounts={availableAccounts}
+                    subagents={subagents}
+                    agentState={agentStates[selectedAccount.id]}
+                    waState={waState}
+                    triggerDraftId={triggerDraftId}
+                    triggerDraftName={triggerDraftName}
+                    setTriggerDraftName={setTriggerDraftName}
+                    triggerDraftSourceType={triggerDraftSourceType}
+                    setTriggerDraftSourceType={setTriggerDraftSourceType}
+                    triggerDraftSourceConnectorId={triggerDraftSourceConnectorId}
+                    setTriggerDraftSourceConnectorId={setTriggerDraftSourceConnectorId}
+                    triggerDraftTargetSubagentId={triggerDraftTargetSubagentId}
+                    setTriggerDraftTargetSubagentId={setTriggerDraftTargetSubagentId}
+                    triggerDraftChatMatch={triggerDraftChatMatch}
+                    setTriggerDraftChatMatch={setTriggerDraftChatMatch}
+                    triggerDraftKeywordContains={triggerDraftKeywordContains}
+                    setTriggerDraftKeywordContains={setTriggerDraftKeywordContains}
+                    triggerDraftOnlyGroup={triggerDraftOnlyGroup}
+                    setTriggerDraftOnlyGroup={setTriggerDraftOnlyGroup}
+                    triggerDraftOnlyDirect={triggerDraftOnlyDirect}
+                    setTriggerDraftOnlyDirect={setTriggerDraftOnlyDirect}
+                    triggerDraftFromContains={triggerDraftFromContains}
+                    setTriggerDraftFromContains={setTriggerDraftFromContains}
+                    triggerDraftSubjectContains={triggerDraftSubjectContains}
+                    setTriggerDraftSubjectContains={setTriggerDraftSubjectContains}
+                    triggerDraftEventType={triggerDraftEventType}
+                    setTriggerDraftEventType={setTriggerDraftEventType}
+                    triggerDraftInstructions={triggerDraftInstructions}
+                    setTriggerDraftInstructions={setTriggerDraftInstructions}
+                    triggerDraftAutoReply={triggerDraftAutoReply}
+                    setTriggerDraftAutoReply={setTriggerDraftAutoReply}
+                    triggerDraftProactiveEnabled={triggerDraftProactiveEnabled}
+                    setTriggerDraftProactiveEnabled={setTriggerDraftProactiveEnabled}
+                    triggerDraftProactiveAfterMinutes={triggerDraftProactiveAfterMinutes}
+                    setTriggerDraftProactiveAfterMinutes={setTriggerDraftProactiveAfterMinutes}
+                    triggerDraftProactiveMaxAttempts={triggerDraftProactiveMaxAttempts}
+                    setTriggerDraftProactiveMaxAttempts={setTriggerDraftProactiveMaxAttempts}
+                    triggerDraftProactiveInstructions={triggerDraftProactiveInstructions}
+                    setTriggerDraftProactiveInstructions={setTriggerDraftProactiveInstructions}
+                    onClose={() => setTriggerModalOpen(false)}
+                    onConfigureOnAgent={() => {
+                      setTriggerModalOpen(false);
+                      setVisualTriggersOpen(false);
+                      setSkillsetDrawerOpen(true);
+                    }}
+                    onSave={handleSaveTriggerDraft}
+                    t={t}
+                  />
                 )}
               </>
             );

@@ -263,12 +263,20 @@ if (!function_exists('ccrm_marveen_save_subagent')) {
         $reactiveEnabled = array_key_exists('reactiveEnabled', $input)
             ? (bool)$input['reactiveEnabled']
             : (bool)($prev['reactiveEnabled'] ?? true);
+        $skillPackId = array_key_exists('skillPackId', $input)
+            ? trim((string)($input['skillPackId'] ?? ''))
+            : trim((string)($prev['skillPackId'] ?? ''));
+        $agentModel = array_key_exists('agentModel', $input)
+            ? trim((string)($input['agentModel'] ?? ''))
+            : trim((string)($prev['agentModel'] ?? ''));
 
         $record = [
             'id' => $id,
             'name' => $name,
             'role' => $role,
             'avatarColor' => $avatarColor,
+            'skillPackId' => $skillPackId,
+            'agentModel' => $agentModel,
             'systemPrompt' => $systemPrompt !== '' ? $systemPrompt : "You are {$name} ({$role}), a specialized CCRM AI agent.",
             'memoryMd' => rtrim($memoryMd) . "\n",
             'heartbeatEnabled' => $heartbeatEnabled,
@@ -771,10 +779,44 @@ if (!function_exists('ccrm_marveen_get_connector_state')) {
         $allTriggers = function_exists('ccrm_marveen_list_all_triggers') ? ccrm_marveen_list_all_triggers($pdo) : $triggers;
         $followups = function_exists('ccrm_marveen_list_followups') ? ccrm_marveen_list_followups($pdo, $connector) : [];
         $allFollowups = function_exists('ccrm_marveen_list_all_followups') ? ccrm_marveen_list_all_followups($pdo) : $followups;
+        $skills = function_exists('ccrm_marveen_list_skills') ? ccrm_marveen_list_skills($pdo) : [];
+        $starterTemplates = function_exists('ccrm_marveen_skill_starter_templates') ? ccrm_marveen_skill_starter_templates() : [];
+        $connSettings = is_array($connector['settings'] ?? null)
+            ? $connector['settings']
+            : (json_decode((string)($connector['settings_json'] ?? '{}'), true) ?: []);
+        $agentSkillPackId = trim((string)($connSettings['skillPackId'] ?? ''));
+        $effectiveSkillPackId = function_exists('ccrm_marveen_resolve_agent_skill_id')
+            ? ccrm_marveen_resolve_agent_skill_id($pdo, $connector, $cleanSub)
+            : $agentSkillPackId;
+        $activeSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+            ? ccrm_marveen_resolve_agent_skill($pdo, $connector, $cleanSub)
+            : null;
+        $safeCatalogMcpTools = function_exists('ccrm_marveen_safe_catalog_mcp_tools')
+            ? ccrm_marveen_safe_catalog_mcp_tools()
+            : [];
+        $mainAgentModel = trim((string)($connSettings['agentModel'] ?? ''));
+        $effectiveModel = $mainAgentModel;
+        if ($cleanSub !== null) {
+            foreach ($subagents as $subItem) {
+                if (($subItem['id'] ?? '') === $cleanSub) {
+                    $subM = trim((string)($subItem['agentModel'] ?? ''));
+                    if ($subM !== '') {
+                        $effectiveModel = $subM;
+                    }
+                    break;
+                }
+            }
+        }
 
         $state = [
             'connectorId' => $connectorId,
             'activeAgentId' => $cleanSub ?: 'main',
+            'agentModel' => $mainAgentModel,
+            'effectiveModel' => $effectiveModel,
+            'agentSkillPackId' => $agentSkillPackId,
+            'effectiveSkillPackId' => $effectiveSkillPackId,
+            'activeSkill' => $activeSkill,
+            'safeCatalogMcpTools' => $safeCatalogMcpTools,
             'mcpConnected' => true,
             'mcpEndpoint' => ccrm_marveen_internal_mcp_url(),
             'memoryMd' => $mem['memoryMd'],
@@ -786,6 +828,8 @@ if (!function_exists('ccrm_marveen_get_connector_state')) {
             'allTriggers' => $allTriggers,
             'followups' => $followups,
             'allFollowups' => $allFollowups,
+            'skills' => $skills,
+            'starterTemplates' => $starterTemplates,
             'autonomousMode' => $autonomousMode,
             'chatHistory' => $chatHistory,
         ];

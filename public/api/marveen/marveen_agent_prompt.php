@@ -58,8 +58,12 @@ if (!function_exists('ccrm_marveen_build_agent_system_prompt')) {
         PDO $pdo,
         array $connector,
         string $customSystemPrompt = '',
-        ?string $subagentId = null
+        ?string $subagentId = null,
+        ?array $harnessScope = null
     ): string {
+        if ($harnessScope !== null && function_exists('ccrm_marveen_build_harness_system_prompt')) {
+            return ccrm_marveen_build_harness_system_prompt($pdo, $harnessScope);
+        }
         $name = (string)($connector['name'] ?? 'CCRM Agent');
         $mem = ccrm_marveen_get_memory($pdo, $connector, $subagentId);
         $subs = ccrm_marveen_list_subagents($pdo, $connector);
@@ -162,6 +166,12 @@ if (!function_exists('ccrm_marveen_build_agent_system_prompt')) {
             $parts[] = implode("\n", $emSection);
         }
 
+        $agentSkill = function_exists('ccrm_marveen_resolve_agent_skill')
+            ? ccrm_marveen_resolve_agent_skill($pdo, $connector, $subagentId)
+            : null;
+        if ($agentSkill !== null && trim((string)($agentSkill['skillMd'] ?? '')) !== '') {
+            $parts[] = "## Active Agent Skillset (" . ($agentSkill['name'] ?? $agentSkill['id']) . ")\n" . trim((string)$agentSkill['skillMd']);
+        }
         if ($customSystemPrompt !== '') {
             $parts[] = $customSystemPrompt;
         }
@@ -210,6 +220,9 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
             return $uppercaseTypes ? $upper : strtolower($upper);
         };
 
+        if (is_object($schema)) {
+            $schema = (array)$schema;
+        }
         if (!is_array($schema)) {
             $out = ['type' => $normType('OBJECT')];
             if (!$uppercaseTypes) {
@@ -229,8 +242,11 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
         $typeUpper = strtoupper($out['type']);
         if ($typeUpper === 'OBJECT') {
             $props = [];
-            if (!empty($schema['properties']) && is_array($schema['properties'])) {
-                foreach ($schema['properties'] as $k => $v) {
+            $rawProps = is_object($schema['properties'] ?? null)
+                ? (array)$schema['properties']
+                : ($schema['properties'] ?? null);
+            if (!empty($rawProps) && is_array($rawProps)) {
+                foreach ($rawProps as $k => $v) {
                     $props[$k] = ccrm_marveen_sanitize_json_schema($v, $uppercaseTypes);
                 }
             }
@@ -244,7 +260,7 @@ if (!function_exists('ccrm_marveen_sanitize_json_schema')) {
                 }
             }
         } elseif ($typeUpper === 'ARRAY') {
-            $out['items'] = isset($schema['items']) && is_array($schema['items'])
+            $out['items'] = (isset($schema['items']) && (is_array($schema['items']) || is_object($schema['items'])))
                 ? ccrm_marveen_sanitize_json_schema($schema['items'], $uppercaseTypes)
                 : ['type' => $normType('STRING')];
         }
@@ -257,7 +273,43 @@ if (!function_exists('ccrm_marveen_collect_agent_tools')) {
     /**
      * Collects built-in Marveen meta-tools + CCRM MCP tools normalized for the requested schema casing.
      */
-    function ccrm_marveen_collect_agent_tools(callable $mcpCall, bool $isSubagent, bool $uppercaseSchema = true): array {
+    function ccrm_marveen_collect_agent_tools(
+        callable $mcpCall,
+        bool $isSubagent,
+        bool $uppercaseSchema = true,
+        ?array $harnessScope = null
+    ): array {
+        if ($harnessScope !== null && function_exists('ccrm_marveen_harness_tool_declarations')) {
+            $decls = ccrm_marveen_harness_tool_declarations($harnessScope, $uppercaseSchema);
+            $allowedMcp = is_array($harnessScope['allowedMcpTools'] ?? null) ? $harnessScope['allowedMcpTools'] : [];
+            if (!empty($allowedMcp) && ($harnessScope['chatMode'] ?? 'active') !== 'sentry' && function_exists('ccrm_marveen_safe_catalog_mcp_tools')) {
+                $safeCatalog = ccrm_marveen_safe_catalog_mcp_tools();
+                $seen = [];
+                foreach ($decls as $d) {
+                    $seen[(string)($d['name'] ?? '')] = true;
+                }
+                $toolsResp = $mcpCall('tools/list');
+                $mcpTools = is_array($toolsResp['result']['tools'] ?? null) ? $toolsResp['result']['tools'] : [];
+                foreach ($mcpTools as $t) {
+                    $tName = (string)($t['name'] ?? '');
+                    if ($tName === '' || isset($seen[$tName]) || !in_array($tName, $allowedMcp, true) || !in_array($tName, $safeCatalog, true)) {
+                        continue;
+                    }
+                    $seen[$tName] = true;
+                    $decl = [
+                        'name' => $tName,
+                        'description' => mb_substr((string)($t['description'] ?? ''), 0, 500, 'UTF-8'),
+                    ];
+                    if (!empty($t['inputSchema']) && is_array($t['inputSchema']) && !empty($t['inputSchema']['properties'])) {
+                        $decl['parameters'] = ccrm_marveen_sanitize_json_schema($t['inputSchema'], $uppercaseSchema);
+                    } elseif (!$uppercaseSchema) {
+                        $decl['parameters'] = ['type' => 'object', 'properties' => (object)[]];
+                    }
+                    $decls[] = $decl;
+                }
+            }
+            return $decls;
+        }
         $decls = [];
         $seen = [];
         foreach (ccrm_marveen_meta_tool_declarations($isSubagent) as $fd) {
