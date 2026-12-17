@@ -27,6 +27,8 @@ function mcp_app_base(\PDO $pdo): string {
     return $base;
 }
 
+require_once __DIR__ . '/lead_unlinked.php';
+
 /** isClientRecord: an explicit client-* record, or a confirmed positive value adjustment. */
 function mcp_is_client_record(array $r): bool {
     return strpos((string)($r['id'] ?? ''), 'client-') === 0 || (float)($r['adjustment'] ?? 0) > 0;
@@ -185,6 +187,7 @@ function mcp_project_named_for(string $projectName, string $clientName): bool {
 
 /**
  * A record and every record sharing its name: the unit the Clients register shows as one client.
+ * A lead unlinked from its client on purpose is left out (and on its own is a scope of one).
  * `base` is the client-* record when there is one, else the record asked for.
  *
  * @return array{record: array, base: array, records: array[], ids: string[], name: string, is_client: bool}
@@ -196,6 +199,7 @@ function mcp_client_scope_from(\PDO $pdo, array $rec): array {
     // The collation also equates accents ("Cafe" = "Café"); the register groups on the exact lower-cased name.
     $key = mb_strtolower($name, 'UTF-8');
     $records = array_values(array_filter($stmt->fetchAll(\PDO::FETCH_ASSOC), fn($r) => mb_strtolower(trim((string)$r['name']), 'UTF-8') === $key));
+    $records = ccrm_scope_without_unlinked($rec, $records); // api/lead_unlinked.php
     if (!$records) $records = [$rec];
     $base = $rec; $isClient = false;
     foreach ($records as $r) { if (mcp_is_client_record($r)) $isClient = true; }
