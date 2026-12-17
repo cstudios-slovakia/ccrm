@@ -228,6 +228,7 @@ const FinancialManagementView = safeLazy(() => import("./components/FinancialMan
 const PriceOffersView = safeLazy(() => import("./components/PriceOffersView").then(m => ({ default: m.PriceOffersView })));
 const EmployeesView = safeLazy(() => import("./components/employees/EmployeesView").then(m => ({ default: m.EmployeesView })));
 const RoomsPage = safeLazy(() => import("./components/rooms/RoomsPage").then(m => ({ default: m.RoomsPage })));
+const DevicesPage = safeLazy(() => import("./components/devices/DevicesPage").then(m => ({ default: m.DevicesPage })));
 const AgencyView = safeLazy(() => import("./components/agency/AgencyView").then(m => ({ default: m.AgencyView })));
 const OrdersView = safeLazy(() => import("./components/OrdersView").then(m => ({ default: m.OrdersView })));
 const TicketsView = safeLazy(() => import("./components/TicketsView").then(m => ({ default: m.TicketsView })));
@@ -416,12 +417,12 @@ function App() {
 
     const resolvedBase = aliasMap[hashLower] || hashLower;
 
-    if (resolvedBase.startsWith("client-") || resolvedBase.startsWith("lead-") || resolvedBase.startsWith("user-") || resolvedBase.startsWith("project-") || resolvedBase.startsWith("task-") || resolvedBase.startsWith("employee-") || resolvedBase.startsWith("ue_") || resolvedBase.startsWith("dash_") || resolvedBase.startsWith("settings") || resolvedBase.startsWith("warehouse") || resolvedBase.startsWith("financial") || resolvedBase.startsWith("invoices") || resolvedBase.startsWith("orders") || resolvedBase.startsWith("order-") || resolvedBase.startsWith("tickets") || resolvedBase.startsWith("ticket-") || resolvedBase.startsWith("public-tickets") || resolvedBase.startsWith("sai") || resolvedBase.startsWith("automation") || resolvedBase.startsWith("employees") || resolvedBase.startsWith("agency") || resolvedBase.startsWith("rooms")) {
+    if (resolvedBase.startsWith("client-") || resolvedBase.startsWith("lead-") || resolvedBase.startsWith("user-") || resolvedBase.startsWith("project-") || resolvedBase.startsWith("task-") || resolvedBase.startsWith("employee-") || resolvedBase.startsWith("ue_") || resolvedBase.startsWith("dash_") || resolvedBase.startsWith("settings") || resolvedBase.startsWith("warehouse") || resolvedBase.startsWith("financial") || resolvedBase.startsWith("invoices") || resolvedBase.startsWith("orders") || resolvedBase.startsWith("order-") || resolvedBase.startsWith("tickets") || resolvedBase.startsWith("ticket-") || resolvedBase.startsWith("public-tickets") || resolvedBase.startsWith("sai") || resolvedBase.startsWith("automation") || resolvedBase.startsWith("employees") || resolvedBase.startsWith("agency") || resolvedBase.startsWith("rooms") || resolvedBase.startsWith("devices")) {
       // An alias maps to its canonical tab; anything else keeps its original case.
       const route = (aliasMap[hashLower] || baseRaw) + subPath;
       return queryRaw ? `${route}?${queryRaw}` : route;
     }
-    const validTabs = ["dashboard", "overview", "leads", "clients", "invoices", "orders", "tickets", "tasks", "files", "personal-settings", "email", "rag_ai", "sai", "automation", "meetings", "projects", "time-tracking", "whatsapp", "newsletter", "updates", "warehouse", "financial", "employees", "agency", "rooms", ...(SOCIAL_MEDIA_ENABLED ? ["social_media"] : [])];
+    const validTabs = ["dashboard", "overview", "leads", "clients", "invoices", "orders", "tickets", "tasks", "files", "personal-settings", "email", "rag_ai", "sai", "automation", "meetings", "projects", "time-tracking", "whatsapp", "newsletter", "updates", "warehouse", "financial", "employees", "agency", "rooms", "devices", ...(SOCIAL_MEDIA_ENABLED ? ["social_media"] : [])];
     if (typeof window !== "undefined" && (window.location.search.includes("embed=tasks") || window.location.search.includes("embed=true"))) {
       if (!hashLower || hashLower === "" || hashLower === "dashboard") {
         return "tasks";
@@ -1211,6 +1212,7 @@ ${log.payload || ''}
           viewName = getTranslation(userLanguage, "sidebar.agency");
           break;
         case "rooms": viewName = t("Meeting rooms", "Zasadačky", "Tárgyalók"); break;
+        case "devices": viewName = t("External Devices", "Externé zariadenia", "Külső eszközök"); break;
         case "invoices":
           viewName = t("Price Offers", "Cenové ponuky", "Árajánlatok");
           break;
@@ -4569,6 +4571,8 @@ ${log.payload || ''}
         );
       case "rooms":
         return roomsEnabled ? <RoomsPage route={activeRoute} lang={userLanguage} people={users} onNavigate={(route) => { setActiveTab(route); window.location.hash = route; }} /> : null;
+      case "devices":
+        return devicesEnabled ? <DevicesPage route={activeRoute} lang={userLanguage} onNavigate={(route) => { setActiveTab(route); window.location.hash = route; }} /> : null;
       case "agency":
         return agencyEnabled ? (
           <AgencyView
@@ -4755,6 +4759,7 @@ ${log.payload || ''}
   const newsletterEnabled = !!currentUser?.id && access.can("newsletter") && !(integrationsConfig?.disabledModules || []).includes("newsletter");
   const ordersModuleEnabled = !!currentUser?.id && access.can("orders") && !(integrationsConfig?.disabledModules || []).includes("orders");
   const roomsEnabled = !!currentUser?.id && access.can("rooms") && !(integrationsConfig?.disabledModules || []).includes("rooms");
+  const devicesEnabled = !!currentUser?.id && access.can("devices") && !(integrationsConfig?.disabledModules || []).includes("devices");
   const whatsappRoute = parseAppHash(activeTab);
   const whatsappActive = whatsappRoute.route.split("/")[0].toLowerCase() === "whatsapp";
   const whatsappHost = whatsappEnabled && currentUser && (whatsappOpened || whatsappActive) ? (

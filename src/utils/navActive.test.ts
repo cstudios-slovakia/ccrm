@@ -40,7 +40,7 @@ test("every module's list and detail routes light up its own entry", () => {
     ["employees", "employee-1"], ["employees", "employees/1"], ["employees", "employees/me"],
     ["warehouse", "warehouse/demo-warehouse-105"], ["financial", "financial/overview"],
     ["agency", "agency/worker/w1"], ["meetings", "meetings/m1"], ["rooms", "rooms/r/r1"],
-    ["newsletter", "newsletter/c1"], ["whatsapp", "whatsapp/c/123"], ["automation", "automation/editor?id=1"],
+    ["newsletter", "newsletter/c1"], ["devices", "devices/displays"], ["devices", "devices/dev-123"], ["whatsapp", "whatsapp/c/123"], ["automation", "automation/editor?id=1"],
     ["sai", "sai/report?id=1"], ["social_media", "social_media/post/1"], ["invoices", "invoices/settings"],
     ["ue_abc", "ue_abc/edit"], ["dash_x", "dash_x"],
     ["settings", "settings/access/users"], ["settings", "user-Peter%20N"],

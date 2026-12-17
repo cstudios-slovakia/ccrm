@@ -5,6 +5,7 @@ import {
   Briefcase,
   ClipboardList,
   Coins,
+  Cpu,
   DoorOpen,
   FileText,
   FolderOpen,
@@ -96,6 +97,7 @@ const ICONS: Record<SectionVisualId, IconType> = {
   whatsapp: MessageCircle,
   newsletter: Send,
   files: FolderOpen,
+  devices: Cpu,
   updates: Sparkles,
 };
 
@@ -136,6 +138,7 @@ export const SECTION_VISUALS: Record<SectionVisualId, SectionVisual> = {
   whatsapp: build("whatsapp"),
   newsletter: build("newsletter"),
   files: build("files"),
+  devices: build("devices"),
   updates: build("updates"),
 };
 

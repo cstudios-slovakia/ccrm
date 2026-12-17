@@ -1648,3 +1648,18 @@ Backend-only Marveen security harness table pinning an external messaging conver
 * `updated_at` DATETIME
 
 Portable Marveen Skill Packs are stored per instance in `system_settings.MARVEEN_SKILL_PACKS` (and mirrored to `uploads/.marveen/skills/<id>/`).
+
+## 15. External Devices
+
+### `external_devices`
+Hardware devices registered in the External Device Manager (`public/api/devices.php`). Never routed through `sync.php`; deletions use `api/devices.php?action=delete` and leave a 30-day snapshot in `deleted_records`.
+* `id` VARCHAR(64) [PK] (`dev-<16 hex>`)
+* `name` VARCHAR(160) (User-assigned device name)
+* `model_key` VARCHAR(64) (Immutable code-defined catalog key from `ccrm_devices_catalog()`, e.g. `trmnl_og`, `trmnl_x`, `trmnl_byod`; manufacturer and device type are derived from this key)
+* `location` VARCHAR(160) [NULLable] (Optional physical location)
+* `notes` TEXT [NULLable] (Optional plain-text notes)
+* `config_json` MEDIUMTEXT [NULLable] (Device-specific configuration JSON for Phase 2+)
+* `created_by_id` VARCHAR(64) [NULLable] (User id who created the device)
+* `created_at` DATETIME (UTC)
+* `updated_at` DATETIME (UTC)
+

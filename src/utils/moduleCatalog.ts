@@ -578,6 +578,20 @@ export function buildModuleCatalog(
 
   // 4. SYSTEM & TOOLS
   list.push({
+    id: "devices",
+    category: "system",
+    title: t("External Devices", "Externé zariadenia", "Külső eszközök"),
+    description: t("External displays, sensors and hardware", "Externé displeje, senzory a hardvér", "Külső kijelzők, érzékelők és hardverek"),
+    longDescription: t(
+      "Register and organize external hardware such as TRMNL ePaper displays and connected sensors in one directory. Each device opens its own dedicated configuration screen.",
+      "Registrujte a organizujte externý hardvér ako ePaper displeje TRMNL a pripojené senzory na jednom mieste. Každé zariadenie má vlastnú obrazovku konfigurácie.",
+      "Regisztrálja és rendszerezze egy helyen a külső hardvereket, például a TRMNL ePaper kijelzőket és szenzorokat. Minden eszköz saját beállítási felülettel rendelkezik."
+    ),
+    icon: Icons.Cpu || FolderOpen,
+    color: "#2ec492",
+    bgColor: "rgba(46, 196, 146, 0.12)",
+  });
+  list.push({
     id: "updates",
     category: "system",
     title: t("Updates & What's New", "Novinky a verzie", "Újdonságok"),

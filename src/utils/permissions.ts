@@ -236,6 +236,14 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     ],
   },
   {
+    // External Devices: admin-only until granted by an administrator.
+    id: "devices",
+    permissions: [
+      access("devices", "nothing", "nothing"),
+      deleteToggle("devices", "nothing"),
+    ],
+  },
+  {
     id: "files",
     permissions: [
       access("files", "edit", "nothing", { keys: ["files.view", "files.create"], edit: ["files.create"] }),
@@ -420,6 +428,8 @@ export const employeeRolePermissions = (): Record<string, PermissionValue> => ({
   newsletter: "nothing",
   newsletter_send: "nothing",
   newsletter_settings: "nothing",
+  devices: "nothing",
+  "devices.delete": "nothing",
   files: "nothing",
   "files.delete": "nothing",
   email: "nothing",
@@ -559,6 +569,7 @@ export const permissionKeyForRoute = (routeId: string): string | null => {
   if (base === "whatsapp") return "whatsapp";
   if (base === "newsletter") return "newsletter";
   if (base === "rooms") return "rooms";
+  if (base === "devices") return "devices";
   // SAI rehearses sales conversations against the lead / client base. It has no permission key of
   // its own; it follows leads so a role with no sales access (Employee) is not offered it.
   if (base === "sai") return "leads";

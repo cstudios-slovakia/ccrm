@@ -71,6 +71,7 @@ if (!function_exists('ccrm_deleted_entities')) {
             'offer_categories' => '`name`',
             'custom_dashboards' => '`name`',
             'ai_custom_templates' => '`name`',
+            'external_devices' => '`name`',
             // Not shown by the MCP tool (mcp_deleted_entity_rules() lists what it exposes); kept for the recycle bin.
             'users' => '`name`',
         ];

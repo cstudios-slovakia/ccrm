@@ -597,6 +597,16 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     }
 
     items.push({
+      id: "devices",
+      label: t("External Devices", "Externé zariadenia", "Külső eszközök"),
+      description: t("External displays, sensors and hardware", "Externé displeje, senzory a hardvér", "Külső kijelzők, érzékelők és hardverek"),
+      icon: Icons.Cpu || FolderOpen,
+      color: "#2ec492",
+      bgColor: "rgba(46, 196, 146, 0.12)",
+      defaultSection: "system"
+    });
+
+    items.push({
       id: "updates",
       label: t("Updates & What's New", "Novinky a verzie", "Újdonságok"),
       description: t("System changelog, release notes & improvements", "História verzií, novinky a vylepšenia systému", "Verziótörténet és újdonságok"),
