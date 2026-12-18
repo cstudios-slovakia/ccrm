@@ -1,0 +1,1 @@
+- **TRMNL localization bar** (`src/utils/trmnlRenderer.ts`, `public/api/trmnl_render.php`): removed the static `HH:MM` clock timestamp from the localization bar so it displays only the system name and device name (avoids implying real-time updates on periodic e-ink refreshes).

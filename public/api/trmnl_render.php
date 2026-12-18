@@ -956,8 +956,7 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             $textY = $barY + (int)round(($barH - 16 * $scale) / 2);
             ccrm_trmnl_draw_text($im, $barPt, $pad, $textY, $colors['black'], strtoupper($systemName), $fonts['bold']);
 
-            $timeStr = date('H:i', $nowTs);
-            $rightStr = "{$deviceName} · {$timeStr}";
+            $rightStr = $deviceName;
             $rw = ccrm_trmnl_text_width($rightStr, $barPt, $fonts['bold']);
             ccrm_trmnl_draw_text($im, $barPt, max($pad + 120, $W - $pad - $rw), $textY, $colors['black'], $rightStr, $fonts['bold']);
 

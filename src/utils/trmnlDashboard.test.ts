@@ -134,6 +134,7 @@ test("OG 1:1 HTML uses strictly the 4-shade monochrome palette and exact 800x480
   // Localization bar + widgets + occupied black header box + XSS safety
   assert.ok(html.includes("Cstudios"));
   assert.ok(html.includes("Lobby OG"));
+  assert.equal(html.includes('class="loc-time"'), false);
   assert.ok(html.includes("OCCUPIED"));
   assert.ok(html.includes('<div class="cell-inner rm-wrap rm-wrap-occupied">'));
   assert.ok(html.includes('<div class="rm-occupied-top">'));

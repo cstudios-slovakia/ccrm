@@ -616,8 +616,6 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
         </div>
         <div class="loc-right">
           <span class="loc-dev">${esc(input.deviceName || "Device")}</span>
-          <span class="loc-sep">·</span>
-          <span class="loc-time">${fmtTime(nowMs)}</span>
         </div>
       </header>`
     : "";
@@ -663,7 +661,6 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
   .loc-left, .loc-right { display: flex; align-items: center; gap: ${Math.round(8 * scale)}px; min-width: 0; }
   .loc-sys { font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
   .loc-dev { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .loc-sep, .loc-time { color: #555555; font-weight: 600; font-variant-numeric: tabular-nums; }
   .grid {
     flex: 1 1 auto;
     height: ${mainHeight}px;
