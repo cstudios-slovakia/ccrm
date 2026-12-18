@@ -7,6 +7,7 @@
  * GET  ?action=get_screen&id=<id> single screen + devices + caller caps (requires `devices` view)
  * GET  ?action=rooms_today        active rooms, rules, today's bookings & systemName (requires `devices` view)
  * GET  ?action=projects_deadlines project deadlines + types/divisions/statuses/users filters (requires `devices` view)
+ * GET  ?action=widget_data        unified live CRM widget datasets (requires `devices` view)
  * POST { action: create | update | delete | create_screen | update_screen | delete_screen }
  *
  * Errors: {success:false, code}. 403 forbidden / module_disabled, 404 not_found / screen_not_found,
@@ -19,6 +20,7 @@ require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/deleted_records.php';
 require_once __DIR__ . '/devices_schema.php';
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/trmnl_widgets_data.php';
 
 if (!function_exists('ccrm_devices_catalog')) {
     /**
@@ -796,7 +798,7 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
         if (is_array($decoded)) $body = $decoded;
     }
     $action = trim((string)($_GET['action'] ?? $body['action'] ?? ($method === 'GET' ? 'bootstrap' : '')));
-    $readActions = ['bootstrap', 'get', 'get_screen', 'rooms_today', 'projects_deadlines'];
+    $readActions = ['bootstrap', 'get', 'get_screen', 'rooms_today', 'projects_deadlines', 'widget_data'];
     if (in_array($action, $readActions, true) && $method !== 'GET') $fail('method_not_allowed', 405);
     if (!in_array($action, $readActions, true) && $method !== 'POST') $fail('method_not_allowed', 405);
 
@@ -844,6 +846,11 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
                 if (!$caps['view']) $fail('forbidden', 403);
                 if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
                 $respond(ccrm_devices_projects_deadlines($pdo));
+                break;
+            case 'widget_data':
+                if (!$caps['view']) $fail('forbidden', 403);
+                if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
+                $respond(['widgetData' => ccrm_trmnl_load_widget_data($pdo, [])]);
                 break;
             case 'create':
                 $emit(ccrm_devices_create($pdo, $scope, $sessionUser, $body));

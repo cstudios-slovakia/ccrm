@@ -26,7 +26,9 @@ import {
   type TrmnlRoomWidgetSettings,
   type TrmnlTextWidgetSettings,
   type TrmnlWidget,
+  type TrmnlWidgetsLiveData,
 } from "./trmnlLayout.ts";
+import { renderExtraTrmnlWidget, trmnlExtraWidgetsCss } from "./trmnlWidgetsHtml.ts";
 
 export const TRMNL_OG_PALETTE = {
   black: "#000000",
@@ -69,6 +71,7 @@ export interface RenderTrmnlHtmlInput {
   deviceName: string;
   roomsData?: TrmnlRoomsTodayData | null;
   projectsData?: TrmnlProjectsDeadlinesData | null;
+  widgetData?: TrmnlWidgetsLiveData | null;
   lang?: TrmnlLang;
   nowMs?: number;
 }
@@ -583,12 +586,15 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
 
   const cellsHtml: string[] = [];
   for (const w of cfg.widgets) {
+    const extra = renderExtraTrmnlWidget(w, input.roomsData, input.widgetData, nowMs, scale, lang);
     const content =
-      w.type === "meeting_room_occupancy"
-        ? renderRoomWidget(w, input.roomsData, nowMs, scale, lang)
-        : w.type === "project_deadlines"
-          ? renderDeadlinesWidget(w, input.projectsData, nowMs, scale, lang)
-          : renderTextWidget(w, scale, lang);
+      extra !== null
+        ? extra
+        : w.type === "meeting_room_occupancy"
+          ? renderRoomWidget(w, input.roomsData, nowMs, scale, lang)
+          : w.type === "project_deadlines"
+            ? renderDeadlinesWidget(w, input.projectsData, nowMs, scale, lang)
+            : renderTextWidget(w, scale, lang);
     cellsHtml.push(
       `<section class="cell" style="grid-column:${w.col + 1} / span ${w.colSpan};grid-row:${w.row + 1} / span ${w.rowSpan};">${content}</section>`
     );
@@ -840,6 +846,7 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
   .dl-pill-soon { border: ${borderW}px solid #000000; color: #000000; }
   .dl-pill-solid { border: ${borderW}px solid #000000; background: #000000; color: #ffffff; }
   .dl-more { color: #555555; font-weight: 600; flex-shrink: 0; }
+  ${trmnlExtraWidgetsCss(scale, pad)}
 </style>
 </head>
 <body>

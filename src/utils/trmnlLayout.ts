@@ -5,7 +5,66 @@
 
 export type TrmnlBarPosition = "top" | "bottom" | "disabled";
 
-export type TrmnlWidgetType = "meeting_room_occupancy" | "text" | "project_deadlines";
+export type TrmnlWidgetType =
+  | "meeting_room_occupancy"
+  | "text"
+  | "project_deadlines"
+  | "rooms_overview"
+  | "whos_out"
+  | "qr_code"
+  | "tickets_queue"
+  | "tasks_summary"
+  | "today_schedule"
+  | "sales_pipeline"
+  | "invoicing_pulse"
+  | "kpi_tile"
+  | "agency_shifts"
+  | "low_stock";
+
+export type TrmnlWidgetCategory = "office" | "ops" | "sales" | "vertical";
+
+export interface TrmnlWidgetMeta {
+  type: TrmnlWidgetType;
+  category: TrmnlWidgetCategory;
+  en: string;
+  sk: string;
+  hu: string;
+}
+
+export const TRMNL_WIDGET_META: readonly TrmnlWidgetMeta[] = [
+  { type: "meeting_room_occupancy", category: "office", en: "Room occupancy", sk: "Obsadenosť zasadačky", hu: "Tárgyaló foglaltság" },
+  { type: "rooms_overview", category: "office", en: "All rooms", sk: "Všetky zasadačky", hu: "Összes tárgyaló" },
+  { type: "whos_out", category: "office", en: "Who's out", sk: "Kto chýba", hu: "Ki hiányzik" },
+  { type: "today_schedule", category: "office", en: "Today's schedule", sk: "Dnešný program", hu: "Mai program" },
+  { type: "qr_code", category: "office", en: "QR code", sk: "QR kód", hu: "QR-kód" },
+  { type: "text", category: "office", en: "Text", sk: "Text", hu: "Szöveg" },
+  { type: "project_deadlines", category: "ops", en: "Deadlines", sk: "Termíny", hu: "Határidők" },
+  { type: "tasks_summary", category: "ops", en: "Tasks focus", sk: "Prehľad úloh", hu: "Feladatok" },
+  { type: "tickets_queue", category: "ops", en: "Support tickets", sk: "Tikety podpory", hu: "Támogatási jegyek" },
+  { type: "sales_pipeline", category: "sales", en: "Sales pipeline", sk: "Obchodný lievik", hu: "Értékesítési tölcsér" },
+  { type: "invoicing_pulse", category: "sales", en: "Invoicing & cash", sk: "Fakturácia a tok", hu: "Számlázás és pénzforgalom" },
+  { type: "kpi_tile", category: "sales", en: "KPI metric", sk: "KPI metrika", hu: "KPI mutató" },
+  { type: "agency_shifts", category: "vertical", en: "Agency shifts", sk: "Zmeny agentúry", hu: "Műszakok" },
+  { type: "low_stock", category: "vertical", en: "Low stock", sk: "Nízke zásoby", hu: "Alacsony készlet" },
+];
+
+export const TRMNL_KPI_METRICS = [
+  { key: "open_leads", en: "Open leads", sk: "Otvorené príležitosti", hu: "Nyitott leadek" },
+  { key: "pipeline_value", en: "Pipeline value", sk: "Hodnota pipeline", hu: "Pipeline érték" },
+  { key: "won_month", en: "Won this month", sk: "Vyhrané tento mesiac", hu: "Havi lezárt üzlet" },
+  { key: "open_tickets", en: "Open tickets", sk: "Otvorené tikety", hu: "Nyitott jegyek" },
+  { key: "urgent_tickets", en: "Urgent tickets", sk: "Urgentné tikety", hu: "Sürgős jegyek" },
+  { key: "active_projects", en: "Active projects", sk: "Aktívne projekty", hu: "Aktív projektek" },
+  { key: "overdue_projects", en: "Overdue projects", sk: "Meškajúce projekty", hu: "Lejárt projektek" },
+  { key: "overdue_tasks", en: "Overdue tasks", sk: "Úlohy po termíne", hu: "Lejárt feladatok" },
+  { key: "tasks_due_today", en: "Tasks due today", sk: "Úlohy na dnes", hu: "Mai feladatok" },
+  { key: "overdue_invoices", en: "Overdue invoices", sk: "Faktúry po splatnosti", hu: "Lejárt számlák" },
+  { key: "invoiced_month", en: "Invoiced this month", sk: "Fakturované za mesiac", hu: "Havi számlázás" },
+  { key: "out_today", en: "Out today", sk: "Neprítomní dnes", hu: "Ma távol" },
+  { key: "low_stock_count", en: "Low stock alerts", sk: "Položky pod minimom", hu: "Alacsony készlet" },
+] as const;
+
+export type TrmnlKpiMetricKey = (typeof TRMNL_KPI_METRICS)[number]["key"];
 
 export interface TrmnlRoomWidgetSettings {
   roomId: string;
@@ -39,10 +98,177 @@ export interface TrmnlDeadlineWidgetSettings {
   showClient: boolean;
 }
 
+export interface TrmnlRoomsOverviewSettings {
+  title: string;
+  roomIds: string[];
+  showNext: boolean;
+}
+
+export interface TrmnlWhosOutSettings {
+  title: string;
+  upcomingDays: 0 | 7 | 14;
+  showHolidays: boolean;
+}
+
+export interface TrmnlQrWidgetSettings {
+  title: string;
+  qrMode: "url" | "wifi" | "text";
+  url: string;
+  wifiSsid: string;
+  wifiPassword: string;
+  wifiSecurity: "WPA" | "WEP" | "nopass";
+  text: string;
+  subtitle: string;
+  showDetails: boolean;
+}
+
+export interface TrmnlTicketsWidgetSettings {
+  title: string;
+  onlyUrgent: boolean;
+  onlyUnassigned: boolean;
+}
+
+export interface TrmnlTasksWidgetSettings {
+  title: string;
+  owner: string;
+  projectId: string;
+  onlyOverdueOrToday: boolean;
+}
+
+export interface TrmnlScheduleWidgetSettings {
+  title: string;
+  owner: string;
+  includeRooms: boolean;
+  includeMeetings: boolean;
+  includeCalendar: boolean;
+}
+
+export interface TrmnlSalesWidgetSettings {
+  title: string;
+  division: string;
+  showStageBars: boolean;
+}
+
+export interface TrmnlInvoicingWidgetSettings {
+  title: string;
+  showOverdueList: boolean;
+  showCashflow: boolean;
+}
+
+export interface TrmnlKpiWidgetSettings {
+  title: string;
+  metric: TrmnlKpiMetricKey;
+  subtitle: string;
+  invert: boolean;
+}
+
+export interface TrmnlAgencyWidgetSettings {
+  title: string;
+  workplaceId: string;
+  onlyAlerts: boolean;
+}
+
+export interface TrmnlLowStockWidgetSettings {
+  title: string;
+  warehouseId: string;
+  onlyOutOfStock: boolean;
+}
+
 export type TrmnlWidgetSettings =
   | TrmnlRoomWidgetSettings
   | TrmnlTextWidgetSettings
-  | TrmnlDeadlineWidgetSettings;
+  | TrmnlDeadlineWidgetSettings
+  | TrmnlRoomsOverviewSettings
+  | TrmnlWhosOutSettings
+  | TrmnlQrWidgetSettings
+  | TrmnlTicketsWidgetSettings
+  | TrmnlTasksWidgetSettings
+  | TrmnlScheduleWidgetSettings
+  | TrmnlSalesWidgetSettings
+  | TrmnlInvoicingWidgetSettings
+  | TrmnlKpiWidgetSettings
+  | TrmnlAgencyWidgetSettings
+  | TrmnlLowStockWidgetSettings;
+
+export interface TrmnlWidgetsLiveData {
+  today: string;
+  currency: string;
+  whosOut?: {
+    today: Array<{ id: string; name: string; endDate: string; daysCount: number }>;
+    upcoming: Array<{ id: string; name: string; startDate: string; endDate: string; daysCount: number }>;
+    holidays: Array<{ date: string; name: string }>;
+  };
+  tickets?: {
+    openCount: number;
+    unassignedCount: number;
+    urgentCount: number;
+    items: Array<{ id: string; number: string; title: string; priority: string; status: string; assignee: string }>;
+  };
+  tasks?: {
+    owners: string[];
+    projects: Array<{ id: string; name: string }>;
+    items: Array<{
+      id: string;
+      title: string;
+      priority: string;
+      deadline: string;
+      deadlineTime: string;
+      status: string;
+      owner: string;
+      assignees: string[];
+      projectId: string;
+      projectName: string;
+      completedToday: boolean;
+    }>;
+  };
+  schedule?: {
+    owners: string[];
+    events: Array<{ kind: "calendar" | "meeting"; title: string; time: string; meta: string; owner: string }>;
+  };
+  sales?: {
+    divisions: string[];
+    openLeads: Array<{ status: string; division: string; value: number; isRecentWeek: boolean }>;
+    wonMonthLeads: Array<{ division: string; value: number }>;
+  };
+  invoicing?: {
+    overdueCount: number;
+    overdueTotal: number;
+    unpaidCount: number;
+    unpaidTotal: number;
+    invoicedMonthTotal: number;
+    incomeMonthTotal: number;
+    expenseMonthTotal: number;
+    overdueItems: Array<{ number: string; clientName: string; dueDate: string; total: number; currency: string }>;
+  };
+  agency?: {
+    rentedWorkers: number;
+    benchWorkers: number;
+    workplaces: Array<{ id: string; name: string }>;
+    shifts: Array<{
+      workerName: string;
+      workplaceId: string;
+      workplaceName: string;
+      shiftLabel: string;
+      startTime: string;
+      endTime: string;
+      status: string;
+    }>;
+  };
+  lowStock?: {
+    warehouses: Array<{ id: string; name: string }>;
+    items: Array<{
+      id: string;
+      sku: string;
+      name: string;
+      unit: string;
+      minStock: number;
+      quantity: number;
+      warehouseId: string;
+      warehouseName: string;
+    }>;
+  };
+  kpis?: Record<string, { value: string; numericValue: number; sub: string; urgent: boolean }>;
+}
 
 export interface TrmnlProjectDeadlineSnapshot {
   id: string;
@@ -358,6 +584,141 @@ export function resolveTrmnlDeadlines(
   return out;
 }
 
+const KPI_KEYS = new Set<string>(TRMNL_KPI_METRICS.map((m) => m.key));
+const WIDGET_TYPES = new Set<string>(TRMNL_WIDGET_META.map((m) => m.type));
+
+function strSlice(val: unknown, max = 120): string {
+  return typeof val === "string" ? val.slice(0, max) : "";
+}
+
+function normalizeWidgetSettings(
+  type: TrmnlWidgetType,
+  raw: Record<string, unknown>,
+  defaultRoomId = ""
+): TrmnlWidgetSettings {
+  switch (type) {
+    case "meeting_room_occupancy":
+      return {
+        roomId: typeof raw.roomId === "string" ? raw.roomId : defaultRoomId,
+        showRoomName: raw.showRoomName !== false,
+      };
+    case "project_deadlines": {
+      const mode: TrmnlDeadlineMode = raw.mode === "custom" ? "custom" : "projects";
+      const selection: TrmnlDeadlineSelection =
+        raw.selection === "filtered" || raw.selection === "selected" ? raw.selection : "all";
+      const rawDate = typeof raw.customDate === "string" ? raw.customDate.trim().slice(0, 10) : "";
+      return {
+        title: strSlice(raw.title),
+        mode,
+        customLabel: strSlice(raw.customLabel),
+        customDate: parseYmdDay(rawDate) !== null ? rawDate : "",
+        selection,
+        projectIds: cleanStringList(raw.projectIds),
+        projectTypeIds: cleanStringList(raw.projectTypeIds),
+        divisions: cleanStringList(raw.divisions),
+        statuses: cleanStringList(raw.statuses),
+        employeeIds: cleanStringList(raw.employeeIds),
+        managerIds: cleanStringList(raw.managerIds),
+        includeOverdue: raw.includeOverdue !== false,
+        showClient: raw.showClient !== false,
+      };
+    }
+    case "rooms_overview":
+      return {
+        title: strSlice(raw.title),
+        roomIds: cleanStringList(raw.roomIds),
+        showNext: raw.showNext !== false,
+      };
+    case "whos_out": {
+      const up = raw.upcomingDays === 0 ? 0 : raw.upcomingDays === 14 ? 14 : 7;
+      return {
+        title: strSlice(raw.title),
+        upcomingDays: up,
+        showHolidays: raw.showHolidays !== false,
+      };
+    }
+    case "qr_code": {
+      const qrMode = raw.qrMode === "wifi" || raw.qrMode === "text" ? raw.qrMode : "url";
+      const wifiSecurity =
+        raw.wifiSecurity === "WEP" || raw.wifiSecurity === "nopass" ? raw.wifiSecurity : "WPA";
+      return {
+        title: strSlice(raw.title),
+        qrMode,
+        url: strSlice(raw.url, 200),
+        wifiSsid: strSlice(raw.wifiSsid, 80),
+        wifiPassword: strSlice(raw.wifiPassword, 80),
+        wifiSecurity,
+        text: strSlice(raw.text, 200),
+        subtitle: strSlice(raw.subtitle, 120),
+        showDetails: raw.showDetails !== false,
+      };
+    }
+    case "tickets_queue":
+      return {
+        title: strSlice(raw.title),
+        onlyUrgent: raw.onlyUrgent === true,
+        onlyUnassigned: raw.onlyUnassigned === true,
+      };
+    case "tasks_summary":
+      return {
+        title: strSlice(raw.title),
+        owner: strSlice(raw.owner, 100),
+        projectId: strSlice(raw.projectId, 60),
+        onlyOverdueOrToday: raw.onlyOverdueOrToday === true,
+      };
+    case "today_schedule":
+      return {
+        title: strSlice(raw.title),
+        owner: strSlice(raw.owner, 100),
+        includeRooms: raw.includeRooms !== false,
+        includeMeetings: raw.includeMeetings !== false,
+        includeCalendar: raw.includeCalendar !== false,
+      };
+    case "sales_pipeline":
+      return {
+        title: strSlice(raw.title),
+        division: strSlice(raw.division, 100),
+        showStageBars: raw.showStageBars !== false,
+      };
+    case "invoicing_pulse":
+      return {
+        title: strSlice(raw.title),
+        showOverdueList: raw.showOverdueList !== false,
+        showCashflow: raw.showCashflow !== false,
+      };
+    case "kpi_tile": {
+      const m = typeof raw.metric === "string" && KPI_KEYS.has(raw.metric) ? (raw.metric as TrmnlKpiMetricKey) : "open_leads";
+      return {
+        title: strSlice(raw.title),
+        metric: m,
+        subtitle: strSlice(raw.subtitle, 120),
+        invert: raw.invert === true,
+      };
+    }
+    case "agency_shifts":
+      return {
+        title: strSlice(raw.title),
+        workplaceId: strSlice(raw.workplaceId, 100),
+        onlyAlerts: raw.onlyAlerts === true,
+      };
+    case "low_stock":
+      return {
+        title: strSlice(raw.title),
+        warehouseId: strSlice(raw.warehouseId, 60),
+        onlyOutOfStock: raw.onlyOutOfStock === true,
+      };
+    case "text":
+    default:
+      return {
+        title: typeof raw.title === "string" ? raw.title : "",
+        body: typeof raw.body === "string" ? raw.body : "",
+        size: raw.size === "sm" || raw.size === "lg" ? raw.size : "md",
+        align: raw.align === "center" || raw.align === "right" ? raw.align : "left",
+        invert: raw.invert === true,
+      };
+  }
+}
+
 export function createDefaultWidget(
   type: TrmnlWidgetType,
   row: number,
@@ -365,59 +726,14 @@ export function createDefaultWidget(
   defaultRoomId = "",
   id = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 ): TrmnlWidget {
-  if (type === "meeting_room_occupancy") {
-    return {
-      id,
-      type,
-      row,
-      col,
-      colSpan: 1,
-      rowSpan: 1,
-      settings: {
-        roomId: defaultRoomId,
-        showRoomName: true,
-      },
-    };
-  }
-  if (type === "project_deadlines") {
-    return {
-      id,
-      type,
-      row,
-      col,
-      colSpan: 1,
-      rowSpan: 1,
-      settings: {
-        title: "",
-        mode: "projects",
-        customLabel: "",
-        customDate: "",
-        selection: "all",
-        projectIds: [],
-        projectTypeIds: [],
-        divisions: [],
-        statuses: [],
-        employeeIds: [],
-        managerIds: [],
-        includeOverdue: true,
-        showClient: true,
-      },
-    };
-  }
   return {
     id,
-    type: "text",
+    type,
     row,
     col,
     colSpan: 1,
     rowSpan: 1,
-    settings: {
-      title: "",
-      body: "",
-      size: "md",
-      align: "left",
-      invert: false,
-    },
+    settings: normalizeWidgetSettings(type, {}, defaultRoomId),
   };
 }
 
@@ -570,9 +886,7 @@ export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | und
     if (!item || typeof item !== "object") continue;
     const w = item as Record<string, unknown>;
     const type: TrmnlWidgetType | null =
-      w.type === "meeting_room_occupancy" || w.type === "text" || w.type === "project_deadlines"
-        ? w.type
-        : null;
+      typeof w.type === "string" && WIDGET_TYPES.has(w.type) ? (w.type as TrmnlWidgetType) : null;
     if (!type) continue;
 
     const colSpan = clampInt(w.colSpan, 1, spec.cols, 1) as 1 | 2 | 3;
@@ -583,44 +897,7 @@ export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | und
 
     const id = typeof w.id === "string" && w.id.trim() ? w.id.trim() : `w-${i + 1}`;
     const rawSettings = (w.settings && typeof w.settings === "object" ? w.settings : {}) as Record<string, unknown>;
-    let settings: TrmnlWidgetSettings;
-    if (type === "meeting_room_occupancy") {
-      settings = {
-        roomId: typeof rawSettings.roomId === "string" ? rawSettings.roomId : "",
-        showRoomName: rawSettings.showRoomName !== false,
-      };
-    } else if (type === "project_deadlines") {
-      const mode: TrmnlDeadlineMode = rawSettings.mode === "custom" ? "custom" : "projects";
-      const selection: TrmnlDeadlineSelection =
-        rawSettings.selection === "filtered" || rawSettings.selection === "selected"
-          ? rawSettings.selection
-          : "all";
-      const rawDate = typeof rawSettings.customDate === "string" ? rawSettings.customDate.trim().slice(0, 10) : "";
-      settings = {
-        title: typeof rawSettings.title === "string" ? rawSettings.title.slice(0, 120) : "",
-        mode,
-        customLabel: typeof rawSettings.customLabel === "string" ? rawSettings.customLabel.slice(0, 120) : "",
-        customDate: parseYmdDay(rawDate) !== null ? rawDate : "",
-        selection,
-        projectIds: cleanStringList(rawSettings.projectIds),
-        projectTypeIds: cleanStringList(rawSettings.projectTypeIds),
-        divisions: cleanStringList(rawSettings.divisions),
-        statuses: cleanStringList(rawSettings.statuses),
-        employeeIds: cleanStringList(rawSettings.employeeIds),
-        managerIds: cleanStringList(rawSettings.managerIds),
-        includeOverdue: rawSettings.includeOverdue !== false,
-        showClient: rawSettings.showClient !== false,
-      };
-    } else {
-      settings = {
-        title: typeof rawSettings.title === "string" ? rawSettings.title : "",
-        body: typeof rawSettings.body === "string" ? rawSettings.body : "",
-        size: rawSettings.size === "sm" || rawSettings.size === "lg" ? rawSettings.size : "md",
-        align:
-          rawSettings.align === "center" || rawSettings.align === "right" ? rawSettings.align : "left",
-        invert: rawSettings.invert === true,
-      };
-    }
+    const settings = normalizeWidgetSettings(type, rawSettings);
 
     accepted.push({ id, type, row, col, colSpan, rowSpan, settings });
   }

@@ -22,7 +22,7 @@ import type {
   ExternalDevice,
   PendingDevicePairing,
 } from "../../utils/deviceCatalog";
-import { normalizeTrmnlConfig, type DeviceScreen, type TrmnlProjectsDeadlinesData } from "../../utils/trmnlLayout";
+import { normalizeTrmnlConfig, type DeviceScreen, type TrmnlProjectsDeadlinesData, type TrmnlWidgetsLiveData } from "../../utils/trmnlLayout";
 import type { TrmnlRoomsTodayData } from "../../utils/trmnlRenderer";
 import { CustomSelect, type DropdownOption } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
@@ -67,6 +67,7 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
 
   const [roomsData, setRoomsData] = useState<TrmnlRoomsTodayData | null>(null);
   const [projectsData, setProjectsData] = useState<TrmnlProjectsDeadlinesData | null>(null);
+  const [widgetData, setWidgetData] = useState<TrmnlWidgetsLiveData | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [creatingScreen, setCreatingScreen] = useState(false);
   const [manualCode, setManualCode] = useState("");
@@ -97,6 +98,11 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
     onRequest<TrmnlProjectsDeadlinesData>("GET", "api/devices.php?action=projects_deadlines")
       .then((res) => {
         if (alive) setProjectsData(res);
+      })
+      .catch(() => {});
+    onRequest<{ widgetData: TrmnlWidgetsLiveData }>("GET", "api/devices.php?action=widget_data")
+      .then((res) => {
+        if (alive && res.widgetData) setWidgetData(res.widgetData);
       })
       .catch(() => {});
     return () => {
@@ -494,6 +500,7 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
             deviceName={liveDeviceName || device.name}
             roomsData={roomsData}
             projectsData={projectsData}
+            widgetData={widgetData}
             lang={lang}
           />
         ) : (

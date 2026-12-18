@@ -237,16 +237,25 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
 
             $rooms = ccrm_devices_rooms_today($pdo);
             $projFp = '';
+            $extraFp = '';
             $effWidgets = is_array($effectiveScreen['layout']['widgets'] ?? null) ? $effectiveScreen['layout']['widgets'] : [];
+            $neededTypes = [];
             foreach ($effWidgets as $ew) {
-                if (is_array($ew) && ($ew['type'] ?? '') === 'project_deadlines') {
+                if (!is_array($ew)) continue;
+                $wt = (string)($ew['type'] ?? '');
+                if ($wt !== '' && $wt !== 'meeting_room_occupancy' && $wt !== 'text' && $wt !== 'project_deadlines') {
+                    $neededTypes[] = $wt;
+                }
+                if ($wt === 'project_deadlines' && $projFp === '') {
                     try {
                         $fpRow = $pdo->query("SELECT COUNT(*) AS `c`, COALESCE(MAX(`updated_at`), '') AS `u` FROM `projects` WHERE COALESCE(`archived`, 0) = 0")->fetch(PDO::FETCH_ASSOC);
                         if ($fpRow) $projFp = $fpRow['c'] . ':' . $fpRow['u'];
                     } catch (\Throwable $e) {
                     }
-                    break;
                 }
+            }
+            if ($neededTypes && function_exists('ccrm_trmnl_load_widget_data')) {
+                $extraFp = substr(sha1((string)json_encode(ccrm_trmnl_load_widget_data($pdo, array_values(array_unique($neededTypes)), $nowTs))), 0, 12);
             }
             $hashMaterial = json_encode([
                 'd' => $device['id'],
@@ -257,6 +266,7 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
                 'min' => date('Y-m-d H:i', $nowTs),
                 'res' => count($rooms['reservations'] ?? []),
                 'proj' => $projFp,
+                'ext' => $extraFp,
             ]);
             $filename = 'kpr-' . substr(hash('sha256', (string)$hashMaterial), 0, 12) . '.png';
             $params = [

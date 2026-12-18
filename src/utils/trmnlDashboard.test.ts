@@ -11,7 +11,9 @@ import {
   resolveTrmnlDeadlines,
   type TrmnlDeadlineWidgetSettings,
   type TrmnlProjectsDeadlinesData,
+  type TrmnlWidgetsLiveData,
 } from "./trmnlLayout.ts";
+import { buildQrPayload, generateQrMatrix } from "./trmnlQr.ts";
 import { renderTrmnlHtml, TRMNL_OG_PALETTE, type TrmnlRoomsTodayData } from "./trmnlRenderer.ts";
 
 test("TRMNL grid math supports OG (1x3) and X (2x3) placement, resize-shift, and swap", () => {
@@ -425,4 +427,134 @@ test("resolveTrmnlDeadlines and renderTrmnlHtml support CRM filters, individual 
   assert.ok(html.includes("TODAY"));
   assert.ok(html.includes("Alpha Launch &lt;script&gt;"));
   assert.equal(html.includes("Alpha Launch <script>"), false);
+});
+
+test("Extended TRMNL widget suite (11 widgets) + QR encoder render strictly 4-shade monochrome HTML", () => {
+  const nowMs = new Date(2026, 11, 18, 10, 30, 0).getTime();
+
+  // QR payload + matrix checks
+  const wifiPayload = buildQrPayload({ qrMode: "wifi", wifiSsid: "Guest;WiFi", wifiPassword: "p@ss:1", wifiSecurity: "WPA" });
+  assert.equal(wifiPayload, "WIFI:T:WPA;S:Guest\\;WiFi;P:p@ss\\:1;;");
+  const qrM = generateQrMatrix("https://koperniq.example.com");
+  assert.ok(qrM && qrM.length >= 21 && qrM.length === qrM[0].length);
+  assert.equal(generateQrMatrix(""), null);
+  assert.equal(generateQrMatrix("x".repeat(250)), null);
+
+  const roomsData: TrmnlRoomsTodayData = {
+    settings: { openMinute: 480, closeMinute: 1080, stepMinutes: 30, maxDaysAhead: 30, allowWeekends: false },
+    rooms: [{ id: "r1", name: "Boardroom" }],
+    reservations: [
+      { id: "b1", roomId: "r1", title: "Design Sync", start: new Date(2026, 11, 18, 10, 0, 0).toISOString(), end: new Date(2026, 11, 18, 11, 0, 0).toISOString() },
+    ],
+  };
+
+  const widgetData: TrmnlWidgetsLiveData = {
+    today: "2026-12-18",
+    currency: "EUR",
+    whosOut: {
+      today: [{ id: "e1", name: "Petra K.", endDate: "2026-12-20", daysCount: 3 }],
+      upcoming: [{ id: "e2", name: "Marek N.", startDate: "2026-12-21", endDate: "2026-12-23", daysCount: 3 }],
+      holidays: [{ date: "2026-12-24", name: "Christmas Eve" }],
+    },
+    tickets: {
+      openCount: 4,
+      unassignedCount: 1,
+      urgentCount: 2,
+      items: [{ id: "t1", number: "T-104", title: "SSL error", priority: "critical", status: "open", assignee: "Roli" }],
+    },
+    tasks: {
+      owners: ["Erik"],
+      projects: [{ id: "p1", name: "Rollout" }],
+      items: [{ id: "tk1", title: "Deploy v1.15", priority: "high", deadline: "2026-12-16", deadlineTime: "", status: "todo", owner: "Erik", assignees: ["Erik"], projectId: "p1", projectName: "Rollout", completedToday: false }],
+    },
+    schedule: {
+      owners: ["Erik"],
+      events: [{ kind: "calendar", title: "Demo Call", time: "14:00-15:00", meta: "Erik", owner: "Erik" }],
+    },
+    sales: {
+      divisions: ["HQ"],
+      openLeads: [{ status: "qualified", division: "HQ", value: 12500, isRecentWeek: true }],
+      wonMonthLeads: [{ division: "HQ", value: 8000 }],
+    },
+    invoicing: {
+      overdueCount: 1,
+      overdueTotal: 2400,
+      unpaidCount: 2,
+      unpaidTotal: 4200,
+      invoicedMonthTotal: 15000,
+      incomeMonthTotal: 11000,
+      expenseMonthTotal: 3200,
+      overdueItems: [{ number: "INV-99", clientName: "Acme s.r.o.", dueDate: "2026-12-10", total: 2400, currency: "EUR" }],
+    },
+    agency: {
+      rentedWorkers: 18,
+      benchWorkers: 3,
+      workplaces: [{ id: "wp1", name: "Plant A" }],
+      shifts: [{ workerName: "Jozef B.", workplaceId: "wp1", workplaceName: "Plant A", shiftLabel: "Morning", startTime: "06:00", endTime: "14:00", status: "sick" }],
+    },
+    lowStock: {
+      warehouses: [{ id: "wh1", name: "Main WH" }],
+      items: [{ id: "i1", sku: "SKU-1", name: "HDMI Cable", unit: "ks", minStock: 10, quantity: 0, warehouseId: "wh1", warehouseName: "Main WH" }],
+    },
+    kpis: {
+      overdue_invoices: { value: "1", numericValue: 1, sub: "€2 400", urgent: true },
+    },
+  };
+
+  const groups: Array<{ widgets: ReturnType<typeof createDefaultWidget>[]; expectText: string[] }> = [
+    {
+      widgets: [
+        createDefaultWidget("rooms_overview", 0, 0, "", "w1"),
+        createDefaultWidget("whos_out", 0, 1, "", "w2"),
+        { ...createDefaultWidget("qr_code", 0, 2, "", "w3"), settings: { ...createDefaultWidget("qr_code", 0, 2).settings, url: "https://koperniq.example.com" } },
+      ],
+      expectText: ["Boardroom", "Petra K.", "OUT TODAY: 1", "<svg viewBox="],
+    },
+    {
+      widgets: [
+        createDefaultWidget("tickets_queue", 0, 0, "", "w4"),
+        createDefaultWidget("tasks_summary", 0, 1, "", "w5"),
+        createDefaultWidget("today_schedule", 0, 2, "", "w6"),
+      ],
+      expectText: ["T-104", "Deploy v1.15", "Demo Call", "Design Sync"],
+    },
+    {
+      widgets: [
+        createDefaultWidget("sales_pipeline", 0, 0, "", "w7"),
+        createDefaultWidget("invoicing_pulse", 0, 1, "", "w8"),
+        { ...createDefaultWidget("kpi_tile", 0, 2, "", "w9"), settings: { ...createDefaultWidget("kpi_tile", 0, 2).settings, metric: "overdue_invoices" } },
+      ],
+      expectText: ["€12.5k", "Acme s.r.o.", "kpi-wrap-inv"],
+    },
+    {
+      widgets: [
+        createDefaultWidget("agency_shifts", 0, 0, "", "w10"),
+        createDefaultWidget("low_stock", 0, 1, "", "w11"),
+      ],
+      expectText: ["Jozef B.", "SICK", "HDMI Cable", "SKU-1"],
+    },
+  ];
+
+  const allowed = new Set<string>(Object.values(TRMNL_OG_PALETTE));
+  for (const grp of groups) {
+    const cfg = normalizeTrmnlConfig({ version: 1, bar: { position: "top" }, widgets: grp.widgets }, "trmnl_og");
+    assert.equal(cfg.widgets.length, grp.widgets.length);
+    const html = renderTrmnlHtml({
+      modelKey: "trmnl_og",
+      config: cfg,
+      systemName: "Koperniq",
+      deviceName: "OG-Test",
+      roomsData,
+      widgetData,
+      lang: "en",
+      nowMs,
+    });
+    for (const hex of html.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []) {
+      assert.ok(allowed.has(hex.toLowerCase()), `Non-monochrome color ${hex} in extended widget HTML`);
+    }
+    assert.equal(/\brgba?\(|\bhsla?\(|box-shadow|linear-gradient/i.test(html), false);
+    for (const expected of grp.expectText) {
+      assert.ok(html.includes(expected), `Expected "${expected}" in rendered HTML`);
+    }
+  }
 });

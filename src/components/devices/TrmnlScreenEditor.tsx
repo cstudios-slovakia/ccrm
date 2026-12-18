@@ -1,30 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
   ArrowLeft,
-  Bold,
+  BarChart3,
+  Briefcase,
   CalendarClock,
-  Cpu,
+  CalendarDays,
+  Gauge,
   GripVertical,
-  Italic,
-  List,
+  Landmark,
+  LifeBuoy,
+  ListChecks,
   LoaderCircle,
   Monitor,
+  Package,
   Plus,
+  QrCode,
   RefreshCw,
   Save,
-  Search,
   Timer,
   Trash2,
   Type,
+  UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import { useSystemTitle } from "../../utils/brand";
 import { getDeviceModel, type DeviceCaps, type ExternalDevice } from "../../utils/deviceCatalog";
-import { matchesSearch } from "../../utils/searchText";
 import {
   createDefaultWidget,
   findFirstOpenSlot,
@@ -33,21 +35,44 @@ import {
   normalizeTrmnlConfig,
   resizeWidget,
   resolveTrmnlDeadlines,
+  TRMNL_KPI_METRICS,
+  TRMNL_WIDGET_META,
   widgetAtCell,
   type DeviceScreen,
   type TrmnlBarPosition,
   type TrmnlDashboardConfig,
   type TrmnlDeadlineWidgetSettings,
+  type TrmnlKpiWidgetSettings,
   type TrmnlProjectsDeadlinesData,
+  type TrmnlQrWidgetSettings,
   type TrmnlRoomWidgetSettings,
   type TrmnlScheduleRule,
-  type TrmnlTextWidgetSettings,
   type TrmnlWidget,
+  type TrmnlWidgetCategory,
+  type TrmnlWidgetsLiveData,
   type TrmnlWidgetType,
 } from "../../utils/trmnlLayout";
 import { renderTrmnlHtml, type TrmnlRoomsTodayData } from "../../utils/trmnlRenderer";
 import { CustomSelect, type DropdownOption } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
+import { TrmnlWidgetInspector } from "./TrmnlWidgetInspector";
+
+const WIDGET_ICON: Record<TrmnlWidgetType, React.FC<{ className?: string }>> = {
+  meeting_room_occupancy: CalendarClock,
+  rooms_overview: Users,
+  whos_out: UserCheck,
+  today_schedule: CalendarDays,
+  qr_code: QrCode,
+  text: Type,
+  project_deadlines: Timer,
+  tasks_summary: ListChecks,
+  tickets_queue: LifeBuoy,
+  sales_pipeline: BarChart3,
+  invoicing_pulse: Landmark,
+  kpi_tile: Gauge,
+  agency_shifts: Briefcase,
+  low_stock: Package,
+};
 
 /** Scaled 1:1 monochrome HTML / Device PNG preview frame shared by Screen Editor and Device View. */
 export const TrmnlPreviewFrame: React.FC<{
@@ -57,8 +82,9 @@ export const TrmnlPreviewFrame: React.FC<{
   deviceName: string;
   roomsData: TrmnlRoomsTodayData | null;
   projectsData?: TrmnlProjectsDeadlinesData | null;
+  widgetData?: TrmnlWidgetsLiveData | null;
   lang: Language;
-}> = ({ modelKey, config, systemName, deviceName, roomsData, projectsData, lang }) => {
+}> = ({ modelKey, config, systemName, deviceName, roomsData, projectsData, widgetData, lang }) => {
   const t = (en: string, sk: string, hu: string) => (lang === "sk" ? sk : lang === "hu" ? hu : en);
   const spec = getTrmnlGridSpec(modelKey);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -138,9 +164,10 @@ export const TrmnlPreviewFrame: React.FC<{
         deviceName,
         roomsData,
         projectsData,
+        widgetData,
         lang,
       }),
-    [modelKey, config, systemName, deviceName, roomsData, projectsData, lang]
+    [modelKey, config, systemName, deviceName, roomsData, projectsData, widgetData, lang]
   );
 
   return (
@@ -308,14 +335,14 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
   );
   const [roomsData, setRoomsData] = useState<TrmnlRoomsTodayData | null>(null);
   const [projectsData, setProjectsData] = useState<TrmnlProjectsDeadlinesData | null>(null);
-  const [projectSearch, setProjectSearch] = useState("");
+  const [widgetData, setWidgetData] = useState<TrmnlWidgetsLiveData | null>(null);
+  const [paletteCat, setPaletteCat] = useState<TrmnlWidgetCategory | "all">("all");
   const [previewDeviceId, setPreviewDeviceId] = useState<string>("");
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const [dropCellKey, setDropCellKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -327,6 +354,11 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     onRequest<TrmnlProjectsDeadlinesData>("GET", "api/devices.php?action=projects_deadlines")
       .then((res) => {
         if (alive) setProjectsData(res);
+      })
+      .catch(() => {});
+    onRequest<{ widgetData: TrmnlWidgetsLiveData }>("GET", "api/devices.php?action=widget_data")
+      .then((res) => {
+        if (alive && res.widgetData) setWidgetData(res.widgetData);
       })
       .catch(() => {});
     return () => {
@@ -477,12 +509,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     });
   };
 
-  const updateSelectedSettings = (
-    patch:
-      | Partial<TrmnlRoomWidgetSettings>
-      | Partial<TrmnlTextWidgetSettings>
-      | Partial<TrmnlDeadlineWidgetSettings>
-  ) => {
+  const updateSelectedSettings = (patch: Record<string, unknown>) => {
     if (!caps.edit || !selectedWidget) return;
     setConfig((prev) => ({
       ...prev,
@@ -490,40 +517,6 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
         w.id === selectedWidget.id ? { ...w, settings: { ...w.settings, ...patch } as any } : w
       ),
     }));
-  };
-
-  const toggleDeadlineFilterValue = (
-    key: "projectIds" | "projectTypeIds" | "divisions" | "statuses" | "managerIds" | "employeeIds",
-    value: string
-  ) => {
-    if (!selectedWidget || selectedWidget.type !== "project_deadlines") return;
-    const cur = (selectedWidget.settings as TrmnlDeadlineWidgetSettings)[key];
-    const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
-    updateSelectedSettings({ [key]: next });
-  };
-
-  const applyTextFormat = (kind: "bold" | "italic" | "bullet") => {
-    if (!selectedWidget || selectedWidget.type !== "text") return;
-    const settings = selectedWidget.settings as TrmnlTextWidgetSettings;
-    const el = bodyTextareaRef.current;
-    const body = settings.body;
-    const start = el?.selectionStart ?? body.length;
-    const end = el?.selectionEnd ?? body.length;
-    const selected = body.slice(start, end);
-
-    let nextBody = body;
-    if (kind === "bold") {
-      const inner = selected || t("bold text", "tučný text", "félkövér szöveg");
-      nextBody = `${body.slice(0, start)}**${inner}**${body.slice(end)}`;
-    } else if (kind === "italic") {
-      const inner = selected || t("italic text", "kurzíva", "dőlt szöveg");
-      nextBody = `${body.slice(0, start)}*${inner}*${body.slice(end)}`;
-    } else {
-      const prefix = start > 0 && body[start - 1] !== "\n" ? "\n- " : "- ";
-      const inner = selected || t("List item", "Položka zoznamu", "Listaelem");
-      nextBody = `${body.slice(0, start)}${prefix}${inner}${body.slice(end)}`;
-    }
-    updateSelectedSettings({ body: nextBody });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -585,11 +578,6 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
       setDeleting(false);
     }
   };
-
-  const roomOptions: DropdownOption[] = (roomsData?.rooms ?? []).map((r) => ({
-    value: r.id,
-    label: r.name,
-  }));
 
   const previewDeviceOptions: DropdownOption[] = [
     { value: "", label: t("Preview Device (default)", "Náhľad zariadenia (predvolené)", "Előnézeti eszköz (alapértelmezett)") },
@@ -844,6 +832,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
               deviceName={previewDeviceName}
               roomsData={roomsData}
               projectsData={projectsData}
+              widgetData={widgetData}
               lang={lang}
             />
           </section>
@@ -1032,63 +1021,68 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
               </div>
             </div>
 
-            {/* Draggable Widget Palette */}
+            {/* Draggable Widget Palette with Category Filter */}
             {caps.edit && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-caption font-medium text-gray-500 mr-1">
-                  {t("Widgets:", "Widgety:", "Widgetek:")}
-                </span>
-                {(
-                  [
-                    {
-                      type: "meeting_room_occupancy" as const,
-                      icon: CalendarClock,
-                      label: t("Room occupancy", "Obsadenosť zasadačky", "Tárgyaló foglaltság"),
-                    },
-                    {
-                      type: "project_deadlines" as const,
-                      icon: Timer,
-                      label: t("Deadlines", "Termíny", "Határidők"),
-                    },
-                    {
-                      type: "text" as const,
-                      icon: Type,
-                      label: t("Text", "Text", "Szöveg"),
-                    },
-                  ] as const
-                ).map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div
-                      key={item.type}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.effectAllowed = "copy";
-                        e.dataTransfer.setData("text/plain", item.type);
-                        setDragPayload({ kind: "new", widgetType: item.type });
-                      }}
-                      onDragEnd={() => {
-                        setDragPayload(null);
-                        setDropCellKey(null);
-                      }}
-                      className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-gray-50 hover:border-entity-border hover:bg-entity-subtle px-2.5 py-1.5 text-caption font-semibold text-gray-800 cursor-grab active:cursor-grabbing select-none"
-                      data-testid={`palette-widget-${item.type}`}
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      { id: "all", label: t("All", "Všetky", "Összes") },
+                      { id: "office", label: t("Office", "Kancelária", "Iroda") },
+                      { id: "ops", label: t("Ops", "Práca", "Munka") },
+                      { id: "sales", label: t("Sales & Finance", "Obchod a financie", "Értékesítés") },
+                      { id: "vertical", label: t("Modules", "Moduly", "Modulok") },
+                    ] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setPaletteCat(cat.id)}
+                      className={`px-2 py-0.5 rounded text-micro font-semibold cursor-pointer ${
+                        paletteCat === cat.id
+                          ? "bg-entity-solid text-white"
+                          : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                      }`}
                     >
-                      <GripVertical className="size-3.5 text-gray-400" />
-                      <Icon className="size-3.5 text-entity-text" />
-                      <span>{item.label}</span>
-                      <button
-                        type="button"
-                        onClick={() => addWidgetAt(item.type)}
-                        title={t("Add to first free sector", "Pridať do prvého voľného sektora", "Hozzáadás az első szabad szektorhoz")}
-                        className="ml-1 inline-flex size-5 items-center justify-center rounded bg-white border border-gray-200 hover:bg-entity-solid hover:text-white hover:border-entity-solid text-gray-600 cursor-pointer"
-                        data-testid={`add-widget-${item.type}`}
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TRMNL_WIDGET_META.filter((m) => paletteCat === "all" || m.category === paletteCat).map((item) => {
+                    const Icon = WIDGET_ICON[item.type];
+                    return (
+                      <div
+                        key={item.type}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = "copy";
+                          e.dataTransfer.setData("text/plain", item.type);
+                          setDragPayload({ kind: "new", widgetType: item.type });
+                        }}
+                        onDragEnd={() => {
+                          setDragPayload(null);
+                          setDropCellKey(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-gray-50 hover:border-entity-border hover:bg-entity-subtle px-2 py-1 text-caption font-semibold text-gray-800 cursor-grab active:cursor-grabbing select-none"
+                        data-testid={`palette-widget-${item.type}`}
                       >
-                        <Plus className="size-3" />
-                      </button>
-                    </div>
-                  );
-                })}
+                        <GripVertical className="size-3 text-gray-400" />
+                        <Icon className="size-3.5 text-entity-text" />
+                        <span>{t(item.en, item.sk, item.hu)}</span>
+                        <button
+                          type="button"
+                          onClick={() => addWidgetAt(item.type)}
+                          title={t("Add to first free sector", "Pridať do prvého voľného sektora", "Hozzáadás az első szabad szektorhoz")}
+                          className="ml-0.5 inline-flex size-4.5 items-center justify-center rounded bg-white border border-gray-200 hover:bg-entity-solid hover:text-white hover:border-entity-solid text-gray-600 cursor-pointer"
+                          data-testid={`add-widget-${item.type}`}
+                        >
+                          <Plus className="size-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -1100,26 +1094,33 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
             >
               {config.widgets.map((w) => {
                 const isSelected = w.id === selectedWidgetId;
-                const isRoom = w.type === "meeting_room_occupancy";
-                const isDeadlines = w.type === "project_deadlines";
-                const roomName = isRoom
-                  ? roomsData?.rooms.find((r) => r.id === (w.settings as TrmnlRoomWidgetSettings).roomId)?.name
-                  : null;
-                const deadlineCardLabel = isDeadlines
-                  ? (() => {
-                      const ds = w.settings as TrmnlDeadlineWidgetSettings;
-                      if (ds.mode === "custom") return ds.customLabel.trim() || ds.title.trim() || t("Custom Deadline", "Vlastný termín", "Egyéni határidő");
-                      const count = resolveTrmnlDeadlines(ds, projectsData).length;
-                      if (ds.selection === "selected" && ds.projectIds.length === 1) {
-                        return (
-                          projectsData?.projects.find((p) => p.id === ds.projectIds[0])?.name ||
-                          t("Project Deadline", "Termín projektu", "Projekt határidő")
-                        );
-                      }
-                      return `${ds.title.trim() || t("Deadlines", "Termíny", "Határidők")} (${count})`;
-                    })()
-                  : null;
-                const textTitle = !isRoom && !isDeadlines ? (w.settings as TrmnlTextWidgetSettings).title.trim() : "";
+                const Icon = WIDGET_ICON[w.type] ?? Type;
+                const meta = TRMNL_WIDGET_META.find((m) => m.type === w.type);
+                const cardTitle = (() => {
+                  if (w.type === "meeting_room_occupancy") {
+                    return roomsData?.rooms.find((r) => r.id === (w.settings as TrmnlRoomWidgetSettings).roomId)?.name || t(meta!.en, meta!.sk, meta!.hu);
+                  }
+                  if (w.type === "project_deadlines") {
+                    const ds = w.settings as TrmnlDeadlineWidgetSettings;
+                    if (ds.mode === "custom") return ds.customLabel.trim() || ds.title.trim() || t("Custom Deadline", "Vlastný termín", "Egyéni határidő");
+                    const count = resolveTrmnlDeadlines(ds, projectsData).length;
+                    if (ds.selection === "selected" && ds.projectIds.length === 1) {
+                      return projectsData?.projects.find((p) => p.id === ds.projectIds[0])?.name || t("Project Deadline", "Termín projektu", "Projekt határidő");
+                    }
+                    return `${ds.title.trim() || t("Deadlines", "Termíny", "Határidők")} (${count})`;
+                  }
+                  if (w.type === "qr_code") {
+                    const qs = w.settings as TrmnlQrWidgetSettings;
+                    return qs.title.trim() || (qs.qrMode === "wifi" ? "Wi-Fi QR" : "QR Code");
+                  }
+                  if (w.type === "kpi_tile") {
+                    const ks = w.settings as TrmnlKpiWidgetSettings;
+                    const km = TRMNL_KPI_METRICS.find((m) => m.key === ks.metric);
+                    return ks.title.trim() || (km ? t(km.en, km.sk, km.hu) : "KPI");
+                  }
+                  const customTitle = (w.settings as { title?: string }).title?.trim();
+                  return customTitle || (meta ? t(meta.en, meta.sk, meta.hu) : w.type);
+                })();
 
                 return (
                   <div
@@ -1159,19 +1160,9 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         {caps.edit && <GripVertical className="size-3.5 text-gray-400 shrink-0 cursor-grab" />}
-                        {isRoom ? (
-                          <CalendarClock className="size-4 text-entity-text shrink-0" />
-                        ) : isDeadlines ? (
-                          <Timer className="size-4 text-entity-text shrink-0" />
-                        ) : (
-                          <Type className="size-4 text-entity-text shrink-0" />
-                        )}
+                        <Icon className="size-4 text-entity-text shrink-0" />
                         <span className="text-caption font-semibold text-gray-900 truncate">
-                          {isRoom
-                            ? roomName || t("Room Occupancy", "Obsadenosť zasadačky", "Tárgyaló")
-                            : isDeadlines
-                              ? deadlineCardLabel
-                              : textTitle || t("Text Widget", "Textový widget", "Szöveg")}
+                          {cardTitle}
                         </span>
                       </div>
                       {caps.edit && (
@@ -1283,441 +1274,15 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
             )}
           </div>
 
-          {!selectedWidget ? (
-            <div className="py-8 text-center space-y-2 text-gray-500">
-              <Cpu className="size-6 mx-auto text-gray-300" />
-              <p className="type-caption">
-                {t(
-                  "Add or select a widget in the sector grid to configure it.",
-                  "Pridajte alebo vyberte widget v mriežke sektorov pre jeho nastavenie.",
-                  "Adjon hozzá vagy válasszon ki egy widgetet a beállításhoz."
-                )}
-              </p>
-            </div>
-          ) : selectedWidget.type === "meeting_room_occupancy" ? (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block type-label text-gray-700">
-                  {t("Meeting room", "Zasadačka", "Tárgyaló")}
-                </label>
-                {roomOptions.length === 0 ? (
-                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-caption text-amber-800">
-                    {t(
-                      "No active meeting rooms found. Add rooms in Settings → Meeting rooms.",
-                      "Nenašli sa žiadne aktívne zasadačky. Pridajte ich v Nastavenia → Zasadačky.",
-                      "Nincsenek aktív tárgyalók. Adjon hozzá a Beállítások → Tárgyalók menüben."
-                    )}
-                  </p>
-                ) : (
-                  <CustomSelect
-                    value={(selectedWidget.settings as TrmnlRoomWidgetSettings).roomId}
-                    onChange={(val) => updateSelectedSettings({ roomId: val })}
-                    options={roomOptions}
-                    placeholder={t("Select a meeting room...", "Vyberte zasadačku...", "Válasszon tárgyalót...")}
-                    disabled={!caps.edit}
-                  />
-                )}
-              </div>
-
-              <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={(selectedWidget.settings as TrmnlRoomWidgetSettings).showRoomName}
-                  onChange={(e) => updateSelectedSettings({ showRoomName: e.target.checked })}
-                  disabled={!caps.edit}
-                  className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
-                />
-                <span>{t("Show room name header", "Zobraziť názov zasadačky", "Tárgyaló nevének megjelenítése")}</span>
-              </label>
-            </div>
-          ) : selectedWidget.type === "project_deadlines" ? (
-            (() => {
-              const ds = selectedWidget.settings as TrmnlDeadlineWidgetSettings;
-              const matchedCount = resolveTrmnlDeadlines(ds, projectsData).length;
-              const matchingProjects = (projectsData?.projects ?? []).filter(
-                (p) => !projectSearch.trim() || matchesSearch(projectSearch, p.name, p.clientName, p.projectTypeName)
-              );
-              const filterGroups = [
-                {
-                  key: "projectTypeIds" as const,
-                  label: t("Project types", "Typy projektov", "Projekttípusok"),
-                  items: (projectsData?.projectTypes ?? []).map((x) => ({ id: x.id, label: x.name })),
-                  selected: ds.projectTypeIds,
-                },
-                {
-                  key: "divisions" as const,
-                  label: t("Divisions", "Divízie", "Divíziók"),
-                  items: (projectsData?.divisions ?? []).map((d) => ({ id: d, label: d })),
-                  selected: ds.divisions,
-                },
-                {
-                  key: "statuses" as const,
-                  label: t("Statuses (empty = all open)", "Stavy (prázdne = všetky otvorené)", "Állapotok (üres = nyitottak)"),
-                  items: (projectsData?.statuses ?? []).map((s) => ({ id: s.key, label: s.label })),
-                  selected: ds.statuses,
-                },
-                {
-                  key: "managerIds" as const,
-                  label: t("Project managers", "Projektoví manažéri", "Projektmenedzserek"),
-                  items: (projectsData?.users ?? []).map((u) => ({ id: u.id, label: u.name })),
-                  selected: ds.managerIds,
-                },
-                {
-                  key: "employeeIds" as const,
-                  label: t("Employees", "Zamestnanci", "Munkatársak"),
-                  items: (projectsData?.users ?? []).map((u) => ({ id: u.id, label: u.name })),
-                  selected: ds.employeeIds,
-                },
-              ];
-
-              return (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <span className="block type-label text-gray-700">{t("Source", "Zdroj", "Forrás")}</span>
-                    <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5" role="group">
-                      {(
-                        [
-                          { id: "projects", label: t("CRM Projects", "CRM Projekty", "CRM Projektek") },
-                          { id: "custom", label: t("Custom Date", "Vlastný dátum", "Egyéni dátum") },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={!caps.edit}
-                          onClick={() => updateSelectedSettings({ mode: opt.id })}
-                          className={`px-3 py-1 rounded text-caption font-semibold cursor-pointer ${
-                            ds.mode === opt.id ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
-                          }`}
-                          data-testid={`deadline-mode-${opt.id}`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block type-label text-gray-700">
-                      {t("Heading (optional)", "Nadpis (voliteľné)", "Címsor (opcionális)")}
-                    </label>
-                    <input
-                      type="text"
-                      value={ds.title}
-                      onChange={(e) => updateSelectedSettings({ title: e.target.value })}
-                      disabled={!caps.edit}
-                      maxLength={120}
-                      placeholder={t("e.g. Q4 Deadlines", "napr. Termíny projektov", "pl. Projekt határidők")}
-                      className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
-                      data-testid="deadline-title-input"
-                    />
-                  </div>
-
-                  {ds.mode === "custom" ? (
-                    <div className="space-y-3">
-                      <div className="space-y-1.5">
-                        <label className="block type-label text-gray-700">
-                          {t("Countdown label", "Názov udalosti", "Esemény neve")}
-                        </label>
-                        <input
-                          type="text"
-                          value={ds.customLabel}
-                          onChange={(e) => updateSelectedSettings({ customLabel: e.target.value })}
-                          disabled={!caps.edit}
-                          maxLength={120}
-                          placeholder={t("e.g. Product Launch", "napr. Spustenie projektu", "pl. Termékindítás")}
-                          className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
-                          data-testid="deadline-custom-label-input"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="block type-label text-gray-700">
-                          {t("Target date", "Cieľový dátum", "Céldátum")}
-                        </label>
-                        <input
-                          type="date"
-                          value={ds.customDate}
-                          onChange={(e) => updateSelectedSettings({ customDate: e.target.value })}
-                          disabled={!caps.edit}
-                          className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
-                          data-testid="deadline-custom-date-input"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5" role="group">
-                          {(
-                            [
-                              { id: "all", label: t("All open", "Všetky otvorené", "Összes nyitott") },
-                              { id: "filtered", label: t("Filtered", "Filtrované", "Szűrt") },
-                              { id: "selected", label: t("Pick projects", "Vybrať projekty", "Projektek kiválasztása") },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              disabled={!caps.edit}
-                              onClick={() => updateSelectedSettings({ selection: opt.id })}
-                              className={`px-2.5 py-1 rounded text-caption font-semibold cursor-pointer ${
-                                ds.selection === opt.id ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
-                              }`}
-                              data-testid={`deadline-scope-${opt.id}`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="rounded bg-entity-subtle border border-entity-border px-2 py-0.5 text-micro font-semibold text-entity-text">
-                          {matchedCount} {t(matchedCount === 1 ? "match" : "matches", "zhôd", "találat")}
-                        </span>
-                      </div>
-
-                      {ds.selection === "filtered" && (
-                        <div className="space-y-3 rounded-md border border-gray-200 bg-gray-50/70 p-3">
-                          {filterGroups.map((grp) => (
-                            <div key={grp.key} className="space-y-1">
-                              <span className="block text-micro font-semibold text-gray-600">{grp.label}</span>
-                              {grp.items.length === 0 ? (
-                                <span className="text-micro text-gray-400">—</span>
-                              ) : (
-                                <div className="flex flex-wrap gap-1">
-                                  {grp.items.map((item) => {
-                                    const active = grp.selected.includes(item.id);
-                                    return (
-                                      <button
-                                        key={item.id}
-                                        type="button"
-                                        disabled={!caps.edit}
-                                        onClick={() => toggleDeadlineFilterValue(grp.key, item.id)}
-                                        className={`px-2 py-0.5 rounded border text-micro font-medium cursor-pointer ${
-                                          active
-                                            ? "bg-entity-solid text-white border-entity-solid"
-                                            : "bg-white text-gray-700 border-gray-300 hover:border-entity-border"
-                                        }`}
-                                      >
-                                        {item.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {ds.selection === "selected" && (
-                        <div className="space-y-2 rounded-md border border-gray-200 bg-gray-50/70 p-3">
-                          <div className="relative">
-                            <Search className="size-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={projectSearch}
-                              onChange={(e) => setProjectSearch(e.target.value)}
-                              placeholder={t("Filter projects...", "Hľadať projekty...", "Projektek szűrése...")}
-                              className="w-full h-8 pl-8 pr-2.5 rounded-md border border-gray-300 bg-white text-caption text-gray-900 focus:outline-none focus:border-entity-solid"
-                            />
-                          </div>
-                          <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
-                            {matchingProjects.length === 0 ? (
-                              <p className="text-micro text-gray-400 py-2 text-center">
-                                {t("No projects with a deadline found.", "Nenašli sa projekty s termínom.", "Nincs határidős projekt.")}
-                              </p>
-                            ) : (
-                              matchingProjects.map((p) => {
-                                const checked = ds.projectIds.includes(p.id);
-                                return (
-                                  <label
-                                    key={p.id}
-                                    className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-white cursor-pointer text-caption"
-                                  >
-                                    <span className="flex items-center gap-2 min-w-0">
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        disabled={!caps.edit}
-                                        onChange={() => toggleDeadlineFilterValue("projectIds", p.id)}
-                                        className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring shrink-0"
-                                      />
-                                      <span className="truncate font-medium text-gray-800">{p.name}</span>
-                                    </span>
-                                    <span className="text-micro font-mono text-gray-500 shrink-0">{p.completionDeadline}</span>
-                                  </label>
-                                );
-                              })
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="space-y-1.5 pt-1">
-                        <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={ds.includeOverdue}
-                            onChange={(e) => updateSelectedSettings({ includeOverdue: e.target.checked })}
-                            disabled={!caps.edit}
-                            className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
-                          />
-                          <span>{t("Include overdue projects", "Zahrnúť projekty po termíne", "Lejárt projektek megjelenítése")}</span>
-                        </label>
-                        <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={ds.showClient}
-                            onChange={(e) => updateSelectedSettings({ showClient: e.target.checked })}
-                            disabled={!caps.edit}
-                            className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
-                          />
-                          <span>{t("Show client name", "Zobraziť klienta", "Ügyfél nevének megjelenítése")}</span>
-                        </label>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()
-          ) : (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block type-label text-gray-700">
-                  {t("Heading (optional)", "Nadpis (voliteľné)", "Címsor (opcionális)")}
-                </label>
-                <input
-                  type="text"
-                  value={(selectedWidget.settings as TrmnlTextWidgetSettings).title}
-                  onChange={(e) => updateSelectedSettings({ title: e.target.value })}
-                  disabled={!caps.edit}
-                  maxLength={120}
-                  placeholder={t("e.g. Wi-Fi & Notices", "napr. Oznamy", "pl. Közlemények")}
-                  className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
-                  data-testid="text-widget-title-input"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="type-label text-gray-700">
-                    {t("Text content", "Obsah textu", "Szöveg tartalma")}
-                  </label>
-                  {caps.edit && (
-                    <div className="inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => applyTextFormat("bold")}
-                        title={t("Bold (**text**)", "Tučné (**text**)", "Félkövér (**text**)")}
-                        className="p-1 rounded hover:bg-white text-gray-700 cursor-pointer"
-                      >
-                        <Bold className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyTextFormat("italic")}
-                        title={t("Italic (*text*)", "Kurzíva (*text*)", "Dőlt (*text*)")}
-                        className="p-1 rounded hover:bg-white text-gray-700 cursor-pointer"
-                      >
-                        <Italic className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyTextFormat("bullet")}
-                        title={t("Bullet list (- item)", "Odrážky (- položka)", "Felsorolás (- elem)")}
-                        className="p-1 rounded hover:bg-white text-gray-700 cursor-pointer"
-                      >
-                        <List className="size-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <textarea
-                  ref={bodyTextareaRef}
-                  value={(selectedWidget.settings as TrmnlTextWidgetSettings).body}
-                  onChange={(e) => updateSelectedSettings({ body: e.target.value })}
-                  disabled={!caps.edit}
-                  rows={5}
-                  placeholder={t(
-                    "Use **bold**, *italic*, or - bullet lines",
-                    "Použite **tučné**, *kurzívu* alebo - odrážky",
-                    "Használjon **félkövér**, *dőlt* vagy - felsorolás sorokat"
-                  )}
-                  className="w-full px-3 py-2 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
-                  data-testid="text-widget-body-input"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <span className="block type-label text-gray-700">{t("Text size", "Veľkosť textu", "Betűméret")}</span>
-                  <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5">
-                    {(["sm", "md", "lg"] as const).map((sz) => {
-                      const active = (selectedWidget.settings as TrmnlTextWidgetSettings).size === sz;
-                      return (
-                        <button
-                          key={sz}
-                          type="button"
-                          disabled={!caps.edit}
-                          onClick={() => updateSelectedSettings({ size: sz })}
-                          className={`px-2.5 py-1 rounded text-caption font-semibold uppercase cursor-pointer ${
-                            active ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
-                          }`}
-                        >
-                          {sz}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="block type-label text-gray-700">{t("Align", "Zarovnanie", "Igazítás")}</span>
-                  <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5">
-                    {(
-                      [
-                        { id: "left", icon: AlignLeft },
-                        { id: "center", icon: AlignCenter },
-                        { id: "right", icon: AlignRight },
-                      ] as const
-                    ).map(({ id, icon: Icon }) => {
-                      const active = (selectedWidget.settings as TrmnlTextWidgetSettings).align === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          disabled={!caps.edit}
-                          onClick={() => updateSelectedSettings({ align: id })}
-                          className={`p-1.5 rounded cursor-pointer ${
-                            active ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
-                          }`}
-                        >
-                          <Icon className="size-3.5" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={(selectedWidget.settings as TrmnlTextWidgetSettings).invert}
-                  onChange={(e) => updateSelectedSettings({ invert: e.target.checked })}
-                  disabled={!caps.edit}
-                  className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
-                  data-testid="text-widget-invert-checkbox"
-                />
-                <span>
-                  {t(
-                    "Invert monochrome (white text on pure black)",
-                    "Invertovať farby (biely text na čiernej)",
-                    "Monokróm invertálása (fehér szöveg fekete háttéren)"
-                  )}
-                </span>
-              </label>
-            </div>
-          )}
+          <TrmnlWidgetInspector
+            widget={selectedWidget}
+            roomsData={roomsData}
+            projectsData={projectsData}
+            widgetData={widgetData}
+            canEdit={caps.edit}
+            lang={lang}
+            onPatchSettings={updateSelectedSettings}
+          />
         </aside>
         </div>
       </div>

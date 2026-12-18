@@ -92,6 +92,127 @@ $pdo->exec("
         user_id TEXT NOT NULL,
         PRIMARY KEY (project_id, user_id)
     );
+    CREATE TABLE employees (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    );
+    CREATE TABLE employee_vacations (
+        id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        days_count REAL NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'approved'
+    );
+    CREATE TABLE public_holidays (
+        country TEXT NOT NULL,
+        date TEXT NOT NULL,
+        local_name TEXT NOT NULL,
+        name_en TEXT NOT NULL
+    );
+    CREATE TABLE tickets (
+        id TEXT PRIMARY KEY,
+        ticket_number TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new',
+        priority TEXT NOT NULL DEFAULT 'normal',
+        assignee_id TEXT NULL,
+        assignee_name TEXT NULL,
+        created_at TEXT NULL
+    );
+    CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        priority TEXT NOT NULL DEFAULT 'medium',
+        deadline TEXT NOT NULL,
+        deadline_time TEXT NULL,
+        status TEXT NOT NULL DEFAULT 'todo',
+        owner TEXT NOT NULL,
+        related_project_id TEXT NULL,
+        task_kind TEXT NULL,
+        archived INTEGER NOT NULL DEFAULT 0,
+        completed_at TEXT NULL
+    );
+    CREATE TABLE task_assignees (
+        task_id TEXT NOT NULL,
+        user_name TEXT NOT NULL
+    );
+    CREATE TABLE custom_calendar_events (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        start_time TEXT NULL,
+        end_time TEXT NULL,
+        owner TEXT NULL,
+        deleted_at TEXT NULL
+    );
+    CREATE TABLE meeting_notes (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        date TEXT NOT NULL,
+        lead_name TEXT NULL,
+        archived INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE invoices_offers (
+        id TEXT PRIMARY KEY,
+        document_number TEXT NOT NULL,
+        type TEXT NOT NULL,
+        client_name TEXT NOT NULL,
+        total_price REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'EUR',
+        status TEXT NOT NULL DEFAULT 'sent',
+        issued_at TEXT NOT NULL,
+        due_date TEXT NULL
+    );
+    CREATE TABLE financial_records (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL,
+        amount_planned REAL NOT NULL DEFAULT 0,
+        amount_real REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'paid',
+        issue_date TEXT NOT NULL,
+        paid_date TEXT NULL
+    );
+    CREATE TABLE agency_workers (
+        id TEXT PRIMARY KEY,
+        full_name TEXT NOT NULL,
+        preferred_name TEXT NULL,
+        worker_status TEXT NOT NULL DEFAULT 'rented'
+    );
+    CREATE TABLE agency_workplaces (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE agency_shifts (
+        id TEXT PRIMARY KEY,
+        worker_id TEXT NOT NULL,
+        workplace_id TEXT NULL,
+        work_date TEXT NOT NULL,
+        shift_label TEXT NULL,
+        start_time TEXT NULL,
+        end_time TEXT NULL,
+        status TEXT NOT NULL DEFAULT 'scheduled'
+    );
+    CREATE TABLE warehouses (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE warehouse_items (
+        id TEXT PRIMARY KEY,
+        sku TEXT NOT NULL,
+        name TEXT NOT NULL,
+        unit TEXT NOT NULL DEFAULT 'ks',
+        min_stock REAL NOT NULL DEFAULT 0
+    );
+    CREATE TABLE warehouse_stock (
+        warehouse_id TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        quantity REAL NOT NULL DEFAULT 0,
+        reserved_quantity REAL NOT NULL DEFAULT 0
+    );
     CREATE TABLE audit_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         actor_id TEXT NULL,
@@ -307,6 +428,65 @@ if (extension_loaded('gd')) {
     ];
     $dlPng = ccrm_trmnl_render_screen_png($pdo, ['name' => 'Deadlines OG', 'modelKey' => 'trmnl_og'], $dlScreen, $workTs, 'sk', null, $dlData);
     assert(substr($dlPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($dlPng) < 90000, 'Deadlines OG PNG invalid or too large');
+}
+
+// 5b. Extended 11 widgets data loader, QR encoder & PNG rendering
+$pdo->exec("
+    INSERT INTO employees (id, name) VALUES ('emp-1', 'Petra K.');
+    INSERT INTO employee_vacations (id, employee_id, start_date, end_date, days_count, status) VALUES ('v-1', 'emp-1', '2026-12-16', '2026-12-18', 3, 'approved');
+    INSERT INTO public_holidays (country, date, local_name, name_en) VALUES ('SK', '2026-12-24', 'Štedrý deň', 'Christmas Eve');
+    INSERT INTO tickets (id, ticket_number, title, status, priority, assignee_name, created_at) VALUES ('tk-1', 'T-10', 'Server down', 'open', 'critical', 'Roli', '2026-12-17 09:00:00');
+    INSERT INTO tasks (id, title, priority, deadline, status, owner, related_project_id) VALUES ('ts-1', 'Ship widgets', 'high', '2026-12-16', 'todo', 'Erik', 'pr-1');
+    INSERT INTO custom_calendar_events (id, title, start_date, end_date, start_time, end_time, owner) VALUES ('ce-1', 'Sync', '2026-12-17', '2026-12-17', '14:00', '15:00', 'Erik');
+    INSERT INTO meeting_notes (id, title, date, lead_name) VALUES ('mn-1', 'Q4 Review', '2026-12-17', 'Acme s.r.o.');
+    INSERT INTO invoices_offers (id, document_number, type, client_name, total_price, currency, status, issued_at, due_date) VALUES ('in-1', '2026010', 'invoice', 'Acme s.r.o.', 1500, 'EUR', 'sent', '2026-12-01', '2026-12-10');
+    INSERT INTO financial_records (id, type, amount_planned, amount_real, status, issue_date, paid_date) VALUES ('fr-1', 'income', 5000, 5000, 'paid', '2026-12-05', '2026-12-05');
+    INSERT INTO agency_workers (id, full_name, worker_status) VALUES ('aw-1', 'Jozef B.', 'rented');
+    INSERT INTO agency_workplaces (id, name, active) VALUES ('wp-1', 'Plant A', 1);
+    INSERT INTO agency_shifts (id, worker_id, workplace_id, work_date, start_time, end_time, status) VALUES ('as-1', 'aw-1', 'wp-1', '2026-12-17', '06:00', '14:00', 'sick');
+    INSERT INTO warehouses (id, name, is_default) VALUES ('wh-1', 'Main', 1);
+    INSERT INTO warehouse_items (id, sku, name, unit, min_stock) VALUES ('wi-1', 'SKU-1', 'Cable', 'ks', 10);
+    INSERT INTO warehouse_stock (warehouse_id, item_id, quantity, reserved_quantity) VALUES ('wh-1', 'wi-1', 0, 0);
+");
+
+$qr = ccrm_trmnl_qr_matrix('https://koperniq.example.com');
+assert(is_array($qr) && count($qr) >= 21 && count($qr) === count($qr[0]), 'PHP QR matrix invalid');
+$wData = ccrm_trmnl_load_widget_data($pdo, [], $workTs);
+assert(count($wData['whosOut']['today']) === 1, 'Expected 1 out today');
+assert($wData['tickets']['urgentCount'] === 1, 'Expected 1 urgent ticket');
+assert(count($wData['tasks']['items']) === 1, 'Expected 1 task');
+assert(count($wData['schedule']['events']) === 2, 'Expected 2 schedule events');
+assert($wData['invoicing']['overdueCount'] === 1, 'Expected 1 overdue invoice');
+assert(count($wData['agency']['shifts']) === 1, 'Expected 1 agency shift');
+assert(count($wData['lowStock']['items']) === 1, 'Expected 1 low stock item');
+assert(($wData['kpis']['urgent_tickets']['numericValue'] ?? 0) === 1, 'Expected urgent_tickets KPI=1');
+
+if (extension_loaded('gd')) {
+    $widgetBatches = [
+        [
+            ['id' => 'e1', 'type' => 'rooms_overview', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e2', 'type' => 'whos_out', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e3', 'type' => 'qr_code', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['qrMode' => 'url', 'url' => 'https://koperniq.example.com']],
+        ],
+        [
+            ['id' => 'e4', 'type' => 'tickets_queue', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e5', 'type' => 'tasks_summary', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e6', 'type' => 'today_schedule', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+        ],
+        [
+            ['id' => 'e7', 'type' => 'sales_pipeline', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e8', 'type' => 'invoicing_pulse', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e9', 'type' => 'kpi_tile', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['metric' => 'overdue_invoices']],
+        ],
+        [
+            ['id' => 'e10', 'type' => 'agency_shifts', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e11', 'type' => 'low_stock', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+        ],
+    ];
+    foreach ($widgetBatches as $idx => $batch) {
+        $bPng = ccrm_trmnl_render_screen_png($pdo, ['name' => "Batch {$idx}", 'modelKey' => 'trmnl_og'], ['id' => "scr-b{$idx}", 'modelKey' => 'trmnl_og', 'layout' => ['version' => 1, 'bar' => ['position' => 'top'], 'widgets' => $batch]], $workTs, 'en', null, null, $wData);
+        assert(substr($bPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($bPng) < 90000, "Batch {$idx} OG PNG invalid or >= 90 KB");
+    }
 }
 
 // 6. Unpair & cleanup checks

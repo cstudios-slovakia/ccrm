@@ -4,6 +4,9 @@
  * Works on plain PHP shared hosting (php-gd + zlib) and Docker without Chromium or ImageMagick.
  */
 
+require_once __DIR__ . '/trmnl_widgets_data.php';
+require_once __DIR__ . '/trmnl_widgets_render.php';
+
 if (!function_exists('ccrm_trmnl_grid_spec')) {
     /** @return array{width:int,height:int,cols:int,rows:int,barHeight:int,bitDepth:int} */
     function ccrm_trmnl_grid_spec(string $modelKey): array {
@@ -911,7 +914,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         int $nowTs,
         string $lang = 'en',
         ?array $roomsData = null,
-        ?array $projectsData = null
+        ?array $projectsData = null,
+        ?array $widgetData = null
     ): string {
         if (!extension_loaded('gd')) {
             throw new \RuntimeException('PHP GD extension is required for bitmap rendering');
@@ -977,6 +981,19 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
                 }
             }
         }
+        if ($widgetData === null && function_exists('ccrm_trmnl_load_widget_data')) {
+            $needed = [];
+            foreach ($widgets as $cw) {
+                if (!is_array($cw)) continue;
+                $wt = (string)($cw['type'] ?? '');
+                if ($wt !== '' && $wt !== 'meeting_room_occupancy' && $wt !== 'text' && $wt !== 'project_deadlines' && $wt !== 'rooms_overview' && $wt !== 'qr_code') {
+                    $needed[] = $wt;
+                }
+            }
+            if ($needed) {
+                $widgetData = ccrm_trmnl_load_widget_data($pdo, array_values(array_unique($needed)), $nowTs);
+            }
+        }
         $occupied = [];
 
         $cellRect = function (int $r, int $c, int $cs, int $rs) use ($gridY, $cellW, $cellH, $borderW): array {
@@ -1004,6 +1021,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
                 ccrm_trmnl_draw_room_widget($im, $rect, $w, $roomsData, $nowTs, $scale, $lang, $colors, $fonts);
             } elseif (($w['type'] ?? '') === 'project_deadlines') {
                 ccrm_trmnl_draw_deadlines_widget($im, $rect, $w, $projectsData, $nowTs, $scale, $lang, $colors, $fonts);
+            } elseif (function_exists('ccrm_trmnl_draw_extra_widget') && ccrm_trmnl_draw_extra_widget($im, $rect, $w, $roomsData, $widgetData, $nowTs, $scale, $lang, $colors, $fonts)) {
+                // handled by extended widget renderer
             } else {
                 ccrm_trmnl_draw_text_widget($im, $rect, $w, $scale, $lang, $colors, $fonts);
             }
