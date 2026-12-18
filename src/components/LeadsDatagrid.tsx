@@ -3744,12 +3744,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const startInlineEdit = (lead: Lead) => {
         if (!canEdit) return;
         setEditingRowId(lead.id);
-        setInlineName(lead.name);
-        setInlineCity(lead.city);
+        // A lead row from the server can carry NULL for these text columns
+        // (sync.php passes `city` and `owner` through as stored, and migrated
+        // rows have NULLs), so never put null into a field that is trimmed on save.
+        setInlineName(lead.name ?? "");
+        setInlineCity(lead.city ?? "");
         setInlineType(lead.clientType);
-        setInlineValue(lead.value.toString());
-        setInlineSource(lead.source);
-        setInlineOwner(lead.owner);
+        setInlineValue(String(lead.value ?? 0));
+        setInlineSource(lead.source ?? "");
+        setInlineOwner(lead.owner ?? "");
     };
 
     // Save inline edit
