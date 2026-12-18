@@ -794,9 +794,9 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
         </div>
       </form>
 
-      {/* Main Editor Grid: Interactive Sectors + Widget Settings on top, 1:1 Preview beside/below */}
+      {/* Main Editor Grid: 1:1 Preview + Refresh Schedule on left, Sector Layout above Widget Settings on right */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-7 space-y-4">
+        <div className="xl:col-span-6 space-y-5">
           {/* 1:1 Monochrome HTML Preview */}
           <section className="rounded-lg border border-gray-200 bg-white p-4 shadow-2xs space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -817,6 +817,175 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
             />
           </section>
 
+          <section className="rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="screen-schedule-card">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+              <div>
+                <h2 className="type-title text-gray-900">
+                  {t("Refresh Schedule", "Plán obnovovania", "Frissítési ütemterv")}
+                </h2>
+                <p className="text-caption text-gray-500">
+                  {t(
+                    "Override refresh interval or switch to another screen by time & day.",
+                    "Zmeňte interval obnovovania alebo prepnite na inú obrazovku podľa času a dňa.",
+                    "Módosítsa a frissítési időközt vagy váltson másik képernyőre idő és nap szerint."
+                  )}
+                </p>
+              </div>
+              {caps.edit && (
+                <button
+                  type="button"
+                  onClick={addScheduleRule}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-entity-border bg-entity-subtle hover:bg-entity-muted text-caption font-semibold text-entity-text cursor-pointer"
+                  data-testid="add-schedule-rule-button"
+                >
+                  <Plus className="size-3.5" />
+                  <span>{t("Add rule", "Pridať pravidlo", "Szabály hozzáadása")}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block type-label text-gray-700">
+                {t("Default refresh interval", "Predvolený interval obnovovania", "Alapértelmezett frissítési időköz")}
+              </label>
+              <CustomSelect
+                value={String(schedule.defaultRefreshSeconds)}
+                onChange={(v) => setDefaultRefresh(Number(v) || 900)}
+                options={refreshOptions}
+                disabled={!caps.edit}
+              />
+            </div>
+
+            {schedule.rules.length > 0 && (
+              <div className="space-y-3">
+                {schedule.rules.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className="rounded-md border border-gray-200 bg-gray-50/70 p-3 space-y-2.5"
+                    data-testid={`schedule-rule-${rule.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={rule.label}
+                        onChange={(e) => updateScheduleRule(rule.id, { label: e.target.value })}
+                        disabled={!caps.edit}
+                        maxLength={80}
+                        placeholder={t("Rule label", "Názov pravidla", "Szabály neve")}
+                        className="flex-1 h-8 px-2.5 rounded-md border border-gray-300 bg-white text-caption font-semibold text-gray-900 focus:outline-none focus:border-entity-solid"
+                      />
+                      {caps.edit && (
+                        <button
+                          type="button"
+                          onClick={() => removeScheduleRule(rule.id)}
+                          className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {dayLabels.map((d) => {
+                        const on = rule.days.includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            disabled={!caps.edit}
+                            onClick={() => {
+                              const nextDays = on
+                                ? rule.days.filter((x) => x !== d.id)
+                                : [...rule.days, d.id].sort((a, b) => a - b);
+                              updateScheduleRule(rule.id, { days: nextDays });
+                            }}
+                            className={`px-2 py-0.5 rounded text-micro font-semibold border cursor-pointer ${
+                              on
+                                ? "bg-entity-solid text-white border-entity-solid"
+                                : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                            }`}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                      {caps.edit && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => updateScheduleRule(rule.id, { days: [1, 2, 3, 4, 5] })}
+                            className="ml-1 px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
+                          >
+                            {t("Mon–Fri", "Po–Pi", "Hé–Pé")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateScheduleRule(rule.id, { days: [6, 7] })}
+                            className="px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
+                          >
+                            {t("Weekend", "Víkend", "Hétvége")}
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="block text-micro text-gray-500">{t("From", "Od", "Mikortól")}</span>
+                        <input
+                          type="time"
+                          value={minToTimeStr(rule.fromMinute)}
+                          onChange={(e) => updateScheduleRule(rule.id, { fromMinute: timeStrToMin(e.target.value, rule.fromMinute) })}
+                          disabled={!caps.edit}
+                          className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="block text-micro text-gray-500">{t("To", "Do", "Meddig")}</span>
+                        <input
+                          type="time"
+                          value={rule.toMinute >= 1440 ? "23:59" : minToTimeStr(rule.toMinute)}
+                          onChange={(e) => {
+                            const val = e.target.value === "23:59" ? 1440 : timeStrToMin(e.target.value, rule.toMinute);
+                            updateScheduleRule(rule.id, { toMinute: val });
+                          }}
+                          disabled={!caps.edit}
+                          className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="block text-micro text-gray-500">{t("Refresh every", "Interval", "Frissítés")}</span>
+                        <CustomSelect
+                          size="sm"
+                          value={String(rule.refreshSeconds)}
+                          onChange={(v) => updateScheduleRule(rule.id, { refreshSeconds: Number(v) || 900 })}
+                          options={refreshOptions}
+                          disabled={!caps.edit}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-micro text-gray-500">{t("Screen to show", "Zobraziť obrazovku", "Megjelenített képernyő")}</span>
+                        <CustomSelect
+                          size="sm"
+                          value={rule.screenId ?? ""}
+                          onChange={(v) => updateScheduleRule(rule.id, { screenId: v || null })}
+                          options={altScreenOptions}
+                          disabled={!caps.edit}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Interactive Sector Layout above Selected Widget Settings Inspector */}
+        <div className="xl:col-span-6 space-y-5">
           {/* Interactive Sector Canvas + Palette */}
           <section className="rounded-lg border border-gray-200 bg-white p-4 shadow-2xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -889,7 +1058,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
 
             {/* Sector Grid */}
             <div
-              className="grid grid-cols-3 gap-2.5 pt-1"
+              className="grid grid-cols-3 gap-2 pt-1"
               style={{ gridTemplateRows: `repeat(${gridSpec.rows}, minmax(108px, auto))` }}
               data-testid="sector-grid"
             >
@@ -929,7 +1098,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
                       gridColumn: `${w.col + 1} / span ${w.colSpan}`,
                       gridRow: `${w.row + 1} / span ${w.rowSpan}`,
                     }}
-                    className={`rounded-lg border p-3 flex flex-col justify-between gap-2 transition-all cursor-pointer ${
+                    className={`rounded-lg border p-2.5 flex flex-col justify-between gap-2 transition-all cursor-pointer ${
                       isSelected
                         ? "border-entity-solid bg-entity-subtle/60 ring-2 ring-entity-ring"
                         : "border-gray-300 bg-white hover:border-entity-border"
@@ -1045,10 +1214,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
               })}
             </div>
           </section>
-        </div>
 
-        {/* Right Column: Selected Widget Settings Inspector + Refresh Schedule */}
-        <div className="xl:col-span-5 space-y-5">
         <aside className="rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="widget-inspector">
           <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
             <h2 className="type-title text-gray-900">
@@ -1249,172 +1415,6 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
             </div>
           )}
         </aside>
-
-        <section className="rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="screen-schedule-card">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
-            <div>
-              <h2 className="type-title text-gray-900">
-                {t("Refresh Schedule", "Plán obnovovania", "Frissítési ütemterv")}
-              </h2>
-              <p className="text-caption text-gray-500">
-                {t(
-                  "Override refresh interval or switch to another screen by time & day.",
-                  "Zmeňte interval obnovovania alebo prepnite na inú obrazovku podľa času a dňa.",
-                  "Módosítsa a frissítési időközt vagy váltson másik képernyőre idő és nap szerint."
-                )}
-              </p>
-            </div>
-            {caps.edit && (
-              <button
-                type="button"
-                onClick={addScheduleRule}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-entity-border bg-entity-subtle hover:bg-entity-muted text-caption font-semibold text-entity-text cursor-pointer"
-                data-testid="add-schedule-rule-button"
-              >
-                <Plus className="size-3.5" />
-                <span>{t("Add rule", "Pridať pravidlo", "Szabály hozzáadása")}</span>
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block type-label text-gray-700">
-              {t("Default refresh interval", "Predvolený interval obnovovania", "Alapértelmezett frissítési időköz")}
-            </label>
-            <CustomSelect
-              value={String(schedule.defaultRefreshSeconds)}
-              onChange={(v) => setDefaultRefresh(Number(v) || 900)}
-              options={refreshOptions}
-              disabled={!caps.edit}
-            />
-          </div>
-
-          {schedule.rules.length > 0 && (
-            <div className="space-y-3">
-              {schedule.rules.map((rule) => (
-                <div
-                  key={rule.id}
-                  className="rounded-md border border-gray-200 bg-gray-50/70 p-3 space-y-2.5"
-                  data-testid={`schedule-rule-${rule.id}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <input
-                      type="text"
-                      value={rule.label}
-                      onChange={(e) => updateScheduleRule(rule.id, { label: e.target.value })}
-                      disabled={!caps.edit}
-                      maxLength={80}
-                      placeholder={t("Rule label", "Názov pravidla", "Szabály neve")}
-                      className="flex-1 h-8 px-2.5 rounded-md border border-gray-300 bg-white text-caption font-semibold text-gray-900 focus:outline-none focus:border-entity-solid"
-                    />
-                    {caps.edit && (
-                      <button
-                        type="button"
-                        onClick={() => removeScheduleRule(rule.id)}
-                        className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    {dayLabels.map((d) => {
-                      const on = rule.days.includes(d.id);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          disabled={!caps.edit}
-                          onClick={() => {
-                            const nextDays = on
-                              ? rule.days.filter((x) => x !== d.id)
-                              : [...rule.days, d.id].sort((a, b) => a - b);
-                            updateScheduleRule(rule.id, { days: nextDays });
-                          }}
-                          className={`px-2 py-0.5 rounded text-micro font-semibold border cursor-pointer ${
-                            on
-                              ? "bg-entity-solid text-white border-entity-solid"
-                              : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      );
-                    })}
-                    {caps.edit && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => updateScheduleRule(rule.id, { days: [1, 2, 3, 4, 5] })}
-                          className="ml-1 px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
-                        >
-                          {t("Mon–Fri", "Po–Pi", "Hé–Pé")}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateScheduleRule(rule.id, { days: [6, 7] })}
-                          className="px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
-                        >
-                          {t("Weekend", "Víkend", "Hétvége")}
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1">
-                      <span className="block text-micro text-gray-500">{t("From", "Od", "Mikortól")}</span>
-                      <input
-                        type="time"
-                        value={minToTimeStr(rule.fromMinute)}
-                        onChange={(e) => updateScheduleRule(rule.id, { fromMinute: timeStrToMin(e.target.value, rule.fromMinute) })}
-                        disabled={!caps.edit}
-                        className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="block text-micro text-gray-500">{t("To", "Do", "Meddig")}</span>
-                      <input
-                        type="time"
-                        value={rule.toMinute >= 1440 ? "23:59" : minToTimeStr(rule.toMinute)}
-                        onChange={(e) => {
-                          const val = e.target.value === "23:59" ? 1440 : timeStrToMin(e.target.value, rule.toMinute);
-                          updateScheduleRule(rule.id, { toMinute: val });
-                        }}
-                        disabled={!caps.edit}
-                        className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <span className="block text-micro text-gray-500">{t("Refresh every", "Interval", "Frissítés")}</span>
-                      <CustomSelect
-                        size="sm"
-                        value={String(rule.refreshSeconds)}
-                        onChange={(v) => updateScheduleRule(rule.id, { refreshSeconds: Number(v) || 900 })}
-                        options={refreshOptions}
-                        disabled={!caps.edit}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <span className="block text-micro text-gray-500">{t("Screen to show", "Zobraziť obrazovku", "Megjelenített képernyő")}</span>
-                      <CustomSelect
-                        size="sm"
-                        value={rule.screenId ?? ""}
-                        onChange={(v) => updateScheduleRule(rule.id, { screenId: v || null })}
-                        options={altScreenOptions}
-                        disabled={!caps.edit}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
         </div>
       </div>
     </div>
