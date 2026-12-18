@@ -1,0 +1,1 @@
+- **A long task name no longer overflows the time entry drawer** (`EntryDrawer.tsx`): the linked task's title pushed the Task chip, and its "Open task" link, past the drawer's edge, so the task could not be opened from there. The field now keeps to the drawer's width and the title ends in "…".
