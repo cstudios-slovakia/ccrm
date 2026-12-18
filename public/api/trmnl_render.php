@@ -573,6 +573,324 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         }
     }
 
+    /** Parse YYYY-MM-DD into UTC integer day number, or null if invalid. */
+    function ccrm_trmnl_parse_ymd_day(?string $raw): ?int {
+        if ($raw === null) return null;
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})/', trim($raw), $m)) return null;
+        $y = (int)$m[1];
+        $mo = (int)$m[2];
+        $d = (int)$m[3];
+        if (!checkdate($mo, $d, $y)) return null;
+        $ts = gmmktime(0, 0, 0, $mo, $d, $y);
+        return $ts === false ? null : intdiv($ts, 86400);
+    }
+
+    function ccrm_trmnl_fmt_ymd_display(string $ymd): string {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $ymd, $m)) {
+            return (int)$m[3] . '.' . (int)$m[2] . '.' . $m[1];
+        }
+        return $ymd;
+    }
+
+    /**
+     * Pure-PHP mirror of resolveTrmnlDeadlines().
+     *
+     * @return array<int,array{id:string,title:string,clientName:string,projectTypeName:string,deadline:string,startDate:string,daysLeft:int,tone:string}>
+     */
+    function ccrm_trmnl_resolve_deadlines(array $settings, ?array $projectsData, ?int $nowTs = null): array {
+        $todayStr = $nowTs !== null ? date('Y-m-d', $nowTs) : (string)($projectsData['today'] ?? date('Y-m-d'));
+        $todayDay = ccrm_trmnl_parse_ymd_day($todayStr);
+        if ($todayDay === null) return [];
+
+        $mode = ($settings['mode'] ?? 'projects') === 'custom' ? 'custom' : 'projects';
+        if ($mode === 'custom') {
+            $customDate = substr(trim((string)($settings['customDate'] ?? '')), 0, 10);
+            $targetDay = ccrm_trmnl_parse_ymd_day($customDate);
+            if ($targetDay === null) return [];
+            $daysLeft = $targetDay - $todayDay;
+            $tone = $daysLeft < 0 ? 'overdue' : ($daysLeft === 0 ? 'today' : ($daysLeft <= 7 ? 'soon' : 'ok'));
+            $label = trim((string)($settings['customLabel'] ?? '')) ?: trim((string)($settings['title'] ?? '')) ?: 'Deadline';
+            return [[
+                'id' => 'custom',
+                'title' => $label,
+                'clientName' => '',
+                'projectTypeName' => '',
+                'deadline' => $customDate,
+                'startDate' => '',
+                'daysLeft' => $daysLeft,
+                'tone' => $tone,
+            ]];
+        }
+
+        $selection = in_array($settings['selection'] ?? 'all', ['all', 'filtered', 'selected'], true)
+            ? (string)$settings['selection']
+            : 'all';
+        $projectIds = array_map('strval', is_array($settings['projectIds'] ?? null) ? $settings['projectIds'] : []);
+        $projectTypeIds = array_map('strval', is_array($settings['projectTypeIds'] ?? null) ? $settings['projectTypeIds'] : []);
+        $divisions = array_map('strval', is_array($settings['divisions'] ?? null) ? $settings['divisions'] : []);
+        $statuses = array_map('strval', is_array($settings['statuses'] ?? null) ? $settings['statuses'] : []);
+        $managerIds = array_map('strval', is_array($settings['managerIds'] ?? null) ? $settings['managerIds'] : []);
+        $employeeIds = array_map('strval', is_array($settings['employeeIds'] ?? null) ? $settings['employeeIds'] : []);
+        $includeOverdue = ($settings['includeOverdue'] ?? true) !== false;
+
+        $projects = is_array($projectsData['projects'] ?? null) ? $projectsData['projects'] : [];
+        $out = [];
+
+        foreach ($projects as $p) {
+            if (!is_array($p)) continue;
+            $pid = (string)($p['id'] ?? '');
+            if ($selection === 'selected') {
+                if (!in_array($pid, $projectIds, true)) continue;
+            } else {
+                $grp = (string)($p['statusGroup'] ?? 'in_progress');
+                $closed = ($grp === 'completed' || $grp === 'cancelled');
+                if (($selection === 'all' || !$statuses) && $closed) continue;
+
+                if ($selection === 'filtered') {
+                    if ($projectTypeIds && !in_array((string)($p['projectTypeId'] ?? ''), $projectTypeIds, true)) continue;
+                    if ($divisions && !in_array((string)($p['division'] ?? ''), $divisions, true)) continue;
+                    if ($statuses && !in_array((string)($p['status'] ?? ''), $statuses, true)) continue;
+                    $pMgrs = array_map('strval', is_array($p['managerIds'] ?? null) ? $p['managerIds'] : []);
+                    if ($managerIds && !array_intersect($managerIds, $pMgrs)) continue;
+                    $pEmps = array_map('strval', is_array($p['employeeIds'] ?? null) ? $p['employeeIds'] : []);
+                    if ($employeeIds && !array_intersect($employeeIds, $pEmps)) continue;
+                }
+            }
+
+            $dlStr = substr(trim((string)($p['completionDeadline'] ?? '')), 0, 10);
+            $targetDay = ccrm_trmnl_parse_ymd_day($dlStr);
+            if ($targetDay === null) continue;
+            $daysLeft = $targetDay - $todayDay;
+            if (!$includeOverdue && $daysLeft < 0) continue;
+
+            $warnDays = max(0, (int)($p['warningDays'] ?? 0));
+            $tone = $daysLeft < 0
+                ? 'overdue'
+                : ($daysLeft === 0 ? 'today' : ($warnDays > 0 && $daysLeft <= $warnDays ? 'soon' : 'ok'));
+
+            $out[] = [
+                'id' => $pid,
+                'title' => (string)($p['name'] ?? $pid),
+                'clientName' => (string)($p['clientName'] ?? ''),
+                'projectTypeName' => (string)($p['projectTypeName'] ?? ''),
+                'deadline' => $dlStr,
+                'startDate' => substr(trim((string)($p['startDate'] ?? '')), 0, 10),
+                'daysLeft' => $daysLeft,
+                'tone' => $tone,
+            ];
+        }
+
+        usort($out, function ($a, $b) {
+            return $a['daysLeft'] <=> $b['daysLeft'] ?: strcmp($a['title'], $b['title']);
+        });
+        return $out;
+    }
+
+    function ccrm_trmnl_draw_deadlines_widget($im, array $rect, array $widget, ?array $projectsData, int $nowTs, float $scale, string $lang, array $colors, array $fonts): void {
+        if (!function_exists('imagefilledrectangle')) return;
+        if (!function_exists('imageline')) return;
+        if (!function_exists('imagerectangle')) return;
+        [$x, $y, $w, $h] = $rect;
+        $pad = (int)round(14 * $scale);
+        $ix = $x + $pad;
+        $iw = max(40, $w - $pad * 2);
+        $curY = $y + $pad;
+        $maxY = $y + $h - $pad;
+
+        $settings = is_array($widget['settings'] ?? null) ? $widget['settings'] : [];
+        $mode = ($settings['mode'] ?? 'projects') === 'custom' ? 'custom' : 'projects';
+        $selection = (string)($settings['selection'] ?? 'all');
+        $projectIds = is_array($settings['projectIds'] ?? null) ? $settings['projectIds'] : [];
+        $showClient = ($settings['showClient'] ?? true) !== false;
+        $customHeading = trim((string)($settings['title'] ?? ''));
+        $heading = $customHeading !== ''
+            ? $customHeading
+            : ($mode === 'custom' ? '' : ccrm_trmnl_t($lang, 'Project Deadlines', 'Termíny projektov', 'Projekt határidők'));
+
+        $items = ccrm_trmnl_resolve_deadlines($settings, $projectsData, $nowTs);
+        if (!$items) {
+            $t1 = $heading !== '' ? $heading : ccrm_trmnl_t($lang, 'Deadlines', 'Termíny', 'Határidők');
+            $t2 = $mode === 'custom'
+                ? ccrm_trmnl_t($lang, 'Set a target date in settings', 'Nastavte cieľový dátum', 'Állítson be céldátumot')
+                : ccrm_trmnl_t($lang, 'No matching project deadlines', 'Žiadne zodpovedajúce termíny', 'Nincs egyező határidő');
+            ccrm_trmnl_draw_text($im, 12 * $scale, $ix, $y + (int)($h / 2) - (int)(18 * $scale), $colors['black'], ccrm_trmnl_truncate($t1, $iw, 12 * $scale, $fonts['bold']), $fonts['bold']);
+            ccrm_trmnl_draw_text($im, 10 * $scale, $ix, $y + (int)($h / 2) + (int)(4 * $scale), $colors['dark'], ccrm_trmnl_truncate($t2, $iw, 10 * $scale, $fonts['regular']), $fonts['regular']);
+            return;
+        }
+
+        $isSingleHero = ($mode === 'custom') || ($selection === 'selected' && count($projectIds) === 1) || (count($items) === 1);
+        $isWide = (int)($widget['colSpan'] ?? 1) >= 2;
+        $borderW = max(2, (int)round(2 * $scale));
+
+        if ($isSingleHero) {
+            $item = $items[0];
+            $tone = $item['tone'];
+            $isUrgent = ($tone === 'overdue' || $tone === 'today');
+            $isSoon = ($tone === 'soon');
+
+            $badgeLabel = $tone === 'overdue'
+                ? ccrm_trmnl_t($lang, 'OVERDUE', 'PO TERMÍNE', 'LEJÁRT')
+                : ($tone === 'today'
+                    ? ccrm_trmnl_t($lang, 'DUE TODAY', 'TERMÍN DNES', 'MA ESZEDÉKES')
+                    : ($isSoon
+                        ? ccrm_trmnl_t($lang, 'DUE SOON', 'BLÍŽI SA', 'HAMAROSAN')
+                        : ccrm_trmnl_t($lang, 'ON TRACK', 'NA ČAS', 'IDŐBEN')));
+
+            $bigNum = $item['daysLeft'] === 0 ? '0' : (string)abs($item['daysLeft']);
+            $absDays = abs($item['daysLeft']);
+            if ($tone === 'overdue') {
+                $unitText = ccrm_trmnl_t($lang, $absDays === 1 ? 'DAY OVERDUE' : 'DAYS OVERDUE', $absDays === 1 ? 'DEŇ PO TERMÍNE' : 'DNÍ PO TERMÍNE', 'NAPJA LEJÁRT');
+            } elseif ($tone === 'today') {
+                $unitText = ccrm_trmnl_t($lang, 'DUE TODAY', 'TERMÍN JE DNES', 'MA VAN A HATÁRIDŐ');
+            } else {
+                $unitText = ccrm_trmnl_t($lang, $item['daysLeft'] === 1 ? 'DAY LEFT' : 'DAYS LEFT', $item['daysLeft'] === 1 ? 'DEŇ DO TERMÍNU' : 'DNÍ DO TERMÍNU', 'NAP VAN HÁTRA');
+            }
+
+            $metaParts = [];
+            if ($showClient && $item['clientName'] !== '') $metaParts[] = $item['clientName'];
+            $metaParts[] = ccrm_trmnl_fmt_ymd_display($item['deadline']);
+            if ($isWide && $item['projectTypeName'] !== '') $metaParts[] = $item['projectTypeName'];
+            $metaStr = implode(' · ', $metaParts);
+
+            if ($isUrgent) {
+                $metaBlockH = (int)round(52 * $scale);
+                $splitY = max($y + (int)round(90 * $scale), $y + $h - $metaBlockH);
+                imagefilledrectangle($im, $x, $y, $x + $w - 1, min($y + $h - 1, $splitY), $colors['black']);
+
+                if ($heading !== '') {
+                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['light'], strtoupper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
+                    $curY += (int)round(18 * $scale);
+                }
+                $bPt = 9.0 * $scale;
+                $bW = ccrm_trmnl_text_width($badgeLabel, $bPt, $fonts['bold']) + (int)round(16 * $scale);
+                $bH = (int)round(20 * $scale);
+                imagefilledrectangle($im, $ix, $curY, $ix + $bW, $curY + $bH, $colors['white']);
+                ccrm_trmnl_draw_text($im, $bPt, $ix + (int)round(8 * $scale), $curY + (int)round(4 * $scale), $colors['black'], $badgeLabel, $fonts['bold']);
+                $curY += $bH + (int)round(10 * $scale);
+
+                $numPt = 40 * $scale;
+                ccrm_trmnl_draw_text($im, $numPt, $ix, $curY, $colors['white'], $bigNum, $fonts['bold']);
+                $numW = ccrm_trmnl_text_width($bigNum, $numPt, $fonts['bold']);
+                ccrm_trmnl_draw_text($im, 10 * $scale, $ix + $numW + (int)round(10 * $scale), $curY + (int)round(26 * $scale), $colors['light'], ccrm_trmnl_truncate($unitText, max(30, $iw - $numW - (int)round(10 * $scale)), 10 * $scale, $fonts['bold']), $fonts['bold']);
+                $curY += (int)round(52 * $scale);
+
+                ccrm_trmnl_draw_text($im, 13.5 * $scale, $ix, min($splitY - (int)round(24 * $scale), $curY), $colors['white'], ccrm_trmnl_truncate($item['title'], $iw, 13.5 * $scale, $fonts['bold']), $fonts['bold']);
+
+                $metaY = $splitY + (int)round(12 * $scale);
+                ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $metaY, $colors['dark'], ccrm_trmnl_truncate($metaStr, $iw, 9.5 * $scale, $fonts['bold']), $fonts['bold']);
+                $metaY += (int)round(16 * $scale);
+            } else {
+                if ($isSoon) {
+                    ccrm_trmnl_draw_rect_border($im, $x, $y, $x + $w - 1, $y + $h - 1, $colors['black'], $borderW);
+                }
+                if ($heading !== '') {
+                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['dark'], strtoupper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
+                    $curY += (int)round(18 * $scale);
+                }
+                $bPt = 9.0 * $scale;
+                $bW = ccrm_trmnl_text_width($badgeLabel, $bPt, $fonts['bold']) + (int)round(16 * $scale);
+                $bH = (int)round(20 * $scale);
+                $bCol = $isSoon ? $colors['black'] : $colors['dark'];
+                ccrm_trmnl_draw_rect_border($im, $ix, $curY, $ix + $bW, $curY + $bH, $bCol, $isSoon ? $borderW : 1);
+                ccrm_trmnl_draw_text($im, $bPt, $ix + (int)round(8 * $scale), $curY + (int)round(4 * $scale), $bCol, $badgeLabel, $fonts['bold']);
+                $curY += $bH + (int)round(10 * $scale);
+
+                $numPt = 40 * $scale;
+                ccrm_trmnl_draw_text($im, $numPt, $ix, $curY, $colors['black'], $bigNum, $fonts['bold']);
+                $numW = ccrm_trmnl_text_width($bigNum, $numPt, $fonts['bold']);
+                ccrm_trmnl_draw_text($im, 10 * $scale, $ix + $numW + (int)round(10 * $scale), $curY + (int)round(26 * $scale), $colors['dark'], ccrm_trmnl_truncate($unitText, max(30, $iw - $numW - (int)round(10 * $scale)), 10 * $scale, $fonts['bold']), $fonts['bold']);
+                $curY += (int)round(52 * $scale);
+
+                ccrm_trmnl_draw_text($im, 13.5 * $scale, $ix, $curY, $colors['black'], ccrm_trmnl_truncate($item['title'], $iw, 13.5 * $scale, $fonts['bold']), $fonts['bold']);
+                $curY += (int)round(22 * $scale);
+                ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['dark'], ccrm_trmnl_truncate($metaStr, $iw, 9.5 * $scale, $fonts['bold']), $fonts['bold']);
+                $metaY = $curY + (int)round(18 * $scale);
+            }
+
+            if ($isWide && $item['startDate'] !== '' && $metaY + (int)round(26 * $scale) <= $maxY) {
+                $sDay = ccrm_trmnl_parse_ymd_day($item['startDate']);
+                $eDay = ccrm_trmnl_parse_ymd_day($item['deadline']);
+                if ($sDay !== null && $eDay !== null && $eDay > $sDay) {
+                    $cDay = $eDay - $item['daysLeft'];
+                    $frac = max(0.0, min(1.0, ($cDay - $sDay) / ($eDay - $sDay)));
+                    $barH = (int)round(12 * $scale);
+                    imagefilledrectangle($im, $ix, $metaY, $ix + $iw, $metaY + $barH, $colors['white']);
+                    $fillW = (int)round($iw * $frac);
+                    if ($fillW > 0) imagefilledrectangle($im, $ix, $metaY, $ix + $fillW, $metaY + $barH, $colors['light']);
+                    imagerectangle($im, $ix, $metaY, $ix + $iw, $metaY + $barH, $colors['black']);
+                }
+            }
+            return;
+        }
+
+        // Multi-project list view
+        $titlePt = 12 * $scale;
+        $cntStr = (string)count($items);
+        $cntW = ccrm_trmnl_text_width($cntStr, 9.5 * $scale, $fonts['bold']);
+        ccrm_trmnl_draw_text($im, $titlePt, $ix, $curY, $colors['black'], ccrm_trmnl_truncate($heading, max(40, $iw - $cntW - 12), $titlePt, $fonts['bold']), $fonts['bold']);
+        ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix + $iw - $cntW, $curY + (int)round(2 * $scale), $colors['dark'], $cntStr, $fonts['bold']);
+        $curY += (int)round(22 * $scale);
+        imageline($im, $ix, $curY, $ix + $iw, $curY, $colors['light']);
+        $curY += (int)round(8 * $scale);
+
+        $maxRows = ((int)($widget['rowSpan'] ?? 1) === 2) ? 10 : 5;
+        $rowH = (int)round(36 * $scale);
+        $shown = 0;
+
+        foreach (array_slice($items, 0, $maxRows) as $item) {
+            if ($curY + $rowH > $maxY - (int)round(14 * $scale)) break;
+            $tone = $item['tone'];
+            $isUrg = ($tone === 'overdue' || $tone === 'today');
+            $isSoon = ($tone === 'soon');
+
+            $railCol = $isUrg ? $colors['black'] : ($isSoon ? $colors['dark'] : $colors['light']);
+            $railW = $isUrg ? max(3, (int)round(3 * $scale)) : max(2, (int)round(2 * $scale));
+            imagefilledrectangle($im, $ix, $curY + 2, $ix + $railW - 1, $curY + $rowH - 6, $railCol);
+
+            $pillText = $item['daysLeft'] === 0
+                ? ccrm_trmnl_t($lang, 'TODAY', 'DNES', 'MA')
+                : ($item['daysLeft'] < 0
+                    ? '-' . abs($item['daysLeft']) . ccrm_trmnl_t($lang, 'd', 'd', 'n')
+                    : $item['daysLeft'] . ccrm_trmnl_t($lang, 'd', 'd', 'n'));
+
+            $pillPt = 9.0 * $scale;
+            $pillW = max((int)round(36 * $scale), ccrm_trmnl_text_width($pillText, $pillPt, $fonts['bold']) + (int)round(12 * $scale));
+            $pillH = (int)round(20 * $scale);
+            $pillX = $ix + $iw - $pillW;
+            $pillY = $curY + (int)round(5 * $scale);
+
+            if ($isUrg) {
+                imagefilledrectangle($im, $pillX, $pillY, $pillX + $pillW, $pillY + $pillH, $colors['black']);
+                $tw = ccrm_trmnl_text_width($pillText, $pillPt, $fonts['bold']);
+                ccrm_trmnl_draw_text($im, $pillPt, $pillX + (int)(($pillW - $tw) / 2), $pillY + (int)round(4 * $scale), $colors['white'], $pillText, $fonts['bold']);
+            } else {
+                $bCol = $isSoon ? $colors['black'] : $colors['light'];
+                $tCol = $isSoon ? $colors['black'] : $colors['dark'];
+                ccrm_trmnl_draw_rect_border($im, $pillX, $pillY, $pillX + $pillW, $pillY + $pillH, $bCol, $isSoon ? $borderW : 1);
+                $tw = ccrm_trmnl_text_width($pillText, $pillPt, $fonts['bold']);
+                ccrm_trmnl_draw_text($im, $pillPt, $pillX + (int)(($pillW - $tw) / 2), $pillY + (int)round(4 * $scale), $tCol, $pillText, $fonts['bold']);
+            }
+
+            $textMaxW = max(30, $pillX - ($ix + (int)round(9 * $scale)) - (int)round(6 * $scale));
+            ccrm_trmnl_draw_text($im, 10.5 * $scale, $ix + (int)round(9 * $scale), $curY, $colors['black'], ccrm_trmnl_truncate($item['title'], $textMaxW, 10.5 * $scale, $fonts['bold']), $fonts['bold']);
+
+            $subParts = [];
+            if ($showClient && $item['clientName'] !== '') $subParts[] = $item['clientName'];
+            $subParts[] = ccrm_trmnl_fmt_ymd_display($item['deadline']);
+            if ($isWide && $item['projectTypeName'] !== '') $subParts[] = $item['projectTypeName'];
+            ccrm_trmnl_draw_text($im, 8.5 * $scale, $ix + (int)round(9 * $scale), $curY + (int)round(16 * $scale), $colors['dark'], ccrm_trmnl_truncate(implode(' · ', $subParts), $textMaxW, 8.5 * $scale, $fonts['regular']), $fonts['regular']);
+
+            $curY += $rowH;
+            $shown++;
+        }
+
+        $more = count($items) - $shown;
+        if ($more > 0 && $curY + (int)round(12 * $scale) <= $maxY) {
+            $moreStr = '+' . $more . ' ' . ccrm_trmnl_t($lang, 'more', 'ďalších', 'további');
+            ccrm_trmnl_draw_text($im, 8.5 * $scale, $ix, $curY, $colors['dark'], $moreStr, $fonts['bold']);
+        }
+    }
+
     function ccrm_trmnl_alloc_palette($im): array {
         if (!function_exists('imagecolorallocate')) {
             return ['black' => 0, 'dark' => 0, 'light' => 0, 'white' => 0];
@@ -592,7 +910,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         ?array $screen,
         int $nowTs,
         string $lang = 'en',
-        ?array $roomsData = null
+        ?array $roomsData = null,
+        ?array $projectsData = null
     ): string {
         if (!extension_loaded('gd')) {
             throw new \RuntimeException('PHP GD extension is required for bitmap rendering');
@@ -650,6 +969,14 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         $cellH = ($gridH - $borderW * ($rows - 1)) / $rows;
 
         $widgets = is_array($layout['widgets'] ?? null) ? $layout['widgets'] : [];
+        if ($projectsData === null && function_exists('ccrm_devices_projects_deadlines')) {
+            foreach ($widgets as $cw) {
+                if (is_array($cw) && ($cw['type'] ?? '') === 'project_deadlines') {
+                    $projectsData = ccrm_devices_projects_deadlines($pdo, $nowTs);
+                    break;
+                }
+            }
+        }
         $occupied = [];
 
         $cellRect = function (int $r, int $c, int $cs, int $rs) use ($gridY, $cellW, $cellH, $borderW): array {
@@ -675,6 +1002,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             imagefilledrectangle($im, $rect[0], $rect[1], $rect[0] + $rect[2] - 1, $rect[1] + $rect[3] - 1, $colors['white']);
             if (($w['type'] ?? '') === 'meeting_room_occupancy') {
                 ccrm_trmnl_draw_room_widget($im, $rect, $w, $roomsData, $nowTs, $scale, $lang, $colors, $fonts);
+            } elseif (($w['type'] ?? '') === 'project_deadlines') {
+                ccrm_trmnl_draw_deadlines_widget($im, $rect, $w, $projectsData, $nowTs, $scale, $lang, $colors, $fonts);
             } else {
                 ccrm_trmnl_draw_text_widget($im, $rect, $w, $scale, $lang, $colors, $fonts);
             }

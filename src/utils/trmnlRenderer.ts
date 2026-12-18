@@ -17,7 +17,12 @@ import { roomNow } from "./roomOccupancy.ts";
 import {
   getTrmnlGridSpec,
   normalizeTrmnlConfig,
+  parseYmdDay,
+  resolveTrmnlDeadlines,
   type TrmnlDashboardConfig,
+  type TrmnlDeadlineWidgetSettings,
+  type TrmnlProjectsDeadlinesData,
+  type TrmnlResolvedDeadline,
   type TrmnlRoomWidgetSettings,
   type TrmnlTextWidgetSettings,
   type TrmnlWidget,
@@ -63,6 +68,7 @@ export interface RenderTrmnlHtmlInput {
   systemName: string;
   deviceName: string;
   roomsData?: TrmnlRoomsTodayData | null;
+  projectsData?: TrmnlProjectsDeadlinesData | null;
   lang?: TrmnlLang;
   nowMs?: number;
 }
@@ -377,6 +383,182 @@ function renderRoomWidget(
   </div>`;
 }
 
+function fmtYmdDisplay(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd);
+  return m ? `${Number(m[3])}.${Number(m[2])}.${m[1]}` : ymd;
+}
+
+function fmtDaysBadge(daysLeft: number, lang: TrmnlLang): string {
+  if (daysLeft === 0) return tr(lang, "TODAY", "DNES", "MA");
+  if (daysLeft < 0) return `-${Math.abs(daysLeft)}${tr(lang, "d", "d", "n")}`;
+  return `${daysLeft}${tr(lang, "d", "d", "n")}`;
+}
+
+function renderDeadlinesWidget(
+  widget: TrmnlWidget,
+  projectsData: TrmnlProjectsDeadlinesData | null | undefined,
+  nowMs: number,
+  scale: number,
+  lang: TrmnlLang
+): string {
+  const s = widget.settings as TrmnlDeadlineWidgetSettings;
+  const items: TrmnlResolvedDeadline[] = resolveTrmnlDeadlines(s, projectsData, nowMs);
+  const heading =
+    s.title.trim() ||
+    (s.mode === "custom"
+      ? ""
+      : tr(lang, "Project Deadlines", "Termíny projektov", "Projekt határidők"));
+
+  if (items.length === 0) {
+    return `<div class="cell-inner rm-empty">
+      <div class="rm-empty-title" style="font-size:${Math.round(16 * scale)}px;">${esc(
+        heading || tr(lang, "Deadlines", "Termíny", "Határidők")
+      )}</div>
+      <div class="rm-empty-sub" style="font-size:${Math.round(13 * scale)}px;">${esc(
+        s.mode === "custom"
+          ? tr(lang, "Set a target date in widget settings", "Nastavte cieľový dátum v nastaveniach", "Állítson be céldátumot")
+          : tr(lang, "No matching project deadlines", "Žiadne zodpovedajúce termíny", "Nincs egyező határidő")
+      )}</div>
+    </div>`;
+  }
+
+  const isSingleHero =
+    s.mode === "custom" || (s.selection === "selected" && s.projectIds.length === 1) || items.length === 1;
+
+  if (isSingleHero) {
+    const item = items[0];
+    const isUrgent = item.tone === "overdue" || item.tone === "today";
+    const isSoon = item.tone === "soon";
+    const badgeLabel =
+      item.tone === "overdue"
+        ? tr(lang, "OVERDUE", "PO TERMÍNE", "LEJÁRT")
+        : item.tone === "today"
+          ? tr(lang, "DUE TODAY", "TERMÍN DNES", "MA ESZEDÉKES")
+          : item.tone === "soon"
+            ? tr(lang, "DUE SOON", "BLÍŽI SA", "HAMAROSAN")
+            : tr(lang, "ON TRACK", "NA ČAS", "IDŐBEN");
+
+    const bigNum = item.daysLeft === 0 ? "0" : String(Math.abs(item.daysLeft));
+    const unitText =
+      item.tone === "overdue"
+        ? tr(
+            lang,
+            Math.abs(item.daysLeft) === 1 ? "DAY OVERDUE" : "DAYS OVERDUE",
+            Math.abs(item.daysLeft) === 1 ? "DEŇ PO TERMÍNE" : "DNÍ PO TERMÍNE",
+            "NAPJA LEJÁRT"
+          )
+        : item.tone === "today"
+          ? tr(lang, "DUE TODAY", "TERMÍN JE DNES", "MA VAN A HATÁRIDŐ")
+          : tr(
+              lang,
+              item.daysLeft === 1 ? "DAY LEFT" : "DAYS LEFT",
+              item.daysLeft === 1 ? "DEŇ DO TERMÍNU" : "DNÍ DO TERMÍNU",
+              "NAP VAN HÁTRA"
+            );
+
+    let barHtml = "";
+    if (widget.colSpan >= 2 && item.startDate && item.deadline) {
+      const startDay = parseYmdDay(item.startDate);
+      const endDay = parseYmdDay(item.deadline);
+      if (startDay !== null && endDay !== null && endDay > startDay) {
+        const curDay = endDay - item.daysLeft;
+        const pct = Math.max(0, Math.min(100, ((curDay - startDay) / (endDay - startDay)) * 100));
+        barHtml = `<div class="dl-prog-wrap">
+          <div class="tl-track"><div class="tl-elapsed" style="width:${pct.toFixed(1)}%;"></div></div>
+          <div class="tl-ticks" style="font-size:${Math.round(11 * scale)}px;">
+            <span>${fmtYmdDisplay(item.startDate)}</span>
+            <span>${Math.round(pct)}%</span>
+            <span>${fmtYmdDisplay(item.deadline)}</span>
+          </div>
+        </div>`;
+      }
+    }
+
+    const metaParts = [fmtYmdDisplay(item.deadline)];
+    if (s.showClient && item.clientName) metaParts.unshift(item.clientName);
+    if (item.projectTypeName && widget.colSpan >= 2) metaParts.push(item.projectTypeName);
+
+    if (isUrgent) {
+      return `<div class="cell-inner dl-wrap dl-wrap-urgent">
+        <div class="dl-hero-urgent">
+          ${heading ? `<div class="dl-hero-head dl-hero-head-inv" style="font-size:${Math.round(12 * scale)}px;">${esc(heading)}</div>` : ""}
+          <div><span class="badge badge-inv" style="font-size:${Math.round(12 * scale)}px;">${esc(badgeLabel)}</span></div>
+          <div class="dl-num-row">
+            <span class="dl-num" style="font-size:${Math.round(54 * scale)}px;">${esc(bigNum)}</span>
+            <span class="dl-unit" style="font-size:${Math.round(13 * scale)}px;">${esc(unitText)}</span>
+          </div>
+          <div class="dl-hero-title" style="font-size:${Math.round(18 * scale)}px;">${esc(item.title)}</div>
+        </div>
+        <div class="dl-hero-meta">
+          <div class="dl-meta-line" style="font-size:${Math.round(13 * scale)}px;">${esc(metaParts.join(" · "))}</div>
+          ${barHtml}
+        </div>
+      </div>`;
+    }
+
+    return `<div class="cell-inner dl-wrap ${isSoon ? "dl-wrap-soon" : ""}">
+      ${heading ? `<div class="dl-hero-head" style="font-size:${Math.round(12 * scale)}px;">${esc(heading)}</div>` : ""}
+      <div><span class="badge ${isSoon ? "badge-outline" : "badge-muted"}" style="font-size:${Math.round(12 * scale)}px;">${esc(badgeLabel)}</span></div>
+      <div class="dl-num-row">
+        <span class="dl-num" style="font-size:${Math.round(54 * scale)}px;">${esc(bigNum)}</span>
+        <span class="dl-unit dl-unit-dark" style="font-size:${Math.round(13 * scale)}px;">${esc(unitText)}</span>
+      </div>
+      <div class="dl-hero-title-dark" style="font-size:${Math.round(18 * scale)}px;">${esc(item.title)}</div>
+      <div class="dl-meta-line" style="font-size:${Math.round(13 * scale)}px;">${esc(metaParts.join(" · "))}</div>
+      ${barHtml}
+    </div>`;
+  }
+
+  const maxRows = widget.rowSpan === 2 ? 10 : 5;
+  const shown = items.slice(0, maxRows);
+  const moreCount = Math.max(0, items.length - shown.length);
+  const isWide = widget.colSpan >= 2;
+
+  const rowsHtml = shown
+    .map((item) => {
+      const subParts = [fmtYmdDisplay(item.deadline)];
+      if (s.showClient && item.clientName) subParts.unshift(item.clientName);
+      if (isWide && item.projectTypeName) subParts.push(item.projectTypeName);
+
+      const rowCls =
+        item.tone === "overdue" || item.tone === "today"
+          ? "dl-row dl-row-urgent"
+          : item.tone === "soon"
+            ? "dl-row dl-row-soon"
+            : "dl-row";
+      const pillCls =
+        item.tone === "overdue" || item.tone === "today"
+          ? "dl-pill dl-pill-solid"
+          : item.tone === "soon"
+            ? "dl-pill dl-pill-soon"
+            : "dl-pill";
+
+      return `<div class="${rowCls}">
+        <div class="dl-row-main">
+          <div class="dl-row-title" style="font-size:${Math.round(14 * scale)}px;">${esc(item.title)}</div>
+          <div class="dl-row-sub" style="font-size:${Math.round(11 * scale)}px;">${esc(subParts.join(" · "))}</div>
+        </div>
+        <span class="${pillCls}" style="font-size:${Math.round(12 * scale)}px;">${esc(fmtDaysBadge(item.daysLeft, lang))}</span>
+      </div>`;
+    })
+    .join("");
+
+  return `<div class="cell-inner dl-list-wrap">
+    <div class="rm-head">
+      <span class="rm-name" style="font-size:${Math.round(16 * scale)}px;">${esc(heading)}</span>
+      <span class="rm-cap" style="font-size:${Math.round(12 * scale)}px;">${items.length}</span>
+    </div>
+    <div class="dl-list">${rowsHtml}</div>
+    ${
+      moreCount > 0
+        ? `<div class="dl-more" style="font-size:${Math.round(11 * scale)}px;">+${moreCount} ${esc(
+            tr(lang, "more", "ďalších", "további")
+          )}</div>`
+        : ""
+    }
+  </div>`;
+}
+
 export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
   const spec = getTrmnlGridSpec(input.modelKey);
   const cfg = normalizeTrmnlConfig(input.config, input.modelKey);
@@ -404,7 +586,9 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
     const content =
       w.type === "meeting_room_occupancy"
         ? renderRoomWidget(w, input.roomsData, nowMs, scale, lang)
-        : renderTextWidget(w, scale, lang);
+        : w.type === "project_deadlines"
+          ? renderDeadlinesWidget(w, input.projectsData, nowMs, scale, lang)
+          : renderTextWidget(w, scale, lang);
     cellsHtml.push(
       `<section class="cell" style="grid-column:${w.col + 1} / span ${w.colSpan};grid-row:${w.row + 1} / span ${w.rowSpan};">${content}</section>`
     );
@@ -594,6 +778,68 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
   .txt-list li { margin-bottom: ${Math.round(2 * scale)}px; }
   .txt-gap { height: ${Math.round(8 * scale)}px; }
   .empty-note { margin: auto; font-style: italic; }
+  .dl-wrap { justify-content: flex-start; gap: ${Math.round(8 * scale)}px; }
+  .dl-wrap-urgent { padding: 0; gap: 0; }
+  .dl-wrap-soon { border: ${borderW}px solid #000000; }
+  .dl-hero-urgent {
+    background: #000000;
+    color: #ffffff;
+    padding: ${pad}px;
+    display: flex;
+    flex-direction: column;
+    gap: ${Math.round(6 * scale)}px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .dl-hero-meta {
+    background: #ffffff;
+    color: #000000;
+    padding: ${Math.round(10 * scale)}px ${pad}px ${pad}px;
+    display: flex;
+    flex-direction: column;
+    gap: ${Math.round(6 * scale)}px;
+    flex: 0 0 auto;
+  }
+  .dl-hero-head { font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #555555; }
+  .dl-hero-head-inv { color: #aaaaaa; }
+  .dl-num-row { display: flex; align-items: baseline; gap: ${Math.round(8 * scale)}px; line-height: 1; margin-top: ${Math.round(2 * scale)}px; }
+  .dl-num { font-weight: 900; font-variant-numeric: tabular-nums; line-height: 0.95; }
+  .dl-unit { font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #aaaaaa; }
+  .dl-unit-dark { color: #555555; }
+  .dl-hero-title { font-weight: 800; color: #ffffff; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-hero-title-dark { font-weight: 800; color: #000000; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-meta-line { color: #555555; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-prog-wrap { display: flex; flex-direction: column; gap: ${Math.round(3 * scale)}px; margin-top: ${Math.round(2 * scale)}px; }
+  .dl-list-wrap { gap: ${Math.round(6 * scale)}px; }
+  .dl-list { display: flex; flex-direction: column; gap: ${Math.round(5 * scale)}px; overflow: hidden; flex: 1 1 auto; }
+  .dl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: ${Math.round(8 * scale)}px;
+    padding-left: ${Math.round(6 * scale)}px;
+    border-left: ${Math.max(2, Math.round(2 * scale))}px solid #aaaaaa;
+    min-width: 0;
+  }
+  .dl-row-soon { border-left-color: #555555; }
+  .dl-row-urgent { border-left: ${Math.max(3, Math.round(3 * scale))}px solid #000000; }
+  .dl-row-main { min-width: 0; flex: 1 1 auto; }
+  .dl-row-title { font-weight: 700; color: #000000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .dl-row-sub { color: #555555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .dl-pill {
+    flex-shrink: 0;
+    padding: ${Math.round(2 * scale)}px ${Math.round(6 * scale)}px;
+    border-radius: ${Math.round(3 * scale)}px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    border: ${Math.max(1, Math.round(scale))}px solid #aaaaaa;
+    background: #ffffff;
+    color: #555555;
+    line-height: 1.1;
+  }
+  .dl-pill-soon { border: ${borderW}px solid #000000; color: #000000; }
+  .dl-pill-solid { border: ${borderW}px solid #000000; background: #000000; color: #ffffff; }
+  .dl-more { color: #555555; font-weight: 600; flex-shrink: 0; }
 </style>
 </head>
 <body>

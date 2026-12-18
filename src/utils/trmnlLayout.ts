@@ -5,7 +5,7 @@
 
 export type TrmnlBarPosition = "top" | "bottom" | "disabled";
 
-export type TrmnlWidgetType = "meeting_room_occupancy" | "text";
+export type TrmnlWidgetType = "meeting_room_occupancy" | "text" | "project_deadlines";
 
 export interface TrmnlRoomWidgetSettings {
   roomId: string;
@@ -20,7 +20,67 @@ export interface TrmnlTextWidgetSettings {
   invert: boolean;
 }
 
-export type TrmnlWidgetSettings = TrmnlRoomWidgetSettings | TrmnlTextWidgetSettings;
+export type TrmnlDeadlineMode = "projects" | "custom";
+export type TrmnlDeadlineSelection = "all" | "filtered" | "selected";
+
+export interface TrmnlDeadlineWidgetSettings {
+  title: string;
+  mode: TrmnlDeadlineMode;
+  customLabel: string;
+  customDate: string; // YYYY-MM-DD
+  selection: TrmnlDeadlineSelection;
+  projectIds: string[];
+  projectTypeIds: string[];
+  divisions: string[];
+  statuses: string[];
+  employeeIds: string[];
+  managerIds: string[];
+  includeOverdue: boolean;
+  showClient: boolean;
+}
+
+export type TrmnlWidgetSettings =
+  | TrmnlRoomWidgetSettings
+  | TrmnlTextWidgetSettings
+  | TrmnlDeadlineWidgetSettings;
+
+export interface TrmnlProjectDeadlineSnapshot {
+  id: string;
+  name: string;
+  clientName: string;
+  projectTypeId: string;
+  projectTypeName: string;
+  division: string;
+  status: string;
+  statusGroup: string;
+  completionDeadline: string; // YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD or ""
+  warningDays: number;
+  managerIds: string[];
+  employeeIds: string[];
+}
+
+export interface TrmnlProjectsDeadlinesData {
+  today: string; // YYYY-MM-DD
+  projects: TrmnlProjectDeadlineSnapshot[];
+  projectTypes: Array<{ id: string; name: string }>;
+  statuses: Array<{ key: string; label: string; group: string }>;
+  divisions: string[];
+  users: Array<{ id: string; name: string }>;
+}
+
+export type TrmnlDeadlineTone = "overdue" | "today" | "soon" | "ok";
+
+export interface TrmnlResolvedDeadline {
+  id: string;
+  title: string;
+  clientName: string;
+  projectTypeName: string;
+  deadline: string; // YYYY-MM-DD
+  startDate: string; // YYYY-MM-DD or ""
+  daysLeft: number;
+  tone: TrmnlDeadlineTone;
+}
 
 export interface TrmnlWidget {
   id: string;
@@ -192,6 +252,112 @@ export function evaluateTrmnlSchedule(
   return { refreshSeconds, screenId, matchedRuleId };
 }
 
+export function parseYmdDay(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const utc = Date.UTC(y, mo - 1, d);
+  const dt = new Date(utc);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return Math.floor(utc / 86400000);
+}
+
+export function localYmd(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function resolveTrmnlDeadlines(
+  settings: TrmnlDeadlineWidgetSettings,
+  data: TrmnlProjectsDeadlinesData | null | undefined,
+  nowMs?: number
+): TrmnlResolvedDeadline[] {
+  const todayStr = nowMs !== undefined ? localYmd(nowMs) : data?.today || localYmd(Date.now());
+  const todayDay = parseYmdDay(todayStr);
+  if (todayDay === null) return [];
+
+  if (settings.mode === "custom") {
+    const targetDay = parseYmdDay(settings.customDate);
+    if (targetDay === null) return [];
+    const daysLeft = targetDay - todayDay;
+    const tone: TrmnlDeadlineTone =
+      daysLeft < 0 ? "overdue" : daysLeft === 0 ? "today" : daysLeft <= 7 ? "soon" : "ok";
+    return [
+      {
+        id: "custom",
+        title: settings.customLabel.trim() || settings.title.trim() || "Deadline",
+        clientName: "",
+        projectTypeName: "",
+        deadline: settings.customDate.slice(0, 10),
+        startDate: "",
+        daysLeft,
+        tone,
+      },
+    ];
+  }
+
+  const projects = data?.projects ?? [];
+  const out: TrmnlResolvedDeadline[] = [];
+
+  for (const p of projects) {
+    if (settings.selection === "selected") {
+      if (!settings.projectIds.includes(p.id)) continue;
+    } else {
+      const closed = p.statusGroup === "completed" || p.statusGroup === "cancelled";
+      if ((settings.selection === "all" || settings.statuses.length === 0) && closed) continue;
+
+      if (settings.selection === "filtered") {
+        if (settings.projectTypeIds.length > 0 && !settings.projectTypeIds.includes(p.projectTypeId)) continue;
+        if (settings.divisions.length > 0 && !settings.divisions.includes(p.division)) continue;
+        if (settings.statuses.length > 0 && !settings.statuses.includes(p.status)) continue;
+        if (
+          settings.managerIds.length > 0 &&
+          !p.managerIds.some((id) => settings.managerIds.includes(id))
+        ) {
+          continue;
+        }
+        if (
+          settings.employeeIds.length > 0 &&
+          !p.employeeIds.some((id) => settings.employeeIds.includes(id))
+        ) {
+          continue;
+        }
+      }
+    }
+
+    const targetDay = parseYmdDay(p.completionDeadline);
+    if (targetDay === null) continue;
+    const daysLeft = targetDay - todayDay;
+    if (!settings.includeOverdue && daysLeft < 0) continue;
+
+    const tone: TrmnlDeadlineTone =
+      daysLeft < 0
+        ? "overdue"
+        : daysLeft === 0
+          ? "today"
+          : p.warningDays > 0 && daysLeft <= p.warningDays
+            ? "soon"
+            : "ok";
+
+    out.push({
+      id: p.id,
+      title: p.name,
+      clientName: p.clientName,
+      projectTypeName: p.projectTypeName,
+      deadline: p.completionDeadline.slice(0, 10),
+      startDate: p.startDate ? p.startDate.slice(0, 10) : "",
+      daysLeft,
+      tone,
+    });
+  }
+
+  out.sort((a, b) => a.daysLeft - b.daysLeft || a.title.localeCompare(b.title));
+  return out;
+}
+
 export function createDefaultWidget(
   type: TrmnlWidgetType,
   row: number,
@@ -210,6 +376,31 @@ export function createDefaultWidget(
       settings: {
         roomId: defaultRoomId,
         showRoomName: true,
+      },
+    };
+  }
+  if (type === "project_deadlines") {
+    return {
+      id,
+      type,
+      row,
+      col,
+      colSpan: 1,
+      rowSpan: 1,
+      settings: {
+        title: "",
+        mode: "projects",
+        customLabel: "",
+        customDate: "",
+        selection: "all",
+        projectIds: [],
+        projectTypeIds: [],
+        divisions: [],
+        statuses: [],
+        employeeIds: [],
+        managerIds: [],
+        includeOverdue: true,
+        showClient: true,
       },
     };
   }
@@ -348,6 +539,20 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
   return Math.max(min, Math.min(max, n));
 }
 
+function cleanStringList(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of val) {
+    if (typeof item !== "string") continue;
+    const t = item.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
+}
+
 export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | undefined): TrmnlDashboardConfig {
   const spec = getTrmnlGridSpec(modelKey);
   if (!raw || typeof raw !== "object") return createEmptyTrmnlConfig();
@@ -365,7 +570,9 @@ export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | und
     if (!item || typeof item !== "object") continue;
     const w = item as Record<string, unknown>;
     const type: TrmnlWidgetType | null =
-      w.type === "meeting_room_occupancy" || w.type === "text" ? w.type : null;
+      w.type === "meeting_room_occupancy" || w.type === "text" || w.type === "project_deadlines"
+        ? w.type
+        : null;
     if (!type) continue;
 
     const colSpan = clampInt(w.colSpan, 1, spec.cols, 1) as 1 | 2 | 3;
@@ -376,21 +583,44 @@ export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | und
 
     const id = typeof w.id === "string" && w.id.trim() ? w.id.trim() : `w-${i + 1}`;
     const rawSettings = (w.settings && typeof w.settings === "object" ? w.settings : {}) as Record<string, unknown>;
-    const settings: TrmnlWidgetSettings =
-      type === "meeting_room_occupancy"
-        ? {
-            roomId: typeof rawSettings.roomId === "string" ? rawSettings.roomId : "",
-            showRoomName: rawSettings.showRoomName !== false,
-          }
-        : {
-            title: typeof rawSettings.title === "string" ? rawSettings.title : "",
-            body: typeof rawSettings.body === "string" ? rawSettings.body : "",
-            size:
-              rawSettings.size === "sm" || rawSettings.size === "lg" ? rawSettings.size : "md",
-            align:
-              rawSettings.align === "center" || rawSettings.align === "right" ? rawSettings.align : "left",
-            invert: rawSettings.invert === true,
-          };
+    let settings: TrmnlWidgetSettings;
+    if (type === "meeting_room_occupancy") {
+      settings = {
+        roomId: typeof rawSettings.roomId === "string" ? rawSettings.roomId : "",
+        showRoomName: rawSettings.showRoomName !== false,
+      };
+    } else if (type === "project_deadlines") {
+      const mode: TrmnlDeadlineMode = rawSettings.mode === "custom" ? "custom" : "projects";
+      const selection: TrmnlDeadlineSelection =
+        rawSettings.selection === "filtered" || rawSettings.selection === "selected"
+          ? rawSettings.selection
+          : "all";
+      const rawDate = typeof rawSettings.customDate === "string" ? rawSettings.customDate.trim().slice(0, 10) : "";
+      settings = {
+        title: typeof rawSettings.title === "string" ? rawSettings.title.slice(0, 120) : "",
+        mode,
+        customLabel: typeof rawSettings.customLabel === "string" ? rawSettings.customLabel.slice(0, 120) : "",
+        customDate: parseYmdDay(rawDate) !== null ? rawDate : "",
+        selection,
+        projectIds: cleanStringList(rawSettings.projectIds),
+        projectTypeIds: cleanStringList(rawSettings.projectTypeIds),
+        divisions: cleanStringList(rawSettings.divisions),
+        statuses: cleanStringList(rawSettings.statuses),
+        employeeIds: cleanStringList(rawSettings.employeeIds),
+        managerIds: cleanStringList(rawSettings.managerIds),
+        includeOverdue: rawSettings.includeOverdue !== false,
+        showClient: rawSettings.showClient !== false,
+      };
+    } else {
+      settings = {
+        title: typeof rawSettings.title === "string" ? rawSettings.title : "",
+        body: typeof rawSettings.body === "string" ? rawSettings.body : "",
+        size: rawSettings.size === "sm" || rawSettings.size === "lg" ? rawSettings.size : "md",
+        align:
+          rawSettings.align === "center" || rawSettings.align === "right" ? rawSettings.align : "left",
+        invert: rawSettings.invert === true,
+      };
+    }
 
     accepted.push({ id, type, row, col, colSpan, rowSpan, settings });
   }

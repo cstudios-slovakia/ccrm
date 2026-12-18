@@ -15,6 +15,8 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
+  Timer,
   Trash2,
   Type,
   X,
@@ -22,6 +24,7 @@ import {
 import type { Language } from "../../utils/translations";
 import { useSystemTitle } from "../../utils/brand";
 import { getDeviceModel, type DeviceCaps, type ExternalDevice } from "../../utils/deviceCatalog";
+import { matchesSearch } from "../../utils/searchText";
 import {
   createDefaultWidget,
   findFirstOpenSlot,
@@ -29,10 +32,13 @@ import {
   moveWidgetToCell,
   normalizeTrmnlConfig,
   resizeWidget,
+  resolveTrmnlDeadlines,
   widgetAtCell,
   type DeviceScreen,
   type TrmnlBarPosition,
   type TrmnlDashboardConfig,
+  type TrmnlDeadlineWidgetSettings,
+  type TrmnlProjectsDeadlinesData,
   type TrmnlRoomWidgetSettings,
   type TrmnlScheduleRule,
   type TrmnlTextWidgetSettings,
@@ -50,8 +56,9 @@ export const TrmnlPreviewFrame: React.FC<{
   systemName: string;
   deviceName: string;
   roomsData: TrmnlRoomsTodayData | null;
+  projectsData?: TrmnlProjectsDeadlinesData | null;
   lang: Language;
-}> = ({ modelKey, config, systemName, deviceName, roomsData, lang }) => {
+}> = ({ modelKey, config, systemName, deviceName, roomsData, projectsData, lang }) => {
   const t = (en: string, sk: string, hu: string) => (lang === "sk" ? sk : lang === "hu" ? hu : en);
   const spec = getTrmnlGridSpec(modelKey);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -130,9 +137,10 @@ export const TrmnlPreviewFrame: React.FC<{
         systemName,
         deviceName,
         roomsData,
+        projectsData,
         lang,
       }),
-    [modelKey, config, systemName, deviceName, roomsData, lang]
+    [modelKey, config, systemName, deviceName, roomsData, projectsData, lang]
   );
 
   return (
@@ -299,6 +307,8 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     () => normalizeTrmnlConfig(initialScreen?.layout, initialScreen?.modelKey).widgets[0]?.id ?? null
   );
   const [roomsData, setRoomsData] = useState<TrmnlRoomsTodayData | null>(null);
+  const [projectsData, setProjectsData] = useState<TrmnlProjectsDeadlinesData | null>(null);
+  const [projectSearch, setProjectSearch] = useState("");
   const [previewDeviceId, setPreviewDeviceId] = useState<string>("");
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const [dropCellKey, setDropCellKey] = useState<string | null>(null);
@@ -312,6 +322,11 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     onRequest<TrmnlRoomsTodayData>("GET", "api/devices.php?action=rooms_today")
       .then((res) => {
         if (alive) setRoomsData(res);
+      })
+      .catch(() => {});
+    onRequest<TrmnlProjectsDeadlinesData>("GET", "api/devices.php?action=projects_deadlines")
+      .then((res) => {
+        if (alive) setProjectsData(res);
       })
       .catch(() => {});
     return () => {
@@ -462,7 +477,12 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     });
   };
 
-  const updateSelectedSettings = (patch: Partial<TrmnlRoomWidgetSettings> | Partial<TrmnlTextWidgetSettings>) => {
+  const updateSelectedSettings = (
+    patch:
+      | Partial<TrmnlRoomWidgetSettings>
+      | Partial<TrmnlTextWidgetSettings>
+      | Partial<TrmnlDeadlineWidgetSettings>
+  ) => {
     if (!caps.edit || !selectedWidget) return;
     setConfig((prev) => ({
       ...prev,
@@ -470,6 +490,16 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
         w.id === selectedWidget.id ? { ...w, settings: { ...w.settings, ...patch } as any } : w
       ),
     }));
+  };
+
+  const toggleDeadlineFilterValue = (
+    key: "projectIds" | "projectTypeIds" | "divisions" | "statuses" | "managerIds" | "employeeIds",
+    value: string
+  ) => {
+    if (!selectedWidget || selectedWidget.type !== "project_deadlines") return;
+    const cur = (selectedWidget.settings as TrmnlDeadlineWidgetSettings)[key];
+    const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
+    updateSelectedSettings({ [key]: next });
   };
 
   const applyTextFormat = (kind: "bold" | "italic" | "bullet") => {
@@ -813,6 +843,7 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
               systemName={systemName}
               deviceName={previewDeviceName}
               roomsData={roomsData}
+              projectsData={projectsData}
               lang={lang}
             />
           </section>
@@ -1015,6 +1046,11 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
                       label: t("Room occupancy", "Obsadenosť zasadačky", "Tárgyaló foglaltság"),
                     },
                     {
+                      type: "project_deadlines" as const,
+                      icon: Timer,
+                      label: t("Deadlines", "Termíny", "Határidők"),
+                    },
+                    {
                       type: "text" as const,
                       icon: Type,
                       label: t("Text", "Text", "Szöveg"),
@@ -1065,10 +1101,25 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
               {config.widgets.map((w) => {
                 const isSelected = w.id === selectedWidgetId;
                 const isRoom = w.type === "meeting_room_occupancy";
+                const isDeadlines = w.type === "project_deadlines";
                 const roomName = isRoom
                   ? roomsData?.rooms.find((r) => r.id === (w.settings as TrmnlRoomWidgetSettings).roomId)?.name
                   : null;
-                const textTitle = !isRoom ? (w.settings as TrmnlTextWidgetSettings).title.trim() : "";
+                const deadlineCardLabel = isDeadlines
+                  ? (() => {
+                      const ds = w.settings as TrmnlDeadlineWidgetSettings;
+                      if (ds.mode === "custom") return ds.customLabel.trim() || ds.title.trim() || t("Custom Deadline", "Vlastný termín", "Egyéni határidő");
+                      const count = resolveTrmnlDeadlines(ds, projectsData).length;
+                      if (ds.selection === "selected" && ds.projectIds.length === 1) {
+                        return (
+                          projectsData?.projects.find((p) => p.id === ds.projectIds[0])?.name ||
+                          t("Project Deadline", "Termín projektu", "Projekt határidő")
+                        );
+                      }
+                      return `${ds.title.trim() || t("Deadlines", "Termíny", "Határidők")} (${count})`;
+                    })()
+                  : null;
+                const textTitle = !isRoom && !isDeadlines ? (w.settings as TrmnlTextWidgetSettings).title.trim() : "";
 
                 return (
                   <div
@@ -1110,13 +1161,17 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
                         {caps.edit && <GripVertical className="size-3.5 text-gray-400 shrink-0 cursor-grab" />}
                         {isRoom ? (
                           <CalendarClock className="size-4 text-entity-text shrink-0" />
+                        ) : isDeadlines ? (
+                          <Timer className="size-4 text-entity-text shrink-0" />
                         ) : (
                           <Type className="size-4 text-entity-text shrink-0" />
                         )}
                         <span className="text-caption font-semibold text-gray-900 truncate">
                           {isRoom
                             ? roomName || t("Room Occupancy", "Obsadenosť zasadačky", "Tárgyaló")
-                            : textTitle || t("Text Widget", "Textový widget", "Szöveg")}
+                            : isDeadlines
+                              ? deadlineCardLabel
+                              : textTitle || t("Text Widget", "Textový widget", "Szöveg")}
                         </span>
                       </div>
                       {caps.edit && (
@@ -1275,6 +1330,255 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
                 <span>{t("Show room name header", "Zobraziť názov zasadačky", "Tárgyaló nevének megjelenítése")}</span>
               </label>
             </div>
+          ) : selectedWidget.type === "project_deadlines" ? (
+            (() => {
+              const ds = selectedWidget.settings as TrmnlDeadlineWidgetSettings;
+              const matchedCount = resolveTrmnlDeadlines(ds, projectsData).length;
+              const matchingProjects = (projectsData?.projects ?? []).filter(
+                (p) => !projectSearch.trim() || matchesSearch(projectSearch, p.name, p.clientName, p.projectTypeName)
+              );
+              const filterGroups = [
+                {
+                  key: "projectTypeIds" as const,
+                  label: t("Project types", "Typy projektov", "Projekttípusok"),
+                  items: (projectsData?.projectTypes ?? []).map((x) => ({ id: x.id, label: x.name })),
+                  selected: ds.projectTypeIds,
+                },
+                {
+                  key: "divisions" as const,
+                  label: t("Divisions", "Divízie", "Divíziók"),
+                  items: (projectsData?.divisions ?? []).map((d) => ({ id: d, label: d })),
+                  selected: ds.divisions,
+                },
+                {
+                  key: "statuses" as const,
+                  label: t("Statuses (empty = all open)", "Stavy (prázdne = všetky otvorené)", "Állapotok (üres = nyitottak)"),
+                  items: (projectsData?.statuses ?? []).map((s) => ({ id: s.key, label: s.label })),
+                  selected: ds.statuses,
+                },
+                {
+                  key: "managerIds" as const,
+                  label: t("Project managers", "Projektoví manažéri", "Projektmenedzserek"),
+                  items: (projectsData?.users ?? []).map((u) => ({ id: u.id, label: u.name })),
+                  selected: ds.managerIds,
+                },
+                {
+                  key: "employeeIds" as const,
+                  label: t("Employees", "Zamestnanci", "Munkatársak"),
+                  items: (projectsData?.users ?? []).map((u) => ({ id: u.id, label: u.name })),
+                  selected: ds.employeeIds,
+                },
+              ];
+
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <span className="block type-label text-gray-700">{t("Source", "Zdroj", "Forrás")}</span>
+                    <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5" role="group">
+                      {(
+                        [
+                          { id: "projects", label: t("CRM Projects", "CRM Projekty", "CRM Projektek") },
+                          { id: "custom", label: t("Custom Date", "Vlastný dátum", "Egyéni dátum") },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!caps.edit}
+                          onClick={() => updateSelectedSettings({ mode: opt.id })}
+                          className={`px-3 py-1 rounded text-caption font-semibold cursor-pointer ${
+                            ds.mode === opt.id ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
+                          }`}
+                          data-testid={`deadline-mode-${opt.id}`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block type-label text-gray-700">
+                      {t("Heading (optional)", "Nadpis (voliteľné)", "Címsor (opcionális)")}
+                    </label>
+                    <input
+                      type="text"
+                      value={ds.title}
+                      onChange={(e) => updateSelectedSettings({ title: e.target.value })}
+                      disabled={!caps.edit}
+                      maxLength={120}
+                      placeholder={t("e.g. Q4 Deadlines", "napr. Termíny projektov", "pl. Projekt határidők")}
+                      className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
+                      data-testid="deadline-title-input"
+                    />
+                  </div>
+
+                  {ds.mode === "custom" ? (
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <label className="block type-label text-gray-700">
+                          {t("Countdown label", "Názov udalosti", "Esemény neve")}
+                        </label>
+                        <input
+                          type="text"
+                          value={ds.customLabel}
+                          onChange={(e) => updateSelectedSettings({ customLabel: e.target.value })}
+                          disabled={!caps.edit}
+                          maxLength={120}
+                          placeholder={t("e.g. Product Launch", "napr. Spustenie projektu", "pl. Termékindítás")}
+                          className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
+                          data-testid="deadline-custom-label-input"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="block type-label text-gray-700">
+                          {t("Target date", "Cieľový dátum", "Céldátum")}
+                        </label>
+                        <input
+                          type="date"
+                          value={ds.customDate}
+                          onChange={(e) => updateSelectedSettings({ customDate: e.target.value })}
+                          disabled={!caps.edit}
+                          className="w-full h-9 px-3 rounded-md border border-gray-300 bg-white text-ui text-gray-900 focus:outline-none focus:border-entity-solid focus:ring-2 focus:ring-entity-ring disabled:bg-gray-50"
+                          data-testid="deadline-custom-date-input"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5" role="group">
+                          {(
+                            [
+                              { id: "all", label: t("All open", "Všetky otvorené", "Összes nyitott") },
+                              { id: "filtered", label: t("Filtered", "Filtrované", "Szűrt") },
+                              { id: "selected", label: t("Pick projects", "Vybrať projekty", "Projektek kiválasztása") },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={!caps.edit}
+                              onClick={() => updateSelectedSettings({ selection: opt.id })}
+                              className={`px-2.5 py-1 rounded text-caption font-semibold cursor-pointer ${
+                                ds.selection === opt.id ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
+                              }`}
+                              data-testid={`deadline-scope-${opt.id}`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="rounded bg-entity-subtle border border-entity-border px-2 py-0.5 text-micro font-semibold text-entity-text">
+                          {matchedCount} {t(matchedCount === 1 ? "match" : "matches", "zhôd", "találat")}
+                        </span>
+                      </div>
+
+                      {ds.selection === "filtered" && (
+                        <div className="space-y-3 rounded-md border border-gray-200 bg-gray-50/70 p-3">
+                          {filterGroups.map((grp) => (
+                            <div key={grp.key} className="space-y-1">
+                              <span className="block text-micro font-semibold text-gray-600">{grp.label}</span>
+                              {grp.items.length === 0 ? (
+                                <span className="text-micro text-gray-400">—</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1">
+                                  {grp.items.map((item) => {
+                                    const active = grp.selected.includes(item.id);
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        disabled={!caps.edit}
+                                        onClick={() => toggleDeadlineFilterValue(grp.key, item.id)}
+                                        className={`px-2 py-0.5 rounded border text-micro font-medium cursor-pointer ${
+                                          active
+                                            ? "bg-entity-solid text-white border-entity-solid"
+                                            : "bg-white text-gray-700 border-gray-300 hover:border-entity-border"
+                                        }`}
+                                      >
+                                        {item.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {ds.selection === "selected" && (
+                        <div className="space-y-2 rounded-md border border-gray-200 bg-gray-50/70 p-3">
+                          <div className="relative">
+                            <Search className="size-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={projectSearch}
+                              onChange={(e) => setProjectSearch(e.target.value)}
+                              placeholder={t("Filter projects...", "Hľadať projekty...", "Projektek szűrése...")}
+                              className="w-full h-8 pl-8 pr-2.5 rounded-md border border-gray-300 bg-white text-caption text-gray-900 focus:outline-none focus:border-entity-solid"
+                            />
+                          </div>
+                          <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
+                            {matchingProjects.length === 0 ? (
+                              <p className="text-micro text-gray-400 py-2 text-center">
+                                {t("No projects with a deadline found.", "Nenašli sa projekty s termínom.", "Nincs határidős projekt.")}
+                              </p>
+                            ) : (
+                              matchingProjects.map((p) => {
+                                const checked = ds.projectIds.includes(p.id);
+                                return (
+                                  <label
+                                    key={p.id}
+                                    className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-white cursor-pointer text-caption"
+                                  >
+                                    <span className="flex items-center gap-2 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={!caps.edit}
+                                        onChange={() => toggleDeadlineFilterValue("projectIds", p.id)}
+                                        className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring shrink-0"
+                                      />
+                                      <span className="truncate font-medium text-gray-800">{p.name}</span>
+                                    </span>
+                                    <span className="text-micro font-mono text-gray-500 shrink-0">{p.completionDeadline}</span>
+                                  </label>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5 pt-1">
+                        <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ds.includeOverdue}
+                            onChange={(e) => updateSelectedSettings({ includeOverdue: e.target.checked })}
+                            disabled={!caps.edit}
+                            className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
+                          />
+                          <span>{t("Include overdue projects", "Zahrnúť projekty po termíne", "Lejárt projektek megjelenítése")}</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-caption text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ds.showClient}
+                            onChange={(e) => updateSelectedSettings({ showClient: e.target.checked })}
+                            disabled={!caps.edit}
+                            className="rounded border-gray-300 text-entity-solid focus:ring-entity-ring"
+                          />
+                          <span>{t("Show client name", "Zobraziť klienta", "Ügyfél nevének megjelenítése")}</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : (
             <div className="space-y-4">
               <div className="space-y-1.5">

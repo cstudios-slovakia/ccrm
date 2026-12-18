@@ -8,6 +8,9 @@ import {
   moveWidgetToCell,
   normalizeTrmnlConfig,
   resizeWidget,
+  resolveTrmnlDeadlines,
+  type TrmnlDeadlineWidgetSettings,
+  type TrmnlProjectsDeadlinesData,
 } from "./trmnlLayout.ts";
 import { renderTrmnlHtml, TRMNL_OG_PALETTE, type TrmnlRoomsTodayData } from "./trmnlRenderer.ts";
 
@@ -243,4 +246,183 @@ test("evaluateTrmnlSchedule handles work hours, weekend alternate screen, overni
   assert.equal(wkndRes.screenId, "scr-weekend");
   assert.equal(wkndRes.matchedRuleId, "weekend");
   assert.equal(wkndRes.refreshSeconds, 14400);
+});
+
+test("resolveTrmnlDeadlines and renderTrmnlHtml support CRM filters, individual picks, custom date, and solid-black overdue highlights", () => {
+  const nowMs = new Date(2026, 11, 18, 10, 0, 0).getTime(); // 2026-12-18
+  const projectsData: TrmnlProjectsDeadlinesData = {
+    today: "2026-12-18",
+    projectTypes: [
+      { id: "pt-web", name: "Website" },
+      { id: "pt-crm", name: "CRM Rollout" },
+    ],
+    statuses: [
+      { key: "active", label: "Active", group: "in_progress" },
+      { key: "completed", label: "Completed", group: "completed" },
+    ],
+    divisions: ["HQ", "Branch"],
+    users: [
+      { id: "u-ana", name: "Ana" },
+      { id: "u-bob", name: "Bob" },
+    ],
+    projects: [
+      {
+        id: "p1",
+        name: "Alpha Launch <script>",
+        clientName: "Acme s.r.o.",
+        projectTypeId: "pt-web",
+        projectTypeName: "Website",
+        division: "HQ",
+        status: "active",
+        statusGroup: "in_progress",
+        completionDeadline: "2026-12-15", // -3d overdue
+        startDate: "2026-12-01",
+        warningDays: 5,
+        managerIds: ["u-ana"],
+        employeeIds: ["u-bob"],
+      },
+      {
+        id: "p2",
+        name: "Beta Migration",
+        clientName: "Beta Corp",
+        projectTypeId: "pt-crm",
+        projectTypeName: "CRM Rollout",
+        division: "Branch",
+        status: "active",
+        statusGroup: "in_progress",
+        completionDeadline: "2026-12-18", // 0d today
+        startDate: "2026-12-05",
+        warningDays: 7,
+        managerIds: ["u-bob"],
+        employeeIds: ["u-ana"],
+      },
+      {
+        id: "p3",
+        name: "Gamma Portal",
+        clientName: "",
+        projectTypeId: "pt-web",
+        projectTypeName: "Website",
+        division: "HQ",
+        status: "active",
+        statusGroup: "in_progress",
+        completionDeadline: "2026-12-22", // +4d soon
+        startDate: "2026-12-10",
+        warningDays: 5,
+        managerIds: ["u-ana"],
+        employeeIds: ["u-ana"],
+      },
+      {
+        id: "p4",
+        name: "Delta Archive",
+        clientName: "Old Co",
+        projectTypeId: "pt-web",
+        projectTypeName: "Website",
+        division: "HQ",
+        status: "completed",
+        statusGroup: "completed",
+        completionDeadline: "2026-12-20",
+        startDate: "",
+        warningDays: 5,
+        managerIds: ["u-ana"],
+        employeeIds: [],
+      },
+    ],
+  };
+
+  const base = createDefaultWidget("project_deadlines", 0, 0).settings as TrmnlDeadlineWidgetSettings;
+
+  // 1. All open excludes closed status "completed" and sorts soonest first
+  const allOpen = resolveTrmnlDeadlines(base, projectsData, nowMs);
+  assert.deepEqual(
+    allOpen.map((x) => [x.id, x.daysLeft, x.tone]),
+    [
+      ["p1", -3, "overdue"],
+      ["p2", 0, "today"],
+      ["p3", 4, "soon"],
+    ]
+  );
+
+  // 2. includeOverdue: false skips overdue project
+  assert.deepEqual(
+    resolveTrmnlDeadlines({ ...base, includeOverdue: false }, projectsData, nowMs).map((x) => x.id),
+    ["p2", "p3"]
+  );
+
+  // 3. Filtered by type + division + manager + employee
+  const filtered = resolveTrmnlDeadlines(
+    {
+      ...base,
+      selection: "filtered",
+      projectTypeIds: ["pt-web"],
+      divisions: ["HQ"],
+      managerIds: ["u-ana"],
+      employeeIds: ["u-ana"],
+    },
+    projectsData,
+    nowMs
+  );
+  assert.deepEqual(filtered.map((x) => x.id), ["p3"]);
+
+  // 4. Filtered by explicit closed status includes completed project
+  const closedOnly = resolveTrmnlDeadlines(
+    { ...base, selection: "filtered", statuses: ["completed"] },
+    projectsData,
+    nowMs
+  );
+  assert.deepEqual(closedOnly.map((x) => x.id), ["p4"]);
+
+  // 5. Individual pick & Custom date
+  const picked = resolveTrmnlDeadlines(
+    { ...base, selection: "selected", projectIds: ["p1", "p4"] },
+    projectsData,
+    nowMs
+  );
+  assert.deepEqual(picked.map((x) => x.id), ["p1", "p4"]);
+
+  const customDue = resolveTrmnlDeadlines(
+    { ...base, mode: "custom", customLabel: "Release 1.15", customDate: "2026-12-25" },
+    projectsData,
+    nowMs
+  );
+  assert.equal(customDue.length, 1);
+  assert.equal(customDue[0].daysLeft, 7);
+  assert.equal(customDue[0].tone, "soon");
+
+  // 6. Normalization & 1:1 HTML rendering (both single-hero overdue black box + list solid pills + strict 4-shade monochrome)
+  const wCustom = {
+    ...createDefaultWidget("project_deadlines", 0, 0, "", "wd-hero"),
+    settings: { ...base, mode: "custom" as const, customLabel: "Overdue Launch", customDate: "2026-12-16" },
+  };
+  const wList = {
+    ...createDefaultWidget("project_deadlines", 0, 1, "", "wd-list"),
+    colSpan: 2 as const,
+    settings: { ...base, title: "Deadlines" },
+  };
+  const norm = normalizeTrmnlConfig(
+    { bar: { position: "top" }, widgets: [wCustom, wList] },
+    "trmnl_og"
+  );
+  assert.equal(norm.widgets.length, 2);
+
+  const html = renderTrmnlHtml({
+    modelKey: "trmnl_og",
+    config: norm,
+    systemName: "Koperniq",
+    deviceName: "Office OG",
+    projectsData,
+    lang: "en",
+    nowMs,
+  });
+
+  // Strict 4-shade monochrome check
+  const allowed = new Set<string>(Object.values(TRMNL_OG_PALETTE));
+  for (const hex of html.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []) {
+    assert.ok(allowed.has(hex.toLowerCase()), `Disallowed color in deadlines OG HTML: ${hex}`);
+  }
+  assert.ok(html.includes('<div class="dl-hero-urgent">'));
+  assert.ok(html.includes("OVERDUE"));
+  assert.ok(html.includes('<span class="dl-pill dl-pill-solid"'));
+  assert.ok(html.includes("TODAY"));
+  assert.ok(html.includes("Alpha Launch &lt;script&gt;"));
+  assert.equal(html.includes("Alpha Launch <script>"), false);
 });

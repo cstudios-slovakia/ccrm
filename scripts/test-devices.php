@@ -55,6 +55,43 @@ $pdo->exec("
         key TEXT PRIMARY KEY,
         value TEXT NULL
     );
+    CREATE TABLE project_types (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        deadline_warning_days INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE leads (
+        id TEXT PRIMARY KEY,
+        name TEXT NULL
+    );
+    CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+    );
+    CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        project_type_id TEXT NOT NULL,
+        name TEXT NULL,
+        lead_id TEXT NULL,
+        client_id TEXT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        division TEXT NULL,
+        completion_deadline TEXT NULL,
+        start_date TEXT NULL,
+        finished_at TEXT NULL,
+        archived INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NULL
+    );
+    CREATE TABLE project_managers (
+        project_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+    );
+    CREATE TABLE project_employees (
+        project_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+    );
     CREATE TABLE audit_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         actor_id TEXT NULL,
@@ -215,7 +252,64 @@ if (extension_loaded('gd')) {
     assert($ihdrX['w'] === 1872 && $ihdrX['h'] === 1404 && $ihdrX['depth'] === 4 && $ihdrX['color'] === 0, 'Expected 1872x1404 4-bit grayscale IHDR');
 }
 
-// 5. Unpair & cleanup checks
+// 5. Project Deadlines backend query, filter resolution & PNG render
+$pdo->exec("
+    INSERT INTO system_settings (key, value) VALUES ('DIVISIONS', '[\"HQ\",\"Branch\"]');
+    INSERT INTO users (id, name) VALUES ('u-ana', 'Ana'), ('u-bob', 'Bob');
+    INSERT INTO project_types (id, name, deadline_warning_days) VALUES ('pt-web', 'Website', 5), ('pt-crm', 'CRM', 7);
+    INSERT INTO leads (id, name) VALUES ('c1', 'Acme s.r.o.');
+    INSERT INTO projects (id, project_type_id, name, client_id, status, division, completion_deadline, start_date, archived, updated_at) VALUES
+        ('pr-1', 'pt-web', 'Web Overdue', 'c1', 'active', 'HQ', '2026-12-15', '2026-12-01', 0, '2026-12-17 10:00:00'),
+        ('pr-2', 'pt-crm', 'CRM Today', 'c1', 'active', 'Branch', '2026-12-17', '2026-12-05', 0, '2026-12-17 10:00:00'),
+        ('pr-3', 'pt-web', 'Web Done', 'c1', 'completed', 'HQ', '2026-12-20', NULL, 0, '2026-12-17 10:00:00');
+    INSERT INTO project_managers (project_id, user_id) VALUES ('pr-1', 'u-ana'), ('pr-2', 'u-bob');
+    INSERT INTO project_employees (project_id, user_id) VALUES ('pr-1', 'u-bob'), ('pr-2', 'u-ana');
+");
+
+$dlData = ccrm_devices_projects_deadlines($pdo, $workTs); // $workTs is 2026-12-17
+assert(count($dlData['projects']) === 3, 'Expected 3 projects with deadlines');
+assert(in_array('HQ', $dlData['divisions'], true) && in_array('Branch', $dlData['divisions'], true), 'Divisions missing');
+
+$dlAll = ccrm_trmnl_resolve_deadlines(['mode' => 'projects', 'selection' => 'all', 'includeOverdue' => true], $dlData, $workTs);
+assert(count($dlAll) === 2 && $dlAll[0]['id'] === 'pr-1' && $dlAll[0]['daysLeft'] === -2 && $dlAll[0]['tone'] === 'overdue', 'Expected pr-1 -2d overdue');
+assert($dlAll[1]['id'] === 'pr-2' && $dlAll[1]['daysLeft'] === 0 && $dlAll[1]['tone'] === 'today', 'Expected pr-2 0d today');
+
+$dlFiltered = ccrm_trmnl_resolve_deadlines([
+    'mode' => 'projects',
+    'selection' => 'filtered',
+    'projectTypeIds' => ['pt-web'],
+    'divisions' => ['HQ'],
+    'managerIds' => ['u-ana'],
+    'employeeIds' => ['u-bob'],
+    'includeOverdue' => true,
+], $dlData, $workTs);
+assert(count($dlFiltered) === 1 && $dlFiltered[0]['id'] === 'pr-1', 'Filtered deadlines mismatch');
+
+$dlCustom = ccrm_trmnl_resolve_deadlines([
+    'mode' => 'custom',
+    'customLabel' => 'Go Live',
+    'customDate' => '2026-12-24',
+], $dlData, $workTs);
+assert(count($dlCustom) === 1 && $dlCustom[0]['daysLeft'] === 7 && $dlCustom[0]['tone'] === 'soon', 'Custom deadline mismatch');
+
+if (extension_loaded('gd')) {
+    $dlScreen = [
+        'id' => 'scr-dl',
+        'modelKey' => 'trmnl_og',
+        'layout' => [
+            'version' => 1,
+            'bar' => ['position' => 'top'],
+            'widgets' => [
+                ['id' => 'wd1', 'type' => 'project_deadlines', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['mode' => 'custom', 'customLabel' => 'Overdue Hero', 'customDate' => '2026-12-14']],
+                ['id' => 'wd2', 'type' => 'project_deadlines', 'row' => 0, 'col' => 1, 'colSpan' => 2, 'rowSpan' => 1, 'settings' => ['mode' => 'projects', 'selection' => 'all', 'includeOverdue' => true, 'showClient' => true]],
+            ],
+        ],
+    ];
+    $dlPng = ccrm_trmnl_render_screen_png($pdo, ['name' => 'Deadlines OG', 'modelKey' => 'trmnl_og'], $dlScreen, $workTs, 'sk', null, $dlData);
+    assert(substr($dlPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($dlPng) < 90000, 'Deadlines OG PNG invalid or too large');
+}
+
+// 6. Unpair & cleanup checks
 $unpaired = ccrm_devices_unpair($pdo, $adminScope, $adminUser, $devId);
 assert($unpaired['ok'] === true && $unpaired['device']['paired'] === false && $unpaired['device']['macAddress'] === null, 'Unpair failed');
 

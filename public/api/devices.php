@@ -6,6 +6,7 @@
  * GET  ?action=get&id=<id>        single device + screens + caller caps (requires `devices` view)
  * GET  ?action=get_screen&id=<id> single screen + devices + caller caps (requires `devices` view)
  * GET  ?action=rooms_today        active rooms, rules, today's bookings & systemName (requires `devices` view)
+ * GET  ?action=projects_deadlines project deadlines + types/divisions/statuses/users filters (requires `devices` view)
  * POST { action: create | update | delete | create_screen | update_screen | delete_screen }
  *
  * Errors: {success:false, code}. 403 forbidden / module_disabled, 404 not_found / screen_not_found,
@@ -628,6 +629,125 @@ if (!function_exists('ccrm_devices_catalog')) {
             ];
         }
     }
+
+    function ccrm_devices_projects_deadlines(PDO $pdo, ?int $nowTs = null): array {
+        $today = date('Y-m-d', $nowTs ?? time());
+        $statusDefs = function_exists('ccrm_project_status_defs') ? ccrm_project_status_defs($pdo) : [];
+        $groupByStatus = [];
+        $statuses = [];
+        foreach ($statusDefs as $sd) {
+            $k = (string)($sd['key'] ?? '');
+            if ($k === '') continue;
+            $grp = (string)($sd['group'] ?? 'in_progress');
+            $groupByStatus[$k] = $grp;
+            $statuses[] = [
+                'key' => $k,
+                'label' => isset($sd['label']) && trim((string)$sd['label']) !== '' ? (string)$sd['label'] : ucwords(str_replace('_', ' ', $k)),
+                'group' => $grp,
+            ];
+        }
+
+        $projects = [];
+        $projectTypes = [];
+        $divisionsMap = [];
+        $users = [];
+
+        try {
+            $divRaw = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'DIVISIONS' LIMIT 1")->fetchColumn();
+            $divList = is_string($divRaw) && $divRaw !== '' ? json_decode($divRaw, true) : null;
+            if (is_array($divList)) {
+                foreach ($divList as $dv) {
+                    $s = trim((string)$dv);
+                    if ($s !== '') $divisionsMap[$s] = true;
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+
+        try {
+            $ptRows = $pdo->query("SELECT `id`, `name` FROM `project_types` ORDER BY `name` ASC")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($ptRows as $pt) {
+                $projectTypes[] = ['id' => (string)$pt['id'], 'name' => (string)$pt['name']];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        try {
+            $uRows = $pdo->query("SELECT `id`, `name` FROM `users` ORDER BY `name` ASC")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($uRows as $u) {
+                $users[] = ['id' => (string)$u['id'], 'name' => (string)$u['name']];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        $managersByProj = [];
+        try {
+            foreach ($pdo->query("SELECT `project_id`, `user_id` FROM `project_managers`")->fetchAll(PDO::FETCH_ASSOC) as $pm) {
+                $managersByProj[(string)$pm['project_id']][] = (string)$pm['user_id'];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        $employeesByProj = [];
+        try {
+            foreach ($pdo->query("SELECT `project_id`, `user_id` FROM `project_employees`")->fetchAll(PDO::FETCH_ASSOC) as $pe) {
+                $employeesByProj[(string)$pe['project_id']][] = (string)$pe['user_id'];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        try {
+            $rows = $pdo->query(
+                "SELECT p.`id`, p.`name`, p.`project_type_id`, p.`client_id`, p.`lead_id`,
+                        p.`status`, p.`division`, p.`completion_deadline`, p.`start_date`, p.`finished_at`,
+                        pt.`name` AS `project_type_name`, pt.`deadline_warning_days`,
+                        COALESCE(NULLIF(TRIM(l.`name`), ''), '') AS `client_name`
+                 FROM `projects` p
+                 LEFT JOIN `project_types` pt ON pt.`id` = p.`project_type_id`
+                 LEFT JOIN `leads` l ON l.`id` = COALESCE(NULLIF(p.`client_id`, ''), p.`lead_id`)
+                 WHERE COALESCE(p.`archived`, 0) = 0
+                   AND p.`completion_deadline` IS NOT NULL
+                   AND TRIM(p.`completion_deadline`) <> ''
+                   AND (p.`finished_at` IS NULL OR TRIM(p.`finished_at`) = '')
+                 ORDER BY p.`completion_deadline` ASC, p.`name` ASC"
+            )->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($rows as $r) {
+                $pid = (string)$r['id'];
+                $status = (string)($r['status'] ?? 'active');
+                $division = trim((string)($r['division'] ?? ''));
+                if ($division !== '') $divisionsMap[$division] = true;
+                $deadline = substr(trim((string)($r['completion_deadline'] ?? '')), 0, 10);
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $deadline)) continue;
+                $startRaw = substr(trim((string)($r['start_date'] ?? '')), 0, 10);
+                $projects[] = [
+                    'id' => $pid,
+                    'name' => trim((string)($r['name'] ?? '')) ?: $pid,
+                    'clientName' => trim((string)($r['client_name'] ?? '')),
+                    'projectTypeId' => (string)($r['project_type_id'] ?? ''),
+                    'projectTypeName' => (string)($r['project_type_name'] ?? ''),
+                    'division' => $division,
+                    'status' => $status,
+                    'statusGroup' => $groupByStatus[$status] ?? 'in_progress',
+                    'completionDeadline' => $deadline,
+                    'startDate' => preg_match('/^\d{4}-\d{2}-\d{2}$/', $startRaw) ? $startRaw : '',
+                    'warningDays' => max(0, (int)($r['deadline_warning_days'] ?? 0)),
+                    'managerIds' => array_values(array_unique($managersByProj[$pid] ?? [])),
+                    'employeeIds' => array_values(array_unique($employeesByProj[$pid] ?? [])),
+                ];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return [
+            'today' => $today,
+            'projects' => $projects,
+            'projectTypes' => $projectTypes,
+            'statuses' => $statuses,
+            'divisions' => array_keys($divisionsMap),
+            'users' => $users,
+        ];
+    }
 }
 
 if (!defined('CCRM_DEVICES_LIB_ONLY')) {
@@ -676,7 +796,7 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
         if (is_array($decoded)) $body = $decoded;
     }
     $action = trim((string)($_GET['action'] ?? $body['action'] ?? ($method === 'GET' ? 'bootstrap' : '')));
-    $readActions = ['bootstrap', 'get', 'get_screen', 'rooms_today'];
+    $readActions = ['bootstrap', 'get', 'get_screen', 'rooms_today', 'projects_deadlines'];
     if (in_array($action, $readActions, true) && $method !== 'GET') $fail('method_not_allowed', 405);
     if (!in_array($action, $readActions, true) && $method !== 'POST') $fail('method_not_allowed', 405);
 
@@ -719,6 +839,11 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
                 if (!$caps['view']) $fail('forbidden', 403);
                 if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
                 $respond(ccrm_devices_rooms_today($pdo));
+                break;
+            case 'projects_deadlines':
+                if (!$caps['view']) $fail('forbidden', 403);
+                if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
+                $respond(ccrm_devices_projects_deadlines($pdo));
                 break;
             case 'create':
                 $emit(ccrm_devices_create($pdo, $scope, $sessionUser, $body));

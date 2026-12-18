@@ -236,6 +236,18 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
             }
 
             $rooms = ccrm_devices_rooms_today($pdo);
+            $projFp = '';
+            $effWidgets = is_array($effectiveScreen['layout']['widgets'] ?? null) ? $effectiveScreen['layout']['widgets'] : [];
+            foreach ($effWidgets as $ew) {
+                if (is_array($ew) && ($ew['type'] ?? '') === 'project_deadlines') {
+                    try {
+                        $fpRow = $pdo->query("SELECT COUNT(*) AS `c`, COALESCE(MAX(`updated_at`), '') AS `u` FROM `projects` WHERE COALESCE(`archived`, 0) = 0")->fetch(PDO::FETCH_ASSOC);
+                        if ($fpRow) $projFp = $fpRow['c'] . ':' . $fpRow['u'];
+                    } catch (\Throwable $e) {
+                    }
+                    break;
+                }
+            }
             $hashMaterial = json_encode([
                 'd' => $device['id'],
                 'dn' => $device['name'],
@@ -244,6 +256,7 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
                 'su' => $effectiveScreen['updatedAt'] ?? '',
                 'min' => date('Y-m-d H:i', $nowTs),
                 'res' => count($rooms['reservations'] ?? []),
+                'proj' => $projFp,
             ]);
             $filename = 'kpr-' . substr(hash('sha256', (string)$hashMaterial), 0, 12) . '.png';
             $params = [
