@@ -27,9 +27,9 @@ FROM php:8.2-apache
 COPY --from=mlocati/php-extension-installer:2.12.0 /usr/bin/install-php-extensions /usr/local/bin/
 
 RUN chmod +x /usr/local/bin/install-php-extensions && \
-    install-php-extensions imap pdo_mysql zip && \
+    install-php-extensions imap pdo_mysql zip gd && \
     apt-get update && \
-    apt-get install -y --no-install-recommends python3 nodejs npm ca-certificates curl && \
+    apt-get install -y --no-install-recommends python3 nodejs npm ca-certificates curl fonts-dejavu-core && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /opt/ccrm-waai && \
     cd /opt/ccrm-waai && \

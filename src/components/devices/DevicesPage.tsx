@@ -19,6 +19,7 @@ import {
   type DeviceCaps,
   type DeviceCategoryTab,
   type ExternalDevice,
+  type PendingDevicePairing,
 } from "../../utils/deviceCatalog";
 import type { DeviceScreen } from "../../utils/trmnlLayout";
 import { matchesSearch } from "../../utils/searchText";
@@ -86,6 +87,10 @@ export const DevicesPage: React.FC<{
           return t("Selected device model is not supported.", "Vybraný model zariadenia nie je podporovaný.", "A kiválasztott eszközmodell nem támogatott.");
         case "screen_model_mismatch":
           return t("Screen target model does not match this device.", "Model obrazovky nezodpovedá tomuto zariadeniu.", "A képernyő modellje nem egyezik az eszközzel.");
+        case "mac_already_paired":
+          return t("This hardware MAC address is already paired to another device.", "Táto MAC adresa je už priradená inému zariadeniu.", "Ez a MAC-cím már másik eszközhöz van párosítva.");
+        case "pairing_not_found":
+          return t("No pending device found for this Friendly ID.", "Pre toto Friendly ID sa nenašlo žiadne čakajúce zariadenie.", "Nem található függőben lévő eszköz ehhez a Friendly ID-hoz.");
         default:
           return t("Something went wrong. Please try again.", "Niečo sa pokazilo. Skúste to znova.", "Hiba történt. Próbálja újra.");
       }
@@ -97,6 +102,7 @@ export const DevicesPage: React.FC<{
   const { tab: routeTab, deviceId, screenId } = parseDevicesRoute(route);
   const [devices, setDevices] = useState<ExternalDevice[]>([]);
   const [screens, setScreens] = useState<DeviceScreen[]>([]);
+  const [pendingPairings, setPendingPairings] = useState<PendingDevicePairing[]>([]);
   const [caps, setCaps] = useState<DeviceCaps>({ view: false, edit: false, delete: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,10 +123,12 @@ export const DevicesPage: React.FC<{
       const data = await devicesFetch<{
         devices: ExternalDevice[];
         screens: DeviceScreen[];
+        pendingPairings?: PendingDevicePairing[];
         caps: DeviceCaps;
       }>("GET", "api/devices.php?action=bootstrap");
       setDevices(data.devices || []);
       setScreens(data.screens || []);
+      setPendingPairings(data.pendingPairings || []);
       setCaps(data.caps || { view: false, edit: false, delete: false });
     } catch (err: unknown) {
       setError(errorText(err instanceof Error ? err.message : "server_error"));
@@ -311,6 +319,7 @@ export const DevicesPage: React.FC<{
         <TrmnlScreenEditor
           screenId={screenId}
           initialScreen={knownScreen}
+          allScreens={screens}
           allDevices={devices}
           caps={caps}
           lang={lang}
@@ -339,6 +348,7 @@ export const DevicesPage: React.FC<{
           deviceId={deviceId}
           initialDevice={known}
           screens={screens}
+          pendingPairings={pendingPairings}
           caps={caps}
           lang={lang}
           onBack={(cat) => onNavigate(cat === "other" ? "devices/other" : "devices/displays")}
@@ -347,6 +357,8 @@ export const DevicesPage: React.FC<{
             setDevices((prev) => prev.filter((d) => d.id !== deletedId));
             onNavigate(cat === "other" ? "devices/other" : "devices/displays");
           }}
+          onPairingsChanged={setPendingPairings}
+          onRefreshPairings={loadBootstrap}
           onScreenCreated={(created) => setScreens((prev) => [created, ...prev])}
           onOpenScreen={(sid) => onNavigate(`devices/screens/${encodeURIComponent(sid)}`)}
           onRequest={devicesFetch}
@@ -650,6 +662,11 @@ export const DevicesPage: React.FC<{
                       <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium">
                         {dev.deviceType === "display" ? t("Display", "Displej", "Kijelző") : t("Other", "Iné", "Egyéb")}
                       </span>
+                      {dev.paired && (
+                        <span className="rounded bg-entity-subtle text-entity-text px-1.5 py-0.5 font-semibold">
+                          {t("Paired", "Spárované", "Párosítva")}
+                        </span>
+                      )}
                       {dev.screenName && (
                         <span className="rounded bg-entity-subtle text-entity-text px-1.5 py-0.5 font-semibold truncate max-w-44">
                           {dev.screenName}

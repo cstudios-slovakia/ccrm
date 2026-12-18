@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, Cpu, LoaderCircle, MapPin, Monitor, Save, Trash2 } from "lucide-react";
 import type { Language } from "../../utils/translations";
-import { getDeviceModel, type DeviceCategoryTab, type DeviceCaps, type ExternalDevice } from "../../utils/deviceCatalog";
+import {
+  getDeviceModel,
+  type DeviceCategoryTab,
+  type DeviceCaps,
+  type ExternalDevice,
+  type PendingDevicePairing,
+} from "../../utils/deviceCatalog";
 import type { DeviceScreen } from "../../utils/trmnlLayout";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
 import { TrmnlDeviceEditor } from "./TrmnlDeviceEditor";
@@ -10,11 +16,14 @@ export interface DeviceEditViewProps {
   deviceId: string;
   initialDevice?: ExternalDevice | null;
   screens: DeviceScreen[];
+  pendingPairings: PendingDevicePairing[];
   caps: DeviceCaps;
   lang: Language;
   onBack: (category: DeviceCategoryTab) => void;
   onUpdated: (device: ExternalDevice) => void;
   onDeleted: (id: string, category: DeviceCategoryTab) => void;
+  onPairingsChanged: (pairings: PendingDevicePairing[]) => void;
+  onRefreshPairings: () => Promise<void>;
   onScreenCreated: (screen: DeviceScreen) => void;
   onOpenScreen: (screenId: string) => void;
   onRequest: <T>(method: "GET" | "POST", url: string, body?: unknown) => Promise<T>;
@@ -25,11 +34,14 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
   deviceId,
   initialDevice,
   screens,
+  pendingPairings,
   caps,
   lang,
   onBack,
   onUpdated,
   onDeleted,
+  onPairingsChanged,
+  onRefreshPairings,
   onScreenCreated,
   onOpenScreen,
   onRequest,
@@ -314,12 +326,15 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
           liveDeviceName={name.trim() || device.name}
           spec={spec}
           screens={screens}
+          pendingPairings={pendingPairings}
           caps={caps}
           lang={lang}
           onUpdated={(updated) => {
             setDevice(updated);
             onUpdated(updated);
           }}
+          onPairingsChanged={onPairingsChanged}
+          onRefreshPairings={onRefreshPairings}
           onScreenCreated={onScreenCreated}
           onOpenScreen={onOpenScreen}
           onRequest={onRequest}

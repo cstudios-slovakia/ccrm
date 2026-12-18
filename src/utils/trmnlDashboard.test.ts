@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createDefaultWidget,
+  evaluateTrmnlSchedule,
   findFirstOpenSlot,
   getTrmnlGridSpec,
   moveWidgetToCell,
@@ -174,4 +175,68 @@ test("Localization bar respects bottom/disabled and room occupancy shows free st
   assert.equal(htmlDisabledBar.includes("<header class=\"loc-bar"), false);
   assert.ok(htmlDisabledBar.includes("Free for 45 min"));
   assert.ok(htmlDisabledBar.includes("Free until end of day"));
+});
+
+test("evaluateTrmnlSchedule handles work hours, weekend alternate screen, overnight rules, and boundary clamping", () => {
+  const cfg = normalizeTrmnlConfig(
+    {
+      bar: { position: "top" },
+      widgets: [],
+      schedule: {
+        defaultRefreshSeconds: 1800,
+        rules: [
+          {
+            id: "work",
+            label: "Work",
+            days: [1, 2, 3, 4, 5],
+            fromMinute: 480, // 08:00
+            toMinute: 1080, // 18:00
+            refreshSeconds: 300,
+            screenId: null,
+          },
+          {
+            id: "night",
+            label: "Night",
+            days: [1, 2, 3, 4, 5],
+            fromMinute: 1080, // 18:00
+            toMinute: 480, // 08:00
+            refreshSeconds: 7200,
+            screenId: "scr-night",
+          },
+          {
+            id: "weekend",
+            label: "Weekend",
+            days: [6, 7],
+            fromMinute: 0,
+            toMinute: 1440,
+            refreshSeconds: 14400,
+            screenId: "scr-weekend",
+          },
+        ],
+      },
+    },
+    "trmnl_og"
+  );
+
+  // Thursday 2026-12-17 10:00 -> work hours (300s)
+  const workRes = evaluateTrmnlSchedule(cfg.schedule, new Date(2026, 11, 17, 10, 0, 0).getTime());
+  assert.equal(workRes.refreshSeconds, 300);
+  assert.equal(workRes.screenId, null);
+  assert.equal(workRes.matchedRuleId, "work");
+
+  // Thursday 2026-12-17 17:57 -> clamped to 18:00 boundary (180s)
+  const boundaryRes = evaluateTrmnlSchedule(cfg.schedule, new Date(2026, 11, 17, 17, 57, 0).getTime());
+  assert.equal(boundaryRes.refreshSeconds, 180);
+  assert.equal(boundaryRes.matchedRuleId, "work");
+
+  // Friday 2026-12-18 06:30 -> overnight rule from Thursday (clamped to 08:00 = 5400s)
+  const nightRes = evaluateTrmnlSchedule(cfg.schedule, new Date(2026, 11, 18, 6, 30, 0).getTime());
+  assert.equal(nightRes.screenId, "scr-night");
+  assert.equal(nightRes.refreshSeconds, 5400);
+
+  // Saturday 2026-12-19 12:00 -> weekend rule + alternate screen
+  const wkndRes = evaluateTrmnlSchedule(cfg.schedule, new Date(2026, 11, 19, 12, 0, 0).getTime());
+  assert.equal(wkndRes.screenId, "scr-weekend");
+  assert.equal(wkndRes.matchedRuleId, "weekend");
+  assert.equal(wkndRes.refreshSeconds, 14400);
 });

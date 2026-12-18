@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   Monitor,
   Plus,
+  RefreshCw,
   Save,
   Trash2,
   Type,
@@ -33,6 +34,7 @@ import {
   type TrmnlBarPosition,
   type TrmnlDashboardConfig,
   type TrmnlRoomWidgetSettings,
+  type TrmnlScheduleRule,
   type TrmnlTextWidgetSettings,
   type TrmnlWidget,
   type TrmnlWidgetType,
@@ -41,7 +43,7 @@ import { renderTrmnlHtml, type TrmnlRoomsTodayData } from "../../utils/trmnlRend
 import { CustomSelect, type DropdownOption } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
 
-/** Scaled 1:1 monochrome HTML preview frame shared by Screen Editor and Device View. */
+/** Scaled 1:1 monochrome HTML / Device PNG preview frame shared by Screen Editor and Device View. */
 export const TrmnlPreviewFrame: React.FC<{
   modelKey: string;
   config: TrmnlDashboardConfig;
@@ -50,9 +52,16 @@ export const TrmnlPreviewFrame: React.FC<{
   roomsData: TrmnlRoomsTodayData | null;
   lang: Language;
 }> = ({ modelKey, config, systemName, deviceName, roomsData, lang }) => {
+  const t = (en: string, sk: string, hu: string) => (lang === "sk" ? sk : lang === "hu" ? hu : en);
   const spec = getTrmnlGridSpec(modelKey);
   const hostRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState(720);
+  const [mode, setMode] = useState<"html" | "png">("html");
+  const [pngUrl, setPngUrl] = useState<string | null>(null);
+  const [pngBytes, setPngBytes] = useState<number>(0);
+  const [pngLoading, setPngLoading] = useState(false);
+  const [pngError, setPngError] = useState<string | null>(null);
+  const [pngNonce, setPngNonce] = useState(0);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -67,6 +76,47 @@ export const TrmnlPreviewFrame: React.FC<{
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (mode !== "png") return;
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setPngLoading(true);
+    setPngError(null);
+    fetch("api/devices.php", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "preview_png",
+        modelKey,
+        deviceName,
+        layout: config,
+        lang,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPngBytes(blob.size);
+        setPngUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return createdUrl;
+        });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setPngError(err instanceof Error ? err.message : "Failed");
+      })
+      .finally(() => {
+        if (!cancelled) setPngLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [mode, modelKey, deviceName, config, lang, pngNonce]);
 
   const scale = Math.min(1, hostWidth / spec.width);
   const scaledHeight = Math.max(120, Math.round(spec.height * scale));
@@ -86,38 +136,121 @@ export const TrmnlPreviewFrame: React.FC<{
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-micro text-gray-500">
-        <span className="font-semibold text-gray-700">1:1 {spec.label}</span>
-        <span>{Math.round(scale * 100)}% zoom</span>
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-gray-700">1:1 {spec.label}</span>
+          <span>· {Math.round(scale * 100)}%</span>
+          {mode === "png" && pngBytes > 0 && (
+            <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-700">
+              {(pngBytes / 1024).toFixed(1)} KB
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {mode === "png" && (
+            <button
+              type="button"
+              onClick={() => setPngNonce((n) => n + 1)}
+              title={t("Refresh PNG", "Obnoviť PNG", "PNG frissítése")}
+              className="p-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 cursor-pointer"
+            >
+              <RefreshCw className={`size-3 ${pngLoading ? "animate-spin" : ""}`} />
+            </button>
+          )}
+          <div className="inline-flex rounded border border-gray-300 bg-gray-50 p-0.5" role="group">
+            <button
+              type="button"
+              onClick={() => setMode("html")}
+              className={`px-2 py-0.5 rounded text-micro font-semibold cursor-pointer ${
+                mode === "html" ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
+              }`}
+              data-testid="preview-mode-html"
+            >
+              HTML
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("png")}
+              className={`px-2 py-0.5 rounded text-micro font-semibold cursor-pointer ${
+                mode === "png" ? "bg-entity-solid text-white" : "text-gray-600 hover:text-gray-900"
+              }`}
+              data-testid="preview-mode-png"
+            >
+              {t("Device PNG", "PNG zariadenia", "Eszköz PNG")}
+            </button>
+          </div>
+        </div>
       </div>
       <div className="rounded-lg border-2 border-gray-900 bg-gray-900 p-2 sm:p-3 shadow-sm">
         <div
           ref={hostRef}
-          className="w-full overflow-hidden rounded-sm bg-white"
+          className="w-full overflow-hidden rounded-sm bg-white relative"
           style={{ height: scaledHeight }}
         >
-          <iframe
-            title="TRMNL 1:1 Preview"
-            srcDoc={html}
-            sandbox=""
-            style={{
-              width: spec.width,
-              height: spec.height,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-              border: 0,
-              display: "block",
-            }}
-            data-testid="trmnl-preview-iframe"
-          />
+          {mode === "html" ? (
+            <iframe
+              title="TRMNL 1:1 Preview"
+              srcDoc={html}
+              sandbox=""
+              style={{
+                width: spec.width,
+                height: spec.height,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+                border: 0,
+                display: "block",
+              }}
+              data-testid="trmnl-preview-iframe"
+            />
+          ) : pngError ? (
+            <div className="flex h-full items-center justify-center p-4 text-caption text-rose-700">
+              {pngError}
+            </div>
+          ) : pngUrl ? (
+            <img
+              src={pngUrl}
+              alt="TRMNL Device PNG Preview"
+              className="w-full h-full object-contain block"
+              data-testid="trmnl-preview-png"
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-gray-500">
+              <LoaderCircle className="size-5 animate-spin" />
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
+const REFRESH_INTERVAL_OPTIONS: Array<{ seconds: number; en: string; sk: string; hu: string }> = [
+  { seconds: 60, en: "1 min", sk: "1 min", hu: "1 perc" },
+  { seconds: 300, en: "5 min", sk: "5 min", hu: "5 perc" },
+  { seconds: 900, en: "15 min", sk: "15 min", hu: "15 perc" },
+  { seconds: 1800, en: "30 min", sk: "30 min", hu: "30 perc" },
+  { seconds: 3600, en: "1 hour", sk: "1 hodina", hu: "1 óra" },
+  { seconds: 7200, en: "2 hours", sk: "2 hodiny", hu: "2 óra" },
+  { seconds: 14400, en: "4 hours", sk: "4 hodiny", hu: "4 óra" },
+  { seconds: 21600, en: "6 hours", sk: "6 hodín", hu: "6 óra" },
+  { seconds: 43200, en: "12 hours", sk: "12 hodín", hu: "12 óra" },
+];
+
+const minToTimeStr = (min: number): string => {
+  const m = Math.max(0, Math.min(1439, min));
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+const timeStrToMin = (str: string, fallback: number): number => {
+  const m = /^(\d{2}):(\d{2})$/.exec(str);
+  if (!m) return fallback;
+  const mins = Number(m[1]) * 60 + Number(m[2]);
+  return mins === 0 ? 0 : Math.min(1439, mins);
+};
+
 export interface TrmnlScreenEditorProps {
   screenId: string;
   initialScreen?: DeviceScreen | null;
+  allScreens: DeviceScreen[];
   allDevices: ExternalDevice[];
   caps: DeviceCaps;
   lang: Language;
@@ -136,6 +269,7 @@ type DragPayload =
 export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
   screenId,
   initialScreen,
+  allScreens,
   allDevices,
   caps,
   lang,
@@ -428,6 +562,71 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
     { value: "", label: t("Preview Device (default)", "Náhľad zariadenia (predvolené)", "Előnézeti eszköz (alapértelmezett)") },
     ...assignedDevices.map((d) => ({ value: d.id, label: d.name })),
   ];
+
+  const schedule = config.schedule ?? { defaultRefreshSeconds: 900, rules: [] };
+  const refreshOptions: DropdownOption[] = REFRESH_INTERVAL_OPTIONS.map((opt) => ({
+    value: String(opt.seconds),
+    label: t(opt.en, opt.sk, opt.hu),
+  }));
+  const altScreenOptions: DropdownOption[] = [
+    { value: "", label: t("Keep this screen", "Ponechať túto obrazovku", "Jelenlegi képernyő megtartása") },
+    ...allScreens
+      .filter((s) => s.modelKey === screen.modelKey && s.id !== screen.id)
+      .map((s) => ({ value: s.id, label: s.name })),
+  ];
+  const dayLabels = [
+    { id: 1, label: t("Mon", "Po", "Hé") },
+    { id: 2, label: t("Tue", "Ut", "Ke") },
+    { id: 3, label: t("Wed", "St", "Sze") },
+    { id: 4, label: t("Thu", "Št", "Cs") },
+    { id: 5, label: t("Fri", "Pi", "Pé") },
+    { id: 6, label: t("Sat", "So", "Szo") },
+    { id: 7, label: t("Sun", "Ne", "Va") },
+  ];
+
+  const setDefaultRefresh = (seconds: number) => {
+    if (!caps.edit) return;
+    setConfig((prev) => ({
+      ...prev,
+      schedule: { ...(prev.schedule ?? { defaultRefreshSeconds: 900, rules: [] }), defaultRefreshSeconds: seconds },
+    }));
+  };
+
+  const addScheduleRule = () => {
+    if (!caps.edit) return;
+    const rule: TrmnlScheduleRule = {
+      id: `rule-${Date.now().toString(36)}`,
+      label: t("Work hours", "Pracovný čas", "Munkaidő"),
+      days: [1, 2, 3, 4, 5],
+      fromMinute: 480,
+      toMinute: 1080,
+      refreshSeconds: 300,
+      screenId: null,
+    };
+    setConfig((prev) => {
+      const cur = prev.schedule ?? { defaultRefreshSeconds: 900, rules: [] };
+      return { ...prev, schedule: { ...cur, rules: [...cur.rules, rule] } };
+    });
+  };
+
+  const updateScheduleRule = (ruleId: string, patch: Partial<TrmnlScheduleRule>) => {
+    if (!caps.edit) return;
+    setConfig((prev) => {
+      const cur = prev.schedule ?? { defaultRefreshSeconds: 900, rules: [] };
+      return {
+        ...prev,
+        schedule: { ...cur, rules: cur.rules.map((r) => (r.id === ruleId ? { ...r, ...patch } : r)) },
+      };
+    });
+  };
+
+  const removeScheduleRule = (ruleId: string) => {
+    if (!caps.edit) return;
+    setConfig((prev) => {
+      const cur = prev.schedule ?? { defaultRefreshSeconds: 900, rules: [] };
+      return { ...prev, schedule: { ...cur, rules: cur.rules.filter((r) => r.id !== ruleId) } };
+    });
+  };
 
   // Build ordered sector cells for rendering CSS grid slots + placed widgets
   const occupiedKeys = new Set<string>();
@@ -845,8 +1044,9 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
           </section>
         </div>
 
-        {/* Right Column: Selected Widget Settings Inspector */}
-        <aside className="xl:col-span-5 rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="widget-inspector">
+        {/* Right Column: Selected Widget Settings Inspector + Refresh Schedule */}
+        <div className="xl:col-span-5 space-y-5">
+        <aside className="rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="widget-inspector">
           <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
             <h2 className="type-title text-gray-900">
               {t("Widget Settings", "Nastavenia widgetu", "Widget beállítások")}
@@ -1046,6 +1246,173 @@ export const TrmnlScreenEditor: React.FC<TrmnlScreenEditorProps> = ({
             </div>
           )}
         </aside>
+
+        <section className="rounded-lg border border-gray-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4" data-testid="screen-schedule-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="type-title text-gray-900">
+                {t("Refresh Schedule", "Plán obnovovania", "Frissítési ütemterv")}
+              </h2>
+              <p className="text-caption text-gray-500">
+                {t(
+                  "Override refresh interval or switch to another screen by time & day.",
+                  "Zmeňte interval obnovovania alebo prepnite na inú obrazovku podľa času a dňa.",
+                  "Módosítsa a frissítési időközt vagy váltson másik képernyőre idő és nap szerint."
+                )}
+              </p>
+            </div>
+            {caps.edit && (
+              <button
+                type="button"
+                onClick={addScheduleRule}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-entity-border bg-entity-subtle hover:bg-entity-muted text-caption font-semibold text-entity-text cursor-pointer"
+                data-testid="add-schedule-rule-button"
+              >
+                <Plus className="size-3.5" />
+                <span>{t("Add rule", "Pridať pravidlo", "Szabály hozzáadása")}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block type-label text-gray-700">
+              {t("Default refresh interval", "Predvolený interval obnovovania", "Alapértelmezett frissítési időköz")}
+            </label>
+            <CustomSelect
+              value={String(schedule.defaultRefreshSeconds)}
+              onChange={(v) => setDefaultRefresh(Number(v) || 900)}
+              options={refreshOptions}
+              disabled={!caps.edit}
+            />
+          </div>
+
+          {schedule.rules.length > 0 && (
+            <div className="space-y-3">
+              {schedule.rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className="rounded-md border border-gray-200 bg-gray-50/70 p-3 space-y-2.5"
+                  data-testid={`schedule-rule-${rule.id}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={rule.label}
+                      onChange={(e) => updateScheduleRule(rule.id, { label: e.target.value })}
+                      disabled={!caps.edit}
+                      maxLength={80}
+                      placeholder={t("Rule label", "Názov pravidla", "Szabály neve")}
+                      className="flex-1 h-8 px-2.5 rounded-md border border-gray-300 bg-white text-caption font-semibold text-gray-900 focus:outline-none focus:border-entity-solid"
+                    />
+                    {caps.edit && (
+                      <button
+                        type="button"
+                        onClick={() => removeScheduleRule(rule.id)}
+                        className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    {dayLabels.map((d) => {
+                      const on = rule.days.includes(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          disabled={!caps.edit}
+                          onClick={() => {
+                            const nextDays = on
+                              ? rule.days.filter((x) => x !== d.id)
+                              : [...rule.days, d.id].sort((a, b) => a - b);
+                            updateScheduleRule(rule.id, { days: nextDays });
+                          }}
+                          className={`px-2 py-0.5 rounded text-micro font-semibold border cursor-pointer ${
+                            on
+                              ? "bg-entity-solid text-white border-entity-solid"
+                              : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
+                          }`}
+                        >
+                          {d.label}
+                        </button>
+                      );
+                    })}
+                    {caps.edit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => updateScheduleRule(rule.id, { days: [1, 2, 3, 4, 5] })}
+                          className="ml-1 px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
+                        >
+                          {t("Mon–Fri", "Po–Pi", "Hé–Pé")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateScheduleRule(rule.id, { days: [6, 7] })}
+                          className="px-1.5 py-0.5 rounded text-micro text-entity-text hover:underline cursor-pointer"
+                        >
+                          {t("Weekend", "Víkend", "Hétvége")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="block text-micro text-gray-500">{t("From", "Od", "Mikortól")}</span>
+                      <input
+                        type="time"
+                        value={minToTimeStr(rule.fromMinute)}
+                        onChange={(e) => updateScheduleRule(rule.id, { fromMinute: timeStrToMin(e.target.value, rule.fromMinute) })}
+                        disabled={!caps.edit}
+                        className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-micro text-gray-500">{t("To", "Do", "Meddig")}</span>
+                      <input
+                        type="time"
+                        value={rule.toMinute >= 1440 ? "23:59" : minToTimeStr(rule.toMinute)}
+                        onChange={(e) => {
+                          const val = e.target.value === "23:59" ? 1440 : timeStrToMin(e.target.value, rule.toMinute);
+                          updateScheduleRule(rule.id, { toMinute: val });
+                        }}
+                        disabled={!caps.edit}
+                        className="w-full h-8 px-2 rounded-md border border-gray-300 bg-white text-caption text-gray-900"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <span className="block text-micro text-gray-500">{t("Refresh every", "Interval", "Frissítés")}</span>
+                      <CustomSelect
+                        size="sm"
+                        value={String(rule.refreshSeconds)}
+                        onChange={(v) => updateScheduleRule(rule.id, { refreshSeconds: Number(v) || 900 })}
+                        options={refreshOptions}
+                        disabled={!caps.edit}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <span className="block text-micro text-gray-500">{t("Screen to show", "Zobraziť obrazovku", "Megjelenített képernyő")}</span>
+                      <CustomSelect
+                        size="sm"
+                        value={rule.screenId ?? ""}
+                        onChange={(v) => updateScheduleRule(rule.id, { screenId: v || null })}
+                        options={altScreenOptions}
+                        disabled={!caps.edit}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        </div>
       </div>
     </div>
   );

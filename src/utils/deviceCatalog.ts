@@ -41,6 +41,13 @@ export interface ExternalDevice {
   editorKey: DeviceEditorKey;
   screenId: string | null;
   screenName: string | null;
+  macAddress: string | null;
+  friendlyId: string | null;
+  paired: boolean;
+  batteryVoltage: number | null;
+  rssi: number | null;
+  fwVersion: string | null;
+  lastSeenAt: string | null;
   location: string | null;
   notes: string | null;
   config: Record<string, unknown> | null;
@@ -54,6 +61,16 @@ export interface DeviceCaps {
   view: boolean;
   edit: boolean;
   delete: boolean;
+}
+
+export interface PendingDevicePairing {
+  macAddress: string;
+  friendlyId: string;
+  modelHint: string | null;
+  fwVersion: string | null;
+  batteryVoltage: number | null;
+  rssi: number | null;
+  lastSeenAt: string | null;
 }
 
 export const DEVICE_MODELS: readonly DeviceModelSpec[] = [

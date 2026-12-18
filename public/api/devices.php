@@ -121,6 +121,13 @@ if (!function_exists('ccrm_devices_catalog')) {
             'editorKey' => $spec['editorKey'],
             'screenId' => $screenId,
             'screenName' => $resolvedScreenName,
+            'macAddress' => isset($row['mac_address']) && $row['mac_address'] !== '' ? (string)$row['mac_address'] : null,
+            'friendlyId' => isset($row['friendly_id']) && $row['friendly_id'] !== '' ? (string)$row['friendly_id'] : null,
+            'paired' => !empty($row['mac_address']),
+            'batteryVoltage' => isset($row['battery_voltage']) && $row['battery_voltage'] !== null ? (float)$row['battery_voltage'] : null,
+            'rssi' => isset($row['rssi']) && $row['rssi'] !== null ? (int)$row['rssi'] : null,
+            'fwVersion' => isset($row['fw_version']) && $row['fw_version'] !== '' ? (string)$row['fw_version'] : null,
+            'lastSeenAt' => ccrm_devices_iso($row['last_seen_at'] ?? null),
             'location' => isset($row['location']) && $row['location'] !== '' ? (string)$row['location'] : null,
             'notes' => isset($row['notes']) && $row['notes'] !== '' ? (string)$row['notes'] : null,
             'config' => $config,
@@ -450,6 +457,134 @@ if (!function_exists('ccrm_devices_catalog')) {
         return ccrm_devices_res(true, 200, '', ['deletedId' => $id, 'unassignedCount' => $unassignedCount]);
     }
 
+    function ccrm_devices_list_pairings(PDO $pdo): array {
+        try {
+            $rows = $pdo->query("SELECT * FROM `device_pairings` ORDER BY `last_seen_at` DESC")->fetchAll(PDO::FETCH_ASSOC);
+            return array_map(fn($r) => [
+                'macAddress' => (string)$r['mac_address'],
+                'friendlyId' => (string)$r['friendly_id'],
+                'modelHint' => isset($r['model_hint']) ? (string)$r['model_hint'] : null,
+                'fwVersion' => isset($r['fw_version']) ? (string)$r['fw_version'] : null,
+                'batteryVoltage' => isset($r['battery_voltage']) && $r['battery_voltage'] !== null ? (float)$r['battery_voltage'] : null,
+                'rssi' => isset($r['rssi']) && $r['rssi'] !== null ? (int)$r['rssi'] : null,
+                'lastSeenAt' => ccrm_devices_iso($r['last_seen_at'] ?? null),
+            ], $rows);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    function ccrm_devices_norm_mac(string $raw): ?string {
+        $hex = strtoupper(preg_replace('/[^0-9a-fA-F]/', '', $raw));
+        if (strlen($hex) !== 12) return null;
+        return implode(':', str_split($hex, 2));
+    }
+
+    function ccrm_devices_pair(PDO $pdo, array $scope, array $user, string $deviceId, array $input): array {
+        $caps = ccrm_devices_caps($scope);
+        if (!$caps['edit']) return ccrm_devices_res(false, 403, 'forbidden');
+        if (!ccrm_devices_is_module_enabled($pdo)) return ccrm_devices_res(false, 403, 'module_disabled');
+
+        $deviceId = trim($deviceId);
+        if ($deviceId === '' || !ccrm_devices_get($pdo, $deviceId)) {
+            return ccrm_devices_res(false, 404, 'not_found');
+        }
+
+        $friendlyId = strtoupper(trim((string)($input['friendlyId'] ?? '')));
+        $macInput = trim((string)($input['macAddress'] ?? ''));
+        $mac = $macInput !== '' ? ccrm_devices_norm_mac($macInput) : null;
+        if ($friendlyId === '' && $mac === null) {
+            return ccrm_devices_res(false, 422, 'invalid_input');
+        }
+
+        $owns = !$pdo->inTransaction();
+        if ($owns) $pdo->beginTransaction();
+        try {
+            $pairing = null;
+            if ($friendlyId !== '') {
+                $st = $pdo->prepare("SELECT * FROM `device_pairings` WHERE `friendly_id` = ? LIMIT 1");
+                $st->execute([$friendlyId]);
+                $pairing = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+            if (!$pairing && $mac !== null) {
+                $st = $pdo->prepare("SELECT * FROM `device_pairings` WHERE `mac_address` = ? LIMIT 1");
+                $st->execute([$mac]);
+                $pairing = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+            }
+
+            if (!$pairing && $mac === null) {
+                if ($owns) $pdo->rollBack();
+                return ccrm_devices_res(false, 404, 'pairing_not_found');
+            }
+
+            $finalMac = $pairing ? (string)$pairing['mac_address'] : $mac;
+            $dup = $pdo->prepare("SELECT `id` FROM `external_devices` WHERE `mac_address` = ? AND `id` <> ? LIMIT 1");
+            $dup->execute([$finalMac, $deviceId]);
+            if ($dup->fetchColumn()) {
+                if ($owns) $pdo->rollBack();
+                return ccrm_devices_res(false, 409, 'mac_already_paired');
+            }
+
+            $now = ccrm_devices_now_sql();
+            if ($pairing) {
+                $upd = $pdo->prepare(
+                    "UPDATE `external_devices`
+                     SET `mac_address` = ?, `friendly_id` = ?, `api_key_hash` = ?,
+                         `battery_voltage` = ?, `rssi` = ?, `fw_version` = ?, `last_seen_at` = ?, `updated_at` = ?
+                     WHERE `id` = ?"
+                );
+                $upd->execute([
+                    $finalMac,
+                    (string)$pairing['friendly_id'],
+                    (string)$pairing['api_key_hash'],
+                    $pairing['battery_voltage'] ?? null,
+                    $pairing['rssi'] ?? null,
+                    $pairing['fw_version'] ?? null,
+                    $pairing['last_seen_at'] ?? $now,
+                    $now,
+                    $deviceId,
+                ]);
+                $pdo->prepare("DELETE FROM `device_pairings` WHERE `mac_address` = ?")->execute([$finalMac]);
+            } else {
+                $upd = $pdo->prepare(
+                    "UPDATE `external_devices`
+                     SET `mac_address` = ?, `friendly_id` = NULL, `api_key_hash` = NULL, `updated_at` = ?
+                     WHERE `id` = ?"
+                );
+                $upd->execute([$finalMac, $now, $deviceId]);
+            }
+            if ($owns) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($owns && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        ccrm_audit_log($pdo, $user, 'device.pair', "Paired external device {$deviceId} to MAC {$finalMac}");
+        return ccrm_devices_res(true, 200, '', [
+            'device' => ccrm_devices_get($pdo, $deviceId),
+            'pendingPairings' => ccrm_devices_list_pairings($pdo),
+        ]);
+    }
+
+    function ccrm_devices_unpair(PDO $pdo, array $scope, array $user, string $deviceId): array {
+        $caps = ccrm_devices_caps($scope);
+        if (!$caps['edit']) return ccrm_devices_res(false, 403, 'forbidden');
+        if (!ccrm_devices_is_module_enabled($pdo)) return ccrm_devices_res(false, 403, 'module_disabled');
+
+        $deviceId = trim($deviceId);
+        if ($deviceId === '' || !ccrm_devices_get($pdo, $deviceId)) {
+            return ccrm_devices_res(false, 404, 'not_found');
+        }
+        $now = ccrm_devices_now_sql();
+        $pdo->prepare(
+            "UPDATE `external_devices`
+             SET `mac_address` = NULL, `friendly_id` = NULL, `api_key_hash` = NULL,
+                 `battery_voltage` = NULL, `rssi` = NULL, `fw_version` = NULL, `last_seen_at` = NULL, `updated_at` = ?
+             WHERE `id` = ?"
+        )->execute([$now, $deviceId]);
+        ccrm_audit_log($pdo, $user, 'device.unpair', "Unpaired external device {$deviceId}");
+        return ccrm_devices_res(true, 200, '', ['device' => ccrm_devices_get($pdo, $deviceId)]);
+    }
+
     function ccrm_devices_rooms_today(PDO $pdo): array {
         $systemName = kprnq_resolve_title(kprnq_system_title_override($pdo));
         $now = time();
@@ -553,6 +688,7 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
                 $respond([
                     'devices' => ccrm_devices_list($pdo),
                     'screens' => ccrm_devices_list_screens($pdo),
+                    'pendingPairings' => ccrm_devices_list_pairings($pdo),
                     'caps' => $caps,
                 ]);
                 break;
@@ -564,6 +700,7 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
                 $respond([
                     'device' => $dev,
                     'screens' => ccrm_devices_list_screens($pdo),
+                    'pendingPairings' => ccrm_devices_list_pairings($pdo),
                     'caps' => $caps,
                 ]);
                 break;
@@ -601,6 +738,34 @@ if (!defined('CCRM_DEVICES_LIB_ONLY')) {
             case 'delete_screen':
                 $emit(ccrm_devices_delete_screen($pdo, $scope, $sessionUser, (string)($body['id'] ?? '')));
                 break;
+            case 'pair_device':
+                $emit(ccrm_devices_pair($pdo, $scope, $sessionUser, (string)($body['id'] ?? ''), $body));
+                break;
+            case 'unpair_device':
+                $emit(ccrm_devices_unpair($pdo, $scope, $sessionUser, (string)($body['id'] ?? '')));
+                break;
+            case 'preview_png': {
+                if (!$caps['view']) $fail('forbidden', 403);
+                if (!ccrm_devices_is_module_enabled($pdo)) $fail('module_disabled', 403);
+                require_once __DIR__ . '/trmnl_render.php';
+                $modelKey = trim((string)($body['modelKey'] ?? 'trmnl_og'));
+                if (!isset(ccrm_devices_catalog()[$modelKey])) $modelKey = 'trmnl_og';
+                $deviceName = trim((string)($body['deviceName'] ?? '')) ?: 'Preview Device';
+                $lang = in_array((string)($body['lang'] ?? 'en'), ['en', 'sk', 'hu'], true) ? (string)$body['lang'] : 'en';
+                $layout = is_array($body['layout'] ?? null) ? $body['layout'] : [];
+                $png = ccrm_trmnl_render_screen_png(
+                    $pdo,
+                    ['name' => $deviceName, 'modelKey' => $modelKey],
+                    ['modelKey' => $modelKey, 'layout' => $layout],
+                    time(),
+                    $lang
+                );
+                header('Content-Type: image/png');
+                header('Content-Length: ' . strlen($png));
+                header('Cache-Control: no-store');
+                echo $png;
+                exit;
+            }
             default:
                 $fail('invalid_input', 400);
         }

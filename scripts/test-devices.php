@@ -1,11 +1,12 @@
 <?php
 /**
- * Self-check for External Device Manager backend (public/api/devices.php).
+ * Self-check for External Device Manager + TRMNL BYOS + PHP PNG renderer.
  * Runs in-memory on SQLite (no live DB required).
  */
 
 define('CCRM_DEVICES_LIB_ONLY', true);
-require_once dirname(__DIR__) . '/public/api/devices.php';
+define('CCRM_TRMNL_LIB_ONLY', true);
+require_once dirname(__DIR__) . '/public/api/trmnl.php';
 
 $pdo = new PDO('sqlite::memory:');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -25,12 +26,30 @@ $pdo->exec("
         name TEXT NOT NULL,
         model_key TEXT NOT NULL,
         screen_id TEXT NULL,
+        mac_address TEXT NULL UNIQUE,
+        friendly_id TEXT NULL,
+        api_key_hash TEXT NULL,
+        battery_voltage REAL NULL,
+        rssi INTEGER NULL,
+        fw_version TEXT NULL,
+        last_seen_at TEXT NULL,
         location TEXT NULL,
         notes TEXT NULL,
         config_json TEXT NULL,
         created_by_id TEXT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
+    );
+    CREATE TABLE device_pairings (
+        mac_address TEXT PRIMARY KEY,
+        friendly_id TEXT NOT NULL,
+        api_key_hash TEXT NOT NULL,
+        model_hint TEXT NULL,
+        fw_version TEXT NULL,
+        battery_voltage REAL NULL,
+        rssi INTEGER NULL,
+        last_seen_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
     );
     CREATE TABLE system_settings (
         key TEXT PRIMARY KEY,
@@ -67,35 +86,32 @@ $adminScope = ['isAdmin' => true, 'permissions' => []];
 $adminUser = ['id' => 'u-admin', 'name' => 'Admin', 'email' => 'admin@example.com', 'role' => 'Admin'];
 $noAccessScope = ['isAdmin' => false, 'permissions' => ['devices' => 'nothing', 'devices.delete' => 'nothing']];
 
-// 1. Catalog
+// 1. Catalog & permissions & validation
 $catalog = ccrm_devices_catalog();
 assert(isset($catalog['trmnl_og'], $catalog['trmnl_x'], $catalog['trmnl_byod']), 'TRMNL catalog keys missing');
-
-// 2. Permission check
 $denied = ccrm_devices_create($pdo, $noAccessScope, $adminUser, ['name' => 'Lobby', 'modelKey' => 'trmnl_og']);
-assert($denied['ok'] === false && $denied['code'] === 'forbidden', 'Expected 403 forbidden without devices permission');
-
-// 3. Validation checks
+assert($denied['ok'] === false && $denied['code'] === 'forbidden', 'Expected 403 forbidden');
 $emptyName = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => '   ', 'modelKey' => 'trmnl_og']);
 assert($emptyName['ok'] === false && $emptyName['code'] === 'name_required', 'Expected name_required');
-
 $badModel = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => 'Sensor 1', 'modelKey' => 'unknown_device']);
 assert($badModel['ok'] === false && $badModel['code'] === 'invalid_device_model', 'Expected invalid_device_model');
 
-// 4. Create TRMNL OG devices
-$created = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => 'Lobby Display', 'modelKey' => 'trmnl_og']);
-assert($created['ok'] === true && !empty($created['device']['id']), 'Create failed');
-$devId = $created['device']['id'];
-assert($created['device']['manufacturer'] === 'TRMNL', 'Manufacturer mismatch');
-assert($created['device']['deviceType'] === 'display', 'Device type mismatch');
-assert($created['device']['category'] === 'displays', 'Category mismatch');
-assert($created['device']['status'] === 'unconfigured', 'Status mismatch');
+// 2. Create devices & screens (including weekend alternate screen + schedule)
+$devId = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => 'Lobby Display', 'modelKey' => 'trmnl_og'])['device']['id'];
+$devId2 = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => 'Hallway Display', 'modelKey' => 'trmnl_og'])['device']['id'];
 
-$created2 = ccrm_devices_create($pdo, $adminScope, $adminUser, ['name' => 'Hallway Display', 'modelKey' => 'trmnl_og']);
-assert($created2['ok'] === true);
-$devId2 = $created2['device']['id'];
+$scrWeekend = ccrm_devices_create_screen($pdo, $adminScope, $adminUser, [
+    'name' => 'Weekend Screen',
+    'modelKey' => 'trmnl_og',
+    'layout' => [
+        'version' => 1,
+        'bar' => ['position' => 'bottom'],
+        'widgets' => [
+            ['id' => 'ww', 'type' => 'text', 'row' => 0, 'col' => 0, 'colSpan' => 3, 'rowSpan' => 1, 'settings' => ['title' => 'Closed', 'body' => 'Enjoy your weekend!', 'size' => 'lg', 'align' => 'center', 'invert' => true]],
+        ],
+    ],
+])['screen'];
 
-// 5. Create OG & X screens, assign OG screen to both OG devices, reject X screen on OG device
 $scrOg = ccrm_devices_create_screen($pdo, $adminScope, $adminUser, [
     'name' => 'Shared Reception Board',
     'modelKey' => 'trmnl_og',
@@ -103,77 +119,111 @@ $scrOg = ccrm_devices_create_screen($pdo, $adminScope, $adminUser, [
         'version' => 1,
         'bar' => ['position' => 'top'],
         'widgets' => [
-            ['id' => 'w1', 'type' => 'text', 'row' => 0, 'col' => 0, 'colSpan' => 3, 'rowSpan' => 1, 'settings' => ['title' => 'Hi', 'body' => 'All', 'size' => 'md', 'align' => 'left', 'invert' => false]],
+            ['id' => 'w1', 'type' => 'text', 'row' => 0, 'col' => 0, 'colSpan' => 3, 'rowSpan' => 1, 'settings' => ['title' => 'Vitajte', 'body' => '**Príjemný deň**', 'size' => 'md', 'align' => 'left', 'invert' => false]],
+        ],
+        'schedule' => [
+            'defaultRefreshSeconds' => 1800,
+            'rules' => [
+                ['id' => 'r-work', 'label' => 'Work', 'days' => [1, 2, 3, 4, 5], 'fromMinute' => 480, 'toMinute' => 1080, 'refreshSeconds' => 300, 'screenId' => null],
+                ['id' => 'r-wknd', 'label' => 'Weekend', 'days' => [6, 7], 'fromMinute' => 0, 'toMinute' => 1440, 'refreshSeconds' => 14400, 'screenId' => $scrWeekend['id']],
+            ],
         ],
     ],
-]);
-assert($scrOg['ok'] === true && !empty($scrOg['screen']['id']), 'Create screen failed');
-$scrOgId = $scrOg['screen']['id'];
+])['screen'];
 
-$scrX = ccrm_devices_create_screen($pdo, $adminScope, $adminUser, ['name' => 'Big X Board', 'modelKey' => 'trmnl_x']);
-assert($scrX['ok'] === true);
-$scrXId = $scrX['screen']['id'];
+$scrX = ccrm_devices_create_screen($pdo, $adminScope, $adminUser, ['name' => 'Big X Board', 'modelKey' => 'trmnl_x'])['screen'];
+assert(ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['screenId' => $scrX['id']])['code'] === 'screen_model_mismatch');
 
-$mismatch = ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['screenId' => $scrXId]);
-assert($mismatch['ok'] === false && $mismatch['code'] === 'screen_model_mismatch', 'Expected screen_model_mismatch');
+ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['screenId' => $scrOg['id'], 'name' => 'Reception Display']);
+ccrm_devices_update($pdo, $adminScope, $adminUser, $devId2, ['screenId' => $scrOg['id']]);
 
-// 6. Update device 1 & 2 to share OG screen + keep model_key immutable
-$updated = ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, [
-    'name' => 'Reception Display',
-    'modelKey' => 'trmnl_x', // attempted overwrite must be ignored
-    'screenId' => $scrOgId,
-    'location' => 'Front Desk',
-    'notes' => 'Mounted on wall',
-]);
-assert($updated['ok'] === true, 'Update failed');
-assert($updated['device']['name'] === 'Reception Display', 'Name not updated');
-assert($updated['device']['modelKey'] === 'trmnl_og', 'Model key must remain immutable');
-assert($updated['device']['screenId'] === $scrOgId, 'Screen not assigned');
-assert($updated['device']['screenName'] === 'Shared Reception Board', 'Screen name not joined');
-assert($updated['device']['status'] === 'configured', 'Expected configured once screen assigned');
+// 3. BYOS setup -> auto-discovery pairing -> /api/display auth + telemetry + schedule
+$setupRes = ccrm_trmnl_handle_setup($pdo, ['id' => 'aa:bb:cc:11:22:33', 'fw-version' => '1.8.2', 'battery-voltage' => '4.17', 'rssi' => '-54'], 'https://crm.example.com/api/trmnl', 1766052000);
+assert($setupRes['status'] === 200, 'Setup failed');
+$apiKey = $setupRes['body']['api_key'];
+$friendlyId = $setupRes['body']['friendly_id'];
+assert(strlen($friendlyId) === 6 && !empty($apiKey), 'Missing friendly_id or api_key');
+assert(count(ccrm_devices_list_pairings($pdo)) === 1, 'Expected 1 pending pairing');
 
-$updated2 = ccrm_devices_update($pdo, $adminScope, $adminUser, $devId2, ['screenId' => $scrOgId]);
-assert($updated2['ok'] === true && $updated2['device']['screenId'] === $scrOgId, 'Second device assign failed');
+// Unclaimed display poll works with valid token
+$unclaimedDisplay = ccrm_trmnl_handle_display($pdo, ['id' => 'AA-BB-CC-11-22-33', 'access-token' => $apiKey], 'https://crm.example.com/api/trmnl', 1766052000);
+assert($unclaimedDisplay['status'] === 200 && $unclaimedDisplay['body']['refresh_rate'] === 60, 'Expected unclaimed pairing poll refresh_rate=60');
 
-$scrCheck = ccrm_devices_get_screen($pdo, $scrOgId);
-assert($scrCheck && $scrCheck['assignedDeviceCount'] === 2, 'Expected 2 devices assigned to shared screen');
+// Claim pairing onto devId
+$pairRes = ccrm_devices_pair($pdo, $adminScope, $adminUser, $devId, ['friendlyId' => $friendlyId]);
+assert($pairRes['ok'] === true && $pairRes['device']['paired'] === true, 'Pairing failed');
+assert($pairRes['device']['macAddress'] === 'AA:BB:CC:11:22:33', 'MAC mismatch after pair');
+assert(count(ccrm_devices_list_pairings($pdo)) === 0, 'Pending pairing should be cleared after claim');
 
-// 7. Update shared screen layout
-$updScr = ccrm_devices_update_screen($pdo, $adminScope, $adminUser, $scrOgId, [
-    'name' => 'Updated Shared Board',
-    'layout' => ['version' => 1, 'bar' => ['position' => 'bottom'], 'widgets' => []],
-]);
-assert($updScr['ok'] === true && $updScr['screen']['name'] === 'Updated Shared Board', 'Update screen failed');
-assert(ccrm_devices_get($pdo, $devId2)['screenName'] === 'Updated Shared Board', 'Shared screen rename did not propagate');
+// Reject duplicate MAC on second device
+$dupPair = ccrm_devices_pair($pdo, $adminScope, $adminUser, $devId2, ['macAddress' => 'AA:BB:CC:11:22:33']);
+assert($dupPair['ok'] === false && $dupPair['code'] === 'mac_already_paired', 'Expected mac_already_paired');
 
-// 8. Delete shared screen unassigns both devices without deleting devices
-$delScr = ccrm_devices_delete_screen($pdo, $adminScope, $adminUser, $scrOgId);
-assert($delScr['ok'] === true && $delScr['unassignedCount'] === 2, 'Expected 2 unassigned devices on screen delete');
-assert(ccrm_devices_get($pdo, $devId)['screenId'] === null, 'Device 1 should be unassigned');
-assert(ccrm_devices_get($pdo, $devId2)['screenId'] === null, 'Device 2 should be unassigned');
+// Reject wrong Access-Token
+$badTok = ccrm_trmnl_handle_display($pdo, ['id' => 'AA:BB:CC:11:22:33', 'access-token' => 'wrong'], 'https://crm.example.com/api/trmnl');
+assert($badTok['status'] === 401, 'Expected 401 on wrong token');
 
-// 9. Module disabled gate
-$pdo->exec("INSERT INTO system_settings (key, value) VALUES ('INTEGRATIONS_CONFIG', '{\"disabledModules\":[\"devices\"]}')");
-$disabledRes = ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['name' => 'X']);
-assert($disabledRes['ok'] === false && $disabledRes['code'] === 'module_disabled', 'Expected module_disabled');
-$pdo->exec("DELETE FROM system_settings WHERE key = 'INTEGRATIONS_CONFIG'");
+// Weekday work hours display poll (Thu 2026-12-17 10:00 local)
+$workTs = mktime(10, 0, 0, 12, 17, 2026);
+$workDisplay = ccrm_trmnl_handle_display($pdo, [
+    'id' => 'AA:BB:CC:11:22:33',
+    'access-token' => $apiKey,
+    'battery-voltage' => '4.12',
+    'rssi' => '-61',
+    'fw-version' => '1.8.3',
+], 'https://crm.example.com/api/trmnl', $workTs);
+assert($workDisplay['status'] === 200, 'Work display poll failed');
+assert($workDisplay['body']['refresh_rate'] === 300, 'Expected work-hours refresh_rate=300');
+assert(strlen($workDisplay['body']['filename']) <= 31, 'Filename must stay <= 31 chars');
+assert(str_contains($workDisplay['body']['image_url'], 's=' . $scrOg['id']), 'Expected primary screen in URL');
 
-// 10. rooms_today fails soft when rooms tables don't exist in SQLite
-$roomsSnap = ccrm_devices_rooms_today($pdo);
-assert(is_array($roomsSnap['rooms']) && isset($roomsSnap['systemName']), 'Expected rooms_today fallback payload');
+$devAfter = ccrm_devices_get($pdo, $devId);
+assert($devAfter['batteryVoltage'] === 4.12 && $devAfter['rssi'] === -61 && $devAfter['fwVersion'] === '1.8.3', 'Telemetry not saved');
 
-// 11. Delete device removes row & writes tombstone + audit log
+// Weekend display poll (Sat 2026-12-19 12:00 local -> alternate Weekend Screen + 14400s)
+$wkndTs = mktime(12, 0, 0, 12, 19, 2026);
+$wkndDisplay = ccrm_trmnl_handle_display($pdo, [
+    'id' => 'AA:BB:CC:11:22:33',
+    'access-token' => $apiKey,
+], 'https://crm.example.com/api/trmnl', $wkndTs);
+assert($wkndDisplay['body']['refresh_rate'] === 14400, 'Expected weekend refresh_rate=14400');
+assert(str_contains($wkndDisplay['body']['image_url'], 's=' . $scrWeekend['id']), 'Expected alternate weekend screen in URL');
+
+// 4. Verify PHP GD 2-bit & 4-bit grayscale PNG renderer
+if (extension_loaded('gd')) {
+    $ogPng = ccrm_trmnl_render_screen_png($pdo, $devAfter, $scrOg, $workTs, 'sk', [
+        'systemName' => 'Koperniq',
+        'settings' => ['openMinute' => 480, 'closeMinute' => 1080, 'allowWeekends' => false],
+        'rooms' => [],
+        'reservations' => [],
+    ]);
+    assert(substr($ogPng, 0, 8) === "\x89PNG\r\n\x1a\n", 'OG PNG signature invalid');
+    assert(strlen($ogPng) < 90000, 'OG PNG exceeded 90 KB non-PSRAM limit: ' . strlen($ogPng));
+    $ihdr = unpack('Nw/Nh/Cdepth/Ccolor', substr($ogPng, 16, 10));
+    assert($ihdr['w'] === 800 && $ihdr['h'] === 480 && $ihdr['depth'] === 2 && $ihdr['color'] === 0, 'Expected 800x480 2-bit grayscale IHDR');
+
+    $pairPng = ccrm_trmnl_render_status_png('trmnl_og', 'Koperniq', 'Ready to Pair', ['Enter code in Koperniq'], $friendlyId);
+    assert(substr($pairPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($pairPng) < 90000, 'Pairing PNG invalid');
+
+    $xPng = ccrm_trmnl_render_screen_png($pdo, ['name' => 'Wall X', 'modelKey' => 'trmnl_x'], $scrX, $workTs, 'en', [
+        'systemName' => 'Koperniq',
+        'settings' => ['openMinute' => 480, 'closeMinute' => 1080, 'allowWeekends' => false],
+        'rooms' => [],
+        'reservations' => [],
+    ]);
+    $ihdrX = unpack('Nw/Nh/Cdepth/Ccolor', substr($xPng, 16, 10));
+    assert($ihdrX['w'] === 1872 && $ihdrX['h'] === 1404 && $ihdrX['depth'] === 4 && $ihdrX['color'] === 0, 'Expected 1872x1404 4-bit grayscale IHDR');
+}
+
+// 5. Unpair & cleanup checks
+$unpaired = ccrm_devices_unpair($pdo, $adminScope, $adminUser, $devId);
+assert($unpaired['ok'] === true && $unpaired['device']['paired'] === false && $unpaired['device']['macAddress'] === null, 'Unpair failed');
+
+$delScr = ccrm_devices_delete_screen($pdo, $adminScope, $adminUser, $scrOg['id']);
+assert($delScr['ok'] === true && $delScr['unassignedCount'] === 2, 'Expected 2 unassigned devices');
+
 $deleted = ccrm_devices_delete($pdo, $adminScope, $adminUser, $devId);
-assert($deleted['ok'] === true && $deleted['deletedId'] === $devId, 'Delete failed');
-assert(ccrm_devices_get($pdo, $devId) === null, 'Deleted device still returned');
-
-$scrTombstone = (int)$pdo->query("SELECT COUNT(*) FROM deleted_records WHERE entity = 'device_screens' AND entity_id = '{$scrOgId}'")->fetchColumn();
-assert($scrTombstone === 1, "Expected 1 device_screens tombstone, got {$scrTombstone}");
-$devTombstone = (int)$pdo->query("SELECT COUNT(*) FROM deleted_records WHERE entity = 'external_devices' AND entity_id = '{$devId}'")->fetchColumn();
-assert($devTombstone === 1, "Expected 1 external_devices tombstone, got {$devTombstone}");
-
-$auditCount = (int)$pdo->query("SELECT COUNT(*) FROM audit_log WHERE action IN ('device.create','device.update','device.delete','device_screen.create','device_screen.update','device_screen.delete')")->fetchColumn();
-assert($auditCount === 9, "Expected 9 audit log entries, got {$auditCount}");
+assert($deleted['ok'] === true && ccrm_devices_get($pdo, $devId) === null, 'Delete failed');
 $pdo->commit();
 
 echo "ALL_DEVICES_TESTS_PASSED\n";

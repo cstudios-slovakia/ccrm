@@ -32,12 +32,32 @@ export interface TrmnlWidget {
   settings: TrmnlWidgetSettings;
 }
 
+export interface TrmnlScheduleRule {
+  id: string;
+  label: string;
+  /** ISO weekdays: 1 = Monday .. 7 = Sunday */
+  days: number[];
+  /** Minute of day 0..1439 */
+  fromMinute: number;
+  /** Minute of day 1..1440 (can be < fromMinute for overnight rules) */
+  toMinute: number;
+  refreshSeconds: number;
+  /** Optional alternate screen ID (same modelKey); null/empty = keep this screen */
+  screenId: string | null;
+}
+
+export interface TrmnlRefreshSchedule {
+  defaultRefreshSeconds: number;
+  rules: TrmnlScheduleRule[];
+}
+
 export interface TrmnlDashboardConfig {
   version: 1;
   bar: {
     position: TrmnlBarPosition;
   };
   widgets: TrmnlWidget[];
+  schedule?: TrmnlRefreshSchedule;
 }
 
 export interface DeviceScreen {
@@ -92,7 +112,84 @@ export function createEmptyTrmnlConfig(): TrmnlDashboardConfig {
     version: 1,
     bar: { position: "top" },
     widgets: [],
+    schedule: {
+      defaultRefreshSeconds: 900,
+      rules: [],
+    },
   };
+}
+
+export function clampRefreshSeconds(val: unknown, fallback = 900): number {
+  const n = typeof val === "number" ? Math.round(val) : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(60, Math.min(86400, n));
+}
+
+export function ruleMatchesAt(rule: TrmnlScheduleRule, isoDay: number, minute: number): boolean {
+  if (!rule.days.length) return false;
+  const from = Math.max(0, Math.min(1439, rule.fromMinute));
+  const to = Math.max(0, Math.min(1440, rule.toMinute));
+  if (from === to || (from === 0 && to === 1440)) {
+    return rule.days.includes(isoDay);
+  }
+  if (from < to) {
+    return rule.days.includes(isoDay) && minute >= from && minute < to;
+  }
+  if (minute >= from && rule.days.includes(isoDay)) return true;
+  const yesterday = isoDay === 1 ? 7 : isoDay - 1;
+  return minute < to && rule.days.includes(yesterday);
+}
+
+/**
+ * Pure TypeScript mirror of ccrm_trmnl_resolve_schedule() for schedule testing & UI preview.
+ */
+export function evaluateTrmnlSchedule(
+  schedule: TrmnlRefreshSchedule | undefined,
+  nowMs: number
+): { refreshSeconds: number; screenId: string | null; matchedRuleId: string | null } {
+  const defaultRefresh = clampRefreshSeconds(schedule?.defaultRefreshSeconds, 900);
+  const rules = schedule?.rules ?? [];
+  const d = new Date(nowMs);
+  const isoDay = d.getDay() === 0 ? 7 : d.getDay();
+  const minute = d.getHours() * 60 + d.getMinutes();
+
+  let refreshSeconds = defaultRefresh;
+  let screenId: string | null = null;
+  let matchedRuleId: string | null = null;
+
+  for (const rule of rules) {
+    if (!ruleMatchesAt(rule, isoDay, minute)) continue;
+    refreshSeconds = clampRefreshSeconds(rule.refreshSeconds, defaultRefresh);
+    screenId = rule.screenId || null;
+    matchedRuleId = rule.id;
+    break;
+  }
+
+  // Clamp to the next rule boundary so the device wakes up right when a rule begins/ends.
+  if (rules.length > 0) {
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+    let bestDiffSec: number | null = null;
+    for (let offset = 0; offset <= 1; offset++) {
+      const base = dayStart + offset * 86400000;
+      const bd = new Date(base);
+      const bIso = bd.getDay() === 0 ? 7 : bd.getDay();
+      for (const rule of rules) {
+        if (!rule.days.includes(bIso)) continue;
+        for (const m of [rule.fromMinute, rule.toMinute]) {
+          const ts = base + m * 60000;
+          const diffSec = Math.floor((ts - nowMs) / 1000);
+          if (diffSec > 60 && (bestDiffSec === null || diffSec < bestDiffSec)) {
+            bestDiffSec = diffSec;
+          }
+        }
+      }
+    }
+    if (bestDiffSec !== null && bestDiffSec < refreshSeconds) {
+      refreshSeconds = Math.max(60, bestDiffSec);
+    }
+  }
+
+  return { refreshSeconds, screenId, matchedRuleId };
 }
 
 export function createDefaultWidget(
@@ -298,9 +395,35 @@ export function normalizeTrmnlConfig(raw: unknown, modelKey: string | null | und
     accepted.push({ id, type, row, col, colSpan, rowSpan, settings });
   }
 
+  const rawSched = (obj.schedule && typeof obj.schedule === "object" ? obj.schedule : {}) as Record<string, unknown>;
+  const defaultRefreshSeconds = clampRefreshSeconds(rawSched.defaultRefreshSeconds, 900);
+  const rawRules = Array.isArray(rawSched.rules) ? rawSched.rules : [];
+  const rules: TrmnlScheduleRule[] = [];
+  for (let i = 0; i < rawRules.length; i++) {
+    const rr = rawRules[i];
+    if (!rr || typeof rr !== "object") continue;
+    const r = rr as Record<string, unknown>;
+    const days = Array.isArray(r.days)
+      ? Array.from(new Set(r.days.map((d) => clampInt(d, 1, 7, 1)))).sort((a, b) => a - b)
+      : [1, 2, 3, 4, 5];
+    rules.push({
+      id: typeof r.id === "string" && r.id.trim() ? r.id.trim() : `rule-${i + 1}`,
+      label: typeof r.label === "string" ? r.label.slice(0, 80) : "",
+      days,
+      fromMinute: clampInt(r.fromMinute, 0, 1439, 480),
+      toMinute: clampInt(r.toMinute, 1, 1440, 1080),
+      refreshSeconds: clampRefreshSeconds(r.refreshSeconds, defaultRefreshSeconds),
+      screenId: typeof r.screenId === "string" && r.screenId.trim() ? r.screenId.trim() : null,
+    });
+  }
+
   return {
     version: 1,
     bar: { position: pos },
     widgets: accepted,
+    schedule: {
+      defaultRefreshSeconds,
+      rules,
+    },
   };
 }

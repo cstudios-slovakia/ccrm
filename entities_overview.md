@@ -1667,10 +1667,29 @@ Hardware devices registered in the External Device Manager (`public/api/devices.
 * `name` VARCHAR(160) (User-assigned device name)
 * `model_key` VARCHAR(64) (Immutable code-defined catalog key from `ccrm_devices_catalog()`, e.g. `trmnl_og`, `trmnl_x`, `trmnl_byod`; manufacturer and device type are derived from this key)
 * `screen_id` VARCHAR(64) [NULLable] (FK to `device_screens.id`, matching `model_key`)
+* `mac_address` VARCHAR(32) [NULLable, UNIQUE] (Normalized `AA:BB:CC:DD:EE:FF` BYOS MAC address)
+* `friendly_id` VARCHAR(16) [NULLable] (6-char TRMNL BYOS Friendly ID)
+* `api_key_hash` VARCHAR(128) [NULLable] (SHA-256 hash of BYOS `Access-Token`)
+* `battery_voltage` DECIMAL(4,2) [NULLable] (Latest battery voltage)
+* `rssi` SMALLINT [NULLable] (Latest Wi-Fi signal strength in dBm)
+* `fw_version` VARCHAR(32) [NULLable] (Latest firmware version)
+* `last_seen_at` DATETIME [NULLable] (Latest BYOS check-in, UTC)
 * `location` VARCHAR(160) [NULLable] (Optional physical location)
 * `notes` TEXT [NULLable] (Optional plain-text notes)
-* `config_json` MEDIUMTEXT [NULLable] (Device-specific configuration JSON for Phase 2+)
+* `config_json` MEDIUMTEXT [NULLable] (Device-specific configuration JSON)
 * `created_by_id` VARCHAR(64) [NULLable] (User id who created the device)
 * `created_at` DATETIME (UTC)
 * `updated_at` DATETIME (UTC)
+
+### `device_pairings`
+Pending TRMNL BYOS devices that have polled `GET /api/trmnl/api/setup` and await pairing onto an `external_devices` row. Never routed through `sync.php`.
+* `mac_address` VARCHAR(32) [PK] (Normalized `AA:BB:CC:DD:EE:FF`)
+* `friendly_id` VARCHAR(16) (6-char pairing code displayed on the device)
+* `api_key_hash` VARCHAR(128) (SHA-256 hash of issued `api_key`)
+* `model_hint` VARCHAR(64) [NULLable]
+* `fw_version` VARCHAR(32) [NULLable]
+* `battery_voltage` DECIMAL(4,2) [NULLable]
+* `rssi` SMALLINT [NULLable]
+* `last_seen_at` DATETIME (UTC)
+* `created_at` DATETIME (UTC)
 
