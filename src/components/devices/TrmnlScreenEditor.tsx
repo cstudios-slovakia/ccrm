@@ -118,7 +118,9 @@ export const TrmnlPreviewFrame: React.FC<{
     };
   }, [mode, modelKey, deviceName, config, lang, pngNonce]);
 
-  const scale = Math.min(1, hostWidth / spec.width);
+  const availableWidth = Math.max(200, hostWidth - 28);
+  const scale = Math.min(1, availableWidth / spec.width);
+  const scaledWidth = Math.round(spec.width * scale);
   const scaledHeight = Math.max(120, Math.round(spec.height * scale));
   const html = useMemo(
     () =>
@@ -180,43 +182,44 @@ export const TrmnlPreviewFrame: React.FC<{
           </div>
         </div>
       </div>
-      <div className="rounded-lg border-2 border-gray-900 bg-gray-900 p-2 sm:p-3 shadow-sm">
-        <div
-          ref={hostRef}
-          className="w-full overflow-hidden rounded-sm bg-white relative"
-          style={{ height: scaledHeight }}
-        >
-          {mode === "html" ? (
-            <iframe
-              title="TRMNL 1:1 Preview"
-              srcDoc={html}
-              sandbox=""
-              style={{
-                width: spec.width,
-                height: spec.height,
-                transform: `scale(${scale})`,
-                transformOrigin: "top left",
-                border: 0,
-                display: "block",
-              }}
-              data-testid="trmnl-preview-iframe"
-            />
-          ) : pngError ? (
-            <div className="flex h-full items-center justify-center p-4 text-caption text-rose-700">
-              {pngError}
-            </div>
-          ) : pngUrl ? (
-            <img
-              src={pngUrl}
-              alt="TRMNL Device PNG Preview"
-              className="w-full h-full object-contain block"
-              data-testid="trmnl-preview-png"
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center text-gray-500">
-              <LoaderCircle className="size-5 animate-spin" />
-            </div>
-          )}
+      <div ref={hostRef} className="w-full flex justify-center">
+        <div className="rounded-lg border-2 border-gray-900 bg-gray-900 p-2 sm:p-3 shadow-sm max-w-full">
+          <div
+            className="overflow-hidden rounded-sm bg-white relative"
+            style={{ width: scaledWidth, height: scaledHeight }}
+          >
+            {mode === "html" ? (
+              <iframe
+                title="TRMNL 1:1 Preview"
+                srcDoc={html}
+                sandbox=""
+                style={{
+                  width: spec.width,
+                  height: spec.height,
+                  transform: `scale(${scale})`,
+                  transformOrigin: "top left",
+                  border: 0,
+                  display: "block",
+                }}
+                data-testid="trmnl-preview-iframe"
+              />
+            ) : pngError ? (
+              <div className="flex h-full items-center justify-center p-4 text-caption text-rose-700">
+                {pngError}
+              </div>
+            ) : pngUrl ? (
+              <img
+                src={pngUrl}
+                alt="TRMNL Device PNG Preview"
+                className="w-full h-full object-contain block"
+                data-testid="trmnl-preview-png"
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center text-gray-500">
+                <LoaderCircle className="size-5 animate-spin" />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

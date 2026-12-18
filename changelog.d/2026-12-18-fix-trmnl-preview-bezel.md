@@ -1,0 +1,1 @@
+- Fix (`TrmnlScreenEditor.tsx`): Fit the `TrmnlPreviewFrame` bezel tightly to the scaled TRMNL display dimensions (`scaledWidth × scaledHeight`) so wide containers like `#devices/<id>` do not leave empty horizontal space inside the preview frame.
