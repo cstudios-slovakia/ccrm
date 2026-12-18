@@ -1,0 +1,1 @@
+- UI (`trmnlRenderer.ts`, `public/api/trmnl_render.php`): Highlight occupied meeting rooms with a full-bleed solid black top header box (`#000000` background with crisp white/light-gray text) in both the HTML preview and 2-bit/4-bit grayscale PNG renderer.

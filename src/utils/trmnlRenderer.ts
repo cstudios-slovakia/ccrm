@@ -225,6 +225,7 @@ function renderRoomWidget(
   const status = roomNow(allRoomBookings, rules, room.maxMinutes, nowMs);
 
   const isWide = widget.colSpan >= 2;
+  const isOccupied = status.state === "busy" && Boolean(status.current);
   const headerHtml = s.showRoomName
     ? `<div class="rm-head">
          <span class="rm-name" style="font-size:${Math.round(18 * scale)}px;">${esc(room.name)}</span>
@@ -236,8 +237,8 @@ function renderRoomWidget(
   let primaryLine = "";
   let secondaryLine = "";
 
-  if (status.state === "busy" && status.current) {
-    statusBadge = `<span class="badge badge-solid" style="font-size:${Math.round(13 * scale)}px;">${esc(
+  if (isOccupied && status.current) {
+    statusBadge = `<span class="badge badge-inv" style="font-size:${Math.round(13 * scale)}px;">${esc(
       tr(lang, "OCCUPIED", "OBSADENÉ", "FOGLALT")
     )}</span>`;
     const untilMs = status.busyUntil ?? status.current.end;
@@ -341,6 +342,28 @@ function renderRoomWidget(
           })
           .join("")}</div>`;
 
+  const timelineHeadHtml = `<div class="rm-tl-head" style="font-size:${Math.round(11 * scale)}px;">${esc(
+    tr(lang, "TODAY'S TIMELINE", "DNEŠNÝ PREHĽAD", "MAI IDŐVONAL")
+  )}</div>`;
+
+  if (isOccupied) {
+    return `<div class="cell-inner rm-wrap rm-wrap-occupied">
+      <div class="rm-occupied-top">
+        ${headerHtml}
+        <div class="rm-status-box">
+          <div class="rm-status-top">${statusBadge}</div>
+          ${primaryLine}
+          ${secondaryLine}
+        </div>
+      </div>
+      <div class="rm-occupied-body">
+        ${barHtml}
+        ${timelineHeadHtml}
+        ${listHtml}
+      </div>
+    </div>`;
+  }
+
   return `<div class="cell-inner rm-wrap">
     ${headerHtml}
     <div class="rm-status-box">
@@ -349,9 +372,7 @@ function renderRoomWidget(
       ${secondaryLine}
     </div>
     ${barHtml}
-    <div class="rm-tl-head" style="font-size:${Math.round(11 * scale)}px;">${esc(
-      tr(lang, "TODAY'S TIMELINE", "DNEŠNÝ PREHĽAD", "MAI IDŐVONAL")
-    )}</div>
+    ${timelineHeadHtml}
     ${listHtml}
   </div>`;
 }
@@ -480,6 +501,25 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
     min-height: 0;
   }
   .rm-wrap { gap: ${Math.round(8 * scale)}px; }
+  .rm-wrap-occupied { padding: 0; gap: 0; }
+  .rm-occupied-top {
+    background: #000000;
+    color: #ffffff;
+    padding: ${pad}px;
+    display: flex;
+    flex-direction: column;
+    gap: ${Math.round(6 * scale)}px;
+    flex: 0 0 auto;
+  }
+  .rm-occupied-body {
+    padding: ${Math.round(10 * scale)}px ${pad}px ${pad}px;
+    display: flex;
+    flex-direction: column;
+    gap: ${Math.round(8 * scale)}px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
   .rm-head {
     display: flex;
     align-items: baseline;
@@ -488,8 +528,11 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
     border-bottom: ${Math.max(1, Math.round(scale))}px solid #aaaaaa;
     padding-bottom: ${Math.round(5 * scale)}px;
   }
+  .rm-occupied-top .rm-head { border-bottom-color: #555555; }
   .rm-name { font-weight: 800; color: #000000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rm-occupied-top .rm-name { color: #ffffff; }
   .rm-cap { color: #555555; font-weight: 700; flex-shrink: 0; }
+  .rm-occupied-top .rm-cap { color: #aaaaaa; }
   .rm-status-box { display: flex; flex-direction: column; gap: ${Math.round(4 * scale)}px; }
   .rm-status-top { display: flex; align-items: center; }
   .badge {
@@ -501,10 +544,13 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
     line-height: 1.1;
   }
   .badge-solid { background: #000000; color: #ffffff; border: ${borderW}px solid #000000; }
+  .badge-inv { background: #ffffff; color: #000000; border: ${borderW}px solid #ffffff; }
   .badge-outline { background: #ffffff; color: #000000; border: ${borderW}px solid #000000; }
   .badge-muted { background: #ffffff; color: #555555; border: ${borderW}px solid #555555; }
   .rm-primary { font-weight: 700; color: #000000; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rm-occupied-top .rm-primary { color: #ffffff; }
   .rm-sec { color: #555555; font-weight: 500; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rm-occupied-top .rm-sec { color: #aaaaaa; }
   .tl-bar-wrap { display: flex; flex-direction: column; gap: ${Math.round(3 * scale)}px; }
   .tl-track {
     position: relative;

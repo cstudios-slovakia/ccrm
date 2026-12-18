@@ -126,10 +126,12 @@ test("OG 1:1 HTML uses strictly the 4-shade monochrome palette and exact 800x480
   assert.equal(/\bhsla?\(/i.test(html), false, "No hsl/hsla allowed in OG HTML");
   assert.equal(/box-shadow|linear-gradient/i.test(html), false, "No gradients or shadows in OG HTML");
 
-  // Localization bar + widgets + XSS safety
+  // Localization bar + widgets + occupied black header box + XSS safety
   assert.ok(html.includes("Cstudios"));
   assert.ok(html.includes("Lobby OG"));
   assert.ok(html.includes("OCCUPIED"));
+  assert.ok(html.includes('<div class="cell-inner rm-wrap rm-wrap-occupied">'));
+  assert.ok(html.includes('<div class="rm-occupied-top">'));
   assert.ok(html.includes("Weekly Sync"));
   assert.ok(html.includes("Client Demo"));
   assert.ok(html.includes("<strong>Bold</strong>"));
@@ -173,6 +175,8 @@ test("Localization bar respects bottom/disabled and room occupancy shows free st
   assert.ok(htmlDisabledBar.includes("width: 1872px;"));
   assert.ok(htmlDisabledBar.includes("height: 1404px;"));
   assert.equal(htmlDisabledBar.includes("<header class=\"loc-bar"), false);
+  assert.equal(htmlDisabledBar.includes('<div class="cell-inner rm-wrap rm-wrap-occupied">'), false);
+  assert.equal(htmlDisabledBar.includes('<div class="rm-occupied-top">'), false);
   assert.ok(htmlDisabledBar.includes("Free for 45 min"));
   assert.ok(htmlDisabledBar.includes("Free until end of day"));
 });

@@ -328,19 +328,6 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             return;
         }
 
-        if ($showName) {
-            $titlePt = 13.5 * $scale;
-            ccrm_trmnl_draw_text($im, $titlePt, $ix, $curY, $colors['black'], ccrm_trmnl_truncate((string)$room['name'], $iw - (int)(32 * $scale), $titlePt, $fonts['bold']), $fonts['bold']);
-            if (!empty($room['capacity'])) {
-                $cap = (string)$room['capacity'] . 'x';
-                $capW = ccrm_trmnl_text_width($cap, 9.5 * $scale, $fonts['bold']);
-                ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix + $iw - $capW, $curY + (int)(2 * $scale), $colors['dark'], $cap, $fonts['bold']);
-            }
-            $curY += (int)round(24 * $scale);
-            imageline($im, $ix, $curY, $ix + $iw, $curY, $colors['light']);
-            $curY += (int)round(8 * $scale);
-        }
-
         $rules = is_array($room['rules'] ?? null) ? $room['rules'] : ($roomsData['settings'] ?? ['openMinute' => 480, 'closeMinute' => 1080, 'allowWeekends' => false]);
         $openMin = (int)($rules['openMinute'] ?? 480);
         $closeMin = (int)($rules['closeMinute'] ?? 1080);
@@ -378,12 +365,35 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
 
         $isWeekend = (int)date('N', $nowTs) >= 6;
         $closed = !$current && ((empty($rules['allowWeekends']) && $isWeekend) || $nowTs < $openTs || $nowTs >= $closeTs);
+        $isOccupied = $current !== null;
+
+        if ($isOccupied) {
+            $headerH = $showName ? ((int)round(24 * $scale) + (int)round(8 * $scale)) : 0;
+            $topH = $pad + $headerH + (int)round(21 * $scale) + (int)round(8 * $scale) + (int)round(20 * $scale) + (int)round(18 * $scale) + (int)round(10 * $scale);
+            imagefilledrectangle($im, $x, $y, $x + $w - 1, min($y + $h - 1, $y + $topH), $colors['black']);
+        }
+
+        if ($showName) {
+            $titlePt = 13.5 * $scale;
+            $nameColor = $isOccupied ? $colors['white'] : $colors['black'];
+            $capColor = $isOccupied ? $colors['light'] : $colors['dark'];
+            $lineColor = $isOccupied ? $colors['dark'] : $colors['light'];
+            ccrm_trmnl_draw_text($im, $titlePt, $ix, $curY, $nameColor, ccrm_trmnl_truncate((string)$room['name'], $iw - (int)(32 * $scale), $titlePt, $fonts['bold']), $fonts['bold']);
+            if (!empty($room['capacity'])) {
+                $cap = (string)$room['capacity'] . 'x';
+                $capW = ccrm_trmnl_text_width($cap, 9.5 * $scale, $fonts['bold']);
+                ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix + $iw - $capW, $curY + (int)(2 * $scale), $capColor, $cap, $fonts['bold']);
+            }
+            $curY += (int)round(24 * $scale);
+            imageline($im, $ix, $curY, $ix + $iw, $curY, $lineColor);
+            $curY += (int)round(8 * $scale);
+        }
 
         if ($current) {
             $badgeText = ccrm_trmnl_t($lang, 'OCCUPIED', 'OBSADENÉ', 'FOGLALT');
-            $badgeBg = $colors['black'];
-            $badgeFg = $colors['white'];
-            $badgeBorder = $colors['black'];
+            $badgeBg = $colors['white'];
+            $badgeFg = $colors['black'];
+            $badgeBorder = $colors['white'];
             $primary = $current['title'];
             $secondary = ccrm_trmnl_t($lang, 'Busy until ' . date('H:i', $busyUntil), 'Obsadené do ' . date('H:i', $busyUntil), 'Foglalt ' . date('H:i', $busyUntil) . '-ig');
         } elseif ($closed) {
@@ -420,11 +430,13 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
 
         // Primary & Secondary lines
         $pPt = 12.5 * $scale;
-        ccrm_trmnl_draw_text($im, $pPt, $ix, $curY, $colors['black'], ccrm_trmnl_truncate($primary, $iw, $pPt, $fonts['bold']), $fonts['bold']);
+        $pColor = $isOccupied ? $colors['white'] : $colors['black'];
+        $sColor = $isOccupied ? $colors['light'] : $colors['dark'];
+        ccrm_trmnl_draw_text($im, $pPt, $ix, $curY, $pColor, ccrm_trmnl_truncate($primary, $iw, $pPt, $fonts['bold']), $fonts['bold']);
         $curY += (int)round(20 * $scale);
         $sPt = 9.5 * $scale;
-        ccrm_trmnl_draw_text($im, $sPt, $ix, $curY, $colors['dark'], ccrm_trmnl_truncate($secondary, $iw, $sPt, $fonts['regular']), $fonts['regular']);
-        $curY += (int)round(20 * $scale);
+        ccrm_trmnl_draw_text($im, $sPt, $ix, $curY, $sColor, ccrm_trmnl_truncate($secondary, $iw, $sPt, $fonts['regular']), $fonts['regular']);
+        $curY = $isOccupied ? ($y + $topH + (int)round(10 * $scale)) : ($curY + (int)round(20 * $scale));
 
         // Wide day timeline bar (2/3 or 3/3)
         $isWide = (int)($widget['colSpan'] ?? 1) >= 2;
