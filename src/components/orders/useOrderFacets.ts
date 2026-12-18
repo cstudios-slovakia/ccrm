@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { Order, Project } from "../../types";
 import { useListMultiFilter, usePinnedFilterOptions } from "../../hooks/useListFilter";
 import { applyFacets, withCounts, type FacetOption } from "../../utils/facetedFilters";
+import { foldSearch } from "../../utils/searchText";
 import { orderStatusColor, orderStatusLabel, type OrderStatusDef } from "../../utils/orders";
 
 export type OrderFacetId = "status" | "customerType" | "payment" | "project";
@@ -20,7 +21,6 @@ interface Input {
   productName: string;
 }
 
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /**
  * The orders list's faceted filters (status, customer type, payment, project): multi-select, and
@@ -40,10 +40,10 @@ export function useOrderFacets(input: Input) {
   const base = useCallback(
     (order: Order) => {
       if (!input.searchQuery.trim()) return true;
-      const q = norm(input.searchQuery);
+      const q = foldSearch(input.searchQuery);
       const clientName = order.billing?.name || order.guest?.name || order.guest?.company || "";
       const phone = order.guest?.phone || order.delivery?.phone || "";
-      const full = norm(
+      const full = foldSearch(
         `${order.orderNumber || ""} ${clientName} ${order.guest?.email || ""} ${phone} ${order.shippingTrackingNumber || ""} ${order.delivery?.city || ""}`,
       );
       return full.includes(q);

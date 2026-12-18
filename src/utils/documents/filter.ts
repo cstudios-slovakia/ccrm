@@ -14,6 +14,7 @@ import {
   addDays, ALL_DOCUMENT_GROUPS, dateOnly, daysBetween, identityT, kindLabel, normalizeText,
 } from "./meta.ts";
 import type { Translate } from "./meta.ts";
+import { foldSearch, searchWords } from "../searchText.ts";
 
 /** A fresh copy of the default (no filter) state. */
 export const emptyFilters = (): DocumentFilters => ({
@@ -68,7 +69,7 @@ export const isUnlinked = (doc: RegistryDocument): boolean =>
   ASSIGNABLE_GROUPS.has(doc.group) && !doc.clientId && !doc.leadId && !doc.projectId;
 
 const haystack = (doc: RegistryDocument): string =>
-  normalizeText([
+  foldSearch([
     doc.title, doc.issued?.documentNumber, doc.fileName, doc.clientName, doc.projectName,
     doc.taskTitle, doc.ticketLabel, doc.personName,
   ].filter(Boolean).join(" "));
@@ -80,7 +81,7 @@ const haystack = (doc: RegistryDocument): string =>
  * matches as well.
  */
 export const matchesQuery = (doc: RegistryDocument, query: string, hits?: DocumentHitMap): boolean => {
-  const words = normalizeText(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return true;
   if (hits?.has(doc.indexKey ?? doc.key)) return true;
   const hay = haystack(doc);

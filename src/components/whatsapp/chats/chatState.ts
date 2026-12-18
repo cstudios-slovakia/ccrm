@@ -5,6 +5,7 @@
  */
 
 import type { ChatListItem, MessageDto } from "../api/contract.ts";
+import { foldSearch, searchWords } from "../../../utils/searchText.ts";
 
 const byTime = (a: MessageDto, b: MessageDto) =>
   a.sent_at < b.sent_at ? -1 : a.sent_at > b.sent_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -57,10 +58,10 @@ export function fold(text: string): string {
 
 /** The chats whose title or last message contains every word of `query`. */
 export function filterChats(chats: readonly ChatListItem[], query: string): ChatListItem[] {
-  const words = fold(query).split(/\s+/).filter(Boolean);
+  const words = searchWords(query);
   if (words.length === 0) return [...chats];
   return chats.filter((c) => {
-    const hay = fold(`${c.title} ${c.last_message?.body ?? ""}`);
+    const hay = foldSearch(`${c.title} ${c.last_message?.body ?? ""}`);
     return words.every((w) => hay.includes(w));
   });
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { foldSearch } from "../../utils/searchText";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { Check, ChevronDown, Star } from "lucide-react";
@@ -45,7 +46,6 @@ interface Coords {
   openUp: boolean;
 }
 
-const foldText = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /**
  * Multi-select dropdown for a list filter whose options know how many rows they would
@@ -73,8 +73,8 @@ export const FacetedMultiSelect: React.FC<Props> = ({
   const copy = COPY[getStoredLanguage()];
 
   const ordered = useMemo(() => orderFacetOptions(options, selected), [options, selected]);
-  const needle = foldText(query.trim());
-  const shown = needle ? ordered.filter((o) => foldText(o.label).includes(needle)) : ordered;
+  const needle = foldSearch(query);
+  const shown = needle ? ordered.filter((o) => foldSearch(o.label).includes(needle)) : ordered;
   const selectedSet = new Set(selected);
   const labelOf = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const summary =

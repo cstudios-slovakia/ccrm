@@ -59,9 +59,12 @@ test("unlinked, expiring, not sent", () => {
   assert.deepEqual(filterDocuments(DOCS, f({ notSent: true }), ctx).map(d => d.key), ["b"]);
 });
 
-test("text query is accent- and case-insensitive over names, and server hits match too", () => {
+test("text query ignores accents, case, spaces and punctuation over names, and server hits match too", () => {
   assert.equal(matchesQuery(DOCS[0], "simon"), true);
-  assert.equal(matchesQuery(DOCS[0], "SIMON sro"), false);
+  // Punctuation is ignored: "sro" finds "s.r.o.", "simon-sro" finds "Šimon s.r.o.".
+  assert.equal(matchesQuery(DOCS[0], "SIMON sro"), true);
+  assert.equal(matchesQuery(DOCS[0], "simon-sro "), true);
+  assert.equal(matchesQuery(DOCS[0], "SIMON novak"), false);
   assert.equal(matchesQuery(DOCS[3], "plan"), true);
   assert.equal(matchesQuery(DOCS[2], "strecha"), true);
   assert.equal(matchesQuery(DOCS[4], "xyz"), false);

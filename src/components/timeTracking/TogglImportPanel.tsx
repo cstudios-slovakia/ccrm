@@ -6,6 +6,7 @@ import { CustomSelect } from "../ui/CustomSelect";
 import { TimeApiError, timeErrorMessage } from "../../utils/timeTrackingApi.ts";
 import { parseTogglProblem, splitImportRange, togglProblemMessage, type TogglProblem } from "../../utils/togglImport.ts";
 import type { Language } from "../../utils/translations";
+import { foldSearch } from "../../utils/searchText";
 import { PRODUCT_NAME } from "../../utils/brand";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 
@@ -538,7 +539,6 @@ export function TogglImportPanel({ language, t, canEdit }: { language: Language;
 
 const MAPPING_PAGE_SIZE = 20;
 
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 function MappingList({
   title,
@@ -586,9 +586,9 @@ function MappingList({
 
   // Matches the Toggl name (or e-mail) or the name it is mapped to, ignoring case and diacritics.
   const filtered = useMemo(() => {
-    const q = fold(query.trim());
+    const q = foldSearch(query);
     if (!q) return ordered;
-    return ordered.filter((row) => fold(`${row.name} ${row.email ?? ""} ${optionLabel.get(value[row.id] ?? "") ?? ""}`).includes(q));
+    return ordered.filter((row) => foldSearch(`${row.name} ${row.email ?? ""} ${optionLabel.get(value[row.id] ?? "") ?? ""}`).includes(q));
   }, [ordered, query, value, optionLabel]);
 
   if (rows.length === 0) return null;
