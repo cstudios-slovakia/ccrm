@@ -210,9 +210,9 @@ if (!function_exists('ccrm_trmnl_draw_extra_widget')) {
         $subCol = $isDark ? $colors['light'] : $colors['dark'];
         $sub = trim((string)($s['subtitle'] ?? '')) ?: (string)($kpi['sub'] ?? '');
 
-        ccrm_trmnl_draw_text($im, 9.5 * $scale, $x + $pad, $y + $pad, $subCol, strtoupper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
+        ccrm_trmnl_draw_text($im, 9.5 * $scale, $x + $pad, $y + $pad, $subCol, ccrm_trmnl_str_upper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
         $valStr = (string)($kpi['value'] ?? '0');
-        $valPt = strlen($valStr) > 6 ? 26 * $scale : 38 * $scale;
+        $valPt = ccrm_trmnl_str_len($valStr) > 6 ? 26 * $scale : 38 * $scale;
         ccrm_trmnl_draw_text($im, $valPt, $x + $pad, $y + (int)(($hPx - (int)round(52 * $scale)) / 2), $fg, ccrm_trmnl_truncate($valStr, $iw, $valPt, $fonts['bold']), $fonts['bold']);
         if ($sub !== '') {
             ccrm_trmnl_draw_text($im, 10 * $scale, $x + $pad, $y + $hPx - $pad - (int)round(14 * $scale), $subCol, ccrm_trmnl_truncate($sub, $iw, 10 * $scale, $fonts['bold']), $fonts['bold']);

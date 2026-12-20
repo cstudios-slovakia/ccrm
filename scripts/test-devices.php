@@ -487,6 +487,37 @@ if (extension_loaded('gd')) {
         $bPng = ccrm_trmnl_render_screen_png($pdo, ['name' => "Batch {$idx}", 'modelKey' => 'trmnl_og'], ['id' => "scr-b{$idx}", 'modelKey' => 'trmnl_og', 'layout' => ['version' => 1, 'bar' => ['position' => 'top'], 'widgets' => $batch]], $workTs, 'en', null, null, $wData);
         assert(substr($bPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($bPng) < 90000, "Batch {$idx} OG PNG invalid or >= 90 KB");
     }
+
+    // Verify bundled DejaVu Sans TTF fonts and UTF-8 diacritics rendering
+    $fonts = ccrm_trmnl_fonts();
+    assert(!empty($fonts['regular']) && is_readable($fonts['regular']) && str_ends_with($fonts['regular'], 'DejaVuSans.ttf'), 'Expected bundled DejaVuSans.ttf');
+    assert(!empty($fonts['bold']) && is_readable($fonts['bold']) && str_ends_with($fonts['bold'], 'DejaVuSans-Bold.ttf'), 'Expected bundled DejaVuSans-Bold.ttf');
+    assert(ccrm_trmnl_str_upper('Voľná · Ebéd idő · Dnešný prehľad') === 'VOĽNÁ · EBÉD IDŐ · DNEŠNÝ PREHĽAD', 'UTF-8 uppercase failed');
+    $utf8Rooms = [
+        'settings' => ['openMinute' => 480, 'closeMinute' => 1080, 'allowWeekends' => false],
+        'rooms' => [
+            ['id' => 'r-sk1', 'name' => 'Zasadačka — Štúdio'],
+            ['id' => 'r-sk2', 'name' => 'Tárgyaló'],
+        ],
+        'reservations' => [
+            ['roomId' => 'r-sk1', 'title' => 'Ebéd idő', 'start' => date('Y-m-d', $workTs) . ' 11:15:00', 'end' => date('Y-m-d', $workTs) . ' 12:45:00'],
+        ],
+        'systemName' => 'Cstudios CRM',
+    ];
+    $utf8Png = ccrm_trmnl_render_screen_png(
+        $pdo,
+        ['name' => 'Tárgyaló', 'modelKey' => 'trmnl_og'],
+        ['id' => 'scr-utf8', 'modelKey' => 'trmnl_og', 'layout' => ['version' => 1, 'bar' => ['position' => 'top'], 'widgets' => [
+            ['id' => 'u1', 'type' => 'meeting_room_occupancy', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['roomId' => 'r-sk1']],
+            ['id' => 'u2', 'type' => 'meeting_room_occupancy', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['roomId' => 'r-sk2']],
+            ['id' => 'u3', 'type' => 'text', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['title' => 'Dnešný prehľad', 'body' => 'Voľná · Ebéd idő · Mimo rezervačných hodín']],
+        ]]],
+        $workTs,
+        'sk',
+        $utf8Rooms
+    );
+    $utf8Ihdr = unpack('Nwidth/Nheight/Cdepth/Ccolor', substr($utf8Png, 16, 10));
+    assert(substr($utf8Png, 0, 8) === "\x89PNG\r\n\x1a\n" && $utf8Ihdr['depth'] === 2 && $utf8Ihdr['color'] === 0 && strlen($utf8Png) < 90000, 'UTF-8 OG PNG invalid');
 }
 
 // 6. Unpair & cleanup checks

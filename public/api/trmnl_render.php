@@ -187,6 +187,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         static $cached = null;
         if ($cached !== null) return $cached;
         $regCandidates = [
+            __DIR__ . '/fonts/DejaVuSans.ttf',
+            dirname(__DIR__) . '/public/api/fonts/DejaVuSans.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -194,6 +196,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             '/Library/Fonts/Arial.ttf',
         ];
         $boldCandidates = [
+            __DIR__ . '/fonts/DejaVuSans-Bold.ttf',
+            dirname(__DIR__) . '/public/api/fonts/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
@@ -202,11 +206,11 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         ];
         $reg = null;
         foreach ($regCandidates as $p) {
-            if (is_file($p) && is_readable($p)) { $reg = $p; break; }
+            if (@is_file($p) && @is_readable($p)) { $reg = $p; break; }
         }
         $bold = $reg;
         foreach ($boldCandidates as $p) {
-            if (is_file($p) && is_readable($p)) { $bold = $p; break; }
+            if (@is_file($p) && @is_readable($p)) { $bold = $p; break; }
         }
         $cached = ['regular' => $reg, 'bold' => $bold];
         return $cached;
@@ -218,6 +222,10 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
 
     function ccrm_trmnl_str_sub(string $s, int $start, int $len): string {
         return function_exists('mb_substr') ? mb_substr($s, $start, $len, 'UTF-8') : substr($s, $start, $len);
+    }
+
+    function ccrm_trmnl_str_upper(string $s): string {
+        return function_exists('mb_strtoupper') ? mb_strtoupper($s, 'UTF-8') : strtoupper($s);
     }
 
     function ccrm_trmnl_text_width(string $text, float $pt, ?string $font): int {
@@ -246,11 +254,16 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         if ($text === '') return;
         if ($font && function_exists('imagettftext')) {
             $baselineY = $yTop + (int)round($pt * 1.05);
-            @imagettftext($im, $pt, 0, $x, $baselineY, $color, $font, $text);
-            return;
+            if (@imagettftext($im, $pt, 0, $x, $baselineY, $color, $font, $text) !== false) {
+                return;
+            }
         }
         $gdFont = $pt >= 16 ? 5 : ($pt >= 12 ? 4 : 3);
         if (function_exists('imagestring')) {
+            if (function_exists('iconv')) {
+                $ascii = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $text);
+                if (is_string($ascii) && $ascii !== '') $text = $ascii;
+            }
             imagestring($im, $gdFont, $x, $yTop, $text, $color);
         }
     }
@@ -761,7 +774,7 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
                 imagefilledrectangle($im, $x, $y, $x + $w - 1, min($y + $h - 1, $splitY), $colors['black']);
 
                 if ($heading !== '') {
-                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['light'], strtoupper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
+                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['light'], ccrm_trmnl_str_upper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
                     $curY += (int)round(18 * $scale);
                 }
                 $bPt = 9.0 * $scale;
@@ -787,7 +800,7 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
                     ccrm_trmnl_draw_rect_border($im, $x, $y, $x + $w - 1, $y + $h - 1, $colors['black'], $borderW);
                 }
                 if ($heading !== '') {
-                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['dark'], strtoupper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
+                    ccrm_trmnl_draw_text($im, 9.5 * $scale, $ix, $curY, $colors['dark'], ccrm_trmnl_str_upper(ccrm_trmnl_truncate($heading, $iw, 9.5 * $scale, $fonts['bold'])), $fonts['bold']);
                     $curY += (int)round(18 * $scale);
                 }
                 $bPt = 9.0 * $scale;
@@ -954,7 +967,7 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             $pad = (int)round(14 * $scale);
             $barPt = 11.5 * $scale;
             $textY = $barY + (int)round(($barH - 16 * $scale) / 2);
-            ccrm_trmnl_draw_text($im, $barPt, $pad, $textY, $colors['black'], strtoupper($systemName), $fonts['bold']);
+            ccrm_trmnl_draw_text($im, $barPt, $pad, $textY, $colors['black'], ccrm_trmnl_str_upper($systemName), $fonts['bold']);
 
             $rightStr = $deviceName;
             $rw = ccrm_trmnl_text_width($rightStr, $barPt, $fonts['bold']);
@@ -1068,7 +1081,7 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         ccrm_trmnl_draw_rect_border($im, $pad, $pad, $W - $pad, $H - $pad, $colors['black'], max(2, (int)round(3 * $scale)));
 
         $sysPt = 13 * $scale;
-        $sysText = strtoupper($systemName ?: 'Koperniq');
+        $sysText = ccrm_trmnl_str_upper($systemName ?: 'Koperniq');
         $sysW = ccrm_trmnl_text_width($sysText, $sysPt, $fonts['bold']);
         ccrm_trmnl_draw_text($im, $sysPt, (int)(($W - $sysW) / 2), (int)round(72 * $scale), $colors['dark'], $sysText, $fonts['bold']);
 
