@@ -16,11 +16,12 @@ import {
 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import { useSystemTitle } from "../../utils/brand";
-import type {
-  DeviceCaps,
-  DeviceModelSpec,
-  ExternalDevice,
-  PendingDevicePairing,
+import {
+  batteryVoltageToPercent,
+  type DeviceCaps,
+  type DeviceModelSpec,
+  type ExternalDevice,
+  type PendingDevicePairing,
 } from "../../utils/deviceCatalog";
 import { normalizeTrmnlConfig, type DeviceScreen, type TrmnlProjectsDeadlinesData, type TrmnlWidgetsLiveData } from "../../utils/trmnlLayout";
 import type { TrmnlRoomsTodayData } from "../../utils/trmnlRenderer";
@@ -329,9 +330,17 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
               </div>
               <div className="rounded-md border border-gray-200 p-2.5">
                 <span className="block text-micro text-gray-500">{t("Battery", "Batéria", "Akkumulátor")}</span>
-                <span className="text-caption font-semibold text-gray-900">
-                  {device.batteryVoltage !== null ? `${device.batteryVoltage.toFixed(2)} V` : "—"}
-                </span>
+                {(() => {
+                  const pct = batteryVoltageToPercent(device.batteryVoltage);
+                  if (pct === null || device.batteryVoltage === null) {
+                    return <span className="text-caption font-semibold text-gray-900">—</span>;
+                  }
+                  return (
+                    <span className={`text-caption font-semibold ${pct <= 20 ? "text-rose-700" : "text-gray-900"}`}>
+                      {pct}% <span className="text-micro font-normal text-gray-500">({device.batteryVoltage.toFixed(2)} V)</span>
+                    </span>
+                  );
+                })()}
               </div>
               <div className="rounded-md border border-gray-200 p-2.5">
                 <span className="block text-micro text-gray-500">Wi-Fi RSSI</span>
@@ -405,7 +414,14 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
                       </span>
                       <span className="font-mono text-gray-700">{p.macAddress}</span>
                       {p.rssi !== null && <span className="text-micro text-gray-500">{p.rssi} dBm</span>}
-                      {p.batteryVoltage !== null && <span className="text-micro text-gray-500">{p.batteryVoltage.toFixed(2)} V</span>}
+                      {p.batteryVoltage !== null && (
+                        <span className="text-micro text-gray-500">
+                          {(() => {
+                            const pct = batteryVoltageToPercent(p.batteryVoltage);
+                            return pct !== null ? `${pct}% (${p.batteryVoltage.toFixed(2)} V)` : `${p.batteryVoltage.toFixed(2)} V`;
+                          })()}
+                        </span>
+                      )}
                     </div>
                     {caps.edit && (
                       <button

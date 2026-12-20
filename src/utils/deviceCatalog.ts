@@ -134,3 +134,31 @@ export function getDeviceModel(modelKey: string | null | undefined): DeviceModel
 export function getDeviceCategory(deviceType: DeviceType): DeviceCategoryTab {
   return deviceType === "display" ? "displays" : "other";
 }
+
+// Piecewise single-cell 3.7V Li-ion discharge curve (resting voltage -> %)
+const LIION_CURVE: readonly (readonly [number, number])[] = [
+  [3.3, 0],
+  [3.5, 10],
+  [3.6, 20],
+  [3.7, 35],
+  [3.8, 55],
+  [3.9, 70],
+  [4.0, 80],
+  [4.1, 90],
+  [4.2, 100],
+];
+
+export function batteryVoltageToPercent(voltage: number | null | undefined): number | null {
+  if (typeof voltage !== "number" || !Number.isFinite(voltage) || voltage <= 0) return null;
+  if (voltage <= LIION_CURVE[0][0]) return 0;
+  const last = LIION_CURVE[LIION_CURVE.length - 1];
+  if (voltage >= last[0]) return 100;
+  for (let i = 1; i < LIION_CURVE.length; i++) {
+    const [v1, p1] = LIION_CURVE[i - 1];
+    const [v2, p2] = LIION_CURVE[i];
+    if (voltage <= v2) {
+      return Math.round(p1 + ((voltage - v1) / (v2 - v1)) * (p2 - p1));
+    }
+  }
+  return 100;
+}

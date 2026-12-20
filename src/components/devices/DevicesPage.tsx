@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  Battery,
+  BatteryLow,
   Cpu,
   LayoutGrid,
   LoaderCircle,
@@ -14,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import {
+  batteryVoltageToPercent,
   DEVICE_MODELS,
   getDeviceModel,
   type DeviceCaps,
@@ -621,6 +624,7 @@ export const DevicesPage: React.FC<{
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="devices-grid">
             {filteredDevices.map((dev) => {
               const spec = getDeviceModel(dev.modelKey);
+              const batteryPct = batteryVoltageToPercent(dev.batteryVoltage);
               const openEdit = () => onNavigate(`devices/${encodeURIComponent(dev.id)}`);
               return (
                 <div
@@ -665,6 +669,19 @@ export const DevicesPage: React.FC<{
                       {dev.paired && (
                         <span className="rounded bg-entity-subtle text-entity-text px-1.5 py-0.5 font-semibold">
                           {t("Paired", "Spárované", "Párosítva")}
+                        </span>
+                      )}
+                      {batteryPct !== null && (
+                        <span
+                          title={dev.batteryVoltage !== null ? `${dev.batteryVoltage.toFixed(2)} V` : undefined}
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold ${
+                            batteryPct <= 20
+                              ? "bg-rose-50 text-rose-700"
+                              : "bg-gray-100 text-gray-700"
+                          }`}
+                        >
+                          {batteryPct <= 20 ? <BatteryLow className="size-3" /> : <Battery className="size-3" />}
+                          <span>{batteryPct}%</span>
                         </span>
                       )}
                       {dev.screenName && (
