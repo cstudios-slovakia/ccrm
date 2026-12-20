@@ -269,7 +269,8 @@ if (!function_exists('ccrm_trmnl_draw_extra_widget')) {
             }
             uasort($byStage, fn($a, $b) => $b['v'] <=> $a['v'] ?: ($b['c'] <=> $a['c']));
             $topStages = array_slice($byStage, 0, 4, true);
-            $maxV = max(1.0, ...array_map(fn($x) => $x['v'] > 0 ? $x['v'] : (float)$x['c'], $topStages));
+            $stageVals = array_values(array_map(fn($x) => $x['v'] > 0 ? $x['v'] : (float)$x['c'], $topStages));
+            $maxV = max(array_merge([1.0], $stageVals));
             foreach ($topStages as $st => $info) {
                 if ($curY + (int)round(24 * $scale) > $maxY) break;
                 $mStr = function_exists('ccrm_trmnl_fmt_money') ? ccrm_trmnl_fmt_money((float)$info['v'], $cur) : (string)round($info['v']);

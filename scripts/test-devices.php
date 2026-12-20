@@ -62,7 +62,13 @@ $pdo->exec("
     );
     CREATE TABLE leads (
         id TEXT PRIMARY KEY,
-        name TEXT NULL
+        name TEXT NULL,
+        status TEXT NULL,
+        value REAL NULL,
+        is_client INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NULL,
+        updated_at TEXT NULL
     );
     CREATE TABLE users (
         id TEXT PRIMARY KEY,
@@ -466,6 +472,7 @@ $pdo->exec("
     INSERT INTO warehouses (id, name, is_default) VALUES ('wh-1', 'Main', 1);
     INSERT INTO warehouse_items (id, sku, name, unit, min_stock) VALUES ('wi-1', 'SKU-1', 'Cable', 'ks', 10);
     INSERT INTO warehouse_stock (warehouse_id, item_id, quantity, reserved_quantity) VALUES ('wh-1', 'wi-1', 0, 0);
+    INSERT INTO leads (id, name, status, value, created_at) VALUES ('ld-1', 'Alpha Lead', 'qualified', 4200, '2026-12-16 10:00:00'), ('ld-2', 'Beta Lead', 'proposal', 8500, '2026-12-17 09:00:00');
 ");
 
 $qr = ccrm_trmnl_qr_matrix('https://koperniq.example.com');
@@ -493,7 +500,7 @@ if (extension_loaded('gd')) {
             ['id' => 'e6', 'type' => 'today_schedule', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
         ],
         [
-            ['id' => 'e7', 'type' => 'sales_pipeline', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
+            ['id' => 'e7', 'type' => 'sales_pipeline', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['showStageBars' => true]],
             ['id' => 'e8', 'type' => 'invoicing_pulse', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => []],
             ['id' => 'e9', 'type' => 'kpi_tile', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['metric' => 'overdue_invoices']],
         ],
