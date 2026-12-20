@@ -636,7 +636,7 @@ export function renderTrmnlHtml(input: RenderTrmnlHtmlInput): string {
     overflow: hidden;
     background: #ffffff;
     color: #000000;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: none;
   }
   .screen {

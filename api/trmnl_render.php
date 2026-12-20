@@ -187,8 +187,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         static $cached = null;
         if ($cached !== null) return $cached;
         $regCandidates = [
-            __DIR__ . '/fonts/DejaVuSans.ttf',
-            dirname(__DIR__) . '/public/api/fonts/DejaVuSans.ttf',
+            __DIR__ . '/fonts/Inter-Regular.ttf',
+            dirname(__DIR__) . '/public/api/fonts/Inter-Regular.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans.ttf',
             '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -196,8 +196,8 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             '/Library/Fonts/Arial.ttf',
         ];
         $boldCandidates = [
-            __DIR__ . '/fonts/DejaVuSans-Bold.ttf',
-            dirname(__DIR__) . '/public/api/fonts/DejaVuSans-Bold.ttf',
+            __DIR__ . '/fonts/Inter-Bold.ttf',
+            dirname(__DIR__) . '/public/api/fonts/Inter-Bold.ttf',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',

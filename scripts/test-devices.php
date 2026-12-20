@@ -507,10 +507,10 @@ if (extension_loaded('gd')) {
         assert(substr($bPng, 0, 8) === "\x89PNG\r\n\x1a\n" && strlen($bPng) < 90000, "Batch {$idx} OG PNG invalid or >= 90 KB");
     }
 
-    // Verify bundled DejaVu Sans TTF fonts and UTF-8 diacritics rendering
+    // Verify bundled Inter TTF fonts and UTF-8 diacritics rendering
     $fonts = ccrm_trmnl_fonts();
-    assert(!empty($fonts['regular']) && is_readable($fonts['regular']) && str_ends_with($fonts['regular'], 'DejaVuSans.ttf'), 'Expected bundled DejaVuSans.ttf');
-    assert(!empty($fonts['bold']) && is_readable($fonts['bold']) && str_ends_with($fonts['bold'], 'DejaVuSans-Bold.ttf'), 'Expected bundled DejaVuSans-Bold.ttf');
+    assert(!empty($fonts['regular']) && is_readable($fonts['regular']) && str_ends_with($fonts['regular'], 'Inter-Regular.ttf'), 'Expected bundled Inter-Regular.ttf');
+    assert(!empty($fonts['bold']) && is_readable($fonts['bold']) && str_ends_with($fonts['bold'], 'Inter-Bold.ttf'), 'Expected bundled Inter-Bold.ttf');
     assert(ccrm_trmnl_str_upper('Voľná · Ebéd idő · Dnešný prehľad') === 'VOĽNÁ · EBÉD IDŐ · DNEŠNÝ PREHĽAD', 'UTF-8 uppercase failed');
     $utf8Rooms = [
         'settings' => ['openMinute' => 480, 'closeMinute' => 1080, 'allowWeekends' => false],
