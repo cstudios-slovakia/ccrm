@@ -1,8 +1,0 @@
-- **TRMNL Full Widget Suite (11 New Monochrome Widgets)** (`trmnlQr.ts`, `trmnl_qr.php`, `trmnl_widgets_data.php`, `trmnlWidgetsHtml.ts`, `trmnl_widgets_render.php`, `TrmnlWidgetInspector.tsx`, `TrmnlScreenEditor.tsx`):
-  - Added 11 zero-DB-migration TRMNL e-ink widgets with 1:1 HTML & pure-PHP 2-bit/4-bit PNG parity across 4 categories:
-    - **Office**: `All rooms` overview, `Who's out` (vacations & public holidays), `Today's schedule` (calendar, meetings & room bookings), and zero-dependency `QR code` (URL, Wi-Fi `WIFI:T:...`, or text).
-    - **Ops**: `Tasks focus` (filterable by person/project, solid black overdue header) and `Support tickets` (open/unassigned/urgent queue with solid black urgent alert).
-    - **Sales & Finance**: `Sales pipeline` (pipeline value, won this month, division filter & stage bars), `Invoicing & cash` (overdue alert box, monthly invoiced & cashflow), and `KPI metric` (13 selectable single-number tiles).
-    - **Modules**: `Agency shifts` (today's shifts & sick/absent alerts) and `Low stock` (warehouse alerts below minimum threshold).
-  - Organized the Screen Editor palette with category tabs (`All | Office | Ops | Sales & Finance | Modules`) and extracted `TrmnlWidgetInspector.tsx`.
-- **Tests**: extended `src/utils/trmnlDashboard.test.ts` and `scripts/test-devices.php` with QR matrix parity, backend query checks, 4-shade monochrome HTML assertions, and 2-bit `< 90 KB` PNG rendering across all 11 widgets.

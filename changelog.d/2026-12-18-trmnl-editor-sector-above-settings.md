@@ -1,1 +1,0 @@
-- UI (`TrmnlScreenEditor.tsx`): Place the **Sector Layout** widget selector and grid directly above **Widget Settings** in a balanced 2-column layout (moving **Refresh Schedule** underneath the 1:1 Screen Preview).
