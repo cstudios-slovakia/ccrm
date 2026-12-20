@@ -1,0 +1,1 @@
+- **TRMNL content-based refresh** (`public/api/trmnl.php`): switched `/api/display` `filename` from a per-minute timestamp hash to a SHA-256 hash of the rendered PNG bytes (and aligned `/image` to render at the signed `t` timestamp), so TRMNL devices skip flashing the e-ink display whenever the screen content has not changed between polls.

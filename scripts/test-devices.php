@@ -335,6 +335,13 @@ assert($workDisplay['body']['refresh_rate'] === 300, 'Expected work-hours refres
 assert(strlen($workDisplay['body']['filename']) <= 31, 'Filename must stay <= 31 chars');
 assert(str_contains($workDisplay['body']['image_url'], 's=' . $scrOg['id']), 'Expected primary screen in URL');
 
+// Polling 1 minute later with unchanged content must return the EXACT same filename (no unnecessary e-ink flash)
+$workDisplayLater = ccrm_trmnl_handle_display($pdo, [
+    'id' => 'AA:BB:CC:11:22:33',
+    'access-token' => $apiKey,
+], 'https://crm.example.com/api/trmnl', $workTs + 60);
+assert($workDisplayLater['body']['filename'] === $workDisplay['body']['filename'], 'Unchanged screen must keep identical filename across polls');
+
 $devAfter = ccrm_devices_get($pdo, $devId);
 assert($devAfter['batteryVoltage'] === 4.12 && $devAfter['rssi'] === -61 && $devAfter['fwVersion'] === '1.8.3', 'Telemetry not saved');
 
@@ -346,6 +353,7 @@ $wkndDisplay = ccrm_trmnl_handle_display($pdo, [
 ], 'https://crm.example.com/api/trmnl', $wkndTs);
 assert($wkndDisplay['body']['refresh_rate'] === 14400, 'Expected weekend refresh_rate=14400');
 assert(str_contains($wkndDisplay['body']['image_url'], 's=' . $scrWeekend['id']), 'Expected alternate weekend screen in URL');
+assert($wkndDisplay['body']['filename'] !== $workDisplay['body']['filename'], 'Different screen content must produce a new filename');
 
 // 4. Verify PHP GD 2-bit & 4-bit grayscale PNG renderer
 if (extension_loaded('gd')) {
