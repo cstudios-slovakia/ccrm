@@ -1,1 +1,0 @@
-- **External devices battery percentage** (`deviceCatalog.ts`, `DevicesPage.tsx`, `TrmnlDeviceEditor.tsx`): converted reported Li-ion `battery_voltage` to a 0–100% battery percentage (with low-battery highlight at <= 20%) and displayed it on both the External Devices list cards and the device detail telemetry panel.
