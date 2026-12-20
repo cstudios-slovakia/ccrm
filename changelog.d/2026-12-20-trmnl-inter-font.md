@@ -1,1 +1,0 @@
-- **TRMNL Inter offline font** (`public/api/fonts/Inter-Regular.ttf`, `Inter-Bold.ttf`, `public/api/trmnl_render.php`, `src/utils/trmnlRenderer.ts`): replaced bundled DejaVu Sans with offline static Inter v4.1 Regular & Bold TTF fonts for TRMNL PNG rendering and updated the HTML preview font stack to match.

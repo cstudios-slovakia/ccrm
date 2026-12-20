@@ -1,0 +1,1 @@
+var e=`1.15.2-Pomelo`,t=`1.15.2-Pomelo`.split(`-`)[1]||`Pomelo`;export{t as n,e as t};
