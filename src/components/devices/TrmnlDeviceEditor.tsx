@@ -31,6 +31,7 @@ import { TrmnlPreviewFrame } from "./TrmnlScreenEditor";
 export interface TrmnlDeviceEditorProps {
   device: ExternalDevice;
   liveDeviceName?: string;
+  liveLanguage?: Language;
   spec: DeviceModelSpec;
   screens: DeviceScreen[];
   pendingPairings: PendingDevicePairing[];
@@ -48,6 +49,7 @@ export interface TrmnlDeviceEditorProps {
 export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
   device,
   liveDeviceName,
+  liveLanguage,
   spec,
   screens,
   pendingPairings,
@@ -501,7 +503,7 @@ export const TrmnlDeviceEditor: React.FC<TrmnlDeviceEditorProps> = ({
             roomsData={roomsData}
             projectsData={projectsData}
             widgetData={widgetData}
-            lang={lang}
+            lang={liveLanguage ?? (device.config?.language === "sk" || device.config?.language === "hu" || device.config?.language === "en" ? device.config.language : lang)}
           />
         ) : (
           <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-6 text-center space-y-1">

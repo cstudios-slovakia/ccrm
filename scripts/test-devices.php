@@ -344,6 +344,17 @@ assert($workDisplayLater['body']['filename'] === $workDisplay['body']['filename'
 
 $devAfter = ccrm_devices_get($pdo, $devId);
 assert($devAfter['batteryVoltage'] === 4.12 && $devAfter['rssi'] === -61 && $devAfter['fwVersion'] === '1.8.3', 'Telemetry not saved');
+assert(ccrm_trmnl_device_lang($devAfter) === 'en', 'Default device language should be en');
+
+// Setting device display language to 'sk' persists in config_json and is used by /api/display
+$langUpd = ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['config' => ['language' => 'sk']]);
+assert($langUpd['ok'] === true && ccrm_trmnl_device_lang($langUpd['device']) === 'sk', 'Device language update failed');
+$skDisplay = ccrm_trmnl_handle_display($pdo, [
+    'id' => 'AA:BB:CC:11:22:33',
+    'access-token' => $apiKey,
+], 'https://crm.example.com/api/trmnl', $workTs);
+assert($skDisplay['status'] === 200, 'Slovak display poll failed');
+ccrm_devices_update($pdo, $adminScope, $adminUser, $devId, ['config' => ['language' => 'en']]);
 
 // Weekend display poll (Sat 2026-12-19 12:00 local -> alternate Weekend Screen + 14400s)
 $wkndTs = mktime(12, 0, 0, 12, 19, 2026);

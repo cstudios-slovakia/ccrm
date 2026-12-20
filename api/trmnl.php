@@ -41,6 +41,11 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
         return strtoupper(bin2hex(random_bytes(3)));
     }
 
+    function ccrm_trmnl_device_lang(?array $device): string {
+        $raw = is_array($device['config'] ?? null) ? strtolower(trim((string)($device['config']['language'] ?? ''))) : '';
+        return in_array($raw, ['en', 'sk', 'hu'], true) ? $raw : 'en';
+    }
+
     function ccrm_trmnl_headers_map(): array {
         $out = [];
         if (function_exists('getallheaders')) {
@@ -236,6 +241,7 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
             }
 
             $rooms = ccrm_devices_rooms_today($pdo);
+            $devLang = ccrm_trmnl_device_lang($device);
             $sysName = (string)($rooms['systemName'] ?? (function_exists('kprnq_resolve_title')
                 ? kprnq_resolve_title(kprnq_system_title_override($pdo))
                 : 'Koperniq'));
@@ -246,7 +252,7 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
             if (extension_loaded('gd')) {
                 try {
                     if ($effectiveScreen) {
-                        $renderedPng = ccrm_trmnl_render_screen_png($pdo, $device, $effectiveScreen, $nowTs, 'en', $rooms);
+                        $renderedPng = ccrm_trmnl_render_screen_png($pdo, $device, $effectiveScreen, $nowTs, $devLang, $rooms);
                     } else {
                         $renderedPng = ccrm_trmnl_render_status_png(
                             (string)$device['modelKey'],
@@ -267,6 +273,7 @@ if (!function_exists('ccrm_trmnl_normalize_mac')) {
                 $hashMaterial = json_encode([
                     'd' => $device['id'],
                     'dn' => $device['name'],
+                    'lang' => $devLang,
                     'sys' => $sysName,
                     's' => $effectiveScreen['id'] ?? '',
                     'su' => $effectiveScreen['updatedAt'] ?? '',
@@ -437,7 +444,7 @@ if (!defined('CCRM_TRMNL_LIB_ONLY')) {
                 ]
             );
         } else {
-            $png = ccrm_trmnl_render_screen_png($pdo, $device, $screen, $ts > 0 ? $ts : time(), 'en');
+            $png = ccrm_trmnl_render_screen_png($pdo, $device, $screen, $ts > 0 ? $ts : time(), ccrm_trmnl_device_lang($device));
         }
         header('Content-Type: image/png');
         header('Content-Length: ' . strlen($png));

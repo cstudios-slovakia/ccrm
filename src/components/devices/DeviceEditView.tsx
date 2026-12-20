@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Cpu, LoaderCircle, MapPin, Monitor, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Cpu, Globe, LoaderCircle, MapPin, Monitor, Save, Trash2 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import {
   getDeviceModel,
@@ -9,8 +9,20 @@ import {
   type PendingDevicePairing,
 } from "../../utils/deviceCatalog";
 import type { DeviceScreen } from "../../utils/trmnlLayout";
+import { CustomSelect, type DropdownOption } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
 import { TrmnlDeviceEditor } from "./TrmnlDeviceEditor";
+
+function readDeviceLanguage(dev: ExternalDevice | null | undefined): Language {
+  const raw = dev?.config?.language;
+  return raw === "sk" || raw === "hu" || raw === "en" ? raw : "en";
+}
+
+const DEVICE_LANGUAGE_OPTIONS: DropdownOption[] = [
+  { value: "en", label: "English (EN)" },
+  { value: "sk", label: "Slovenčina (SK)" },
+  { value: "hu", label: "Magyar (HU)" },
+];
 
 export interface DeviceEditViewProps {
   deviceId: string;
@@ -56,6 +68,7 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
   const [name, setName] = useState(initialDevice?.name ?? "");
   const [location, setLocation] = useState(initialDevice?.location ?? "");
   const [notes, setNotes] = useState(initialDevice?.notes ?? "");
+  const [deviceLanguage, setDeviceLanguage] = useState<Language>(() => readDeviceLanguage(initialDevice));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -66,6 +79,7 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
       setName(initialDevice.name);
       setLocation(initialDevice.location ?? "");
       setNotes(initialDevice.notes ?? "");
+      setDeviceLanguage(readDeviceLanguage(initialDevice));
       setLoading(false);
       setLoadError(null);
       return;
@@ -80,6 +94,7 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
         setName(res.device.name);
         setLocation(res.device.location ?? "");
         setNotes(res.device.notes ?? "");
+        setDeviceLanguage(readDeviceLanguage(res.device));
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -122,7 +137,8 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
   const dirty =
     name.trim() !== device.name ||
     location.trim() !== (device.location ?? "") ||
-    notes.trim() !== (device.notes ?? "");
+    notes.trim() !== (device.notes ?? "") ||
+    deviceLanguage !== readDeviceLanguage(device);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,11 +156,13 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
         name: name.trim(),
         location: location.trim() || null,
         notes: notes.trim() || null,
+        config: { ...(device.config ?? {}), language: deviceLanguage },
       });
       setDevice(res.device);
       setName(res.device.name);
       setLocation(res.device.location ?? "");
       setNotes(res.device.notes ?? "");
+      setDeviceLanguage(readDeviceLanguage(res.device));
       onUpdated(res.device);
       (window as any).showToast?.(t("Device saved", "Zariadenie uložené", "Eszköz mentve"));
     } catch (err: unknown) {
@@ -268,7 +286,7 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-1.5">
             <label className="block type-label text-gray-700">
               {t("Device name", "Názov zariadenia", "Eszköz neve")}
@@ -301,6 +319,21 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
               data-testid="device-location-input"
             />
           </div>
+
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 type-label text-gray-700">
+              <Globe className="size-3.5 text-gray-400" />
+              <span>{t("Display language", "Jazyk displeja", "Kijelző nyelve")}</span>
+            </label>
+            <CustomSelect
+              value={deviceLanguage}
+              options={DEVICE_LANGUAGE_OPTIONS}
+              onChange={(val) => {
+                if (val === "en" || val === "sk" || val === "hu") setDeviceLanguage(val);
+              }}
+              disabled={!caps.edit}
+            />
+          </div>
         </div>
 
         <div className="space-y-1.5">
@@ -324,6 +357,7 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
         <TrmnlDeviceEditor
           device={device}
           liveDeviceName={name.trim() || device.name}
+          liveLanguage={deviceLanguage}
           spec={spec}
           screens={screens}
           pendingPairings={pendingPairings}
