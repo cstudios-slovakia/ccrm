@@ -8,11 +8,16 @@ import vm from "node:vm";
  * when a push arrives (the page cannot: it does not poll while closed or hidden).
  * The real file runs in a VM with a fake service-worker global.
  */
+import { BADGE_SYNC_TAG } from "./appBadge.ts";
+
 const SW_SOURCE = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
 
 type Response = { ok: boolean; body: unknown } | "offline";
 
-const runPush = async (response: Response, opts: { badging?: boolean } = {}) => {
+const runEvent = async (
+  response: Response,
+  opts: { badging?: boolean; event?: "push" | "periodicsync"; tag?: string } = {},
+) => {
   const listeners: Record<string, (event: any) => void> = {};
   const badge: number[] = [];
   const fetched: string[] = [];
@@ -46,32 +51,48 @@ const runPush = async (response: Response, opts: { badging?: boolean } = {}) => 
     setTimeout,
   });
   vm.runInContext(SW_SOURCE, context);
-  listeners.push({
-    data: { json: () => ({ title: "Jana", body: "@Erik look" }), text: () => "" },
-    waitUntil: (p: Promise<unknown>) => pending.push(p),
-  });
+  const waitUntil = (p: Promise<unknown>) => pending.push(p);
+  if (opts.event === "periodicsync") listeners.periodicsync({ tag: opts.tag ?? BADGE_SYNC_TAG, waitUntil });
+  else listeners.push({ data: { json: () => ({ title: "Jana", body: "@Erik look" }), text: () => "" }, waitUntil });
   await Promise.all(pending);
   return { badge, fetched };
 };
 
 test("a push sets the badge to the server's unread count", async () => {
-  const { badge, fetched } = await runPush({ ok: true, body: { success: true, unreadCount: 3 } });
+  const { badge, fetched } = await runEvent({ ok: true, body: { success: true, unreadCount: 3 } });
   assert.deepEqual(fetched, ["/api/notifications.php?limit=1"]);
   assert.deepEqual(badge, [3]);
 });
 
 test("nothing unread clears the badge", async () => {
-  const { badge } = await runPush({ ok: true, body: { success: true, unreadCount: 0 } });
+  const { badge } = await runEvent({ ok: true, body: { success: true, unreadCount: 0 } });
   assert.deepEqual(badge, [0]);
 });
 
 test("signed out, an error or offline leaves the badge alone", async () => {
-  assert.deepEqual((await runPush({ ok: false, body: { success: false } })).badge, []);
-  assert.deepEqual((await runPush({ ok: true, body: { success: false } })).badge, []);
-  assert.deepEqual((await runPush("offline")).badge, []);
+  assert.deepEqual((await runEvent({ ok: false, body: { success: false } })).badge, []);
+  assert.deepEqual((await runEvent({ ok: true, body: { success: false } })).badge, []);
+  assert.deepEqual((await runEvent("offline")).badge, []);
 });
 
 test("without the Badging API it does not even ask the server", async () => {
-  const { fetched } = await runPush({ ok: true, body: { success: true, unreadCount: 2 } }, { badging: false });
+  const { fetched } = await runEvent({ ok: true, body: { success: true, unreadCount: 2 } }, { badging: false });
+  assert.deepEqual(fetched, []);
+});
+
+test("the periodic sync refreshes the badge the same way", async () => {
+  const { badge, fetched } = await runEvent(
+    { ok: true, body: { success: true, unreadCount: 5 } },
+    { event: "periodicsync" },
+  );
+  assert.deepEqual(fetched, ["/api/notifications.php?limit=1"]);
+  assert.deepEqual(badge, [5]);
+});
+
+test("a periodic sync with another tag is not ours", async () => {
+  const { fetched } = await runEvent(
+    { ok: true, body: { success: true, unreadCount: 5 } },
+    { event: "periodicsync", tag: "something-else" },
+  );
   assert.deepEqual(fetched, []);
 });

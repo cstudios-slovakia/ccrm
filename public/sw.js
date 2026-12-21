@@ -50,6 +50,13 @@ function refreshAppBadge() {
     .catch(() => {});
 }
 
+// Periodic background sync (registered by registerBadgeSync() in src/utils/appBadge.ts):
+// the browser wakes the worker every few hours, so the badge catches up even when no
+// push arrives, e.g. after the notifications were read on another device.
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "ccrm-unread-badge") event.waitUntil(refreshAppBadge());
+});
+
 // Web Push event listener (RFC 8291/8292 payloads from Apple APNs / Google FCM)
 self.addEventListener("push", (event) => {
   let payload = {

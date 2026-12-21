@@ -56,7 +56,11 @@ developer mode. It replaces the former `chrome-extension/`.
   arrive with the 8 s notification poll while a window is visible. When every
   window is closed or minimised the page does not poll, so the service worker
   sets it instead: on each push it asks `/api/notifications.php?limit=1` for the
-  real count (`refreshAppBadge()` in `public/sw.js`). Not set in the mini window. (Until
+  real count (`refreshAppBadge()` in `public/sw.js`). With no push (e.g. read on
+  another device) a periodic background sync (`ccrm-unread-badge`, registered by
+  `registerBadgeSync()` in `appBadge.ts`) runs the same refresh. Installed Chrome /
+  Edge only, and the browser picks the interval (usually hours, by how much the app
+  is used), so a stale number can still last until then. Not set in the mini window. (Until
   1.15 it counted missed and today's tasks, which read as a stale notification
   count.)
 
@@ -84,7 +88,7 @@ deliberately avoids.
 ## Tests
 
 - Unit: `pwaInstallLogic.test.ts`, `launchIntent.test.ts` (also runs the bookmarklet
-  in a VM), `serviceWorkerBadge.test.ts` (runs `public/sw.js` in a VM).
+  in a VM), `serviceWorkerBadge.test.ts` (runs `public/sw.js` in a VM), `appBadge.test.ts`.
 - QA: `tests/e2e/pwaInstall.spec.ts` simulates the browser's side
   (`beforeinstallprompt`, `appinstalled`, `documentPictureInPicture`,
   `setAppBadge`, microphone permission). A real install cannot be driven from
