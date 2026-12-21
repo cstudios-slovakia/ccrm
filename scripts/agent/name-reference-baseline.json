@@ -44,12 +44,6 @@
       "reason": "Audit snapshot: the name of whoever created the calendar, only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
     },
     {
-      "column": "deleted_records.deleted_by",
-      "class": "B",
-      "severity": "low",
-      "reason": "Audit snapshot: the name of whoever deleted the record (recycle bin), only shown. Add the user id beside it when the table is next touched (rule: identify-by-id)."
-    },
-    {
       "column": "document_index.uploaded_by",
       "class": "B",
       "severity": "low",

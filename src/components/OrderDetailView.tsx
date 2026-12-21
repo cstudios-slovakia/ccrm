@@ -258,7 +258,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
       .filter(l =>
         foldSearch(l.name).includes(q) ||
         (l.email && foldSearch(l.email).includes(q)) ||
-        (l.companyId && l.companyId.includes(q)) ||
+        (l.companyId && foldSearch(l.companyId).includes(q)) ||
         (l.city && foldSearch(l.city).includes(q))
       )
       .slice(0, 15);

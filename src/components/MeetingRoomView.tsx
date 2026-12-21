@@ -34,7 +34,7 @@ import { useUserPref } from "../utils/userPrefs";
 import { openAiSettings } from "../utils/aiConfig";
 import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
-import { foldSearch, includesFolded } from "../utils/searchText";
+import { foldSearch, foldText, includesFolded } from "../utils/searchText";
 
 export interface MeetingTask {
   id: string;
@@ -1502,7 +1502,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
     }
 
     const plainTextNotes = serializeBlocksToPlainText(newBlocks);
-    const textToAnalyze = foldSearch(plainTextNotes);
+    const textToAnalyze = foldText(plainTextNotes);
     let sentiment: "positive" | "neutral" | "negative" = "neutral";
     if (textToAnalyze.includes("happy") || textToAnalyze.includes("great") || textToAnalyze.includes("agreed") || textToAnalyze.includes("excited")) {
       sentiment = "positive";

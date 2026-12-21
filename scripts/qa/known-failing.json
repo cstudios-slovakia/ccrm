@@ -47,26 +47,6 @@
       "reason": "Same as narrowing: profile button outside the window at 602 and 624 px."
     },
     {
-      "file": "warehouseWapFreeze.spec.ts",
-      "title": "editing an item that has stock on hand never moves its purchase price",
-      "reason": "The edited sell price (4.50) never reaches the server: 3.9 is still pushed. Either Save Changes loses the edit when the view is left at once, or the spec races it. Not yet investigated."
-    },
-    {
-      "file": "moduleSetupWizard.spec.ts",
-      "title": "Confirm hides the switched-off modules from the sidebar and Start menu",
-      "reason": "The Start Menu button (title 'Start Menu (All Modules)') is not found before the test timeout. Fails on 495ff448 (before the audit merge) and on 1.13-nectarine, so it is not from the stored-vs-derived PR. Not investigated."
-    },
-    {
-      "file": "moduleSetupWizard.spec.ts",
-      "title": "Decide later leaves the modules alone and the wizard does not come back",
-      "reason": "Same family as the Confirm test of this spec: the wizard flow times out waiting for the Start Menu button. Fails on 495ff448 (before the audit merge) and on 1.13-nectarine, so it is not from the stored-vs-derived PR."
-    },
-    {
-      "file": "moduleSetupWizard.spec.ts",
-      "title": "the Settings button opens the wizard pre-filled with the current state",
-      "reason": "Same family as the Confirm test of this spec. Fails on 495ff448 (before the audit merge) and on 1.13-nectarine, so it is not from the stored-vs-derived PR."
-    },
-    {
       "file": "settingsRedesign.spec.ts",
       "title": "every section is a tab, and every block on it has the same header",
       "reason": "The WAAI section (data-testid settings-section-integrations-waai) is never found, so the test runs into its 8 minute timeout. Check whether the section is hidden in the QA dataset or the spec's section list is stale. Fails on 495ff448 (before the audit merge) and on 1.13-nectarine, so it is not from the stored-vs-derived PR."

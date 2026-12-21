@@ -308,7 +308,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </label>
 
           {/* Description / Work report (Markdown) */}
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             <span className="type-label text-gray-600">{t("Description / Report", "Popis / Report", "Leírás / Jelentés")}</span>
             <MarkdownReportEditor
               value={note}
@@ -322,7 +322,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {/* Task link (primary entity) */}
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             <span className="type-label text-gray-600">
               {t("Task", "Úloha", "Feladat")}
               {/* The server enforces the rule on a new entry and on a linked or running one; an old unlinked entry stays editable without a task. */}
@@ -374,7 +374,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {/* Project & Client (derived from task when linked; editable on standalone entries) */}
-          <div className="grid min-w-0 gap-1">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
             <span className="type-label text-gray-600">{taskId ? t("Project & Client", "Projekt a klient", "Projekt és ügyfél") : t("Project", "Projekt", "Projekt")}</span>
             {taskId ? (() => {
               const effProj = linkedTask?.relatedProjectId || (taskId === entry.taskId ? entry.projectId : null) || null;
@@ -419,7 +419,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
           </div>
 
           {deps.canLinkTicket && !taskId && (
-            <div className="grid min-w-0 gap-1">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
               <span className="type-label text-gray-600">{t("Ticket", "Tiket", "Jegy")}</span>
               {ticketId ? (
                 <div className="flex items-center gap-2 rounded-md border border-entity-border bg-entity-subtle px-3 py-2 text-ui font-semibold text-entity-text" style={entityAccentStyle("tickets") as React.CSSProperties} data-testid="entry-linked-ticket">

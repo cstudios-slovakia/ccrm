@@ -5,6 +5,7 @@ import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { getStoredLanguage } from "../../utils/translations";
 import { viewSizeScale } from "../../utils/viewSize";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldSearch } from "../../utils/searchText";
 
 export interface DropdownOption {
   value: string;
@@ -226,8 +227,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const capitals = allOpts.some((o) => o.color);
   const showSearch = searchable ?? allOpts.length >= SEARCH_THRESHOLD;
   const copy = SEARCH_COPY[getStoredLanguage()];
-  const needle = showSearch ? foldText(query.trim()) : "";
-  const matching = needle ? allOpts.filter((o) => foldText(optionSearchText(o)).includes(needle)) : allOpts;
+  const needle = showSearch ? foldSearch(query) : "";
+  const matching = needle ? allOpts.filter((o) => foldSearch(optionSearchText(o)).includes(needle)) : allOpts;
 
   // With sections, the visible rows are the ungrouped ones, then each section's
   // current page. `opts` stays the flat list of what is on screen, because the

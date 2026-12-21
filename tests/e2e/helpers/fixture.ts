@@ -1101,7 +1101,8 @@ export async function installBackendMocks(
   const pushedListColumns = new Map<string, unknown>();
   /** dashboard id -> dashboard pushed by the app. */
   const pushedCustomDashboards = new Map<string, any>();
-  let pushedWarehouseItems: unknown[] | undefined;
+  /** item id -> the warehouse item the app last pushed. A push carries only the rows that changed, so it is merged over the seed, never a replacement of the list. */
+  const pushedWarehouseItems = new Map<string, any>();
   /**
    * The workspace's integrationsConfig as the app last pushed it. Settings ->
    * Visible Modules (and the module setup wizard) store `disabledModules` in
@@ -1160,7 +1161,14 @@ export async function installBackendMocks(
             pushedListColumns.has(pt.id) ? { ...pt, listColumns: pushedListColumns.get(pt.id) } : pt,
           ),
           customDashboards: Array.from(pushedCustomDashboards.values()),
-          ...(pushedWarehouseItems !== undefined ? { warehouseItems: pushedWarehouseItems } : {}),
+          ...(pushedWarehouseItems.size > 0
+            ? {
+                warehouseItems: [
+                  ...payload.warehouseItems.map((w: any) => pushedWarehouseItems.get(String(w.id)) ?? w),
+                  ...[...pushedWarehouseItems.values()].filter((w) => !payload.warehouseItems.some((b: any) => String(b.id) === String(w.id))),
+                ],
+              }
+            : {}),
         }),
       });
     }
@@ -1217,7 +1225,9 @@ export async function installBackendMocks(
       for (const cd of body?.customDashboards ?? []) {
         if (cd?.id) pushedCustomDashboards.set(cd.id, cd);
       }
-      if (Array.isArray(body?.warehouseItems)) pushedWarehouseItems = body.warehouseItems;
+      for (const w of (body?.warehouseItems ?? []) as { id?: unknown }[]) {
+        if (w?.id !== undefined) pushedWarehouseItems.set(String(w.id), w);
+      }
     } catch {
       /* not JSON — nothing to remember */
     }

@@ -43,7 +43,7 @@ import {
   type TimeViewer,
 } from "../utils/timeTrackingApi.ts";
 import { withoutFixedPayMoneyList } from "../utils/timeMoney.ts";
-import { isRunningTarget as runningHas, resolveStartMode, sameRunningIds, type RunningTarget } from "../utils/timeTrackingRunning.ts";
+import { isRunningTarget as runningHas, isSameTarget, resolveStartMode, sameRunningIds, type RunningTarget } from "../utils/timeTrackingRunning.ts";
 import { stripTimerTitle, workedClockSeconds } from "../utils/timeContainer.ts";
 import { presenceTabTitle } from "../utils/timePresenceUi.ts";
 import { usePresenceSound } from "./usePresenceSound.ts";
@@ -689,9 +689,27 @@ export function TimeTrackingProvider({
         if (choice.remember) void saveStartWhileRunning(choice.mode);
         resolved = choice.mode;
       }
+      // The target waits as a paused item: a start resumes it instead of leaving it beside a
+      // second, fresh timer on the same work. Too late (the pause expired) → an ordinary start.
+      const pausedTwin = runningHas(current, target) ? undefined : pausedRef.current.find((e) => isSameTarget(e, target));
+      if (pausedTwin) {
+        try {
+          const res = await resumeEntries({ id: pausedTwin.id, mode: resolved === "plain" ? "auto" : resolved });
+          await refreshRunning();
+          bumpTimers();
+          if (res.entry) return res.entry;
+        } catch (e) {
+          if (!(e instanceof TimeApiError && (e.code === "pause_expired" || e.code === "not_paused" || e.code === "not_found"))) {
+            fail(e);
+            void refreshRunning();
+            return null;
+          }
+          await refreshRunning();
+        }
+      }
       return runStart(input, resolved === "plain" ? undefined : resolved, anchor, opts.notice);
     },
-    [askMode, runStart, saveStartWhileRunning],
+    [askMode, bumpTimers, fail, refreshRunning, runStart, saveStartWhileRunning],
   );
 
   /** A stop the server could not match (gone, or several running): show why and re-read the set. */
