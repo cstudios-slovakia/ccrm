@@ -1,0 +1,1 @@
+- **Build tooling: vite 8.3.8** (`package.json`, `package-lock.json`): the pinned vite 8.3.4 had a critical advisory (GHSA-p4f5-76q4-ffq7, dev server remote code execution) that made the CI step `npm audit --audit-level=high` fail on PR 77. Only the dev server was affected, not the shipped app; the lockfile now resolves the fixed version.
