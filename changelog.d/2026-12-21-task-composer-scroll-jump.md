@@ -1,0 +1,1 @@
+- **Task chat composer keeps its scroll position while typing** (`src/components/tasks/TaskActivityPanel.tsx`): re-measuring the auto-growing box on every keystroke briefly set its height to "auto", which reset its scroll position; on a Mac the text visibly jumped by a line while typing a longer message. The scroll position is now kept across the measurement.
