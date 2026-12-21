@@ -17,6 +17,7 @@
  */
 
 // ccrm_column_exists(), and the payroll definitions (due, status, period key) shared with sync.php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/payroll_lib.php';
 
@@ -132,6 +133,7 @@ function mcp_create_project_row(\PDO $pdo, array $a): string {
     if ($clientId !== null && ccrm_column_exists($pdo, 'projects', 'referral_lead_id')) {
         $pdo->prepare("UPDATE projects p JOIN leads l ON l.id = p.lead_id SET p.referral_lead_id = l.referral_lead_id WHERE p.id = ? AND l.referral_lead_id IS NOT NULL AND l.referral_lead_id <> ''")
             ->execute([$id]);
+        ccrm_bump_version($pdo, 'projects', $id);
     }
     if (!empty($a['managers']) && is_array($a['managers']) && function_exists('mcp_crm_plus_sync_project_managers')) {
         mcp_crm_plus_sync_project_managers($pdo, $id, $a['managers']);
@@ -242,8 +244,10 @@ function mcp_do_update_project(\PDO $pdo, array $user, array $args): array {
     if ($sets) {
         $params[] = $id;
         $pdo->prepare("UPDATE projects SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+        ccrm_bump_version($pdo, 'projects', $id);
     } elseif ($extraTouched) {
         $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$id]);
+        ccrm_bump_version($pdo, 'projects', $id);
     }
     if ($scopeAction !== null) {
         require_once __DIR__ . '/project_scope.php';
@@ -330,6 +334,7 @@ function mcp_do_manage_project_acceptance_criteria(\PDO $pdo, array $user, array
         $merged = ccrm_scope_merge_criteria($stored, $working, $nowIso, $actor);
         $pdo->prepare("UPDATE projects SET acceptance_criteria_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             ->execute([$merged ? json_encode($merged, JSON_UNESCAPED_UNICODE) : null, $projectId]);
+        ccrm_bump_version($pdo, 'projects', $projectId);
     }
 
     $scopeAction = array_key_exists('scope_action', $args) && $args['scope_action'] !== null && $args['scope_action'] !== ''
@@ -443,9 +448,11 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
         if ($ticketId !== null) {
             $pdo->prepare("INSERT IGNORE INTO ticket_task_links (ticket_id, task_id, sync_mode) VALUES (?, ?, 'auto_resolve')")
                 ->execute([$ticketId, $id]);
+            ccrm_bump_version($pdo, 'tickets', $ticketId);
         }
         if ($isLocking && $projId !== null) {
             $pdo->prepare("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$projId]);
+            ccrm_bump_version($pdo, 'projects', $projId);
         }
     });
     mcp_audit($pdo, $user, 'task_create', "Created task '$title' (ID: $id, deadline: $deadline)");
@@ -687,6 +694,7 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         if ($ticketId !== null && $ticketId !== '') {
             $pdo->prepare("INSERT IGNORE INTO ticket_task_links (ticket_id, task_id, sync_mode) VALUES (?, ?, 'auto_resolve')")
                 ->execute([$ticketId, $id]);
+            ccrm_bump_version($pdo, 'tickets', $ticketId);
         }
         $afterAssMcp = $oldAssMcp;
         if ($newOwner !== null && !in_array($newOwner, $afterAssMcp, true)) $afterAssMcp[] = $newOwner;
@@ -958,6 +966,7 @@ function mcp_do_create_invoice(\PDO $pdo, array $user, array $args): array {
                 $title, $title, $notes, $subtotal, $vatTotal, $total, $currency, mcp_today(), $issuedAt, $dueDate, $user['name'],
             ]);
             $ins = $pdo->prepare(
+                // rv-exempt: the invoice above is new, so are its lines
                 "INSERT INTO invoice_offer_items (id, invoice_offer_id, warehouse_item_id, sku, name, description, quantity, unit, unit_price, vat_rate, discount_pct, total_price)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );
@@ -1039,12 +1048,14 @@ function mcp_do_update_invoice_status(\PDO $pdo, array $user, array $args): arra
 
     mcp_tx($pdo, function () use ($pdo, $doc, $status, $group, $id) {
         $pdo->prepare("UPDATE invoices_offers SET status = ?, status_changed_at = ? WHERE id = ?")->execute([$status, mcp_today(), $id]);
+        ccrm_bump_version($pdo, 'invoices_offers', $id);
         // A cancelled invoice is no longer expected income. Money already recorded against it stays (the app's rule).
         if ($group === 'cancelled' && $doc['type'] === 'invoice') {
             $pdo->prepare(
                 "UPDATE financial_records SET status = 'cancelled'
                  WHERE id = ? AND status NOT IN ('paid', 'partially_paid') AND amount_real = 0"
             )->execute(['fr-inv-' . $id]);
+            ccrm_bump_version($pdo, 'financial_records', 'fr-inv-' . $id);
         }
     });
     mcp_audit($pdo, $user, 'invoice_status_update', "Updated document $id ({$doc['document_number']}) to '$status'");
@@ -1169,6 +1180,7 @@ function mcp_do_adjust_stock(\PDO $pdo, array $user, array $args): array {
                 "INSERT INTO warehouse_movements (id, document_number, type, status, warehouse_id, total_cost_value, total_sell_value, total_profit_value, created_by, note, issued_at)
                  VALUES (?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?)"
             )->execute([$movId, $docNum, $type, $whId, round($costValue, 2), round($sellValue, 2), $type === 'outward' ? round($sellValue - $costValue, 2) : 0, $user['email'], trim("Reason: {$reason}. {$notes}"), mcp_now_local()]);
+            // rv-exempt: the movement above is new, so are its lines
             $pdo->prepare(
                 "INSERT INTO warehouse_movement_items (id, movement_id, item_id, quantity, unit_purchase_price, unit_sell_price, total_price, note)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -1414,6 +1426,7 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
                 $due, $totalPaid, mcp_currency($pdo), $frStatus, sprintf('%04d-%02d-01', $year, $month), $dueDate,
                 $totalPaid > 0 ? $payDate : null, $method, $user['email'],
             ]);
+            ccrm_bump_version($pdo, 'financial_records', $finId);
         } else {
             $finId = null;
         }
@@ -1425,9 +1438,11 @@ function mcp_do_record_salary_payout(\PDO $pdo, array $user, array $args): array
                 labor_cost = VALUES(labor_cost), net_pay = VALUES(net_pay), status = VALUES(status), due_date = VALUES(due_date), payment_date = VALUES(payment_date), payment_method = VALUES(payment_method),
                 financial_record_id = VALUES(financial_record_id), note = VALUES(note)"
         )->execute([$salId, $empId, $periodKey, $year, $month, $items, $totalSalary, $totalPaid, $laborCost, $netPay, $status, $dueDate, $payDate, $method, $finId, $note]);
+        ccrm_bump_version($pdo, 'employee_salaries', $salId);
         if ($closedAt !== null) {
             $pdo->prepare("UPDATE employee_salaries SET closed_at = ?, closed_by = ? WHERE id = ? AND closed_at IS NULL")
                 ->execute([$closedAt, $user['email'] ?? null, $salId]);
+            ccrm_bump_version($pdo, 'employee_salaries', $salId);
         }
     });
 

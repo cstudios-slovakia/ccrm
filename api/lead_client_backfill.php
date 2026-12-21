@@ -54,7 +54,7 @@ if (!function_exists('ccrm_plan_lead_client_links')) {
     }
 
     /**
-     * @param array $rows each: id, name, email, phone, client_id
+     * @param array $rows each: id, name, email, phone, client_id, optional client_unlinked
      * @return array{links: array<string,string>, already: int, noClient: int, ambiguous: array}
      */
     function ccrm_plan_lead_client_links(array $rows): array {
@@ -70,6 +70,7 @@ if (!function_exists('ccrm_plan_lead_client_links')) {
                 continue;
             }
             if (trim((string)($r['client_id'] ?? '')) !== '') { $already++; continue; }
+            if (!empty($r['client_unlinked'])) continue; // unlinked on purpose: never link it back
             $leadsByName[$key][] = $r;
         }
 
@@ -132,7 +133,8 @@ if (!function_exists('ccrm_plan_lead_client_links')) {
      * every open browser's next push of these leads look like a sync conflict.
      */
     function ccrm_backfill_lead_client_ids(PDO $pdo, bool $apply = true): array {
-        $rows = $pdo->query("SELECT `id`, `name`, `email`, `phone`, `client_id` FROM `leads`")->fetchAll(PDO::FETCH_ASSOC);
+        $unlinkedCol = $pdo->query("SHOW COLUMNS FROM `leads` LIKE 'client_unlinked'")->fetch() ? ', `client_unlinked`' : '';
+        $rows = $pdo->query("SELECT `id`, `name`, `email`, `phone`, `client_id`{$unlinkedCol} FROM `leads`")->fetchAll(PDO::FETCH_ASSOC);
         $plan = ccrm_plan_lead_client_links($rows);
 
         if ($apply && $plan['links']) {

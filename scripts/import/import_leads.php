@@ -137,6 +137,7 @@ try {
     }
 
     $insLead = $pdo->prepare(
+        // rv-exempt: one-off CLI import run by an operator, not an edit made from an open tab
         "INSERT INTO `leads` (`id`, `name`, `city`, `client_type`, `status`, `source`, `owner`, `value`, `rating`, `phone`, `email`, `country`, `created_at`)
          VALUES (?, ?, ?, 'person', ?, 'import', ?, 0, ?, ?, ?, 'Slovakia', ?)
          ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `city` = VALUES(`city`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `rating` = VALUES(`rating`), `phone` = VALUES(`phone`), `email` = VALUES(`email`), `created_at` = VALUES(`created_at`)"

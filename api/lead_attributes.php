@@ -3,6 +3,8 @@
  * Shared Lead Custom Fields helpers for auth.php and sync.php.
  */
 
+require_once __DIR__ . '/record_versions.php';
+
 if (!function_exists('ccrm_normalize_lead_attributes')) {
     /**
      * Global custom fields configured for Leads (Settings -> Leads -> Custom fields).
@@ -155,13 +157,16 @@ if (!function_exists('ccrm_copy_lead_custom_fields_to_project')) {
                         $updates[] = "`{$colName}` = VALUES(`{$colName}`)";
                     }
                     if (!empty($updates)) {
+                        // rv-exempt: the project is new (the caller has just created it, version 0); this fills its custom data
                         $sql = "INSERT INTO `{$dataTable}` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $placeholders) . ") ON DUPLICATE KEY UPDATE " . implode(', ', $updates);
                         $pdo->prepare($sql)->execute($vals);
                     } else {
+                        // rv-exempt: an empty custom-data row of the new project
                         $pdo->prepare("INSERT IGNORE INTO `{$dataTable}` (`id`, `project_id`) VALUES (?, ?)")
                             ->execute([$projectId, $projectId]);
                     }
                 } else {
+                    // rv-exempt: an empty custom-data row of the new project
                     $pdo->prepare("INSERT IGNORE INTO `{$dataTable}` (`id`, `project_id`) VALUES (?, ?)")
                         ->execute([$projectId, $projectId]);
                 }
@@ -188,5 +193,6 @@ if (!function_exists('ccrm_replace_lead_categories')) {
             $seen[strtolower($c)] = true;
             $ins->execute([$leadId, mb_substr($c, 0, 100)]);
         }
+        ccrm_bump_version($pdo, 'leads', $leadId); // the category list is part of the lead's record
     }
 }

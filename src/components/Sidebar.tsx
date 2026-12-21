@@ -49,6 +49,7 @@ import { SidebarEditPanel } from "./menuEdit/SidebarEditPanel";
 import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashboardSection";
 import { isNavItemActive } from "../utils/navActive";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -311,6 +312,7 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
       className={commonClass}
       title={!isDockMode || isExpanded ? item.label : undefined}
       aria-current={isActive ? "page" : undefined}
+      data-nav-id={item.id}
     >
       <span className="relative shrink-0 inline-flex">
         <Icon
@@ -1296,9 +1298,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setActiveTab("settings");
                   if (!isPinned) setIsCollapsed(true);
                 }}
+                aria-current={isNavItemActive("settings", activeTab) ? "page" : undefined}
+                data-nav-id="settings"
                 className={cn(
                   "w-full flex items-center gap-3.5 px-3 py-2 rounded-xl transition-all duration-200 group text-left cursor-pointer",
-                  activeTab.startsWith("settings") || activeTab.startsWith("user-")
+                  isNavItemActive("settings", activeTab)
                     ? "bg-indigo-600 text-white font-bold shadow-md shadow-indigo-600/20"
                     : "text-slate-400 hover:text-slate-700 hover:bg-slate-100/50"
                 )}
@@ -1306,7 +1310,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Settings
                   className={cn(
                     "h-4.5 w-4.5 shrink-0 transition-transform",
-                    activeTab.startsWith("settings")
+                    isNavItemActive("settings", activeTab)
                       ? "text-white"
                       : "text-slate-400 group-hover:rotate-45"
                   )}
@@ -1386,6 +1390,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     setActiveTab(item.id);
                   }}
                   style={colorInfo.style}
+                  aria-current={isActive ? "page" : undefined}
+                  data-nav-id={item.id}
                   className={cn(
                     "transition-all duration-300 flex items-center shrink-0 border select-none h-10 w-10 sm:h-11 sm:w-11 rounded-xl justify-center active:scale-95",
                     colorInfo.className
@@ -1409,15 +1415,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => {
                   setActiveTab("settings");
                 }}
+                aria-current={isNavItemActive("settings", activeTab) ? "page" : undefined}
+                data-nav-id="settings"
                 className={cn(
                   "transition-all duration-300 flex items-center shrink-0 border select-none h-10 w-10 sm:h-11 sm:w-11 rounded-xl justify-center active:scale-95",
-                  activeTab.startsWith("settings")
+                  isNavItemActive("settings", activeTab)
                     ? "bg-indigo-600 border-indigo-700 text-white shadow-md shadow-indigo-600/30"
                     : "bg-slate-50/70 border-slate-200/90 text-slate-500 hover:text-slate-700 hover:bg-slate-100"
                 )}
                 title={getTranslation(systemLanguage, "sidebar.settings")}
               >
-                <Settings className={cn("h-4.5 w-4.5 shrink-0", !activeTab.startsWith("settings") && "text-slate-500")} />
+                <Settings className={cn("h-4.5 w-4.5 shrink-0", !isNavItemActive("settings", activeTab) && "text-slate-500")} />
               </button>
             )}
 
@@ -1644,8 +1652,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <div className="p-6 overflow-y-auto flex-1 bg-white">
               {(() => {
-                const query = iconSearchQuery.toLowerCase().trim();
-                const filtered = ALL_LUCIDE_ICONS.filter((name) => name.toLowerCase().includes(query));
+                const query = foldQuery(iconSearchQuery);
+                const filtered = ALL_LUCIDE_ICONS.filter((name) => foldSearch(name).includes(query));
                 const displayed = filtered.slice(0, 100);
 
                 if (displayed.length === 0) {

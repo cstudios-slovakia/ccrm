@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { composerMessages, type ComposerMessages } from "./composerI18n.ts";
+import { foldQuery, foldSearch } from "../../../../utils/searchText";
 
 export interface EmojiPickerProps {
   onSelect: (emoji: string) => void;
@@ -107,12 +108,12 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({
 
   // Filtered emojis for search
   const filteredEmojis = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = foldQuery(search);
     if (!q || !data) return null;
     const results: Array<[emoji: string, name: string]> = [];
     for (const section of data.sections) {
       for (const [emoji, name, keywords] of section.emojis) {
-        if (name.toLowerCase().includes(q) || keywords.toLowerCase().includes(q)) {
+        if (foldSearch(name).includes(q) || foldSearch(keywords).includes(q)) {
           results.push([emoji, name]);
           if (results.length >= 120) break;
         }

@@ -14,6 +14,7 @@
 
 require_once __DIR__ . '/task_done.php';
 require_once __DIR__ . '/task_conclusion.php'; // tasks.conclusion_source: who stored a conclusion
+require_once __DIR__ . '/lead_unlinked.php'; // ccrm_is_deliberately_unlinked()
 
 /** The shared "task is done" rule (task_done.php). */
 function mcp_done_task_state(string $status, array $taskStates): bool {
@@ -130,6 +131,8 @@ function mcp_client_profiles(\PDO $pdo, array $opts = []): array {
 
     $profiles = [];
     foreach ($rows as $l) {
+        // A lead unlinked from its client on purpose (`leads.client_unlinked`) is no part of that client.
+        if (ccrm_is_deliberately_unlinked($l)) continue; // api/lead_unlinked.php
         $key = strtolower(trim($l['name']));
         $profiles[$key]['leads'][] = $l;
     }

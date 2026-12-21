@@ -132,13 +132,16 @@ test.describe('Tasks → list rows and bulk bar', () => {
     await gotoView(page, '#tasks');
     await page.getByRole('button', { name: 'Globálne úlohy', exact: true }).click();
 
+    // Both tasks must start below High: a task that already is High changes nothing and is
+    // (rightly) never pushed. TASK_B is High in the fixture, so the second task is a medium one.
+    const MEDIUM_TASK = 'Pripraviť cenovú ponuku';
     await selectBox(page, TASK_A).check();
-    await selectBox(page, TASK_B).check();
+    await selectBox(page, MEDIUM_TASK).check();
     await bulkBar(page).getByRole('button', { name: /^(Priority|Priorita|Prioritás)$/ }).click();
     await bulkBar(page).getByRole('menuitem', { name: /^(High|Vysoká|Magas)$/ }).click();
 
     await expect.poll(() => pushedByTitle(pushes, TASK_A)?.priority).toBe('high');
-    await expect.poll(() => pushedByTitle(pushes, TASK_B)?.priority).toBe('high');
+    await expect.poll(() => pushedByTitle(pushes, MEDIUM_TASK)?.priority).toBe('high');
   });
 
   test('bulk deadline: "Tomorrow" in the popover moves both rows to tomorrow', async ({ page }) => {

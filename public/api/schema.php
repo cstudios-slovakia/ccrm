@@ -94,6 +94,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `interest_note` TEXT NULL COMMENT 'What the client is interested in / the problem to solve',
               `referral_lead_id` VARCHAR(50) NULL COMMENT 'Lead/client who referred this one. Deliberately NOT a foreign key: a sync payload can carry the referring lead after this one, and deleting the referrer must not delete or block this lead',
               `client_id` VARCHAR(50) NULL COMMENT 'The client record (a client-* row) this lead belongs to. Not a foreign key, for the same reason as referral_lead_id; the app falls back to matching by name when it is empty or points at a deleted row',
+              `client_unlinked` TINYINT(1) NULL COMMENT '1 = someone removed the client link on purpose: no same-name fallback, no automatic re-link. NULL/0 = normal',
               `metadata_json` TEXT NULL COMMENT 'Plugin support',
               `task_kind` VARCHAR(20) NULL COMMENT 'NULL = normal task, recurring = series template',
               `recurrence_json` TEXT NULL COMMENT 'Template only: recurrence schedule config and cursor',
@@ -110,6 +111,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `archived` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Archived from the client register',
               `stale_snooze_until` DATE NULL COMMENT 'Quiet-lead reminder snoozed until this day (shared per lead); not a timeline entry', `stale_notified_sig` VARCHAR(64) NULL COMMENT 'What the last quiet-lead bell was sent for: newest movement | snooze end',
               `created_at` DATE NOT NULL,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
               INDEX idx_lead_status (`status`),
@@ -333,6 +335,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `transcription` LONGTEXT NULL,
               `automated_notes` LONGTEXT NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
@@ -516,6 +519,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `github_branch` VARCHAR(200) NULL COMMENT 'Server branch whose pushes count; NULL = the repository default branch',
               `clickup_lists_json` TEXT NULL COMMENT 'JSON array of linked ClickUp lists [{id,name,folderName,spaceName}]',
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               FOREIGN KEY (`project_type_id`) REFERENCES `project_types` (`id`) ON DELETE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
@@ -795,6 +799,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `file_path` VARCHAR(500) NULL,
               `issued_at` DATETIME NOT NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
               FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT,
               INDEX `idx_mov_doc` (`document_number`),
@@ -920,6 +925,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `attachments_json` TEXT NULL,
               `created_by` VARCHAR(100) NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_fr_type (`type`),
               INDEX idx_fr_status (`status`),
@@ -983,6 +989,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `file_path` VARCHAR(500) NULL,
               `created_by` VARCHAR(100) NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_io_doc (`document_number`),
               INDEX idx_io_type (`type`),
@@ -1186,6 +1193,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `is_active` TINYINT(1) NOT NULL DEFAULT 1,
               `notes` TEXT NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_emp_active (`is_active`),
               INDEX idx_emp_name (`name`),
@@ -1214,6 +1222,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `closed_at` DATETIME NULL COMMENT 'Month closed: stamped when first paid in full; locks its time entries; cleared only by an admin reopen',
               `closed_by` VARCHAR(255) NULL COMMENT 'Who saved the record that closed the month',
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_sal_emp (`employee_id`),
               INDEX idx_sal_period (`period_key`),
@@ -1294,6 +1303,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `customer_note` TEXT NULL,
               `created_by` VARCHAR(100) NULL,
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_orders_type_status (`type`, `status`),
               INDEX idx_orders_customer_type (`customer_type`),
@@ -1391,6 +1401,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `satisfaction_comment` TEXT NULL,
               `archived` TINYINT(1) NOT NULL DEFAULT 0,
               `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX `idx_tickets_project` (`project_id`),
               INDEX `idx_tickets_client` (`client_id`),
@@ -2069,6 +2080,8 @@ if (!function_exists('ccrm_schema_statements')) {
     }
 
     function ccrm_apply_migrations(PDO $pdo): void {
+        require_once __DIR__ . '/record_versions.php';
+        ccrm_heal_record_versions($pdo); // `version` on the versioned business tables (phase 6 of docs/SYNC-SAFETY.md)
         // Several steps below ALTER `orders`; a database that predates the table
         // would otherwise fatal on the first one.
         ccrm_migrate_orders($pdo);
@@ -2343,6 +2356,11 @@ if (!function_exists('ccrm_schema_statements')) {
                 $backfill['linked'],
                 count($backfill['ambiguous_groups'])
             ));
+        }
+        // A lead unlinked from its client on purpose (lead page → Unlink). Without it the
+        // name fallback and the rename/backfill rules linked the lead straight back.
+        if (!ccrm_column_exists($pdo, 'leads', 'client_unlinked')) {
+            $pdo->exec("ALTER TABLE `leads` ADD COLUMN `client_unlinked` TINYINT(1) NULL AFTER `client_id`");
         }
         // The contact person as typed first and last name (docs/NEWSLETTER.md C18). The full
         // `contact_person` stays; the parts feed {{first_name}}. Existing rows are split once
@@ -3869,7 +3887,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php', __DIR__ . '/deleted_records.php', __DIR__ . '/deleted_records_snapshot.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php', __DIR__ . '/deleted_records.php', __DIR__ . '/deleted_records_snapshot.php', __DIR__ . '/record_versions.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));

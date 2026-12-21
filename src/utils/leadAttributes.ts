@@ -1,6 +1,7 @@
 import type { Lead, ProjectAttribute, ProjectAttributeType } from "../types";
 import { isMoneyValueEmpty, parseMoneyValue } from "./currency.ts";
 import { asAttributeList, isBooleanCheckbox, readChecklistValue } from "./projectColumns.ts";
+import { foldQuery, foldSearch } from "./searchText.ts";
 
 export const VALID_ATTRIBUTE_TYPES: readonly ProjectAttributeType[] = [
   "textfield",
@@ -117,7 +118,7 @@ export function leadMatchesCustomFieldQuery(
   rawQuery: string,
   resolveContactName?: (id: string) => string,
 ): boolean {
-  const query = rawQuery.trim().toLowerCase();
+  const query = foldQuery(rawQuery);
   if (!query || attributes.length === 0 || !lead.data) return false;
 
   for (const attr of attributes) {
@@ -128,21 +129,21 @@ export function leadMatchesCustomFieldQuery(
       case "money": {
         if (isMoneyValueEmpty(rawVal, "EUR")) break;
         const m = parseMoneyValue(rawVal, "EUR");
-        const txt = `${m.amount ?? ""} ${m.currency ?? ""}`.toLowerCase();
+        const txt = foldSearch(`${m.amount ?? ""} ${m.currency ?? ""}`);
         if (txt.includes(query)) return true;
         break;
       }
       case "files": {
         const files = asAttributeList(rawVal);
-        if (files.some(f => String(f?.name ?? "").toLowerCase().includes(query))) return true;
+        if (files.some(f => foldSearch(String(f?.name ?? "")).includes(query))) return true;
         break;
       }
       case "checkbox": {
         if (isBooleanCheckbox(attr)) break;
         const list = readChecklistValue(rawVal);
         if (
-          list.checked.some(item => item.toLowerCase().includes(query)) ||
-          list.extra.some(item => item.label.toLowerCase().includes(query))
+          list.checked.some(item => foldSearch(item).includes(query)) ||
+          list.extra.some(item => foldSearch(item.label).includes(query))
         ) {
           return true;
         }
@@ -151,13 +152,13 @@ export function leadMatchesCustomFieldQuery(
       case "contact": {
         const idStr = String(rawVal);
         const resolved = resolveContactName ? resolveContactName(idStr) : "";
-        if (resolved.toLowerCase().includes(query) || idStr.toLowerCase().includes(query)) {
+        if (foldSearch(resolved).includes(query) || foldSearch(idStr).includes(query)) {
           return true;
         }
         break;
       }
       default: {
-        if (String(rawVal).toLowerCase().includes(query)) return true;
+        if (foldSearch(String(rawVal)).includes(query)) return true;
         break;
       }
     }
@@ -191,8 +192,8 @@ export function buildProjectDataFromLead(
   const dynamicData: Record<string, any> = {};
 
   for (const attr of targetProjectAttributes) {
-    const attrNameLower = attr.name.toLowerCase();
-    const attrIdLower = attr.id.toLowerCase();
+    const attrNameLower = foldSearch(attr.name);
+    const attrIdLower = foldSearch(attr.id);
     if (attrNameLower.includes("email") || attrIdLower.includes("email")) {
       dynamicData[attr.id] = lead.email || "";
     } else if (

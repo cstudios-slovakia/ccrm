@@ -5,6 +5,10 @@
  * alone, which breaks as soon as two people share a name or a lead is renamed.
  * `Lead.clientId` is the real link; the name match stays as a fallback for leads
  * that predate it, until the backfill has linked them.
+ *
+ * `Lead.clientUnlinked` records that someone removed the link on purpose. Such a
+ * lead has no client: the name fallback is off for it, so a lead that still
+ * carries its former client's name does not snap back to that client.
  */
 import { isClientRecord } from "./clientRecord.ts";
 
@@ -13,6 +17,7 @@ export interface LeadLike {
   name?: string;
   adjustment?: number;
   clientId?: string | null;
+  clientUnlinked?: boolean | null;
   phone?: string;
   email?: string;
   contactPerson?: string;
@@ -22,6 +27,17 @@ export interface LeadLike {
 
 const nameKey = (name?: string): string => (name || "").trim().toLowerCase();
 
+/** True when the lead was unlinked from its client on purpose and has no new link. */
+export const isDeliberatelyUnlinked = (lead: LeadLike): boolean =>
+  !!lead.clientUnlinked && !lead.clientId && !isClientRecord(lead);
+
+/**
+ * True when `lead` takes part in the client profile called `clientName` by name: the
+ * same name, and not unlinked from it on purpose. For code that still groups by name.
+ */
+export const sharesClientName = (lead: LeadLike, clientName?: string): boolean =>
+  nameKey(lead.name) === nameKey(clientName) && !isDeliberatelyUnlinked(lead);
+
 /** The client record this lead is linked to, or null when it has none. */
 export const resolveLinkedClient = <T extends LeadLike>(lead: T, all: T[]): T | null => {
   // An explicit link wins even when the names differ. If it points at a row that is
@@ -30,6 +46,7 @@ export const resolveLinkedClient = <T extends LeadLike>(lead: T, all: T[]): T | 
     const linked = all.find((l) => l.id === lead.clientId);
     if (linked) return linked;
   }
+  if (isDeliberatelyUnlinked(lead)) return null;
   const key = nameKey(lead.name);
   if (!key) return null;
   return all.find((l) => nameKey(l.name) === key && isClientRecord(l)) || null;
@@ -50,7 +67,7 @@ export const contactDetailsFor = <T extends LeadLike>(
   all: T[],
   client: T | null,
 ): { phone: string; email: string; contactPerson: string } => {
-  const siblings = isLinkedById(lead, all)
+  const siblings = isLinkedById(lead, all) || isDeliberatelyUnlinked(lead)
     ? []
     : all.filter((l) => nameKey(l.name) === nameKey(lead.name));
   const pick = (field: "phone" | "email" | "contactPerson"): string =>
@@ -74,7 +91,7 @@ export const profileRoleFor = <T extends LeadLike>(lead: T, all: T[], clientName
   if (sameName && isClientRecord(lead)) return "client";
   const clientIds = new Set(all.filter((l) => nameKey(l.name) === key && isClientRecord(l)).map((l) => l.id));
   if (lead.clientId && clientIds.has(lead.clientId)) return "linked";
-  if (!sameName) return "other";
+  if (!sameName || isDeliberatelyUnlinked(lead)) return "other";
   return isLinkedById(lead, all) ? "other" : "sibling";
 };
 
@@ -137,6 +154,8 @@ export const applyClientProfile = <T extends LeadLike>(
  * clients. Now:
  * - a lead whose `clientId` points at an existing row joins that row's profile,
  *   whatever its own name;
+ * - a lead unlinked on purpose is a profile of its own, even when it still
+ *   carries a client's name;
  * - every other record falls back to its name, exactly as before.
  *
  * Same-name client records still share one profile (as they always did), so the
@@ -165,6 +184,10 @@ export const clientProfileGroups = <T extends LeadLike>(all: T[]): Map<T, Client
   const out = new Map<T, ClientProfileGroup>();
   for (const l of all) {
     const linked = l.clientId ? byId.get(l.clientId) : undefined;
+    if (!linked && isDeliberatelyUnlinked(l)) {
+      out.set(l, { key: `lead:${l.id}` });
+      continue;
+    }
     out.set(l, groupForName(linked ? linked.name : l.name));
   }
   return out;

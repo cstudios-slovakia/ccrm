@@ -4,6 +4,7 @@
  * Never routed through sync.php.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/schema.php';
@@ -987,6 +988,7 @@ try {
                 $dueDate,
                 "Draft client billing record aggregated from {$agg['cnt']} agency worker payout(s).",
             ]);
+            ccrm_bump_version($pdo, 'financial_records', $frId);
             ccrm_agency_json(['success' => true, 'financialRecordId' => $frId, 'amount' => $amount]);
             break;
         }

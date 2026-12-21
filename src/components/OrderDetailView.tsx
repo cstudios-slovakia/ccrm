@@ -73,6 +73,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { displayContactPerson } from "../utils/nameOrder";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 export interface OrderDetailViewProps {
   order: Order;
@@ -252,13 +253,13 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
   // Filtered clients list
   const filteredClients = useMemo(() => {
     if (!clientSearchQuery.trim()) return leads.slice(0, 8);
-    const q = clientSearchQuery.toLowerCase();
+    const q = foldSearch(clientSearchQuery);
     return leads
       .filter(l =>
-        l.name.toLowerCase().includes(q) ||
-        (l.email && l.email.toLowerCase().includes(q)) ||
-        (l.companyId && l.companyId.includes(q)) ||
-        (l.city && l.city.toLowerCase().includes(q))
+        foldSearch(l.name).includes(q) ||
+        (l.email && foldSearch(l.email).includes(q)) ||
+        (l.companyId && foldSearch(l.companyId).includes(q)) ||
+        (l.city && foldSearch(l.city).includes(q))
       )
       .slice(0, 15);
   }, [leads, clientSearchQuery]);
@@ -305,22 +306,22 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
 
   // Filtered items (products + services) for search dropdown
   const filteredSearchItems = useMemo(() => {
-    const q = itemSearchQuery.trim().toLowerCase();
+    const q = foldQuery(itemSearchQuery);
     
     // Filter physical warehouse products
     const matchedProducts = warehouseItems.filter(w => {
       if (!q) return true;
       // name, SKU, barcode, alternative codes and the external id, then the category
-      return matchesItemQuery(w, q) || (w.category && w.category.toLowerCase().includes(q));
+      return matchesItemQuery(w, q) || (w.category && foldSearch(w.category).includes(q));
     }).slice(0, 15);
 
     // Filter services
     const matchedServices = predefinedServices.filter(s => {
       if (!q) return true;
       return (
-        s.name.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q) ||
-        (s.serviceCode && s.serviceCode.toLowerCase().includes(q))
+        foldSearch(s.name).includes(q) ||
+        foldSearch(s.category).includes(q) ||
+        (s.serviceCode && foldSearch(s.serviceCode).includes(q))
       );
     });
 
@@ -485,6 +486,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
       <EntityHeader
         onBack={onClose}
         backLabel={backLabel || t("Back to Orders", "Späť na objednávky", "Vissza a rendelésekhez")}
+        backText={backLabel || undefined}
         avatar={
           <div className="size-12 rounded-lg bg-entity-solid text-white flex items-center justify-center font-heading font-semibold text-title shadow-xs shrink-0">
             <SectionIcon id="orders" className="size-6" color="#ffffff" />

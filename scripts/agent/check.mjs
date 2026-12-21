@@ -8,8 +8,9 @@
  *   backend  sync-backend.mjs --check            (repo-root copies mirror public/)
  *   audit    audit-undefined-symbols.mjs --sql --requires, minus scripts/agent/undefined-symbols-baseline.json
  *   deletes  sync-delete-guard.mjs               (public/sync.php deletes no business record: docs/SYNC-SAFETY.md)
+ *   versions record-version-guard.mjs            (every writer of a versioned table counts its write: docs/SYNC-SAFETY.md, phase 6)
  *
- *   node scripts/agent/check.mjs [--fast] [--only app,qa,ext,unit,backend,audit,deletes] [--update-baseline]
+ *   node scripts/agent/check.mjs [--fast] [--only app,qa,ext,unit,backend,audit,deletes,versions] [--update-baseline]
  *
  * --fast skips the unit tests. All selected steps always run; exit 1 if any failed.
  * Never launches a browser: the QA suite stays a separate, scoped command (docs/TESTING.md).
@@ -85,6 +86,7 @@ const STEPS = [
   { id: 'backend', title: 'backend mirror', fn: () => node('scripts/sync-backend.mjs', '--check') },
   { id: 'audit', title: 'undefined-symbol audit', fn: auditStep },
   { id: 'deletes', title: 'sync never deletes', fn: () => node('scripts/agent/sync-delete-guard.mjs') },
+  { id: 'versions', title: 'record versions', fn: () => node('scripts/agent/record-version-guard.mjs') },
 ];
 
 const results = [];

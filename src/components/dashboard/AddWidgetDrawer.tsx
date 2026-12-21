@@ -19,6 +19,7 @@ import {
   type WidgetPreset
 } from "../../utils/dashboardWidgets";
 import type { Translate } from "./widgetKit";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 const kindLabel = (kind: WidgetKind, t: Translate): string => {
   switch (kind) {
@@ -72,10 +73,10 @@ export const AddWidgetDrawer: React.FC<{
   const [search, setSearch] = useState("");
 
   const matches = useMemo(() => {
-    const needle = search.trim().toLowerCase();
+    const needle = foldQuery(search);
     if (!needle) return WIDGET_PRESETS;
     return WIDGET_PRESETS.filter((preset) =>
-      `${localize(preset.title)} ${localize(preset.description)}`.toLowerCase().includes(needle)
+      foldSearch(`${localize(preset.title)} ${localize(preset.description)}`).includes(needle)
     );
   }, [search, localize]);
 

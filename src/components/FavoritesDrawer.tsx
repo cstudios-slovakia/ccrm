@@ -27,6 +27,7 @@ import { favoriteCreatedAt, type FavoriteSources } from "../utils/favoriteCreate
 import { entityAccentStyle } from "../utils/entityAccent";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 /** Segmented-control button: one option of a small two-way switch. */
 const segmentClass = (active: boolean) =>
@@ -90,9 +91,9 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
         return false;
       }
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesTitle = fav.title?.toLowerCase().includes(q);
-        const matchesSubtitle = fav.subtitle?.toLowerCase().includes(q);
+        const q = foldQuery(searchQuery);
+        const matchesTitle = foldSearch(fav.title).includes(q);
+        const matchesSubtitle = foldSearch(fav.subtitle).includes(q);
         return matchesTitle || matchesSubtitle;
       }
       return true;

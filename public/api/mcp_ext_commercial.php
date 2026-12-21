@@ -22,6 +22,7 @@
  * Loaded via require_once from public/api/mcp.php. Contains zero destructive SQL.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/mcp_ext_settle.php';
 
 function mcp_ext_commercial_permissions(): array {
@@ -701,6 +702,7 @@ function mcp_comm_update_price_offer(\PDO $pdo, array $user, array $args): array
     mcp_tx($pdo, function () use ($pdo, $sets, $params, $id, $parsed) {
         $params[] = $id;
         $pdo->prepare("UPDATE invoices_offers SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+        ccrm_bump_version($pdo, 'invoices_offers', $id);
         if ($parsed !== null) {
             require_once __DIR__ . '/offer_document.php';
             ccrm_replace_invoice_offer_items($pdo, $id, $parsed['lines']);
@@ -755,11 +757,13 @@ function mcp_comm_update_invoice(\PDO $pdo, array $user, array $args): array {
         if ($sets) {
             $params[] = $id;
             $pdo->prepare("UPDATE invoices_offers SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+            ccrm_bump_version($pdo, 'invoices_offers', $id);
         }
         if ($frSets) {
             $frParams[] = 'fr-inv-' . $id;
             $pdo->prepare("UPDATE financial_records SET " . implode(', ', $frSets) . " WHERE id = ? AND amount_real = 0 AND status NOT IN ('paid', 'partially_paid')")
                 ->execute($frParams);
+            ccrm_bump_version($pdo, 'financial_records', 'fr-inv-' . $id);
         }
     });
     mcp_audit($pdo, $user, 'invoice_update', "Updated document {$doc['document_number']} ({$id})");
@@ -996,6 +1000,7 @@ function mcp_comm_update_fin_movement(\PDO $pdo, array $user, array $args): arra
     if (!$sets) return ['success' => true, 'id' => $id, 'message' => 'No fields updated'];
     $params[] = $id;
     $pdo->prepare("UPDATE financial_records SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+    ccrm_bump_version($pdo, 'financial_records', $id);
     mcp_audit($pdo, $user, 'financial_movement_update', "Updated financial movement {$id}");
     return ['success' => true, 'id' => $id];
 }
@@ -1104,6 +1109,7 @@ function mcp_comm_update_recurring(\PDO $pdo, array $user, array $args): array {
     if (!$sets) return ['success' => true, 'id' => $id, 'message' => 'No fields updated'];
     $params[] = $id;
     $pdo->prepare("UPDATE financial_records SET " . implode(', ', $sets) . " WHERE id = ? AND is_recurring = 1")->execute($params);
+    ccrm_bump_version($pdo, 'financial_records', $id);
     mcp_audit($pdo, $user, 'recurring_movement_update', "Updated recurring rule {$id}");
     return ['success' => true, 'id' => $id];
 }
@@ -1134,6 +1140,7 @@ function mcp_comm_convert_guest(\PDO $pdo, array $user, array $args): array {
         ]);
         ccrm_set_contact_parts_from_person($pdo, $clientId);
         $pdo->prepare("UPDATE orders SET customer_type = 'client', client_id = ? WHERE id = ?")->execute([$clientId, $orderId]);
+        ccrm_bump_version($pdo, 'orders', $orderId);
     });
     mcp_audit($pdo, $user, 'order_guest_convert', "Converted guest order {$orderId} into client {$clientId}");
     return ['success' => true, 'order_id' => $orderId, 'client_id' => $clientId, 'name' => $name];
@@ -1289,6 +1296,7 @@ function mcp_comm_record_transfer(\PDO $pdo, array $user, array $args): array {
                 "INSERT INTO warehouse_movements (id, document_number, type, status, warehouse_id, target_warehouse_id, total_cost_value, total_sell_value, total_profit_value, created_by, note, issued_at)
                  VALUES (?, ?, 'transfer', 'confirmed', ?, ?, ?, ?, 0, ?, ?, ?)"
             )->execute([$movId, $docNum, $fromWh, $toWh, round($totalCost, 2), round($totalCost, 2), $user['email'], $args['note'] ?? null, mcp_now_local()]);
+            // rv-exempt: the movement above is new, so are its lines
             $insLine = $pdo->prepare("INSERT INTO warehouse_movement_items (id, movement_id, item_id, quantity, unit_purchase_price, unit_sell_price, total_price, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
             foreach ($lines as $l) {
                 $insLine->execute([mcp_new_id('mvi-'), $movId, $l['item_id'], $l['qty'], $l['avg'], $l['sell'], $l['cost'], $l['note']]);
@@ -1395,6 +1403,7 @@ function mcp_comm_set_ticket_task_links(\PDO $pdo, array $user, array $args): ar
         $chkTask->execute([$tid]);
         if (!$chkTask->fetchColumn()) throw new \InvalidArgumentException("Task not found: {$tid}");
         $ins->execute([$tck['id'], $tid, $mode]);
+        ccrm_bump_version($pdo, 'tickets', $tck['id']); // the links are part of the ticket's record
         // sync.php keeps tasks.related_ticket_id in step with the link.
         $pdo->prepare("UPDATE tasks SET related_ticket_id = ? WHERE id = ?")->execute([$tck['id'], $tid]); /* recurring-template: by-id update of a task already checked with ccrm_sql_real_tasks() */
         $linked[] = $tid;

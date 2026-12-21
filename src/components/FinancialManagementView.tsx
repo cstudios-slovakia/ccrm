@@ -121,6 +121,7 @@ import { useListFilter } from "../hooks/useListFilter";
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldQuery, foldSearch, includesFolded } from "../utils/searchText";
 // Trend graph forecast horizons. `futureWeeks` is the number of whole weeks the
 // projection runs past the current one — 13 weeks is the usual "3 months".
 // `0` is "off": no future periods at all, only history and the current one.
@@ -356,8 +357,8 @@ const SearchableCategorySelect: React.FC<SearchableCategorySelectProps> = ({
       .filter((c) => filterType === "all" || c.type === filterType)
       .filter((c) => {
         if (!search.trim()) return true;
-        const q = search.toLowerCase().trim();
-        const fullPath = getCategoryPath(c).toLowerCase();
+        const q = foldQuery(search);
+        const fullPath = foldSearch(getCategoryPath(c));
         return fullPath.includes(q);
       });
   }, [categories, filterType, search]);
@@ -641,26 +642,19 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
 
   const filteredProjects = useMemo(() => {
     if (!search.trim()) return projects;
-    const q = search.toLowerCase().trim();
+    const q = foldQuery(search);
     return projects.filter((p) => {
       const lead = leads.find((l) => l.id === p.leadId || l.id === p.clientId);
-      const matchName = (lead?.name || "").toLowerCase().includes(q);
-      const matchCity = (lead?.city || "").toLowerCase().includes(q);
-      const matchId = p.id.toLowerCase().includes(q);
-      return matchName || matchCity || matchId;
+      return includesFolded(q, lead?.name, lead?.city, p.id);
     });
   }, [projects, leads, search]);
 
   const filteredLeads = useMemo(() => {
     const visible = leads.filter((l) => !l.archived);
     if (!search.trim()) return visible;
-    const q = search.toLowerCase().trim();
+    const q = foldQuery(search);
     return visible.filter((l) => {
-      const matchName = l.name.toLowerCase().includes(q);
-      const matchCity = (l.city || "").toLowerCase().includes(q);
-      const matchPhone = (l.phone || "").toLowerCase().includes(q);
-      const matchEmail = (l.email || "").toLowerCase().includes(q);
-      return matchName || matchCity || matchPhone || matchEmail;
+      return includesFolded(q, l.name, l.city, l.phone, l.email);
     });
   }, [leads, search]);
 
@@ -1149,11 +1143,11 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
   // manually expanded — otherwise a level-3 hit renders under a still-collapsed
   // level-1 row and never reaches the screen (see F18).
   useEffect(() => {
-    const q = tableSearchQuery.trim().toLowerCase();
+    const q = foldQuery(tableSearchQuery);
     if (!q) return;
     const toExpand = new Set<string>();
     financialCategories.forEach((cat) => {
-      if (cat.name.toLowerCase().includes(q)) {
+      if (foldSearch(cat.name).includes(q)) {
         categoryBreadcrumbs(financialCategories, cat.id)
           .slice(0, -1)
           .forEach((ancestor) => toExpand.add(ancestor.id));
@@ -1396,7 +1390,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
    * record.
    */
   const movementMatchesFilters = useMemo(() => {
-    const query = movementsSearch.trim().toLowerCase();
+    const query = foldQuery(movementsSearch);
 
     // A category filter matches the category itself and everything under it.
     // `categoryDescendantIds` is already guarded against a cyclic `parentId`
@@ -1451,12 +1445,12 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
         const client = leads.find((l) => l.id === rec.clientId || l.id === project?.clientId || l.id === project?.leadId);
         const catBreadcrumbs = getCategoryBreadcrumbs(rec.categoryId).map((c) => c.name).join(" ");
         const hit =
-          rec.title.toLowerCase().includes(query) ||
-          (!!rec.description && rec.description.toLowerCase().includes(query)) ||
-          (!!rec.invoiceNumber && rec.invoiceNumber.toLowerCase().includes(query)) ||
-          (!!catBreadcrumbs && catBreadcrumbs.toLowerCase().includes(query)) ||
-          (!!projectTitle && projectTitle.toLowerCase().includes(query)) ||
-          (!!client && client.name.toLowerCase().includes(query));
+          foldSearch(rec.title).includes(query) ||
+          (!!rec.description && foldSearch(rec.description).includes(query)) ||
+          (!!rec.invoiceNumber && foldSearch(rec.invoiceNumber).includes(query)) ||
+          (!!catBreadcrumbs && foldSearch(catBreadcrumbs).includes(query)) ||
+          (!!projectTitle && foldSearch(projectTitle).includes(query)) ||
+          (!!client && foldSearch(client.name).includes(query));
         if (!hit) return false;
       }
 
@@ -2377,13 +2371,13 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     let list = financialRecords.filter((r) => r.isRecurring);
 
     if (recurringSearch.trim()) {
-      const q = recurringSearch.toLowerCase();
+      const q = foldSearch(recurringSearch);
       list = list.filter((r) => {
         const catBreadcrumbs = getCategoryBreadcrumbs(r.categoryId).map((c) => c.name).join(" ");
         return (
-          r.title.toLowerCase().includes(q) ||
-          (r.description && r.description.toLowerCase().includes(q)) ||
-          (catBreadcrumbs && catBreadcrumbs.toLowerCase().includes(q))
+          foldSearch(r.title).includes(q) ||
+          (r.description && foldSearch(r.description).includes(q)) ||
+          (catBreadcrumbs && foldSearch(catBreadcrumbs).includes(q))
         );
       });
     }
@@ -3617,9 +3611,9 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
 
     // Search query filter: if searching, only show matching or if children match
     if (tableSearchQuery.trim()) {
-      const q = tableSearchQuery.toLowerCase();
-      const matchesSelf = cat.name.toLowerCase().includes(q);
-      const matchesChild = cat.children?.some((c: any) => c.name.toLowerCase().includes(q) || c.children?.some((c3: any) => c3.name.toLowerCase().includes(q)));
+      const q = foldSearch(tableSearchQuery);
+      const matchesSelf = foldSearch(cat.name).includes(q);
+      const matchesChild = cat.children?.some((c: any) => foldSearch(c.name).includes(q) || c.children?.some((c3: any) => foldSearch(c3.name).includes(q)));
       if (!matchesSelf && !matchesChild) return null;
     }
 
@@ -3821,8 +3815,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     if (!overviewTableData.hasUncategorized[type]) return null;
 
     const label = t("Uncategorized", "Bez kategórie", "Kategória nélkül");
-    const q = tableSearchQuery.trim().toLowerCase();
-    if (q && !label.toLowerCase().includes(q)) return null;
+    const q = foldQuery(tableSearchQuery);
+    if (q && !foldSearch(label).includes(q)) return null;
 
     const rowTotal = overviewTableData.rowTotals[rowId] || { real: 0, estimated: 0, total: 0 };
 
@@ -8207,7 +8201,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                           {t("Uncategorized", "Bez kategórie", "Kategória nélkül")}
                         </button>
                         {(() => {
-                          const query = movementCategoryQuery.trim().toLowerCase();
+                          const query = foldQuery(movementCategoryQuery);
                           const types: FinancialType[] =
                             selectedMovementRecords.some((r) => r.type === "income") &&
                             selectedMovementRecords.some((r) => r.type === "expense")
@@ -8225,7 +8219,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                             };
                             walk(null);
                             return out;
-                          }).filter((cat) => !query || cat.name.toLowerCase().includes(query));
+                          }).filter((cat) => !query || foldSearch(cat.name).includes(query));
                           if (rows.length === 0) {
                             return (
                               <p className="px-2.5 py-2 text-caption text-gray-400">

@@ -20,6 +20,7 @@ import {
 import type { TicketAttachment, UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import { sanitizeRichHtml, safeAttachmentHref } from "../../utils/safeHtml";
+import { foldSearch } from "../../utils/searchText";
 
 export const isImageAttachment = (att: TicketAttachment): boolean => {
   const src = (att.path || att.url || att.dataUrl || att.name || "").toLowerCase();
@@ -151,10 +152,10 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
 
   const mentionCandidates = React.useMemo(() => {
     if (!mentionMatch || mentionUsers.length === 0) return [];
-    const q = mentionMatch.query.toLowerCase();
+    const q = foldSearch(mentionMatch.query);
     return mentionUsers
       .filter((u) => Boolean(u.name || u.email))
-      .filter((u) => !q || (u.name || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))
+      .filter((u) => !q || foldSearch(u.name).includes(q) || foldSearch(u.email).includes(q))
       .slice(0, 8);
   }, [mentionMatch, mentionUsers]);
 

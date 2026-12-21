@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
 import { EntityBadge } from "./tremor/EntityBadge";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { applyOrderFulfillment, buildOrderFulfillmentMovement, planOrderFulfillment } from "../utils/orderFulfillment";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout";
@@ -23,7 +24,7 @@ import { orderStatusColor, orderStatusLabel, calculateOrderTotals } from "../uti
 import { OrderDetailView } from "./OrderDetailView";
 import { ClientNewsletterStatus } from "./newsletter/ClientNewsletterStatus";
 import { isClientRecord } from "../utils/clientRecord";
-import { applyClientProfile, clientProfileGroups } from "../utils/leadClient";
+import { applyClientProfile, clientProfileGroups, sharesClientName } from "../utils/leadClient";
 import { getDefaultVatRate } from "../utils/vat";
 import { issuedInvoiceStatus, type OfferStatusDef } from "../utils/offerStatuses";
 import { FULL_MODULE_ACCESS } from "../utils/permissions";
@@ -250,6 +251,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   agencyRights,
 }) => {
   const t = (en: string, sk: string, hu: string) => systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  // Opened from a related record (a lead, a project, a ticket…): "back" returns there, not to the list.
+  const returnRoute = useReturnRoute();
   const timeTracking = useTimeTracking();
   // Role gates. `view` is what let the user in; read-only users still search,
   // filter, open a profile and download what they can see. Deleting is never
@@ -455,7 +458,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             autoCheckedVatRef.current = activeClient ? vatCacheKey(activeClient.name, cleanVat) : null;
             if (persist && activeClient && vatVerdictChanged(activeClient.vatValidationResult, valResult)) {
               setLeads(prev => prev.map(lead => {
-                if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+                if (sharesClientName(lead, activeClient.name)) {
                   return { ...lead, vatValidationResult: valResult };
                 }
                 return lead;
@@ -473,7 +476,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             autoCheckedVatRef.current = activeClient ? vatCacheKey(activeClient.name, cleanVat) : null;
             if (persist && activeClient && vatVerdictChanged(activeClient.vatValidationResult, invResult)) {
               setLeads(prev => prev.map(lead => {
-                if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+                if (sharesClientName(lead, activeClient.name)) {
                   return { ...lead, vatValidationResult: invResult };
                 }
                 return lead;
@@ -983,7 +986,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       profile.timeline.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     });
 
-    return Object.values(profilesMap);
+    // A lead unlinked from its client on purpose is a profile of its own (`lead:<id>`) that may
+    // still carry the client's name; it goes last so a lookup by name finds the client first.
+    const ownLast = (k: string) => (k.startsWith("lead:") ? 1 : 0);
+    return Object.entries(profilesMap)
+      .sort(([a], [b]) => ownLast(a) - ownLast(b))
+      .map(([, profile]) => profile);
   }, [leads, leadSources]);
 
   // A profile in the Clients registry must either have an explicit client record
@@ -1629,7 +1637,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     const associated = activeClient.associatedLeads || [];
     const target =
       associated.find(isClientRecord) ||
-      leads.find(l => l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) ||
+      leads.find(l => sharesClientName(l, activeClient.name)) ||
       associated[0];
     if (!target) return;
     const back = `clients/${encodeURIComponent(activeClient.name)}?tab=orders`;
@@ -2015,7 +2023,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       const result = await res.json();
       if (result.success && result.summary) {
         setLeads(prev => prev.map(lead => {
-          if (lead.name.trim().toLowerCase() === client.name.trim().toLowerCase()) {
+          if (sharesClientName(lead, client.name)) {
             return {
               ...lead,
               financialSummary: result.summary
@@ -2063,7 +2071,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       const result = await res.json();
       if (result.success && result.report) {
         setLeads(prev => prev.map(lead => {
-          if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+          if (sharesClientName(lead, activeClient.name)) {
             return {
               ...lead,
               financialSummary: result.report
@@ -2481,7 +2489,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         if (data.success && data.summary) {
           setLocalSummary(data.summary);
           setLeads(prev => prev.map(l => {
-            if (l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+            if (sharesClientName(l, activeClient.name)) {
               return {
                 ...l,
                 aiSummary: data.summary,
@@ -2887,7 +2895,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     // The note itself is already saved as a note; only files picked with it still need an entry.
     const stored = logType === "note" ? noteFilesEvent(newEvent, systemLanguage) : newEvent;
     setLeads(prev => prev.map(lead => {
-      if (stored && lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (stored && sharesClientName(lead, activeClient.name)) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         const updatedLead = {
@@ -2911,7 +2919,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       let deadlineVal = logDate;
 
       // Find original lead from activeClient
-      const matchedLead = leads.find(l => l.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase());
+      const matchedLead = leads.find(l => sharesClientName(l, activeClient.name));
       // The owner drives the task, but the assignee list is what puts it on a
       // calendar — so the person who logged the event is always on it too, and a
       // stale owner name that is no longer a user can never orphan the task.
@@ -3004,7 +3012,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     };
 
     setLeads(prev => prev.map(lead => {
-      if (lead.name.trim().toLowerCase() === activeClient.name.trim().toLowerCase()) {
+      if (sharesClientName(lead, activeClient.name)) {
         const currentTimeline = lead.timeline || [];
         const uniqueEventId = `${eventId}-${lead.id}`;
         return {
@@ -3298,8 +3306,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       <div className="space-y-6 select-none animate-fade-in text-slate-800 pb-16 relative">
         {/* Entity header: back · avatar · title, badges and meta beneath, actions at the right */}
         <EntityHeader
-          onBack={() => { window.location.hash = "clients"; }}
-          backLabel={getTranslation(systemLanguage, "common.back_to_clients")}
+          onBack={() => { window.location.hash = returnRoute ?? "clients"; }}
+          backLabel={returnLabel(returnRoute, t) ?? getTranslation(systemLanguage, "common.back_to_clients")}
+          backText={returnLabel(returnRoute, t) ?? undefined}
           avatar={
             <div className="h-12 w-12 rounded-lg bg-entity-solid text-white flex items-center justify-center font-heading font-semibold text-title shadow-xs shrink-0">
               {getInitials(profileName || activeClient.name)}
@@ -5038,7 +5047,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               style={entityAccentStyle("leads")}
                               className="p-4 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 hover:border-entity-border transition-all shadow-2xs flex items-center justify-between gap-4 cursor-pointer"
                               onClick={() => {
-                                window.location.hash = `lead-${lead.id}`;
+                                window.location.hash = withReturn(`lead-${lead.id}`);
                               }}
                             >
                               <div className="min-w-0">
@@ -5805,7 +5814,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <div
                               key={tk.id}
                               onClick={() => {
-                                window.location.hash = `tickets/${tk.id}`;
+                                window.location.hash = withReturn(`tickets/${tk.id}`);
                               }}
                               className="p-3.5 rounded-lg bg-white border border-gray-200 hover:border-entity-border shadow-2xs transition-all flex items-center justify-between gap-3 cursor-pointer"
                             >
@@ -5829,7 +5838,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       showIcon
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        window.location.hash = `projects/${linkedProj.id}?tab=tickets`;
+                                        window.location.hash = withReturn(`projects/${linkedProj.id}?tab=tickets`);
                                       }}
                                     />
                                   )}

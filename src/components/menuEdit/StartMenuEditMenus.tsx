@@ -22,6 +22,7 @@ import type { StartMenuGroup } from "../../utils/startMenuLayout";
 import { Kbd } from "./primitives";
 import { MenuDivider, MenuItem, MenuPopover, MenuRadioItem, MenuSubToggle } from "./MenuPopover";
 import type { MenuEditStrings } from "./menuEditStrings";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 /** The floating menus of the Start menu edit dialog (see ItemMenu / GroupDelete artboards). */
 
@@ -279,9 +280,9 @@ export const AddModulePopover: React.FC<AddModulePopoverProps> = ({
       g.items.forEach((item) => list.push({ item, where: g.name }));
     });
     hidden.forEach((item) => list.push({ item, where: strings.hiddenModules }));
-    const q = query.trim().toLowerCase();
+    const q = foldQuery(query);
     return q
-      ? list.filter(({ item }) => item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q))
+      ? list.filter(({ item }) => foldSearch(item.label).includes(q) || foldSearch(item.id).includes(q))
       : list;
   }, [groups, hidden, group.id, query, strings.hiddenModules]);
 

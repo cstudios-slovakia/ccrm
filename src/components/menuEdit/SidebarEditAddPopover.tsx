@@ -6,6 +6,7 @@ import { normalizeStartMenuLayout } from "../../utils/startMenuLayout";
 import { MenuPopover } from "./MenuPopover";
 import { editBtn } from "./primitives";
 import { menuEditStrings } from "./menuEditStrings";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 /** One module that can be pinned (already filtered to what the user may see). */
 export interface SidebarEditModule {
@@ -54,8 +55,8 @@ export const SidebarEditAddPopover: React.FC<Props> = ({
     return gid ? layout.groups.find((g) => g.id === gid)?.name : undefined;
   };
 
-  const needle = query.trim().toLowerCase();
-  const matches = (m: SidebarEditModule) => !needle || m.label.toLowerCase().includes(needle);
+  const needle = foldQuery(query);
+  const matches = (m: SidebarEditModule) => !needle || foldSearch(m.label).includes(needle);
   const hiddenIds = new Set(layout?.unused ?? []);
   const hidden = modules.filter((m) => !pinnedIds.has(m.id) && hiddenIds.has(m.id) && matches(m));
   const unpinned = modules.filter((m) => !pinnedIds.has(m.id) && !hiddenIds.has(m.id) && matches(m));

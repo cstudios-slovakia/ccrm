@@ -232,6 +232,7 @@ if (!function_exists('ccrm_notes_migrate_projects')) {
                 "SELECT `id`, `project_id`, `timestamp`, `title`, `content` FROM `{$table}`
                  WHERE `type` = 'note' AND (`event_type` IS NULL OR `event_type` = '')"
             );
+            // rv-exempt: one-off migration of old timeline rows, run from the schema fingerprint, not an edit
             $convert = $pdo->prepare("UPDATE `{$table}` SET `type` = 'note_activity', `title` = ?, `content` = ? WHERE `id` = ?");
             foreach ($select->fetchAll(\PDO::FETCH_ASSOC) as $row) {
                 $lang = (string) (array_search(mb_strtolower((string) $row['title'], 'UTF-8'), ccrm_notes_project_labels(), true) ?: 'en');

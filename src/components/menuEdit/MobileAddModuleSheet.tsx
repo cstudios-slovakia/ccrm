@@ -7,6 +7,7 @@ import { useUserPref } from "../../utils/userPrefs";
 import { menuEditStrings } from "./menuEditStrings";
 import { MobileSheet } from "./MobileSheet";
 import type { MobileMenuEditorItem } from "./MobileMenuEditor";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 /** "Pridať modul" sheet ("Mobil · Pridať modul"): unpinned + hidden modules, search, create-dashboard footer. */
 export const MobileAddModuleSheet: React.FC<{
@@ -30,8 +31,8 @@ export const MobileAddModuleSheet: React.FC<{
 
   const pinned = useMemo(() => new Set(groups.flatMap((g) => g.items)), [groups]);
   const unused = useMemo(() => new Set(layout?.unused ?? []), [layout]);
-  const q = query.trim().toLowerCase();
-  const match = (it: MobileMenuEditorItem) => !q || it.label.toLowerCase().includes(q);
+  const q = foldQuery(query);
+  const match = (it: MobileMenuEditorItem) => !q || foldSearch(it.label).includes(q);
   const unpinned = items.filter((it) => !pinned.has(it.id) && !unused.has(it.id) && match(it));
   const hidden = items.filter((it) => !pinned.has(it.id) && unused.has(it.id) && match(it));
 

@@ -23,10 +23,10 @@ Incident report: https://claude.ai/artifact/83Bjh6DxD5kqWm925HNPBS
 | 3 | Alarm: e-mail when a request deletes many records or a mass delete is refused | built |
 | 4 | Explicit deletes: one request per deleted record; a save can never delete (and never resets a setting) | built 2026-12-16 |
 | 5 | Incident replay tests and a guard check in `npm run check` | built 2026-12-16 (probe written and run on a scratch stack, not on the dev stack) |
-| 6 | Record versions: a save based on an old version is refused, not applied | open |
+| 6 | Record versions: a save based on an old version is refused, not applied | built 2026-12-17 for 10 tables (tasks, templates and the unguarded collections follow); needs a browser pass |
 
 Phases 1, 2 and 3 touch disjoint files and run in parallel. Phase 4 follows them (it writes through
-the recycle bin). Phase 6 follows phase 4 (same files).
+the recycle bin). Phase 6 followed phase 4 (same files).
 
 ## Part A: how a phase is made
 
@@ -205,9 +205,9 @@ comes back: the failure is safe).
   v1.11.164). The test measured its margin from when Playwright saw the toast, not from when it mounted: the 1.2 s hold completes at ~0.6 s,
   so on a loaded runner the hold, two polling expects and a fixed wait used up the 2.5 s margin. The spec now asks the page for the toast's age.
 
-**What remains (phase 6, not started).** Child rewrites (a project's timeline, Gantt rows and managers, a meeting note's action items, an
-invoice's lines) can still erase another tab's edits when a stale tab saves that parent: the parent is upserted, its children are replaced
-from the tab's copy. Only record versions (phase 6) close that; nothing in phase 4 does.
+**What remained after phase 4 (closed by phase 6 for ten tables).** Child rewrites (a project's timeline, Gantt rows and managers, a meeting
+note's action items, an invoice's lines) could still erase another tab's edits when a stale tab saved that parent: the parent is upserted, its
+children are replaced from the tab's copy. Phase 6 refuses the whole record, children included, when the tab's copy is out of date.
 
 Child rows still rewritten by `sync.php` (the guard `scripts/agent/sync-delete-guard.mjs`, allow-list `CHILD_REWRITES`,
 fails `npm run check` for any other `DELETE FROM`). None can remove a parent, because the parent row is upserted and
@@ -218,7 +218,7 @@ never deleted there; an empty or half-loaded tab can at worst empty the children
 | project_managers, project_employees | links of one project, rewritten from that project only when it is in the save |
 | lead_categories, task_tags | links of one lead or task, same |
 | meeting_tasks, warehouse_movement_items, invoice_offer_items, order_items | lines of one parent, replaced from that parent |
-| ticket_messages | never past the tab's own snapshot (`baseSyncedAt` guard); client and system messages are kept |
+| ticket_messages | only the ids the tab names in `removedMessageIds` (the agent removed the entry); a message merely missing from the tab's list is never deleted (phase 6, second review) |
 | ticket_task_links | links of one ticket |
 | project timeline / Gantt tables | replaced from the project, inside a savepoint |
 
@@ -275,9 +275,135 @@ integrations configuration, finance mode, the simplified table, bank balances) t
   The probe serves the dev stack on :8085 (the main checkout), which a worktree cannot reach: it was run (118 checks, 0
   failed) against a scratch MariaDB with the worktree's PHP mounted in a container, not on the dev stack.
 
-### Phase 6: record versions
+### Phase 6: record versions (built)
 
-- Business tables get `version` (bumped on every write). The client sends the version it edited;
-  the server refuses a write based on an older one and returns the current row; the tab shows
-  "changed by someone else" and keeps the user's text for a retry.
-- Replaces the `baseSyncedAt` clock comparisons for rows that have a version.
+A stale tab can no longer overwrite a newer edit of a record, or erase the child lists another tab wrote under it.
+
+**Design in five lines**
+
+1. **Where the version lives.** `version INT UNSIGNED NOT NULL DEFAULT 0` on ten tables (below), added by the four-place rule (`CREATE TABLE`,
+   migration, healing in `sync.php` before the transaction, `entities_overview.md`). Code: `public/api/record_versions.php`; client:
+   `src/utils/recordVersions.ts`.
+2. **How it is bumped.** `sync.php` bumps a record it really wrote (its stored content changed, it is new, or a child list of it changed; a carried
+   project counts as written). A record it skipped (no permission, outside the scope, refused by the clock guard) or re-wrote with the same content is
+   not bumped and is not in the answer. Every other writer calls `ccrm_bump_version($pdo, $table, $id)` after its write. The bump is
+   `version = version + 1, updated_at = updated_at`, so the clock guard and the change feed behave as before. No trigger exists in this code base
+   and the PDO is created in `config.php`, so a mechanical guard stands in (below).
+3. **What the client sends.** The pull returns `recordVersions[collection][id]` for the records it returns. A save carries
+   `recordBase[collection][id]` for each changed record the tab holds a version for. The tab keeps versions beside its baseline (never inside the
+   records), reads them when the request is built inside the ordered lane and adopts the `recordVersions` of the answer before the lane releases the
+   next save.
+4. **What a conflict does.** After `beginTransaction()` the server locks the named rows that EXIST (`SELECT ... FOR UPDATE`, ids sorted; which exist
+   was read before the transaction opened, `ccrm_rv_probe()`, because a locking read of a missing id takes a gap lock and two creators deadlock) and
+   compares each base with the stored version. A deadlock or lock wait (1213 / 1205) in that step is retried up to three times. A mismatch removes the record from the payload (so no loop writes it and none rewrites its children) and reports
+   its id in the existing `conflicts` channel: the tab keeps the old baseline, re-pulls and shows the existing "not saved" toast. The rest of the
+   save is applied. A record whose version was proved skips the clock guard.
+5. **Rollout.** A request with no `recordBase` (older bundle, new record, no version pulled yet) is not compared: the clock guard of the four
+   tables that had one stays, everything else behaves as before. A stored 0 is an ordinary version. A new bundle against an older server or an
+   unmigrated worker sends a key the server ignores and gets no versions back, so it sends none. A database without the column is healed by the first
+   save that carries the table; until then the pull omits that collection and bumps are quiet no-ops.
+
+**Inventory: tables covered**
+
+| Table (collection) | Written by | Child lists a save rewrites under it |
+| --- | --- | --- |
+| `leads` | sync.php, lead_save_guards (rename links), lead_attributes, pipeline, lead_quiet, MCP | `lead_categories` (timeline events are appended and merged: not a rewrite) |
+| `projects` | sync.php, project_scope, realtime_session, workflows_engine, clickup, record_delete_modules_lib, MCP | `project_managers`, `project_employees`, the project Gantt table, the project timeline, custom data |
+| `employees` | sync.php, employee_files, my_employment, MCP | none |
+| `employee_salaries` | sync.php, MCP | none |
+| `financial_records` | sync.php (a salary expense it derives is marked), agency, agency_lib, MCP | none |
+| `invoices_offers` | sync.php, offer_document, MCP | `invoice_offer_items` |
+| `meeting_notes` | sync.php (and its action items, through the child bumps), MCP | `meeting_tasks` |
+| `warehouse_movements` | sync.php (MCP only inserts a movement with its lines) | `warehouse_movement_items` |
+| `orders` | sync.php, api/orders.php, MCP | `order_items` |
+| `tickets` | sync.php (also when a completed task resolves it), tickets.php, ticket_widget, MCP | `ticket_task_links` (client and system messages are appended and kept) |
+
+**Left on the clock guard, stated plainly.** `tasks` and recurring templates (their own endpoint `api/task.php` and about twenty writers, a clock
+guard with its own child bumps, and a version would have raised false conflicts there). Leads, tasks, recurring templates and meeting notes keep the
+`baseSyncedAt` comparison for every request that sends no version. Every other collection of the phase 4 inventory (project types, custom
+dashboards, warehouses, suppliers, stock, financial categories, client categories and contacts, offer categories, AI templates, vacations, support
+contracts, users, unified entries) had no guard before and has none now. No table lost the protection it had.
+
+**Principles that decide what bumps.** A record the tab sent counts as written. Appended, safely merged rows (lead timeline events, ticket client
+messages) do not move their parent. A writer that keeps `updated_at = updated_at` on purpose (backfills, bookkeeping) is not an edit and does not
+bump. A plain `INSERT` does not bump (a new row starts at 0; the first write after it counts). A restore from the recycle bin bumps, so a tab that
+held the record before it was deleted is refused.
+
+**The guard.** `scripts/agent/record-version-guard.mjs` (step "record versions" of `npm run check`, unit test beside it) fails on an
+`UPDATE` / `REPLACE` / upsert of a versioned table, or a rewrite of one of its child lists (`ccrm_rv_child_tables()`), under `public/` that is not
+followed by `ccrm_bump_version(` or `ccrm_rv_mark(`, unless it carries `updated_at = updated_at` or an `rv-exempt: reason` comment; on a file that
+calls the helpers without requiring the module; and on a table of the registry whose `CREATE TABLE` lacks the column.
+
+**Review fixes (false refusals).** A refused save is discarded when the tab re-pulls, so each way a tab could be refused for nothing was closed. The
+rule for every choice: when in doubt fall back to what happened before phase 6 (no base: the clock guard or a plain write), never refuse.
+
+| Finding | What happened | Fix |
+| --- | --- | --- |
+| Lost answer | the server committed and bumped, the tab kept its base, the retry (and everything typed since) was refused | `settleRecordVersions()` (`recordVersions.ts`) drops the bases a save carried on a timeout, a dropped connection, an error status or an unreadable body; the retry goes without them and its answer brings fresh versions |
+| Gap locks | `FOR UPDATE` on ids that do not exist; two creators deadlocked, `sync.php` answered 500 | `ccrm_rv_probe()` reads which ids exist before the transaction opens; only those are locked; 1213/1205 in the lock step roll back and retry (3 attempts, short random pause) |
+| Own `api/*` requests | approve scope, convert an order, snooze, a workflow a save started bumped a version the tab never learned | `ccrm_bump_version()` announces the records it moved in the response header `X-Record-Versions`; a fetch tap (`recordVersionsTap.ts`, installed in `main.tsx`, so no endpoint can forget) makes the tab drop its base for them; post-commit bumps are left out of the save's answer and announced the same way |
+| Customer reply | the agent typing a reply was refused after the customer wrote | a client message (widget, IMAP intake) appends and does not bump; its status flip, reopen count and attachments can be overwritten by a stale save, as before phase 6 |
+| Skipped records | a viewer's tab pushing normalisations bumped every record; a clock-refused record's stored version was adopted | `ccrm_rv_finish($pdo, $conflicts, $skipped)` bumps only what changed (row content, a child list, new, marked, a carried project) and answers only what was written or proved |
+| Guard blind spots | literal table names only, any bump within 6000 characters, `scripts/` not scanned | per-function proximity with the right parent table, dynamic names (`proj_gantt_*`, `proj_timeline_*`, `proj_data_*`, `$ganttTable`-style variables), `scripts/` scanned, `rv-exempt:` per statement with a reason (36 today) |
+
+Writers of the ten tables after the review: 24 files call `ccrm_bump_version()` (65 call sites; the MCP gateway, the restore, agency, clickup, orders,
+tickets, project scope, my employment, lead quiet and the others). Deliberately NOT bumping, each for a stated reason: a client ticket message (an append
+the sync keeps); `upload_audio.php` (the note's audio path, which the tab re-sends itself); `contact_name.php` (names derived from `name`, kept
+`updated_at`); `generate_report.php` and `lead_quiet_lib.php` (server-owned columns the sync never writes); the one-off migrations and backfills
+(`schema.php`, `payroll_lib.php`, `lead_client_backfill.php`, `adjustment_client_migration.php`, the project-breakdown and task-people migrations); a plain
+`INSERT` of a record or of the children of a record the same request created (new row, version 0); lead timeline appends, mail filing onto client
+timelines, time-tracking settling (it writes time entries, not these tables), recurring generators (tasks, not versioned) and the web-form intake
+(`pipeline.php` bumps the lead it updates). The four CLI imports and seeds under `scripts/` carry an `rv-exempt:` line each.
+Fixed by the review: `realtime_session.php` added Gantt rows to a project without a bump.
+
+**Tests.** `npm run test:unit` (`recordVersions.test.ts`: bookkeeping and the lane order, a source-order assertion in `syncPushOrder.test.ts`,
+`record-version-guard.test.mjs`); `npm run test:record-versions:db` on a scratch database (stale write refused, row and child list untouched,
+fresh write accepted and bumped, two saves in a row, a new record, a legacy 0, healing, a writer outside sync, the pull); replays in
+`scripts/probe-persistence.mjs` through `probe-record-versions.mjs` (a stale tab against a lead's categories, an invoice's lines and a project's
+timeline, an old-style request, the adopted version; after the review also the retry after a lost answer, a request with a base for one record and none for
+another, and the `X-Record-Versions` header of a real endpoint). The DB suite also holds the false-refusal cases (nothing written does not bump, a changed
+category list does, a clock-refused record is not answered, the customer reply then the agent's reply, a bump after the answer) and the concurrency cases
+(two creators, a stale and a fresh writer of one row through a second process, the 1213 retry). Run on a scratch MariaDB with this worktree's PHP in a container: the probe (161 checks), the
+new suite, `test-record-delete-db.php`, `test-recycle-bin-db.php` and `test-settings-write-guard.php` all passed. A database from before the
+column also worked: GET answered without versions, the first POST healed it.
+
+**Second review (2026-12-16).** A second review found no certain defect but four gaps, closed here; each has a test that fails without the fix.
+
+| Gap | What could happen | Fix |
+| --- | --- | --- |
+| A full pull undid a dropped base | a large pull in flight, the tab's own `api/*` call bumped record R and the tab dropped R's base; the pull landed with its begin-time snapshot and re-adopted the old version: the next edit of R was refused for nothing | `dropRecordVersions()` logs every drop with a sequence number; `fetchFull` takes `versionDropMark()` when the pull starts; the staged versions are adopted through `withoutDroppedSince()` (in the layout effect, so the render in between is covered too): a record dropped after the pull began stays without a base. The log keeps ten minutes. |
+| Versions for records the tab never sent | a row the save derived (the salary expense of an employee save, a ticket a completed task resolved) came back in `recordVersions`; the tab adopted a version for content it had not seen, and an edit of that row before the next pull overwrote it from a stale copy | `ccrm_rv_mark($table, $id, true)` marks a derived row: it is bumped but never reported; the answer carries `recordVersionsDrop` (collection => ids) and `settleRecordVersions()` drops those bases (same channel as the header: the JSON answer). Rows the tab itself sent (child-list marks of its own parent) are reported as before. |
+| A replayed push that was refused was lost silently | `usePendingPushReplay` ignored the answer; the replay keeps its `recordBase` (an hours-old body without one could overwrite newer edits), so a record edited since is refused | the hook reads the answer and calls the app's existing "not saved" toast (`NOT_SAVED_TOAST`, one text shared with the save path) when `conflicts` is not empty. NOT done: telling a replay of a save that had ALREADY committed from a real conflict. The row's stored `updated_at` is the server clock for nine of the ten tables, so no cheap comparison exists; the toast can therefore appear for a save that did land (it says "retried, or revert after refresh", and the pull that follows shows the truth). |
+| Ticket messages against `baseSyncedAt` | `baseSyncedAt` advances with every save answer, not only on a pull: a customer message created between the tab's last pull and its last save answer was older than the clock, missing from the tab's list, and deleted by the tab's next save of that ticket (the bump of earlier builds used to mask it, phase 6 removed the mask) | a save never deletes a ticket message because it is missing ("a deletion is an action, never an inference"). The one UI path that removes a message (the timeline entry delete in `TicketsView`) names the id in `removedMessageIds` on the ticket, and the server deletes exactly those, of that ticket. An older bundle's removal of a timeline entry no longer reaches the database (the entry reappears at the next pull): a safe degradation, gone with the old bundles. |
+
+**Accepted, not coded.** A save and an `api/*` bump that are in flight at the same moment can refuse the save once (the window is the duration of the
+`api/*` call: the save was built with the old base, the call bumped before it ran). The tab then re-pulls and the person retries; closing the window
+would need the server to know which of a tab's own requests are "its own".
+
+**Two-tab end-to-end test.** `scripts/e2e-two-tabs/run.mjs` runs the real client in two browser contexts against the real `sync.php` and a MariaDB
+container (docs/TESTING.md, 5f-6). The orchestrator's pass of it is the gate for this phase.
+
+**What remains.**
+- **Browser pass.** The client conflict flow (two real tabs, the toast, the re-pull) was exercised only through the unit tests and the probe, not in a
+  browser; `scripts/e2e-two-tabs/run.mjs` is the test for it and has to be run.
+- **Keeping the user's text.** A refused record is replaced by the re-pull; the unsaved edit is lost, as it already was for the four clock-guarded
+  tables. Offering it back for a retry is a product decision and a follow-up.
+- **Tasks, recurring templates and the unguarded collections** are the next tables to version (the registry is one array; each needs its writers
+  listed and bumped).
+- **Old bundle, child-only change.** An older bundle sends no base; if only a child list of a record changed and the parent row is identical, the
+  server cannot see a write and does not bump. The window closes when the old bundles are gone.
+- **Spurious bumps, narrowed.** Only a carried PROJECT still counts as written without a visible change (its custom data, Gantt rows and timeline are
+  rewritten from the tab's copy and cannot be compared cheaply); a viewer role whose `projects` collection is refused does not bump.
+- **Pull/save race.** A pull whose request started before one of the tab's own saves but answers after it re-adopts the older versions; the tab's next
+  save of that record refuses itself once. Serialising pulls and saves is the fix, outside this phase.
+- **Cost of the unchanged-row comparison.** `ccrm_rv_finish` reads the sent rows twice and hashes them in PHP; a first full push is heavy. A server-side
+  `MD5(CONCAT_WS(...))` per table is the cheaper form; not done (the delta protocol sends only changed records, so it is rarely the full set).
+- **The pull reads every id and version of the ten tables** before it reads the records (the answer is filtered to the records it returns, so nothing
+  leaks); restricting the read to the visible set is a performance follow-up.
+- **Header stripped.** The tab learns of its own bumps from the `X-Record-Versions` response header. A proxy that removes unknown headers makes the tab
+  keep a base for a record its own request moved, so its next save of it is refused once (the old, false-refusal behaviour of the first build).
+- **A replayed save** (`usePendingPushReplay`, a save in flight when the page reloaded) carries the `recordBase` of the page that died. If that save had
+  committed, the replay is refused for those records (harmless: already stored, but the "not saved" toast appears, see the second review); if it had
+  not and nobody edited meanwhile it is accepted.
+- **A pull reads the versions first** (so a version read can only be older than the data); a save that lands between the two makes the tab's next save
+  of that record refuse itself once and re-pull.

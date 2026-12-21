@@ -34,6 +34,7 @@ import { useUserPref } from "../utils/userPrefs";
 import { openAiSettings } from "../utils/aiConfig";
 import { parseNotesToBlocks, serializeBlocksToPlainText } from "../utils/blockNotes";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldSearch, foldText, includesFolded } from "../utils/searchText";
 
 export interface MeetingTask {
   id: string;
@@ -1446,10 +1447,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
     const summaryText = m.aiSummary?.summary ?? "";
     const titleText = m.title ?? "";
 
-    const matchesSearch =
-      titleText.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      notesText.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      summaryText.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = includesFolded(foldSearch(searchQuery), titleText, notesText, summaryText);
       
     const matchesLead = selectedLeadFilter ? m.leadId === selectedLeadFilter : true;
     
@@ -1504,7 +1502,7 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
     }
 
     const plainTextNotes = serializeBlocksToPlainText(newBlocks);
-    const textToAnalyze = plainTextNotes.toLowerCase();
+    const textToAnalyze = foldText(plainTextNotes);
     let sentiment: "positive" | "neutral" | "negative" = "neutral";
     if (textToAnalyze.includes("happy") || textToAnalyze.includes("great") || textToAnalyze.includes("agreed") || textToAnalyze.includes("excited")) {
       sentiment = "positive";
@@ -2326,10 +2324,10 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                       addNewLabel={t("Add a new lead", "Pridať nový lead", "Új lead hozzáadása")}
                     />
                     <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5 p-1.5">
-                      {leadsList.filter(l => l.name.toLowerCase().includes(leadSearch.toLowerCase())).length === 0 ? (
+                      {leadsList.filter(l => foldSearch(l.name).includes(foldSearch(leadSearch))).length === 0 ? (
                         <div className="text-caption text-gray-400 p-2 text-center">{t("No leads found", "Nenašli sa žiadne leady", "Nincs találat")}</div>
                       ) : (
-                        leadsList.filter(l => l.name.toLowerCase().includes(leadSearch.toLowerCase())).map(l => {
+                        leadsList.filter(l => foldSearch(l.name).includes(foldSearch(leadSearch))).map(l => {
                           const isSelected = attachedLeads.includes(l.id);
                           return (
                             <label
@@ -2383,10 +2381,10 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                       addNewLabel={t("Add a new client", "Pridať nového klienta", "Új ügyfél hozzáadása")}
                     />
                     <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5 p-1.5">
-                      {clientsList.filter(c => c.name.toLowerCase().includes(clientSearch.toLowerCase())).length === 0 ? (
+                      {clientsList.filter(c => foldSearch(c.name).includes(foldSearch(clientSearch))).length === 0 ? (
                         <div className="text-caption text-gray-400 p-2 text-center">{t("No clients found", "Nenašli sa žiadni klienti", "Nincs találat")}</div>
                       ) : (
-                        clientsList.filter(c => c.name.toLowerCase().includes(clientSearch.toLowerCase())).map(c => {
+                        clientsList.filter(c => foldSearch(c.name).includes(foldSearch(clientSearch))).map(c => {
                           const isSelected = attachedClients.includes(c.id);
                           return (
                             <label
@@ -2433,10 +2431,10 @@ export const MeetingRoomView: React.FC<MeetingRoomViewProps> = ({
                       onChange={setUserSearch}
                     />
                     <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5 p-1.5">
-                      {users.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase())).length === 0 ? (
+                      {users.filter(u => foldSearch(u.name).includes(foldSearch(userSearch))).length === 0 ? (
                         <div className="text-caption text-gray-400 p-2 text-center">{t("No team members found", "Nenašli sa žiadni členovia tímu", "Nincs találat")}</div>
                       ) : (
-                        users.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase())).map(u => {
+                        users.filter(u => foldSearch(u.name).includes(foldSearch(userSearch))).map(u => {
                           const isSelected = attachedUsers.includes(u.name);
                           return (
                             <label

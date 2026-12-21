@@ -22,6 +22,7 @@ require_once __DIR__ . '/api/offer_document.php';
 require_once __DIR__ . '/api/sync_child_bumps.php';
 require_once __DIR__ . '/api/deleted_records.php';
 require_once __DIR__ . '/api/sync_write_guards.php';
+require_once __DIR__ . '/api/record_versions.php';
 require_once __DIR__ . '/api/sync_deletes_ignored.php';
 require_once __DIR__ . '/api/settings_write_guard.php';
 require_once __DIR__ . '/api/record_delete_lib.php'; require_once __DIR__ . '/api/task_people.php'; // people on a task by users.id
@@ -496,6 +497,7 @@ function ccrm_leads_are_identical($inc, $db, $defaultOwner = '') {
         $dbClient = ($db['client_id'] ?? '') !== '' ? $db['client_id'] : null;
         if ($incClient !== $dbClient) return false;
     }
+    if (array_key_exists('clientUnlinked', $inc) && !empty($inc['clientUnlinked']) !== !empty($db['client_unlinked'])) return false;
 
     // Contact first / last name (docs/NEWSLETTER.md C18): an older bundle never sends them, so
     // their absence is "no opinion" as well.
@@ -781,6 +783,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // grouped by lead_id, instead of running two queries per lead. With ~1k
     // leads the old per-lead approach issued ~2k round-trips per GET (~1.1s);
     // this collapses it to 3 queries total.
+    ccrm_rv_pull_begin($pdo); // versions are read BEFORE the records (api/record_versions.php)
     $canLeads = ccrm_can($scope, 'leads');
     $canClients = ccrm_can($scope, 'clients');
     $canEmail = ccrm_can($scope, 'email');
@@ -932,6 +935,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'interestNote' => $row['interest_note'] ?? '',
                 'referralLeadId' => $row['referral_lead_id'] ?? '',
                 'clientId' => ($row['client_id'] ?? '') !== '' ? $row['client_id'] : null,
+                'clientUnlinked' => !empty($row['client_unlinked']),
                 'establishmentDate' => $row['establishment_date'] ?? '',
                 'legalForm' => $row['legal_form'] ?? '',
                 'skNace' => $row['sk_nace'] ?? '',
@@ -2721,6 +2725,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'syncProtocol' => 2,
         'dataVersion' => $dataVersion,
         'serverTime' => $serverTime,
+        'recordVersions' => ccrm_rv_pull_end(compact(...array_keys(ccrm_rv_tables()))), // the version of each record above, for the save's recordBase
         'db_info' => $dbInfo,
         'leads' => $leads,
         'tasks' => $tasks,
@@ -2912,11 +2917,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $baseSyncedAt = (isset($payload['baseSyncedAt']) && is_string($payload['baseSyncedAt']) && $payload['baseSyncedAt'] !== '')
         ? $payload['baseSyncedAt'] : null;
 
-    // Records this push carried a stale copy of, and which were therefore left
-    // alone (see ccrm_write_would_clobber). Reported back so a delta client can
-    // tell the user its edit did not land; a full-snapshot client re-sends every
-    // record it never touched, so for those this is normal and expected traffic
-    // rather than anything worth surfacing.
+    // Records this push carried a stale copy of, left alone (clock guard ccrm_write_would_clobber, record versions ccrm_rv_begin); reported back so the tab says its edit did not land.
     $conflictedIds = [];
 
     // leadId => owner name, for new leads the server auto-assigned (see the
@@ -3303,6 +3304,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Tombstone table (deleted_records): same rule as a column heal. Outside the transaction (DDL
         // commits); ccrm_record_deleted() is fail-soft on top, so a push never 500s over it.
         ccrm_heal_deleted_records($pdo); // table + recycle-bin columns (api/deleted_records.php)
+        ccrm_heal_record_versions($pdo, array_keys($payload)); ccrm_rv_probe($pdo, $payload); // `version` of the collections this save carries, and which of its records exist (api/record_versions.php)
         if (!ccrm_table_exists($pdo, 'client_contacts')) { require_once __DIR__ . '/api/client_contacts_lib.php'; ccrm_migrate_client_contacts($pdo); }
 
         if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
@@ -3312,6 +3314,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!ccrm_column_exists($pdo, 'leads', 'contact_role')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_role` VARCHAR(120) NULL AFTER `company_client_id`");
             }
+            ccrm_ensure_lead_client_unlinked($pdo); // api/lead_save_guards.php
             if (!ccrm_column_exists($pdo, 'leads', 'contact_tags')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_tags` TEXT NULL AFTER `contact_role`");
             }
@@ -3365,6 +3368,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $pdo->beginTransaction();
+        ccrm_rv_begin($pdo, $payload, $conflictedIds); // a record based on an older version is refused here, children included (api/record_versions.php)
 
         // 4.1. Save system settings & configurations.
         //
@@ -4528,11 +4532,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
-                // Conflict guard: the stored lead moved on after this client's snapshot,
-                // so what we hold is newer than what is being pushed. Keep the newer row.
-                // $processedLeadIds already lists this id, so skipping the write here can
-                // never make the lead look omitted and get deleted below.
-                if (ccrm_write_would_clobber($dbLeads[$leadId] ?? null, $baseSyncedAt)) {
+                // Conflict guard: the stored lead moved on after this client's snapshot (clock); a tab that proved its record version was checked up front.
+                if (ccrm_write_would_clobber($dbLeads[$leadId] ?? null, ccrm_rv_base($baseSyncedAt, 'leads', $leadId))) {
                     $conflictedIds['leads'][] = $leadId;
                     continue;
                 }
@@ -4626,6 +4627,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE `leads` SET `price_level_id` = ? WHERE `id` = ?")
                         ->execute([($l['priceLevelId'] ?? '') !== '' ? (string)$l['priceLevelId'] : null, $leadId]);
                 }
+                ccrm_apply_client_unlink($pdo, $l, $leadId, $dbLeads[$leadId] ?? null); // unlink on purpose / clear the flag (api/lead_save_guards.php)
                 // Person contact-to-company attachment (`leads.company_client_id`, `leads.contact_role`).
                 if (array_key_exists('companyClientId', $l)) {
                     $pdo->prepare("UPDATE `leads` SET `company_client_id` = ? WHERE `id` = ?")
@@ -5203,7 +5205,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         if ($oldTicketStatus !== false && !in_array((string)$oldTicketStatus, $terminalKeys, true)) {
                                             $termPh = implode(',', array_fill(0, count($terminalKeys), '?'));
                                             $resolveStmt = $pdo->prepare("UPDATE `tickets` SET `status` = ?, `resolved_at` = COALESCE(`resolved_at`, NOW()), `updated_at` = NOW() WHERE `id` = ? AND `status` NOT IN ($termPh)");
-                                            $resolveStmt->execute(array_merge([$resolvedKey, $linkedTckId], $terminalKeys));
+                                            $resolveStmt->execute(array_merge([$resolvedKey, $linkedTckId], $terminalKeys)); if ($resolveStmt->rowCount() > 0) ccrm_rv_mark('tickets', $linkedTckId, true);
                                             if ($resolveStmt->rowCount() > 0) {
                                                 // Leave the same trace in the thread as a manual status change
                                                 // (TicketsView createStatusChangeMessage). The guarded UPDATE
@@ -5438,10 +5440,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach ($payload['meetingNotes'] as $mn) {
                 $meetingId = $mn['id'];
 
-                // Conflict guard: keep the newer stored row rather than letting a stale
-                // re-send revert it. The id must be marked processed before skipping,
-                // otherwise the note looks omitted and gets deleted further down.
-                if (ccrm_write_would_clobber($dbMeetings[$meetingId] ?? null, $baseSyncedAt)) {
+                // Conflict guard: keep the newer stored row (clock; a record version was checked up front).
+                if (ccrm_write_would_clobber($dbMeetings[$meetingId] ?? null, ccrm_rv_base($baseSyncedAt, 'meeting_notes', $meetingId))) {
                     $processedMeetingIds[] = $meetingId;
                     $conflictedIds['meetingNotes'][] = $meetingId;
                     continue;
@@ -6663,7 +6663,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $paidDate,
                         $sal['paymentMethod'] ?? 'bank_transfer',
                         $sessionEmail
-                    ]);
+                    ]); ccrm_rv_mark('financial_records', $finRecordId, true); // the expense this month books (derived: the tab never saw it)
                 }
 
                 $insSal->execute([
@@ -7261,19 +7261,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $keepMsgIds[] = $mId;
                             }
                             ccrm_notif_sync_ticket_messages($pdo, $tckId, $titleVal, $oldMsgBodies, $tck['messages'], $sessionUserName);
-                            if (empty($keepMsgIds)) {
-                                if ($isDeltaSync && $baseSyncedAt !== null) {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND NOT (`author_type` IN ('client', 'system') AND `created_at` > ?)")->execute([$tckId, $baseSyncedAt]);
-                                } else {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ?")->execute([$tckId]);
-                                }
-                            } else {
-                                $ph = implode(',', array_fill(0, count($keepMsgIds), '?'));
-                                if ($isDeltaSync && $baseSyncedAt !== null) {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` NOT IN ($ph) AND NOT (`author_type` IN ('client', 'system') AND `created_at` > ?)")->execute(array_merge([$tckId], $keepMsgIds, [$baseSyncedAt]));
-                                } else {
-                                    $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` NOT IN ($ph)")->execute(array_merge([$tckId], $keepMsgIds));
-                                }
+                            // A save never deletes a message because it is missing from the tab's list: a customer message that arrived after the
+                            // tab's last pull is missing from it too (baseSyncedAt moves with every answer, so no clock tells them apart). Only
+                            // the ids the tab names (the agent removed the entry from the timeline) go, and only this ticket's own.
+                            $removedMsgIds = [];
+                            foreach ((array)($tck['removedMessageIds'] ?? []) as $rmId) if (is_string($rmId) && $rmId !== '') $removedMsgIds[] = $rmId;
+                            if ($removedMsgIds) {
+                                $ph = implode(',', array_fill(0, count($removedMsgIds), '?'));
+                                $pdo->prepare("DELETE FROM `ticket_messages` WHERE `ticket_id` = ? AND `id` IN ($ph)")->execute(array_merge([$tckId], $removedMsgIds));
                             }
                         }
 
@@ -7312,6 +7307,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
+        $recordVersions = $pdo->inTransaction() ? ccrm_rv_finish($pdo, $conflictedIds, $permissionSkipped) : []; // counts the writes, returns the versions to adopt
         // Defensive: a statement that sneaks DDL back into the block would have ended
         // the transaction already; committing nothing must not turn into a 500.
         if ($pdo->inTransaction()) {
@@ -7362,6 +7358,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // therefore left as-is. Always reported; only a delta client can treat
             // them as a real conflict (see ccrm_write_would_clobber).
             'conflicts' => (object) $conflictedIds,
+            'recordVersions' => (object) ccrm_rv_answer($recordVersions), // the versions this save wrote (not what a post-commit workflow moved), for the tab to adopt
+            'recordVersionsDrop' => (object) ccrm_rv_drops(), // rows this save derived from the tab's edit: the tab drops its base for them
             // Accounts refused by the licensed seat count, if any.
             'seatRejections' => array_values($seatRejections),
             // New leads the server put an owner on, so the client can adopt the

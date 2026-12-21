@@ -9,6 +9,7 @@ import { ratingFacetValues, ratingFilterOptions } from "../../utils/rating";
 import { getTranslation } from "../../utils/translations";
 import { referrerLabel, type ReferralIndex } from "../../utils/referrals";
 import { leadDateInRange, type LeadDateBasis } from "./leadDateBasis";
+import { foldSearch } from "../../utils/searchText";
 
 export type LeadFacetId = "state" | "owner" | "employees" | "source" | "division" | "type" | "city" | "rating" | "referral";
 const FACET_IDS: LeadFacetId[] = ["state", "owner", "employees", "source", "division", "type", "city", "rating", "referral"];
@@ -127,14 +128,14 @@ export function useLeadFacets(input: Input) {
       if (input.favoritesOnly && !input.isFavorite(lead.id)) return false;
       if (input.archive === "archived" ? !lead.archived : input.archive === "active" ? !!lead.archived : false) return false;
       if (input.datePreset !== "All Time" && (input.dateStart || input.dateEnd) && !leadDateInRange(lead, input.dateBasis, input.dateStart, input.dateEnd)) return false;
-      const q = input.searchQuery.toLowerCase();
+      const q = foldSearch(input.searchQuery);
       return (
-        (lead.name || "").toLowerCase().includes(q) ||
-        (lead.city || "").toLowerCase().includes(q) ||
-        (lead.owner || "").toLowerCase().includes(q) ||
-        (lead.assignedEmployees || []).some((n) => n.toLowerCase().includes(q)) ||
-        (lead.email || "").toLowerCase().includes(q) ||
-        (lead.phone || "").toLowerCase().includes(q) ||
+        foldSearch(lead.name).includes(q) ||
+        foldSearch(lead.city).includes(q) ||
+        foldSearch(lead.owner).includes(q) ||
+        (lead.assignedEmployees || []).some((n) => foldSearch(n).includes(q)) ||
+        foldSearch(lead.email).includes(q) ||
+        foldSearch(lead.phone).includes(q) ||
         leadMatchesCustomFieldQuery(lead, input.leadAttributes, q, (id) => input.resolveContactName(id) || "")
       );
     },

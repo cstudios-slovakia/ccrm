@@ -16,6 +16,7 @@ import {
   type NewsletterEnv,
 } from "./shared";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 /** C12 list, Campaigns tab. */
 export const CampaignList = ({ env, onCreate, creating }: { env: NewsletterEnv; onCreate: () => void; creating: boolean }) => {
@@ -36,9 +37,9 @@ export const CampaignList = ({ env, onCreate, creating }: { env: NewsletterEnv; 
   useEffect(load, [load]);
 
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const needle = foldQuery(q);
     return (rows ?? []).filter(
-      (c) => (!status || c.status === status) && (!needle || c.name.toLowerCase().includes(needle) || c.subject.toLowerCase().includes(needle)),
+      (c) => (!status || c.status === status) && (!needle || foldSearch(c.name).includes(needle) || foldSearch(c.subject).includes(needle)),
     );
   }, [rows, q, status]);
 

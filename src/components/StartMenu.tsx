@@ -24,6 +24,7 @@ import { menuEditStrings } from "./menuEdit/menuEditStrings";
 import { StartMenuEditDialog } from "./menuEdit/StartMenuEditDialog";
 import { DASHBOARD_SECTION_LABEL_KEY, LEGACY_WIDGET_DASHBOARD, isRetiredSectionId } from "../utils/dashboardSection";
 import { isNavItemActive } from "../utils/navActive";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 interface StartMenuProps {
   isOpen: boolean;
@@ -672,12 +673,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   // Search filter
   const searchFilter = (items: NavMenuItem[]) => {
     if (!searchQuery.trim()) return items;
-    const q = searchQuery.toLowerCase().trim();
+    const q = foldQuery(searchQuery);
     return items.filter(
       (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q)
+        foldSearch(item.label).includes(q) ||
+        foldSearch(item.description).includes(q) ||
+        foldSearch(item.id).includes(q)
     );
   };
 
@@ -1089,6 +1090,8 @@ const StartMenuItemTile: React.FC<StartMenuItemTileProps> = ({
     <>
       <div
         onClick={onClick}
+        aria-current={isActive ? "page" : undefined}
+        data-nav-id={item.id}
         className={`w-full p-2.5 rounded-2xl text-left transition-all duration-200 flex items-start gap-2.5 group relative border cursor-pointer ${
           isActive
             ? "bg-indigo-50/90 border-indigo-400 shadow-xs ring-1 ring-indigo-500/20"

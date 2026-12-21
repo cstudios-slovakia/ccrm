@@ -62,7 +62,18 @@ function get_fuzzy_score($query, $target) {
     if ($pos !== false) {
         return 800 - $pos;
     }
-    
+
+    // 2b. The same, ignoring spaces and punctuation ("martin-stefkovic" finds "Martin Štefkovič"),
+    // like every search box in the app (src/utils/searchText.ts).
+    $qc = preg_replace('/[^\p{L}\p{N}]+/u', '', $q);
+    $tc = preg_replace('/[^\p{L}\p{N}]+/u', '', $t);
+    if ($qc !== '' && $tc !== '') {
+        $posC = mb_strpos($tc, $qc);
+        if ($posC !== false) {
+            return 790 - $posC;
+        }
+    }
+
     // 3. Token-based word search
     $qWords = preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY);
     $matchedWords = 0;

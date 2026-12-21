@@ -17,6 +17,7 @@ import type { Language } from "../utils/translations";
 import { BigNumber, SegmentBar, SegmentedToggle, WidgetCard } from "./dashboard/widgetKit";
 import { PRODUCT_NAME } from "../utils/brand";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../utils/searchText";
 
 export interface StatusStatDetailRow {
   id: string;
@@ -246,14 +247,14 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
 
   const filteredDrawerRows = useMemo(() => {
     if (!drawerData || !drawerData.rows) return [];
-    const q = drawerSearch.toLowerCase().trim();
+    const q = foldQuery(drawerSearch);
     if (!q) return drawerData.rows;
     return drawerData.rows.filter(
       (r) =>
-        r.name.toLowerCase().includes(q) ||
-        (r.clientName && r.clientName.toLowerCase().includes(q)) ||
-        (r.manager && r.manager.toLowerCase().includes(q)) ||
-        (r.division && r.division.toLowerCase().includes(q))
+        foldSearch(r.name).includes(q) ||
+        (r.clientName && foldSearch(r.clientName).includes(q)) ||
+        (r.manager && foldSearch(r.manager).includes(q)) ||
+        (r.division && foldSearch(r.division).includes(q))
     );
   }, [drawerData, drawerSearch]);
 

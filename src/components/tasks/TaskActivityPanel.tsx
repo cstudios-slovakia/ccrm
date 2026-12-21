@@ -49,6 +49,7 @@ import {
   toggleReactionMap,
 } from "../../utils/taskActivityFormat";
 import { useOutsideDismiss } from "../../hooks/useOutsideDismiss";
+import { foldSearch } from "../../utils/searchText";
 
 interface PendingUpload {
   localId: string;
@@ -455,9 +456,9 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
 
   const mentionCandidates = useMemo(() => {
     if (mentionQuery === null) return [];
-    const q = mentionQuery.toLowerCase();
+    const q = foldSearch(mentionQuery);
     return users
-      .filter((u) => u.name.toLowerCase().includes(q))
+      .filter((u) => foldSearch(u.name).includes(q))
       .slice(0, 6);
   }, [mentionQuery, users]);
 

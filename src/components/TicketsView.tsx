@@ -123,9 +123,12 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { deleteListRecordNow } from "../utils/deleteListRecord";
 import { asLang } from "../utils/undoMessages";
 import { EntityBadge } from "./tremor/EntityBadge";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
+import { recordHref } from "../utils/clientRecord";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldSearch, includesFolded } from "../utils/searchText";
 
 /** Single time input in H:MM format (e.g. 1:30 for 90 minutes) with a permanent preset ":" */
 const ColonTimeInput: React.FC<{
@@ -263,6 +266,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   canTrackTime = false,
   agencyEnabled = false,
 }) => {
+  // Opened from a related record (a project, a client…): "back" returns there, not to the list.
+  const returnRoute = useReturnRoute();
   const t = (en: string, sk: string, hu: string) =>
     userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
 
@@ -615,15 +620,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const matchesSearch = useCallback(
     (tk: Ticket) => {
       if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        tk.ticketNumber.toLowerCase().includes(q) ||
-        tk.subject.toLowerCase().includes(q) ||
-        (tk.reporterEmail || "").toLowerCase().includes(q) ||
-        (tk.reporterName || "").toLowerCase().includes(q) ||
-        (getProjectName(tk.projectId) || "").toLowerCase().includes(q) ||
-        (getClientForTicket(tk)?.name || "").toLowerCase().includes(q)
-      );
+      const q = foldSearch(searchQuery);
+      return includesFolded(q, tk.ticketNumber, tk.subject, tk.reporterEmail, tk.reporterName, getProjectName(tk.projectId), getClientForTicket(tk)?.name);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [searchQuery, projects, leads],
@@ -1010,7 +1008,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const handleDeleteTimelineMessage = (msgId: string) => {
     if (!selectedTicket || !canEdit) return;
     updateSelectedTicket({
-      messages: (selectedTicket.messages || []).filter((m) => m.id !== msgId),
+      messages: (selectedTicket.messages || []).filter((m) => m.id !== msgId), removedMessageIds: [...(selectedTicket.removedMessageIds || []), msgId],
     });
     if (editingMsgId === msgId) setEditingMsgId(null);
     (window as any).showToast?.(
@@ -1103,7 +1101,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       ),
       "success",
     );
-    const target = `leads/${encodeURIComponent(newLead.id)}`;
+    const target = withReturn(`leads/${encodeURIComponent(newLead.id)}`);
     if (onNavigate) onNavigate(target);
     else window.location.hash = target;
   };
@@ -1455,8 +1453,9 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         {/* Top EntityHeader */}
         <EntityHeader
           className="shrink-0 select-none"
-          onBack={() => handleSelectTicket(null)}
-          backLabel={t("Back to list", "Späť na zoznam", "Vissza a listához")}
+          onBack={() => { if (returnRoute) window.location.hash = returnRoute; else handleSelectTicket(null); }}
+          backLabel={returnLabel(returnRoute, t) ?? t("Back to list", "Späť na zoznam", "Vissza a listához")}
+          backText={returnLabel(returnRoute, t) ?? undefined}
           title={
             <span className="flex items-center gap-2.5 min-w-0">
               <span className="shrink-0" style={{ color: selTypeColor }}>
@@ -2503,7 +2502,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          window.location.hash = `projects/${pairedProject.id}?tab=tickets`;
+                          window.location.hash = withReturn(`projects/${pairedProject.id}?tab=tickets`);
                         }}
                         className="px-3 py-1.5 rounded-md bg-entity-solid hover:opacity-90 text-white type-overline shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
                       >
@@ -2789,7 +2788,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        window.location.hash = `client-${encodeURIComponent(pairedLead.name)}`;
+                        window.location.hash = withReturn(recordHref(pairedLead));
                       }}
                       className="px-3.5 py-2 rounded-md bg-entity-solid hover:opacity-90 text-white type-overline shadow-2xs transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ml-auto"
                     >

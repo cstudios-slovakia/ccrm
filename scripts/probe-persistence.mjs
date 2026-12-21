@@ -11,6 +11,7 @@ import { execSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordVersionReplays } from "./probe-record-versions.mjs";
 
 const BASE = (process.env.CCRM_PROBE_URL || "http://127.0.0.1:8085").replace(/\/$/, "");
 const WEB = process.env.CCRM_PROBE_WEB_CONTAINER || "crm";
@@ -49,7 +50,7 @@ const json = async (path, opts = {}) => {
   const text = await res.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = { _raw: text.slice(0, 400) }; }
-  return { status: res.status, body, text };
+  return { status: res.status, body, text, headers: res.headers };
 };
 
 // A deletion is a request of its own (docs/SYNC-SAFETY.md, phase 4): a save never deletes.
@@ -608,6 +609,8 @@ echo 'ok';`);
 
   await incidentReplays({ json, post, clock, check, phpFile, del });
 
+  await recordVersionReplays({ json, post, check, phpFile, types: (await json("/sync.php")).body?.projectTypes || [] });
+
   phpFile("ccrm-cleanup-rows.php", `<?php
 require '/var/www/html/config.php';
 $pdo = get_db_connection();
@@ -622,6 +625,7 @@ $pdo->exec("DELETE FROM warehouse_items WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM warehouses WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM projects WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM invoices_offers WHERE id LIKE '${PREFIX}%'");
+$pdo->exec("DELETE FROM tickets WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM financial_records WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM project_types WHERE id LIKE '${PREFIX}%'");
 $pdo->exec("DELETE FROM unified_entries WHERE id LIKE '${PREFIX}%'");

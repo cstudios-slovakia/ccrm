@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/ai_gateway.php';
 
@@ -1064,6 +1065,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                             foreach ($projectIds as $pid) {
                                 $upd->execute([$newStatus, $pid]);
                             }
+                            ccrm_bump_version($pdo, 'projects', $projectIds);
                             $outputPayload = [
                                 'status' => $newStatus,
                                 'project_id' => $projectIds[0],
@@ -1179,6 +1181,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                                  VALUES (?, ?, ?, ?, ?)"
                             )->execute([$projectId, $typeId, $leadId, $leadId, $newStatus]);
 
+                            // rv-exempt: the project above is new, so are its managers and employees
                             if ($manager !== '') {
                                 $pdo->prepare("INSERT IGNORE INTO `project_managers` (`project_id`, `user_id`) VALUES (?, ?)")
                                     ->execute([$projectId, $manager]);
@@ -1186,6 +1189,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                             // The lead's assigned employees become the project's employees.
                             $leadEmployees = json_decode((string)($leadRow['assigned_employees'] ?? ''), true);
                             if (is_array($leadEmployees) && $leadEmployees && ccrm_table_exists($pdo, 'project_employees')) {
+                                // rv-exempt: the project above is new
                                 $insEmp = $pdo->prepare("INSERT IGNORE INTO `project_employees` (`project_id`, `user_id`) VALUES (?, ?)");
                                 foreach ($leadEmployees as $emp) {
                                     $emp = trim((string)$emp);
@@ -1215,6 +1219,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                                     }
                                     $colsStr = implode(', ', array_map(function ($c) { return '`' . $c . '`'; }, $cols));
                                     $placeholders = implode(', ', array_fill(0, count($cols), '?'));
+                                    // rv-exempt: the custom data of the project this branch has just created
                                     $pdo->prepare("INSERT IGNORE INTO `{$dataTable}` ({$colsStr}) VALUES ({$placeholders})")
                                         ->execute($vals);
                                 }

@@ -85,5 +85,21 @@ $merged = json_decode(ccrm_merge_user_metadata($adminCopy, $stored, false), true
 $check('the owner\'s own save without the key keeps the mailbox too', $merged['emailSettings']['imapHost'] === 'mail.x.sk');
 $check('a save with nothing stored and nothing sent is passed through untouched', ccrm_merge_user_metadata($adminCopy, json_encode(['language' => 'sk']), true) === $adminCopy);
 
+// --- a lead unlinked on purpose stays unlinked ---------------------------------------------------
+$rows = $byId([$row('client-1', 'Acme'), $row('lead-1', 'Acme') + ['client_unlinked' => 1]]);
+$check('a renamed lead unlinked on purpose is not linked back by name',
+    ccrm_lead_rename_keeps_client($push('lead-1', 'Acme 2'), $rows['lead-1'], $rows) === null);
+$check('...nor when the push itself carries the flag',
+    ccrm_lead_rename_keeps_client($push('lead-1', 'Acme 2') + ['clientUnlinked' => true], $row('lead-1', 'Acme'), $byId([$row('client-1', 'Acme'), $row('lead-1', 'Acme')])) === null);
+$check('a renamed client does not pick up a lead unlinked from it',
+    ccrm_client_rename_left_behind($push('client-1', 'Acme Ltd'), $rows['client-1'], $rows) === []);
+[$sql, $params] = ccrm_client_unlink_write(['clientId' => null, 'clientUnlinked' => true], 'lead-1');
+$check('an unlink clears client_id and sets the flag', strpos($sql, '`client_id` = NULL, `client_unlinked` = 1') !== false && $params === ['lead-1']);
+[$sql] = ccrm_client_unlink_write(['clientId' => 'client-2', 'clientUnlinked' => false], 'lead-1');
+$check('a new link only clears the flag', strpos($sql, '`client_unlinked` = NULL') !== false && strpos($sql, '`client_id`') === false);
+[$sql] = ccrm_client_unlink_write(['clientId' => 'client-2', 'clientUnlinked' => true], 'lead-1');
+$check('a link wins over a stale flag', strpos($sql, '`client_id` = NULL') === false);
+$check('an older bundle without the key changes nothing', ccrm_client_unlink_write(['clientId' => null], 'lead-1') === null);
+
 echo $fails === 0 ? "\nall passed\n" : "\n$fails FAILED\n";
 exit($fails === 0 ? 0 : 1);

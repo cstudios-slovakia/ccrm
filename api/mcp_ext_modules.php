@@ -12,6 +12,7 @@
  * Non-destructive: no tool here deletes rows (deletes live in mcp_ext_deletes.php). Included by mcp.php.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/recurring_tasks.php';
 require_once __DIR__ . '/time_entries_lib.php';
 require_once __DIR__ . '/time_settle.php';
@@ -1303,6 +1304,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
 
             $params[] = $cur['id'];
             $pdo->prepare('UPDATE tickets SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
+            ccrm_bump_version($pdo, 'tickets', $cur['id']);
             mcp_audit($pdo, $user, 'ticket_update', "Updated ticket {$cur['ticket_number']} ({$cur['id']})");
             return ['success' => true, 'id' => $cur['id'], 'ticket_number' => $cur['ticket_number']];
         }
@@ -1394,6 +1396,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                 }
                 $params[] = $cur['id'];
                 $pdo->prepare('UPDATE tickets SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
+                ccrm_bump_version($pdo, 'tickets', $cur['id']);
             });
 
             mcp_audit($pdo, $user, 'ticket_message', "Added " . ($internal ? 'internal' : 'public') . " message {$msgId} to ticket {$cur['ticket_number']}");
@@ -1580,6 +1583,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                 ]);
 
                 $insItem = $pdo->prepare(
+                    // rv-exempt: the order above is new, so are its lines
                     "INSERT INTO order_items (id, order_id, item_type, item_id, sku, name, quantity, unit, unit_price, discount_percent, tax_rate, total_net_amount, total_gross_amount, sort_order)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 );
@@ -1634,6 +1638,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             if (!$sets) throw new \InvalidArgumentException('No updatable fields supplied.');
             $params[] = $id;
             $pdo->prepare('UPDATE orders SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
+            ccrm_bump_version($pdo, 'orders', $id);
             mcp_audit($pdo, $user, 'order_update', "Updated order {$id}");
             return ['success' => true, 'id' => $id];
         }
@@ -1813,6 +1818,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                     $title, $subject, $categoryId, $args['greeting_note'] ?? null, $args['intro_note'] ?? null, $args['closing_note'] ?? null,
                     $subtotal, $vatTotal, $total, $currency, $status, mcp_today(), $issuedAt, $validUntil, $user['name'],
                 ]);
+                // rv-exempt: the offer above is new, so are its lines
                 $ins = $pdo->prepare("INSERT INTO invoice_offer_items (id, invoice_offer_id, warehouse_item_id, sku, name, description, quantity, unit, unit_price, vat_rate, discount_pct, total_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
                 foreach ($lines as $l) $ins->execute([mcp_new_id('it_'), $offerId, $l['warehouse_item_id'], $l['sku'], $l['name'], $l['description'], $l['qty'], $l['unit'], $l['price'], $l['vat'], $l['disc'], $l['net']]);
                 return $num;

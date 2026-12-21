@@ -530,6 +530,25 @@ wipe, the re-seed or a module's SQL should also be run once with `test:demo-seed
 
 `scripts/test-lead-save-guards.php`, no database: a lead save from an older browser copy only deletes timeline rows written up to its snapshot (`api/lead_save_guards.php`), a renamed lead or client keeps the name-matched leads on the client by `client_id`, and an admin's save of a colleague's account keeps the colleague's mailbox settings (`ccrm_merge_user_metadata()`). No local PHP: run it in the `crm` container (copy `public/api` and the script under one directory).
 
+### 5f-5. Record versions (`npm run test:record-versions:db`)
+
+`scripts/test-record-versions-db.php` on an EMPTY scratch MySQL / MariaDB (`CCRM_TEST_DSN`, `CCRM_TEST_USER`, `CCRM_TEST_PASS`; it refuses a database with tables): a stale save is refused with its row and child list untouched, a fresh one is accepted and bumped, two saves in a row, a new record, a legacy row at version 0, healing of a table from before the column, a writer outside `sync.php`, the pull. The guard `scripts/agent/record-version-guard.mjs` (step "record versions" of `npm run check`) fails on a writer of a versioned table that does not count its write; two-tab replays live in `scripts/probe-record-versions.mjs`, run by `probe-persistence.mjs`. Design: `docs/SYNC-SAFETY.md`, phase 6.
+
+### 5f-6. Two-tab end-to-end test (`node scripts/e2e-two-tabs/run.mjs --tag <tag>`)
+
+The one test where the REAL client runs against the REAL `sync.php` and a REAL MariaDB, in two browser contexts (two users). The mocked QA suite (:5273) cannot find what only two live tabs produce: a false refusal by record versions (the edit a person typed is discarded), a lost answer, a customer message deleted by an agent's save. Run it when you touch `sync.php`'s write path, `public/api/record_versions.php`, `src/utils/recordVersions*.ts`, the push/pull code in `src/App.tsx`, or `usePendingPushReplay`, and before shipping a sync-safety phase.
+
+```bash
+node scripts/e2e-two-tabs/run.mjs --tag k7q2          # build the stack, run all scenarios, tear everything down; exit 0 / 1 (2 = setup failed)
+node scripts/e2e-two-tabs/run.mjs --tag k7q2 --no-browser   # stack + seed + the HTTP half of every scenario only (no Chromium, ~2 min)
+node scripts/e2e-two-tabs/run.mjs --tag k7q2 --only 1,5 --headed
+node scripts/e2e-two-tabs/run.mjs --tag k7q2 --keep   # leave the stack up (prints the exact commands that remove it)
+```
+
+What it starts, all named `ccrm-e2e-<tag>-*`: a `mariadb:11.4` container (data on tmpfs, no published port), a web container from image `ccrm-web` that mounts THIS checkout's `sync.php`, `api/`, `upload.php` and `.htaccess` read-only (Apache keep-alive off) with a generated `config.php` for the scratch database, and the real frontend of this checkout built and served by `scripts/qa/qa-server.mjs` with its proxy pointed at that container (`CCRM_DEV_BACKEND_PORT`). Ports: backend `--web-port` (default 18085), frontend `--app-port` (default 15273); the run refuses when one is busy or when it is a port of the dev stack (8085, 5173, 5180, 5273). It never reads or writes the real `config.php` and never touches `crm` or `ccrm-db-1`. Needs Docker with `ccrm-web` and `mariadb:11.4`, Chromium (`npm run test:qa:setup`), a linked `node_modules`, about 3 GB of free RAM while the bundle builds, 2 to 5 minutes. Run `npm run sync:backend` first (the web container mounts the repo-root mirrors).
+
+Scenarios (each asserts on the database, not only on the screen; failures leave screenshots in `test-results/e2e-two-tabs/<tag>/`): 1 edit against edit (the stale tab is refused, shows the "not saved" toast, re-pulls, then saves again), 2 a timeline event written by the other tab survives a stale save, 3 quick edits of one record by one tab, 4 an `api/*` action of the tab followed by an edit, 5 a lost answer (the server commits, the tab never reads the answer, keeps typing), 6 a customer reply through the public widget while the agent replies, 7 two creators at the same moment, 8 a request without `recordBase`. Tab A is always the real UI; tab B is the real UI for the project rename and its own session's requests otherwise. Before the scenarios, "setup" checks prove the stack and the server half of each scenario over plain HTTP.
+
 ### 5g. Module screenshots (`npm run shots:modules`)
 
 The module setup wizard shows a real screenshot of every module. They are
@@ -569,6 +588,7 @@ icon card for any module whose image is missing.
 | Touched navigation, the sidebar or the header | `npm run test:qa:nav` |
 | Touched licensing (`api/license*.php`, the token format) | `php scripts/test/license-verification.php` |
 | Touched how `sync.php`/`api/*.php` stores or reads back a field | `npm run test:persistence` — GET-after-POST against the local Docker backend (see 5c) |
+| Touched the save/pull path (`sync.php` writes, record versions, `App.tsx` push and pull, pending-push replay) | `node scripts/e2e-two-tabs/run.mjs --tag <tag>` - the real client in two tabs against the real server (see 5f-6) |
 | Touched the MCP gateway (`public/api/mcp*.php`) or a formula it ports | `npm run test:mcp` — roles, field stripping, TS↔PHP parity and write paths on a scratch database (see 5d) |
 | Touched permissions, `read_scope.php`, or who may read or write what on the server | `npm run test:rbac` - per-role read and write checks against a scratch database (see 5e) |
 | **Finished a feature or a fix** | **`node scripts/qa/run-qa.mjs --files <your files>`** — agents always pass `--files`; the automatic diff scopes to everyone's changes |

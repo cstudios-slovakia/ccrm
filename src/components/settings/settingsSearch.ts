@@ -48,7 +48,8 @@ export const buildSearchIndex = (cats: VisibleCategory[], t: (key: string) => st
   return out;
 };
 
-export const queryTokens = (query: string): string[] => foldText(query).split(/\s+/).filter(Boolean);
+// Split on any separator, not only spaces, so "e-mail" or "ico_" are words like the user meant them.
+export const queryTokens = (query: string): string[] => foldText(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 const scoreToken = (e: SearchEntry, token: string): number => {
   const title = foldText(e.title);

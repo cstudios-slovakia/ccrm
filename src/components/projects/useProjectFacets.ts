@@ -16,6 +16,7 @@ import { getTranslation } from "../../utils/translations";
 import { useUserPref } from "../../utils/userPrefs";
 import { buildReferralIndex } from "../../utils/referrals";
 import { referralOptions } from "../leads/useLeadFacets";
+import { foldSearch } from "../../utils/searchText";
 
 export type ProjectFacetId = "status" | "type" | "division" | "manager" | "employee" | "rating" | "referral";
 
@@ -75,17 +76,17 @@ export function useProjectFacets(input: Input) {
     (p: Project) => {
       if (input.archive !== "all" && Boolean(p.archived) !== (input.archive === "archived")) return false;
       if (input.overdueOnly && !input.overdueIds.has(p.id)) return false;
-      const needle = input.searchQuery.toLowerCase();
+      const needle = foldSearch(input.searchQuery);
       if (!needle) return true;
       const lead = leads.find((l) => l.id === p.leadId);
       const pType = projectTypes.find((x) => x.id === p.projectTypeId);
       return (
         // The project's own name is searched alongside the lead's — a project
         // named "Roof replacement" is findable by more than its client.
-        (p.name || "").toLowerCase().includes(needle) ||
-        (lead?.name || "").toLowerCase().includes(needle) ||
-        p.id.toLowerCase().includes(needle) ||
-        (pType?.name || "").toLowerCase().includes(needle)
+        foldSearch(p.name).includes(needle) ||
+        foldSearch(lead?.name).includes(needle) ||
+        foldSearch(p.id).includes(needle) ||
+        foldSearch(pType?.name).includes(needle)
       );
     },
     [input.archive, input.overdueOnly, input.overdueIds, input.searchQuery, leads, projectTypes],

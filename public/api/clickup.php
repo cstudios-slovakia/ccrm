@@ -10,6 +10,7 @@
  *   POST { action: "sync_all" }            -> mirrors all active projects with ClickUp lists
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
@@ -156,6 +157,7 @@ if ($action === 'sync_project') {
         ccrm_heal_clickup_columns($pdo);
         $encoded = ccrm_encode_clickup_lists($data['lists']);
         $pdo->prepare("UPDATE `projects` SET `clickup_lists_json` = ? WHERE `id` = ?")->execute([$encoded, $projectId]);
+        ccrm_bump_version($pdo, 'projects', $projectId);
     }
     $res = ccrm_clickup_sync_project($pdo, $projectId, true);
     if (!$res['ok']) {

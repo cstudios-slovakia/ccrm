@@ -5,6 +5,7 @@
  *
  * Loaded via require_once from public/api/mcp.php. Contains zero destructive SQL.
  */
+require_once __DIR__ . '/record_versions.php';
 
 function mcp_ext_self_permissions(): array {
     $v = fn(string ...$k) => ['view' => $k];
@@ -296,6 +297,7 @@ function mcp_self_update_contact(\PDO $pdo, array $user, array $args): array {
     if (!$sets) return ['success' => true, 'updated' => [], 'message' => 'No contact fields provided'];
     $params[] = $emp['id'];
     $pdo->prepare("UPDATE employees SET " . implode(', ', $sets) . " WHERE id = ?")->execute($params);
+    ccrm_bump_version($pdo, 'employees', $emp['id']);
     mcp_audit($pdo, $user, 'self.update_contact', $emp['id'] . ': ' . implode(',', $changed));
     return ['success' => true, 'employee_id' => $emp['id'], 'updated' => $changed];
 }

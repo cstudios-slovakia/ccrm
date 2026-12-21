@@ -4,6 +4,7 @@ import { User } from "lucide-react";
 import type { UserProfile } from "../../types";
 import type { Language } from "../../utils/translations";
 import type { MentionEntity } from "../TaskPillText";
+import { foldSearch } from "../../utils/searchText";
 
 /** The team as @mention suggestions (the Notes tab's text box and the rich note editor offer the same people). */
 export const userMentionEntities = (users: UserProfile[]): MentionEntity[] =>
@@ -46,8 +47,8 @@ export const EditorMentions = ({ users, language, children }: { users: UserProfi
 
   const matches = useMemo(() => {
     if (!hit) return [];
-    const q = hit.query.toLowerCase();
-    return entities.filter((e) => !q || e.name.toLowerCase().includes(q) || (e.detail ?? "").toLowerCase().includes(q)).slice(0, 8);
+    const q = foldSearch(hit.query);
+    return entities.filter((e) => !q || foldSearch(e.name).includes(q) || foldSearch(e.detail).includes(q)).slice(0, 8);
   }, [hit, entities]);
 
   const read = () => {

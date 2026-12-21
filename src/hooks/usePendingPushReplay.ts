@@ -23,7 +23,20 @@ export function replayableBody(body: string): string | null {
   }
 }
 
-export function usePendingPushReplay(currentUser: unknown, isInitialSyncResolved: boolean): void {
+/** The existing "not saved" toast of the app, in en / sk / hu: a save the server refused for some records (a newer edit, no permission). */
+export const NOT_SAVED_TOAST = {
+  en: "Some changes were not saved on the server. They will be retried, or revert after refresh.",
+  sk: "Niektoré zmeny sa na serveri neuložili. Skúsime ich znova, alebo sa po obnovení vrátia.",
+  hu: "Néhány módosítás nem került a szerverre. Újrapróbáljuk, vagy frissítés után visszaállnak.",
+} as const;
+
+/** True when the answer of a save lists records the server refused (`conflicts`: a newer edit exists). */
+export const answerHasConflicts = (answer: unknown): boolean => {
+  const c = answer && typeof answer === "object" ? (answer as { conflicts?: unknown }).conflicts : undefined;
+  return !!c && typeof c === "object" && Object.values(c as Record<string, unknown>).some((ids) => Array.isArray(ids) && ids.length > 0);
+};
+
+export function usePendingPushReplay(currentUser: unknown, isInitialSyncResolved: boolean, onRefused?: () => void): void {
   // Replay a save that was in flight when this page was reloaded. The body was
   // written before the previous page closed; a save started on this page is newer
   // than pageOpenedAt and is left for its own request.
@@ -45,10 +58,17 @@ export function usePendingPushReplay(currentUser: unknown, isInitialSyncResolved
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,
-    }).then((res) => {
+    }).then(async (res) => {
       if (!res.ok) throw new Error(String(res.status));
+      // The body keeps its `recordBase` (an hours-old save without one could overwrite newer edits), so the server may refuse a
+      // record that was edited since, or one this very save had already written before the page died. Say so instead of
+      // dropping it silently: the app's own pull follows and shows what the server holds.
+      let answer: unknown = null;
+      try { answer = await res.json(); } catch { /* not JSON: nothing to report */ }
+      if (answerHasConflicts(answer)) { try { onRefused?.(); } catch { /* a toast must not queue the replay again */ } }
     }).catch(() => {
       try { sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, raw as string); } catch { /* ignore */ }
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the toast callback is read once, when the replay runs
   }, [currentUser, isInitialSyncResolved]);
 }

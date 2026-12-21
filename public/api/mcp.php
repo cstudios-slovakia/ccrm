@@ -12,6 +12,7 @@
  */
 
 // 1. Headers & CORS
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-CCRM-MCP-KEY, X-API-Key, MCP-Protocol-Version, Mcp-Method, Mcp-Name');
@@ -2090,6 +2091,7 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $sql = "UPDATE employees SET " . implode(', ', $fields) . " WHERE id = ?";
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
+            ccrm_bump_version($pdo, 'employees', $id);
 
             mcp_audit($pdo, $user, 'update_employee', "Updated employee {$id}");
             return ['id' => $id, 'success' => true, 'message' => "Employee updated successfully."];

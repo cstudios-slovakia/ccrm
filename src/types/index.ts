@@ -254,6 +254,10 @@ export interface Lead {
   // that no client has been created for or linked to yet.
   clientId?: string | null;
 
+  // True after someone removed the client link on purpose (lead page → client card →
+  // Unlink). Turns off the same-name fallback for this lead; cleared by a new link.
+  clientUnlinked?: boolean | null;
+
   // For Person clients (`clientType === "person"`): optional link to a Business/Partner
   // company client (`client-*`) where this person serves as a client-side contact (HR,
   // site manager, billing contact). Rented agency employees NEVER live in `leads`.
@@ -1981,6 +1985,8 @@ export interface Ticket {
   closedAt?: string | null;
   reopenedCount?: number;
   messages?: TicketMessage[];
+  /** Ids of timeline entries the agent removed in this tab; a save deletes exactly these, never a message merely missing from `messages` (sync.php). */
+  removedMessageIds?: string[];
   taskLinks?: TicketTaskLink[];
   /**
    * Deprecated. Ticket time is stored in `time_entries` and read from

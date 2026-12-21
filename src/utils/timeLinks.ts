@@ -7,6 +7,7 @@
 
 import type { Lead, Project, Task, Ticket } from "../types/index.ts";
 import { resolveLinkedClient } from "./leadClient.ts";
+import { foldQuery, foldSearch } from "./searchText.ts";
 
 export interface TaskProjectResolution {
   projectId: string | null;
@@ -46,11 +47,11 @@ export const matchOpenTasks = (
   isDone: (task: Task) => boolean,
   limit = 6,
 ): Task[] => {
-  const q = query.trim().toLowerCase();
+  const q = foldQuery(query);
   if (q.length < 2) return [];
   return tasks
-    .filter((t) => !t.archived && !isDone(t) && t.title.toLowerCase().includes(q))
-    .sort((a, b) => Number(b.title.toLowerCase().startsWith(q)) - Number(a.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title))
+    .filter((t) => !t.archived && !isDone(t) && foldSearch(t.title).includes(q))
+    .sort((a, b) => Number(foldSearch(b.title).startsWith(q)) - Number(foldSearch(a.title).startsWith(q)) || a.title.localeCompare(b.title))
     .slice(0, limit);
 };
 
@@ -58,10 +59,10 @@ const ticketTitle = (ticket: Ticket): string => (ticket.title || ticket.subject 
 
 /** Open tickets whose title contains the typed text. The timer bar offers them beside tasks. */
 export const matchOpenTickets = (tickets: Ticket[], query: string, isClosed: (ticket: Ticket) => boolean, limit = 6): Ticket[] => {
-  const q = query.trim().toLowerCase();
+  const q = foldQuery(query);
   if (q.length < 2) return [];
   return tickets
-    .filter((ticket) => !ticket.archived && !ticket.isArchived && !isClosed(ticket) && ticketTitle(ticket).toLowerCase().includes(q))
-    .sort((a, b) => Number(ticketTitle(b).toLowerCase().startsWith(q)) - Number(ticketTitle(a).toLowerCase().startsWith(q)) || ticketTitle(a).localeCompare(ticketTitle(b)))
+    .filter((ticket) => !ticket.archived && !ticket.isArchived && !isClosed(ticket) && foldSearch(ticketTitle(ticket)).includes(q))
+    .sort((a, b) => Number(foldSearch(ticketTitle(b)).startsWith(q)) - Number(foldSearch(ticketTitle(a)).startsWith(q)) || ticketTitle(a).localeCompare(ticketTitle(b)))
     .slice(0, limit);
 };

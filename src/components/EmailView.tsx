@@ -62,6 +62,7 @@ import {
   type WhatsAppConnectorState,
 } from "../utils/companyMailboxes";
 import { useQuickAddRequest } from "../utils/quickAdd";
+import { foldSearch } from "../utils/searchText";
 
 interface EmailViewProps {
   currentUser: any;
@@ -1892,17 +1893,17 @@ export const EmailView: React.FC<EmailViewProps> = ({
 
   // Group emails to Conversation flows (threads)
   const threadedEmails = useMemo(() => {
-    const query = searchQuery.toLowerCase();
+    const query = foldSearch(searchQuery);
     
     // First, filter individual emails by search query
     const filtered = emails.filter(e => {
       if (!query) return true;
       return (
-        (e.subject || "").toLowerCase().includes(query) ||
-        (e.from.name || "").toLowerCase().includes(query) ||
-        (e.from.address || "").toLowerCase().includes(query) ||
-        (e.to?.name || "").toLowerCase().includes(query) ||
-        (e.to?.address || "").toLowerCase().includes(query)
+        foldSearch(e.subject).includes(query) ||
+        foldSearch(e.from.name).includes(query) ||
+        foldSearch(e.from.address).includes(query) ||
+        foldSearch(e.to?.name).includes(query) ||
+        foldSearch(e.to?.address).includes(query)
       );
     });
 
@@ -2037,12 +2038,12 @@ export const EmailView: React.FC<EmailViewProps> = ({
   // Filtered individual emails for unthreaded mode
   const filteredIndividualEmails = useMemo(() => {
     return emails.filter(e => {
-      const query = searchQuery.toLowerCase();
+      const query = foldSearch(searchQuery);
       if (!query) return true;
       return (
-        (e.subject || "").toLowerCase().includes(query) ||
-        (e.from.name || "").toLowerCase().includes(query) ||
-        (e.from.address || "").toLowerCase().includes(query)
+        foldSearch(e.subject).includes(query) ||
+        foldSearch(e.from.name).includes(query) ||
+        foldSearch(e.from.address).includes(query)
       );
     });
   }, [emails, searchQuery]);

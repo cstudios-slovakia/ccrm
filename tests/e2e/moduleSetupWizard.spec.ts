@@ -35,20 +35,28 @@ const openVisibleModules = async (page: Page) => {
 
 const settingsSwitch = (page: Page, title: string) => page.getByRole('switch', { name: `Toggle ${title}` });
 
+/** The user with English as their personal language (the only thing that picks the UI language once signed in). */
+const inEnglish = <U extends typeof TEST_USER>(u: U): U => {
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = JSON.parse(u.metadata_json || '{}');
+  } catch {
+    /* an unreadable blob counts as empty */
+  }
+  return { ...u, metadata_json: JSON.stringify({ ...meta, language: 'en' }) };
+};
+
 /**
  * Signs in as `user`, with the interface in English so labels can be matched by
  * name. (The wizard's strings are covered in all three languages by the unit
- * tests of the catalog; this spec is about behaviour.)
+ * tests of the catalog; this spec is about behaviour.) `crm_language` is only an
+ * output of the app, so the language is set on the account itself.
  */
 const begin = async (page: Page, user?: typeof TEST_USER | typeof SECOND_USER, extraUsers?: (typeof TEST_USER)[]) => {
-  await page.addInitScript(() => {
-    try {
-      window.localStorage.setItem('crm_language', 'en');
-    } catch {
-      /* storage unavailable */
-    }
+  await startSession(page, {
+    user: inEnglish((user ?? TEST_USER) as typeof TEST_USER) as typeof TEST_USER,
+    extraUsers: extraUsers?.map(inEnglish),
   });
-  await startSession(page, user || extraUsers ? { user, extraUsers } : undefined);
 };
 
 /** Waits out the dialog's exit animation. */

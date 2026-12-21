@@ -17,6 +17,7 @@ import {
   StartScreenMenu,
   type EditGroup,
 } from "./StartMenuEditMenus";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 /**
  * Desktop "Upraviť menu" dialog of the Start menu (Main / ItemMenu / GroupDelete /
@@ -80,9 +81,9 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
   const [dragGroup, setDragGroup] = useState<string | null>(null);
   const [overGroupId, setOverGroupId] = useState<string | null>(null);
 
-  const q = query.trim().toLowerCase();
+  const q = foldQuery(query);
   const matches = (it: NavMenuItem) =>
-    !q || it.label.toLowerCase().includes(q) || it.description.toLowerCase().includes(q) || it.id.toLowerCase().includes(q);
+    !q || foldSearch(it.label).includes(q) || foldSearch(it.description).includes(q) || foldSearch(it.id).includes(q);
 
   const endDrag = () => {
     setDrag(null);

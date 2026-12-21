@@ -3,6 +3,11 @@
 The repository rules live in [`CLAUDE.md`](CLAUDE.md) (testing, workflow, things that will
 bite you) and `.agents/rules/`. They apply to every agent and every change.
 
+**Data safety (every agent, every change that saves or deletes):** follow
+[`.agents/rules/data-safety.md`](.agents/rules/data-safety.md). Absence is never an instruction; a
+deletion is an explicit request for one record; a setting changes only with proof of load; existing
+rows are rewritten only with a backup and the owner's go-ahead. Run and report its checks.
+
 **Time tracking module:** one file, [`docs/TIME-TRACKING.md`](docs/TIME-TRACKING.md). When asked
 to "make phase N", follow Part A of that file (status table, checklist, tests, tick the boxes,
 report, stop).

@@ -13,6 +13,7 @@
 */
 import type { CompanyBillingSettings, WarehouseItem } from "../types";
 import { getDefaultVatRate } from "./vat.ts";
+import { foldQuery, foldSearch } from "./searchText.ts";
 
 export interface PriceLevel {
   id: string;
@@ -151,10 +152,10 @@ export const matchesItemQuery = (
   item: Pick<WarehouseItem, "name" | "sku" | "barcode" | "altCodes" | "externalId">,
   query: string,
 ): boolean => {
-  const q = query.trim().toLowerCase();
+  const q = foldQuery(query);
   if (!q) return true;
   const hay = [item.name, item.sku, item.barcode, item.externalId, ...(item.altCodes ?? [])];
-  return hay.some((v) => typeof v === "string" && v.toLowerCase().includes(q));
+  return hay.some((v) => typeof v === "string" && foldSearch(v).includes(q));
 };
 
 /**

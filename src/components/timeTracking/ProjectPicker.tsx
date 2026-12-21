@@ -14,6 +14,7 @@ import { clientOfProject, groupProjects, optionMeta, RECENT_LIMIT } from "./proj
 import { ClientSelect } from "../ui/ClientSelect";
 import { CustomSelect } from "../ui/CustomSelect";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 export interface NewProjectInput {
   name: string;
@@ -99,13 +100,13 @@ export function ProjectPicker({
   const clientOf = (p: Project): Lead | undefined => clientOfProject(p, leads);
   const selected = projects.find((p) => p.id === value) ?? null;
 
-  const q = query.trim().toLowerCase();
+  const q = foldQuery(query);
   const visible = useMemo(() => {
     return projects.filter((p) => {
       if (p.archived) return false;
       if (!showFinished && isClosedProjectStatus(p.status, statuses) && p.id !== value) return false;
       if (!q) return true;
-      const hay = `${nameOf(p)} ${clientOf(p)?.name ?? ""} ${p.id}`.toLowerCase();
+      const hay = foldSearch(`${nameOf(p)} ${clientOf(p)?.name ?? ""} ${p.id}`);
       return hay.includes(q);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

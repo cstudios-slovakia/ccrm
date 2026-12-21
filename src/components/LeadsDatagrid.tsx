@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from "../utils/brand";
+import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
 import { ContactNameFields } from "./ui/ContactNameFields";
 import { ListIcon } from "./ui/ListIcon";
 import { contactNameFieldsOf, contactNamePatch, type ContactNameParts } from "../utils/contactName";
@@ -23,8 +24,11 @@ import {
     contactDetailsFor,
     isLinkedById,
     resolveLinkedClient,
+    sharesClientName,
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
+import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
+import { isClientRecord } from "../utils/clientRecord";
 import { isOutgoingMail, mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
 import { hasAiConfigured } from "../utils/aiConfig";
 import { FiledMailBody, MailAccountBadge } from "./FiledMail";
@@ -841,6 +845,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     leadAttributes = [],
 }) => {
     const projectStatuses = useProjectStatuses();
+    // Opened from a related record (a project, a client…): "back" returns there, not to the list.
+    const returnRoute = useReturnRoute();
     const t = (en: string, sk: string, hu: string) =>
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
 
@@ -1830,9 +1836,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         );
     }, [leads]);
 
-    const handleSelectExistingClient = (clientName: string) => {
-        setSelectedExistingClient(clientName);
-        const found = existingClients.find((c) => c.name === clientName);
+    const handleSelectExistingClient = (clientId: string) => {
+        setSelectedExistingClient(clientId);
+        const found = existingClients.find((c) => c.id === clientId);
         if (found) {
             setNewLeadName(found.name);
             setNewLeadCity(found.city);
@@ -1915,7 +1921,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             ),
         );
 
-        window.location.hash = `projects/${newProj.id}`;
+        window.location.hash = withReturn(`projects/${newProj.id}`);
         setActiveTab(`projects/${newProj.id}`);
     };
 
@@ -1930,7 +1936,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     const openProject = (projectId: string) => {
         if (!setActiveTab) return;
-        window.location.hash = `projects/${projectId}`;
+        window.location.hash = withReturn(`projects/${projectId}`);
         setActiveTab(`projects/${projectId}`);
     };
 
@@ -2258,7 +2264,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             setLeads((prev) => [
                 newClientRecord,
                 ...prev.map((l) =>
-                    l.id === lead.id ? { ...l, clientId: newClientId } : l,
+                    l.id === lead.id ? { ...l, clientId: newClientId, clientUnlinked: false } : l,
                 ),
             ]);
 
@@ -2273,18 +2279,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         [setLeads, t],
     );
 
-    // Link this lead to an existing client profile
+    // Link this lead to an existing client profile, or move it to another one. Picked by id.
     const handleLinkLeadToExistingClient = useCallback(
-        (clientName: string) => {
-            if (!activeLead || !clientName) return;
-            const found = existingClients.find((c) => c.name === clientName);
+        (clientId: string) => {
+            if (!activeLead || !clientId) return;
+            const found = existingClients.find((c) => c.id === clientId);
+            if (!found) return;
+            const clientName = found.name;
             setLeads((prev) =>
                 prev.map((l) => {
                     if (l.id !== activeLead.id) return l;
                     return {
                         ...l,
                         name: clientName,
-                        clientId: found?.id ?? l.clientId,
+                        clientId: found.id,
+                        clientUnlinked: false,
                         city: l.city || found?.city || "",
                         phone: l.phone || found?.phone || undefined,
                         email: l.email || found?.email || undefined,
@@ -2302,6 +2311,19 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         },
         [activeLead, existingClients, setLeads, t],
     );
+
+    // Remove the client link on purpose; `clientUnlinked` keeps the same-name fallback off.
+    const handleUnlinkLeadFromClient = useCallback(() => {
+        if (!activeLead) return;
+        setLeads((prev) =>
+            prev.map((l) =>
+                l.id === activeLead.id ? { ...l, clientId: null, clientUnlinked: true } : l,
+            ),
+        );
+        (window as any).showToast?.(
+            t("Lead unlinked from its client.", "Prepojenie leadu s klientom bolo zrušené.", "A lead és az ügyfél kapcsolata megszűnt."),
+        );
+    }, [activeLead, setLeads, t]);
 
     // Event Logging states
     const [logType, setLogType] = useState<LeadEventType | null>(null);
@@ -3700,11 +3722,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
         setLeads((prev) =>
             prev.map((lead) => {
-                // Match leads by the old client name
-                if (
-                    lead.name.trim().toLowerCase() ===
-                    selectedClientName.trim().toLowerCase()
-                ) {
+                // Match leads by the old client name (not one unlinked from it on purpose)
+                if (sharesClientName(lead, selectedClientName)) {
                     return {
                         ...lead,
                         name: editClientName.trim(),
@@ -3725,12 +3744,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const startInlineEdit = (lead: Lead) => {
         if (!canEdit) return;
         setEditingRowId(lead.id);
-        setInlineName(lead.name);
-        setInlineCity(lead.city);
+        // A lead row from the server can carry NULL for these text columns
+        // (sync.php passes `city` and `owner` through as stored, and migrated
+        // rows have NULLs), so never put null into a field that is trimmed on save.
+        setInlineName(lead.name ?? "");
+        setInlineCity(lead.city ?? "");
         setInlineType(lead.clientType);
-        setInlineValue(lead.value.toString());
-        setInlineSource(lead.source);
-        setInlineOwner(lead.owner);
+        setInlineValue(String(lead.value ?? 0));
+        setInlineSource(lead.source ?? "");
+        setInlineOwner(lead.owner ?? "");
     };
 
     // Save inline edit
@@ -3952,7 +3974,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             clientMode === "new"
                 ? newClientRowId
                 : clientMode === "existing"
-                  ? existingClients.find((c) => c.name === selectedExistingClient)?.id
+                  ? existingClients.find((c) => c.id === selectedExistingClient)?.id
                   : undefined;
 
         const newLead: Lead = {
@@ -4679,9 +4701,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 {/* Entity header: back · avatar · title, status and meta beneath, actions at the right. */}
                 <EntityHeader
                   onBack={() => {
-                      window.location.hash = "leads";
+                      window.location.hash = returnRoute ?? "leads";
                   }}
-                  backLabel={getTranslation(systemLanguage, "common.back_to_leads")}
+                  backLabel={returnLabel(returnRoute, t) ?? getTranslation(systemLanguage, "common.back_to_leads")}
+                  backText={returnLabel(returnRoute, t) ?? undefined}
                   avatar={
                     <div className="h-11 w-11 rounded-lg bg-entity-solid text-white border border-entity-border flex items-center justify-center font-heading font-bold text-title shadow-xs shrink-0">
                         {getInitials(leadName || activeLead.name)}
@@ -4919,7 +4942,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             systemLanguage,
                                             "common.synced_profile",
                                         )}
-                                        href={`#client-${encodeURIComponent(clientCardData.name)}`}
+                                        href={`#${withReturn(`client-${encodeURIComponent(clientCardData.name)}`)}`}
                                         size="sm"
                                     />
                                 </div>
@@ -5092,11 +5115,20 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         )}
                                     </div>
 
-                                    <div className="flex justify-end pt-1">
+                                    <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
+                                        {canEdit && !isClientRecord(activeLead) ? (
+                                            <LeadClientLinkControls
+                                                clients={existingClients}
+                                                currentClientId={resolveLinkedClient(activeLead, leads)?.id}
+                                                onChange={handleLinkLeadToExistingClient}
+                                                onUnlink={handleUnlinkLeadFromClient}
+                                                t={t}
+                                            />
+                                        ) : <span />}
                                         <button
                                             type="button"
                                             onClick={() => {
-                                                window.location.hash = `client-${encodeURIComponent(clientCardData.name)}`;
+                                                window.location.hash = withReturn(`client-${encodeURIComponent(clientCardData.name)}`);
                                             }}
                                             className="w-fit px-4 py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white type-overline shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                                         >
@@ -5169,18 +5201,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 searchable
                                                 size="sm"
                                                 value=""
-                                                onChange={(clientName) => {
-                                                    if (clientName) handleLinkLeadToExistingClient(clientName);
+                                                onChange={(clientId) => {
+                                                    if (clientId) handleLinkLeadToExistingClient(clientId);
                                                 }}
                                                 placeholder={t(
                                                     "-- Choose Client to Link --",
                                                     "-- Vyberte klienta na prepojenie --",
                                                     "-- Válasszon ügyfelet --",
                                                 )}
-                                                options={existingClients.map((c) => ({
-                                                    value: c.name,
-                                                    label: `${c.name} (${c.city || t("No City", "Bez mesta", "Nincs város")})`,
-                                                }))}
+                                                options={linkableClientOptions(existingClients, t)}
                                             />
                                         </div>
                                     )}
@@ -10215,19 +10244,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             "-- Vyberte existujúceho klienta --",
                                             "-- Válasszon meglévő ügyfelet --",
                                         )}
-                                        options={existingClients.map(
-                                            (client) => ({
-                                                value: client.name,
-                                                label: `${client.name} (${
-                                                    client.city ||
-                                                    t(
-                                                        "No City",
-                                                        "Bez mesta",
-                                                        "Nincs város",
-                                                    )
-                                                })`,
-                                            }),
-                                        )}
+                                        options={linkableClientOptions(existingClients, t)}
                                     />
                                 ) : clientMode === "new" ? (
                                     <div className="space-y-1">

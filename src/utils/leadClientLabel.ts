@@ -40,7 +40,7 @@ export const leadClientLabels = <T extends LeadLike>(all: T[]): Map<string, stri
   for (const lead of all) {
     if (!lead.id || isClientRecord(lead)) continue;
     const key = nameKey(lead.name);
-    const client = (lead.clientId && byId.get(lead.clientId)) || (key ? clientByName.get(key) : undefined);
+    const client = (lead.clientId && byId.get(lead.clientId)) || (key && !lead.clientUnlinked ? clientByName.get(key) : undefined);
     if (!client?.id || client.id === lead.id) {
       // No client yet: the lead's own e-mail is what tells same-name leads apart.
       const email = (lead.email || "").trim();

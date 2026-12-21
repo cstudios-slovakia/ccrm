@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/contact_name.php';
@@ -274,6 +275,7 @@ function ccrm_assign_project_managers(\PDO $pdo, string $projectId, $managers): 
         $userId = $user['id'] ?? $mName;
         $ins->execute([$projectId, $userId]);
     }
+    ccrm_bump_version($pdo, 'projects', $projectId); // the managers are part of the project's record
 }
 
 function ccrm_ensure_project_gantt_table(\PDO $pdo, string $projectTypeId): string {
@@ -461,6 +463,7 @@ if ($action === 'create_project') {
         $ins->execute([$projId, $projectTypeId, $name, $leadId, $clientId, $status, $rating, $invoiceDate, $completionDeadline, $delayReason, $startDate, $budget]);
 
         ccrm_ensure_project_data_table($pdo, $projectTypeId);
+        // rv-exempt: the project above is new
         $insData = $pdo->prepare("INSERT INTO `proj_data_" . preg_replace('/[^a-z0-9_]/', '', strtolower($projectTypeId)) . "` (`id`, `project_id`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `project_id` = VALUES(`project_id`)");
         $insData->execute([$projId, $projId]);
 
@@ -550,6 +553,7 @@ if ($action === 'update_project') {
             $sql = "UPDATE `projects` SET " . implode(', ', $updates) . " WHERE `id` = ?";
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
+            ccrm_bump_version($pdo, 'projects', $projId);
         }
 
         if (isset($payload['managers'])) {
@@ -690,6 +694,7 @@ if ($action === 'add_project_milestone') {
     try {
         $ins = $pdo->prepare("INSERT INTO `{$ganttTable}` (`id`, `project_id`, `title`, `contact_id`, `start_date`, `end_date`, `progress`) VALUES (?, ?, ?, ?, ?, ?, ?)");
         $ins->execute([$ganttId, $proj['id'], $title, $proj['client_id'], $startDate, $endDate, $progress]);
+        ccrm_bump_version($pdo, 'projects', $proj['id']); // the Gantt rows are part of the project's record
 
         echo json_encode([
             'success' => true,
@@ -731,8 +736,11 @@ if ($action === 'delete_project') {
         $pdo->prepare("UPDATE `tasks` SET `related_project_id` = NULL WHERE `related_project_id` = ?")->execute([$projId]); /* recurring-template: unlinking deleted project from all tasks and templates */
 
         if (!empty($safeId)) {
+            // rv-exempt: the project is deleted above; its child rows go with it
             @$pdo->prepare("DELETE FROM `proj_data_{$safeId}` WHERE `project_id` = ?")->execute([$projId]);
+            // rv-exempt: the project is deleted above; its child rows go with it
             @$pdo->prepare("DELETE FROM `proj_timeline_{$safeId}` WHERE `project_id` = ?")->execute([$projId]);
+            // rv-exempt: the project is deleted above; its child rows go with it
             @$pdo->prepare("DELETE FROM `proj_gantt_{$safeId}` WHERE `project_id` = ?")->execute([$projId]);
         }
 

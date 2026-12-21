@@ -28,7 +28,7 @@ export const CHILD_REWRITES = {
   warehouse_movement_items: 'lines of one stock movement, rewritten from that movement',
   invoice_offer_items: 'lines of one invoice or offer, rewritten from that document',
   order_items: 'lines of one order, rewritten from that order',
-  ticket_messages: 'messages of one ticket, rewritten from that ticket and never past the tab\'s own snapshot (baseSyncedAt guard)',
+  ticket_messages: 'messages of one ticket that the tab names in removedMessageIds (the agent removed the entry); a message merely missing from the tab\'s list is never deleted',
   ticket_task_links: 'task links of one ticket, rewritten from that ticket',
   // Dynamic tables of one project: `DELETE FROM `{$timelineTable}` WHERE project_id = ?` (savepoint-protected).
   '{$timelineTable}': 'timeline rows of one project, replaced from that project (savepoint-protected)',

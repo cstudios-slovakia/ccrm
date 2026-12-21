@@ -9,6 +9,7 @@
  * A snooze is one column on the lead, shared by everyone, and is deliberately not a timeline entry:
  * that would count as movement and end the quiet period it was meant to postpone.
  */
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/read_scope.php';
@@ -95,6 +96,7 @@ try {
         $until = date('Y-m-d', strtotime(date('Y-m-d') . " +{$days} days"));
         // updated_at moves on purpose: the other open browsers notice the change and pick the snooze up.
         $pdo->prepare("UPDATE `leads` SET `stale_snooze_until` = ? WHERE `id` = ?")->execute([$until, $leadId]);
+        ccrm_bump_version($pdo, 'leads', $leadId);
         echo json_encode(['until' => $until]);
         exit;
     }

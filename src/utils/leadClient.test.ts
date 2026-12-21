@@ -229,3 +229,38 @@ test("a dangling clientId falls back to the name, as resolveLinkedClient does", 
   const all = [c, lead];
   assert.equal(keyOf(all, "lead-1").key, keyOf(all, "client-1").key);
 });
+
+test("a lead unlinked on purpose has no client, even under its former client's name", () => {
+  const c = client("client-1", "Acme");
+  const lead: LeadLike = { id: "lead-1", name: "Acme", clientUnlinked: true };
+  const all = [c, lead];
+  assert.equal(resolveLinkedClient(lead, all), null);
+  assert.equal(profileRoleFor(lead, all, "Acme"), "other");
+  assert.notEqual(clientProfileGroups(all).get(lead)?.key, clientProfileGroups(all).get(c)?.key);
+  assert.equal(clientProfileGroups(all).get(lead)?.key, "lead:lead-1");
+});
+
+test("an unlinked lead borrows no contact details from a same-name record", () => {
+  const sibling: LeadLike = { id: "lead-2", name: "Acme", phone: "0900 111 222" };
+  const lead: LeadLike = { id: "lead-1", name: "Acme", clientUnlinked: true };
+  assert.equal(contactDetailsFor(lead, [sibling, lead], null).phone, "");
+});
+
+test("a Clients-page profile save leaves an unlinked same-name lead alone", () => {
+  const c = client("client-1", "Acme");
+  const lead: LeadLike = { id: "lead-1", name: "Acme", clientUnlinked: true, phone: "1" };
+  const out = applyClientProfile([c, lead], "Acme", { name: "Acme", phone: "2" });
+  assert.equal(out[1], lead);
+});
+
+test("a new link wins over a stale unlinked flag", () => {
+  const c = client("client-1", "Acme");
+  const lead: LeadLike = { id: "lead-1", name: "Other", clientId: "client-1", clientUnlinked: true };
+  assert.equal(resolveLinkedClient(lead, [c, lead]), c);
+});
+
+test("sharesClientName leaves out a lead unlinked from that client", async () => {
+  const { sharesClientName } = await import("./leadClient.ts");
+  assert.equal(sharesClientName({ id: "lead-1", name: " acme " }, "Acme"), true);
+  assert.equal(sharesClientName({ id: "lead-1", name: "Acme", clientUnlinked: true }, "Acme"), false);
+});

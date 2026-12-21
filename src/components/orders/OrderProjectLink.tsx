@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { withReturn } from "../../utils/returnRoute";
 import type { Lead, Order, Project } from "../../types";
 import type { Language } from "../../utils/translations";
 import { projectDisplayName } from "../../utils/projects";
@@ -20,7 +21,7 @@ export const OrderProjectBadge: React.FC<{
     <EntityBadge
       entity="projects"
       label={projectDisplayName(project, leads, fallback)}
-      onClick={() => { window.location.hash = `projects/${encodeURIComponent(project.id)}?tab=orders`; }}
+      onClick={() => { window.location.hash = withReturn(`projects/${encodeURIComponent(project.id)}?tab=orders`); }}
       title={language === "sk" ? "Otvoriť projekt" : language === "hu" ? "Projekt megnyitása" : "Open project"}
       className="mt-1"
     />

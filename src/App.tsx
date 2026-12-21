@@ -98,6 +98,7 @@ import { RefreshCw, AlertOctagon, Trash2, Copy, Brain, Mail, Bell, X, Plus, Arro
 import { AppLoadingScreen } from "./components/AppLoadingScreen";
 import { getStoredTheme, getStoredThemeMode, isThemeMode, startThemeWatcher, type Appearance, type ThemeMode } from "./utils/theme";
 import { startViewSizeWatcher } from "./utils/viewSize";
+import { adoptPulledVersions, recordBaseFor, recordVersionStore, settleRecordVersions, versionDropMark, withoutDroppedSince, type RecordVersions } from "./utils/recordVersions";
 import { adoptServerChange, baselineOf, diffRecords, FINANCIAL_BLOB_KEYS, omitUnchangedGithubPairing, skipHoldsBaseline, skipIsLostWork, withStockRowIds, type FinancialBlobKey, type RecordBaseline } from "./utils/syncDiff";
 import { pickerProjectTypes, withPickerClients, workableProjectStubs } from "./utils/workableProjects";
 import { canCreateProjectFromTime, createPickerProject } from "./components/timeTracking/createPickerProject";
@@ -107,7 +108,7 @@ import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
 import { beginPull, onDeletionRefused, pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
-import { PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
+import { NOT_SAVED_TOAST, PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
 import { fetchWithTimeout, runInSyncOrder, setPageClosing, SYNC_WRITE_TIMEOUT_MS, syncTail, whenWritesSettled } from "./utils/syncOrder";
@@ -339,20 +340,17 @@ function App() {
   // the initial authenticated sync), there is no evidence that a rejected
   // background push represents a user edit, so it must stay silent.
   const lastConfirmedPushSigRef = useRef<string | null>(null);
-  // Highest POST protocol the SERVER told us it understands, via the GET response.
-  // Stays at 1 until proven otherwise: sending a delta payload to a sync.php that
-  // predates protocol v2 would have it read every unsent record as deleted and
-  // empty the database, so this must never be optimistic.
   // Per-entity baseline of what the server is known to hold (see diffRecords).
   // Rebuilt from every full pull, advanced after every accepted push. Empty means
   // "nothing confirmed yet" and forces a full send.
   const syncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
   const ueSyncedRecordsRef = useRef<Record<string, RecordBaseline>>({});
+  const recordVersionsRef = recordVersionStore; // record version of each record, from the pull and the answers of saves (utils/recordVersions.ts)
   // A pull's baseline, held until the render that puts the pulled records into the
   // state refs commits (see the layout effect after the refs). Adopted any earlier,
   // a push in between diffed the old, possibly still empty, state against the new
   // baseline and named every record deleted.
-  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline> } | null>(null);
+  const stagedBaselineRef = useRef<{ records: Record<string, RecordBaseline>; ue: Record<string, RecordBaseline>; versions: RecordVersions; since?: number } | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSyncIndicatorVisible, setIsSyncIndicatorVisible] = useState(false);
   const [isInstalled, setIsInstalled] = useState(true);
@@ -1333,7 +1331,7 @@ ${log.payload || ''}
   supportContractsRef.current = supportContracts;
   useLayoutEffect(() => {
     const staged = stagedBaselineRef.current;
-    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current] = [null, staged.records, staged.ue];
+    if (staged) [stagedBaselineRef.current, syncedRecordsRef.current, ueSyncedRecordsRef.current, recordVersionsRef.current] = [null, staged.records, staged.ue, withoutDroppedSince(staged.versions, staged.since)]; // a base the tab dropped after this pull started stays dropped
   });
 
   // --- REAL-TIME SERVER SYNCHRONIZER ENGINE ---
@@ -1560,6 +1558,7 @@ ${log.payload || ''}
       }
       payload.unifiedEntriesData = ueChanged;
       payload.syncProtocol = 2;
+      payload.recordBase = recordBaseFor(payload, recordVersionsRef.current); // read here, in the lane, after the answer before this save was adopted
     }
 
     try {
@@ -1631,6 +1630,7 @@ ${log.payload || ''}
           }
           // Adopt the versions of exactly the keys this save wrote (any block); never others, the tab has not seen them change.
           settingsVersionsRef.current = adoptWrittenVersions(settingsVersionsRef.current, out?.settingsWritten);
+          recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, out); // the versions this save wrote: the next save of the same record proves them (none readable: its bases are dropped)
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
           if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
@@ -1677,14 +1677,7 @@ ${log.payload || ''}
           const conflictCount = Object.values(conflicted).reduce((n, ids) => n + ids.length, 0);
           if (conflictCount > 0) pullAfterConflictRef.current = true;
           if ((skippedWork.length || conflictCount) && typeof (window as any).showToast === "function") {
-            (window as any).showToast(
-              t(
-                "Some changes were not saved on the server. They will be retried, or revert after refresh.",
-                "Niektoré zmeny sa na serveri neuložili. Skúsime ich znova, alebo sa po obnovení vrátia.",
-                "Néhány módosítás nem került a szerverre. Újrapróbáljuk, vagy frissítés után visszaállnak.",
-              ),
-              "warning",
-            );
+            (window as any).showToast(t(NOT_SAVED_TOAST.en, NOT_SAVED_TOAST.sk, NOT_SAVED_TOAST.hu), "warning");
           }
           // Owners the server put on brand-new, unassigned leads (Settings →
           // Users → auto-assignment). Adopt them locally: without this the
@@ -1748,7 +1741,7 @@ ${log.payload || ''}
         let serverMsg = "";
         try { serverMsg = (await res.clone().json())?.message || ""; }
         catch { try { serverMsg = await res.text(); } catch { /* ignore */ } }
-        console.error("sync.php push failed", res.status, serverMsg);
+        console.error("sync.php push failed", res.status, serverMsg); recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, null);
         if (typeof (window as any).showToast === "function") {
           (window as any).showToast(
             t(
@@ -1760,7 +1753,7 @@ ${log.payload || ''}
         }
       }
     } catch (err) {
-      console.warn("Failed immediate push to sync.php", err);
+      console.warn("Failed immediate push to sync.php", err); recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, null); // the server may have committed: do not hold the old base
       if (typeof (window as any).showToast === "function") {
         (window as any).showToast(t(
           "Change not saved — network error. Please check your connection and try again.",
@@ -2705,7 +2698,7 @@ ${log.payload || ''}
     return () => window.removeEventListener("beforeunload", handler);
   }, [isSyncing]);
 
-  usePendingPushReplay(currentUser, isInitialSyncResolved);
+  usePendingPushReplay(currentUser, isInitialSyncResolved, () => (window as any).showToast?.(t(NOT_SAVED_TOAST.en, NOT_SAVED_TOAST.sk, NOT_SAVED_TOAST.hu), "warning"));
 
   // Sync settings when modified (only AFTER the initial database sync is resolved to prevent overwriting with defaults)
   useEffect(() => {
@@ -2833,7 +2826,7 @@ ${log.payload || ''}
     const sameOr = <T,>(next: T) => (prev: T): T =>
       JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
 
-    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number) => {
+    const applyServerData = (rawData: any, adoptSession = false, pullStart?: number, versionsSince?: number) => {
       // The server still holds records the user just deleted and can undo; applying
       // its answer as-is would bring them back on screen for the undo window.
       // `rawData` stays untouched for the delta baseline below, which must keep
@@ -3163,7 +3156,7 @@ ${log.payload || ''}
       for (const [ueId, rows] of Object.entries(ueData)) {
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
-      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines };
+      stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines, versions: adoptPulledVersions(rawData.recordVersions), since: versionsSince };
       // Baseline for the "was this a real unsaved edit" check on a future 401
       // (see pushStateToServer) — local state now matches what the server holds.
       lastConfirmedPushSigRef.current = computePushSig({
@@ -3206,7 +3199,7 @@ ${log.payload || ''}
 
     const fetchFull = async (adoptSession = false) => {
       const pollStartTime = Date.now();
-      const pullStart = beginPull();
+      const pullStart = beginPull(), versionsSince = versionDropMark();
       const res = await fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
       if (adoptSession && (res.ok || res.status === 401)) sessionAdoptionOpenRef.current = false;
       if (res.status === 401) {
@@ -3234,7 +3227,7 @@ ${log.payload || ''}
         return;
       }
       if (data && data.installed === true) {
-        applyServerData(data, adoptSession, pullStart);
+        applyServerData(data, adoptSession, pullStart, versionsSince);
         pullAfterConflictRef.current = false;
         if (typeof data.dataVersion !== "undefined") lastDataVersion = data.dataVersion;
       }

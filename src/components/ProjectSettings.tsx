@@ -19,6 +19,7 @@ import { runUndoable } from "../utils/undoable";
 import { singleMessage, undoLabel } from "../utils/undoMessages";
 import { PROJECT_AUTO_CREATE_ENABLED } from "../utils/featureFlags";
 import { backdropDismiss, useOutsideDismiss } from "../hooks/useOutsideDismiss";
+import { foldSearch } from "../utils/searchText";
 
 // PROJECT_AUTO_CREATE_ENABLED lives in utils/featureFlags.ts (Settings reads it too).
 
@@ -944,7 +945,7 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
   };
 
   const filteredIcons = ALL_LUCIDE_ICONS.filter(icon => 
-    icon.toLowerCase().includes(iconSearchQuery.toLowerCase())
+    foldSearch(icon).includes(foldSearch(iconSearchQuery))
   ).slice(0, 48);
 
   if (isCreating || editingType) {
@@ -1194,7 +1195,7 @@ export const ProjectSettings: React.FC<ProjectSettingsProps> = ({
                             />
                             <div className="grid grid-cols-6 gap-2">
                               {ALL_LUCIDE_ICONS.filter(icon =>
-                                icon.toLowerCase().includes(teIconSearchQuery.toLowerCase())
+                                foldSearch(icon).includes(foldSearch(teIconSearchQuery))
                               ).slice(0, 36).map(iconName => {
                                 const IconComp = (Icons as any)[iconName];
                                 if (!IconComp) return null;

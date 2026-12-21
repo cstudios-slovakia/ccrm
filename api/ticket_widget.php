@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/tickets.php';
 
@@ -464,9 +465,11 @@ if ($action === 'followup') {
                 $seen[$k] = true;
             }
         }
+        // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
         $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `attachments_json` = ?, `updated_at` = NOW() WHERE `id` = ?")
             ->execute([$newStatus, $reopenInc, json_encode($existingAtts, JSON_UNESCAPED_UNICODE), $ticketId]);
     } else {
+        // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
         $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `updated_at` = NOW() WHERE `id` = ?")->execute([$newStatus, $reopenInc, $ticketId]);
     }
 

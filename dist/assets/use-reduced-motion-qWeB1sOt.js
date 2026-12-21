@@ -1,0 +1,1 @@
+import{d as e,o as t}from"./createLucideIcon-DVxdNPm_.js";import{d as n,l as r,u as i}from"./proxy-BrkBAlPy.js";var a=e(t(),1);function o(){!i.current&&r();let[e]=(0,a.useState)(n.current);return e}export{o as t};

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { baselineOf, diffRecords } from "./syncDiff.ts";
-import { replayableBody } from "../hooks/usePendingPushReplay.ts";
+import { answerHasConflicts, NOT_SAVED_TOAST, replayableBody } from "../hooks/usePendingPushReplay.ts";
 
 const records = (n: number, prefix = "ld") =>
   Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i}`, name: `Record ${i}` }));
@@ -28,4 +28,18 @@ test("a body replayed after a reload carries no deletions", () => {
   assert.equal("deleted" in out, false);
   assert.deepEqual(out.leads, [{ id: "a" }]);
   assert.equal(replayableBody("not json"), null);
+});
+
+test("a replayed body keeps its recordBase (an hours-old save without one could overwrite newer edits)", () => {
+  const body = JSON.stringify({ syncProtocol: 2, projects: [{ id: "p" }], recordBase: { projects: { p: 4 } }, deleted: { projects: ["x"] } });
+  assert.deepEqual(JSON.parse(replayableBody(body) as string).recordBase, { projects: { p: 4 } });
+});
+
+test("a replay the server refused is noticed, an accepted one is not", () => {
+  assert.equal(answerHasConflicts({ success: true, conflicts: { projects: ["p"] } }), true);
+  assert.equal(answerHasConflicts({ success: true, conflicts: { projects: [] } }), false);
+  assert.equal(answerHasConflicts({ success: true, conflicts: {} }), false);
+  assert.equal(answerHasConflicts({ success: true }), false);
+  assert.equal(answerHasConflicts(null), false);
+  assert.ok(NOT_SAVED_TOAST.en && NOT_SAVED_TOAST.sk && NOT_SAVED_TOAST.hu, "the toast exists in all three languages");
 });

@@ -5,6 +5,7 @@ import { applyFacets, withCounts, type FacetOption } from "../../utils/facetedFi
 import { OFFER_CATEGORY_NONE } from "../../utils/offerCategoryFilter";
 import { flattenClientCategories, clientCategoryPath } from "../../utils/clientCategoryTree";
 import { offerStatusOptions, type OfferStatusDef } from "../../utils/offerStatuses";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 export type OfferFacetId = "status" | "mode" | "category";
 
@@ -34,13 +35,13 @@ export function useOfferFacets(input: Input) {
 
   const base = useCallback(
     (io: InvoiceOffer) => {
-      const q = input.searchQuery.trim().toLowerCase();
+      const q = foldQuery(input.searchQuery);
       return (
         !q ||
-        (io.clientName || "").toLowerCase().includes(q) ||
-        (io.documentNumber || "").toLowerCase().includes(q) ||
-        (io.title || "").toLowerCase().includes(q) ||
-        (io.subject || "").toLowerCase().includes(q)
+        foldSearch(io.clientName).includes(q) ||
+        foldSearch(io.documentNumber).includes(q) ||
+        foldSearch(io.title).includes(q) ||
+        foldSearch(io.subject).includes(q)
       );
     },
     [input.searchQuery],

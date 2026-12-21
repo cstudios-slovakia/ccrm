@@ -113,6 +113,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { useOutsideDismiss, backdropDismiss } from "../hooks/useOutsideDismiss";
+import { foldSearch } from "../utils/searchText";
 interface WarehouseViewProps {
   systemLanguage: Language;
   systemCurrency: string | null;
@@ -648,11 +649,11 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
       // Search query
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = foldSearch(searchQuery);
         // name, SKU, barcode, alternative codes and the external id (see matchesItemQuery)
         const matchItem = matchesItemQuery(item, q);
         const itemCats = getItemCategories(item);
-        const matchCat = itemCats.some(c => c.toLowerCase().includes(q)) || (item.category?.toLowerCase().includes(q));
+        const matchCat = itemCats.some(c => foldSearch(c).includes(q)) || (foldSearch(item.category).includes(q));
         if (!matchItem && !matchCat) return false;
       }
 
@@ -676,10 +677,10 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
         return false;
       }
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchDoc = m.documentNumber.toLowerCase().includes(q);
-        const matchNote = m.note?.toLowerCase().includes(q);
-        const matchCreated = m.createdBy.toLowerCase().includes(q);
+        const q = foldSearch(searchQuery);
+        const matchDoc = foldSearch(m.documentNumber).includes(q);
+        const matchNote = foldSearch(m.note).includes(q);
+        const matchCreated = foldSearch(m.createdBy).includes(q);
         if (!matchDoc && !matchNote && !matchCreated) return false;
       }
       return true;
@@ -1998,11 +1999,11 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
     
     const filteredSearchProducts = productSearchQuery.trim() 
       ? warehouseItems.filter(i => 
-          i.name.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
-          i.sku.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
+          foldSearch(i.name).includes(foldSearch(productSearchQuery)) ||
+          foldSearch(i.sku).includes(foldSearch(productSearchQuery)) ||
           matchesItemQuery(i, productSearchQuery) ||
           (i.barcode && i.barcode.includes(productSearchQuery)) ||
-          (i.category && i.category.toLowerCase().includes(productSearchQuery.toLowerCase()))
+          (i.category && foldSearch(i.category).includes(foldSearch(productSearchQuery)))
         ).slice(0, 10)
       : [];
 
@@ -3514,7 +3515,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                     {/* Filtered category options with checkboxes */}
                     <div className="max-h-48 overflow-y-auto space-y-1 pt-1">
                       {allAvailableCategories
-                        .filter(c => c.toLowerCase().includes(categorySearchQuery.toLowerCase()))
+                        .filter(c => foldSearch(c).includes(foldSearch(categorySearchQuery)))
                         .map(cat => {
                           const isSelected = itemForm.categories.includes(cat);
                           return (
@@ -4392,7 +4393,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
                     <div className="space-y-1 pt-1">
                       {jointPartnersAndClients
-                        .filter(p => p.name.toLowerCase().includes(productPurchasePartnerSearch.toLowerCase()) || p.subtext.toLowerCase().includes(productPurchasePartnerSearch.toLowerCase()))
+                        .filter(p => foldSearch(p.name).includes(foldSearch(productPurchasePartnerSearch)) || foldSearch(p.subtext).includes(foldSearch(productPurchasePartnerSearch)))
                         .map(p => (
                           <div
                             key={p.id}
@@ -4624,7 +4625,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
                     <div className="space-y-1 pt-1">
                       {jointPartnersAndClients
-                        .filter(p => p.name.toLowerCase().includes(productSalePartnerSearch.toLowerCase()) || p.subtext.toLowerCase().includes(productSalePartnerSearch.toLowerCase()))
+                        .filter(p => foldSearch(p.name).includes(foldSearch(productSalePartnerSearch)) || foldSearch(p.subtext).includes(foldSearch(productSalePartnerSearch)))
                         .map(p => (
                           <div
                             key={p.id}
@@ -4786,7 +4787,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       {/* Batches sorted by FEFO */}
                       {warehouseBatches
                         .filter(b => b.itemId === currentItem.id && b.warehouseId === productSaleWarehouseId && b.currentQuantity > 0)
-                        .filter(b => (b.expirationDate && b.expirationDate.includes(productSaleExpirationSearch)) || b.batchNumber.toLowerCase().includes(productSaleExpirationSearch.toLowerCase()))
+                        .filter(b => (b.expirationDate && b.expirationDate.includes(productSaleExpirationSearch)) || foldSearch(b.batchNumber).includes(foldSearch(productSaleExpirationSearch)))
                         .sort((a, b) => {
                           if (!a.expirationDate) return 1;
                           if (!b.expirationDate) return -1;

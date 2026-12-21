@@ -4,6 +4,7 @@ import { RefreshCw, QrCode, Search, Users, Loader2, Bot, UserPlus, Send, FileTex
 import type { Lead } from "../../types";
 import React from "react";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../../utils/searchText";
 
 interface EmailMessagingLayoutProps {
   waState: WhatsAppConnectorState | null;
@@ -100,12 +101,12 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
             const filteredWaChats = allWaChats.filter((ch) => {
               if (waFilterType === "groups" && !ch.isGroup) return false;
               if (waFilterType === "contacts" && ch.isGroup) return false;
-              const q = waSearchQuery.trim().toLowerCase();
+              const q = foldQuery(waSearchQuery);
               if (!q) return true;
               return (
-                (ch.name || "").toLowerCase().includes(q) ||
-                (ch.phone || "").toLowerCase().includes(q) ||
-                (ch.lastMessageText || "").toLowerCase().includes(q)
+                foldSearch(ch.name).includes(q) ||
+                foldSearch(ch.phone).includes(q) ||
+                foldSearch(ch.lastMessageText).includes(q)
               );
             });
 
@@ -133,8 +134,8 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
             const crmWaEvents = matchedLead
               ? (matchedLead.timeline ?? []).filter(
                   (ev: any) =>
-                    (ev.title || "").toLowerCase().includes("whatsapp") ||
-                    (ev.content || "").toLowerCase().includes("whatsapp"),
+                    foldSearch(ev.title).includes("whatsapp") ||
+                    foldSearch(ev.content).includes("whatsapp"),
                 )
               : [];
 

@@ -42,6 +42,7 @@ import { PRODUCT_NAME } from "../utils/brand";
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
+import { foldQuery, foldSearch } from "../utils/searchText";
 interface QueuedFile {
   id: string;
   file: File;
@@ -169,7 +170,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
   };
 
   const getSuggestions = (queueFileId: string) => {
-    const query = (searchInputs[queueFileId] || "").toLowerCase().trim();
+    const query = foldQuery(searchInputs[queueFileId]);
     const validLeads = leads.filter(l => l.id !== "unassigned-docs" && !l.archived);
 
     if (!query) {
@@ -178,7 +179,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
         .slice(0, 5);
     }
     return [...validLeads]
-      .filter(lead => lead.name.toLowerCase().includes(query))
+      .filter(lead => foldSearch(lead.name).includes(query))
       .sort((a, b) => a.name.localeCompare(b.name));
   };
 
@@ -614,12 +615,12 @@ export const FilesView: React.FC<FilesViewProps> = ({
   // Filtered files for the datagrid
   const filteredFiles = useMemo(() => {
     return filesList.filter(file => {
-      const query = searchQuery.toLowerCase();
+      const query = foldSearch(searchQuery);
       const matchesSearch = 
-        file.fileName.toLowerCase().includes(query) ||
-        file.clientName.toLowerCase().includes(query) ||
-        file.projectName.toLowerCase().includes(query) ||
-        file.uploadedAt.toLowerCase().includes(query);
+        foldSearch(file.fileName).includes(query) ||
+        foldSearch(file.clientName).includes(query) ||
+        foldSearch(file.projectName).includes(query) ||
+        foldSearch(file.uploadedAt).includes(query);
 
       const matchesType = selectedTypeFilter === "all" || file.fileType === selectedTypeFilter;
       const matchesClient = selectedClientFilter === "all" || file.clientName === selectedClientFilter;
