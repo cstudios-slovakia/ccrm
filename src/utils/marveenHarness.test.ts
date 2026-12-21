@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
-test("universal Marveen caller-isolated harness & skill registry passes all PHP security checks", () => {
-  const out = execFileSync("php", [path.join(ROOT, "scripts/test-marveen-harness.php")], {
+// Runs the PHP harness itself, so it needs a PHP binary; without one it is skipped like the other
+// PHP-backed tests (a bare dev machine has no PHP; CI and the dev stack do).
+const phpBin = [process.env.PHP_BIN, "php"].filter(Boolean).find((bin) => spawnSync(bin!, ["-v"]).status === 0) ?? null;
+
+test("universal Marveen caller-isolated harness & skill registry passes all PHP security checks", { skip: phpBin ? false : "no PHP binary (set PHP_BIN)" }, () => {
+  const out = execFileSync(phpBin!, [path.join(ROOT, "scripts/test-marveen-harness.php")], {
     encoding: "utf8",
   });
   assert.match(out, /ALL_HARNESS_TESTS_PASSED/);
