@@ -1,0 +1,2 @@
+- **Task states: the timer suggestion recognises "Prebieha"** (`src/utils/taskStateTimerActions.ts`): the one-click "starts the timer" suggestion in Settings → Projects → Task states missed the Slovak default in-progress state, so a Slovak install was only offered "Hotovo stops it". Names are now compared without case and diacritics ("V riešení", "Folyamatban" too).
+- **Tests**: `taskStateTimerActions.test.ts` (Slovak default states).

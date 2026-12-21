@@ -79,6 +79,21 @@ export const PROVIDERS: Record<ConnectorType, ProviderMeta> = {
     accentBtn: "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/20",
     accentRing: "ring-2 ring-emerald-500/50",
   },
+  chat_interface: {
+    type: "chat_interface",
+    label: "Chat Interface",
+    shortDesc: "Built-in Communications chat & shareable link (optional AI Agent)",
+    category: "whatsapp",
+    rowBorder: "border-l-4 border-l-indigo-500",
+    rowBg: "bg-gradient-to-r from-indigo-500/[0.07] via-white/80 to-white/80 dark:from-indigo-500/[0.12] dark:via-slate-900/60 dark:to-slate-900/60",
+    rowTint: "hover:from-indigo-500/[0.13]",
+    badgeClass: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30",
+    iconBg: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 shadow-2xs",
+    modalBorder: "border-t-4 border-t-indigo-500",
+    modalHeaderBg: "bg-gradient-to-r from-indigo-500/15 via-indigo-500/5 to-transparent border-b border-indigo-500/20",
+    accentBtn: "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-500/20",
+    accentRing: "ring-2 ring-indigo-500/50",
+  },
   telegram: {
     type: "telegram",
     label: "Telegram Bot",
@@ -217,7 +232,7 @@ export const PROVIDERS: Record<ConnectorType, ProviderMeta> = {
   antigravity: {
     type: "antigravity",
     label: "Google Antigravity",
-    shortDesc: "Google Gemini / Antigravity Subscription via Marveen + MCP",
+    shortDesc: "Google Gemini Subscription (Antigravity CLI)",
     category: "agents",
     rowBorder: "border-l-4 border-l-violet-500",
     rowBg: "bg-gradient-to-r from-violet-500/[0.07] via-white/80 to-white/80 dark:from-violet-500/[0.12] dark:via-slate-900/60 dark:to-slate-900/60",
@@ -296,6 +311,7 @@ export const ALL_PROVIDER_TYPES: ConnectorType[] = [
   "smtp",
   "exchange",
   "whatsapp",
+  "chat_interface",
   "telegram",
   "messenger",
   "slack",
@@ -385,6 +401,20 @@ export const ProviderLogo: React.FC<{ type: ConnectorType; className?: string }>
             d="M9.5 9.2c.2-.4.5-.5.8-.5h.6c.2 0 .4.1.5.4l.7 1.6c.1.2 0 .5-.1.7l-.5.6c.5.9 1.3 1.6 2.2 2.1l.6-.5c.2-.2.5-.2.7-.1l1.6.7c.3.1.4.3.4.5v.6c0 .3-.1.6-.5.8-.5.3-1.4.4-2.6-.1-1.9-.7-3.7-2.4-4.5-4.3-.5-1.1-.4-2-.1-2.5Z"
             fill="currentColor"
           />
+        </svg>
+      );
+    case "chat_interface":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v6A2.5 2.5 0 0 1 17 15h-6l-4 3.5V15A2.5 2.5 0 0 1 4.5 12.5v-6Z"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <circle cx="9.2" cy="9.5" r="1" fill="currentColor" />
+          <circle cx="12" cy="9.5" r="1" fill="currentColor" />
+          <circle cx="14.8" cy="9.5" r="1" fill="currentColor" />
         </svg>
       );
     case "claude":

@@ -6,7 +6,9 @@ import { Plus, CheckCircle2, CircleAlert, RefreshCw, Lock } from "lucide-react";
 import { useEmailPresentation } from "./email/useEmailPresentation";
 import { EmailAccountsSidebar } from "./email/EmailAccountsSidebar";
 import { EmailMessagingLayout } from "./email/EmailMessagingLayout";
+import { EmailChatInterfaceLayout } from "./email/EmailChatInterfaceLayout";
 import { EmailAgentLayout } from "./email/EmailAgentLayout";
+import { resolveAgentArtifactDraft } from "./email/agentArtifactDraft";
 import { EmailMailLayout } from "./email/EmailMailLayout";
 import { EmailComposerDrawer } from "./email/EmailComposerDrawer";
 import { EmailTimelineSlideout } from "./email/EmailTimelineSlideout";
@@ -35,6 +37,7 @@ import {
   getWhatsAppChats,
   inferConnectorType,
   isAgentConnector,
+  isChatInterfaceConnector,
   isEmailConnector,
   isMessagingConnector,
   listMyConnectors,
@@ -48,6 +51,7 @@ import {
   saveAgentSubagent,
   saveAgentTask,
   saveAgentTrigger,
+  saveSkillsetFile,
   sendWhatsAppChatMessage,
   setWhatsAppChatAgentTakeover,
   startWhatsAppDirectQr,
@@ -55,6 +59,7 @@ import {
   type AgentChatMessage,
   type AgentConnectorState,
   type AgentEventTrigger,
+  type AgentSandboxChannel,
   type AgentSubagent,
   type CompanyMailbox,
   type ConnectorType,
@@ -500,6 +505,8 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [memoryDraft, setMemoryDraft] = useState<string>("");
   const [artifactTitleDraft, setArtifactTitleDraft] = useState<string>("");
   const [subPromptDraft, setSubPromptDraft] = useState<string>("");
+  const [subSkillPackDraft, setSubSkillPackDraft] = useState<string>("");
+  const [subModelDraft, setSubModelDraft] = useState<string>("");
   const [isMemoryDirty, setIsMemoryDirty] = useState<boolean>(false);
   const [isSavingMemory, setIsSavingMemory] = useState<boolean>(false);
   const [newArtifactOpen, setNewArtifactOpen] = useState<boolean>(false);
@@ -508,7 +515,10 @@ export const EmailView: React.FC<EmailViewProps> = ({
   const [newSubName, setNewSubName] = useState<string>("");
   const [newSubRole, setNewSubRole] = useState<string>("");
   const [newSubPrompt, setNewSubPrompt] = useState<string>("");
+  const [newSubSkillPackId, setNewSubSkillPackId] = useState<string>("");
+  const [newSubModel, setNewSubModel] = useState<string>("");
   const [newSubHeartbeat, setNewSubHeartbeat] = useState<boolean>(false);
+  const [sandboxChannel, setSandboxChannel] = useState<AgentSandboxChannel>("whatsapp");
   const [newTaskOpen, setNewTaskOpen] = useState<boolean>(false);
   const [newTaskTitle, setNewTaskTitle] = useState<string>("");
   const [newTaskPrompt, setNewTaskPrompt] = useState<string>("");
@@ -902,39 +912,13 @@ export const EmailView: React.FC<EmailViewProps> = ({
 
   const syncSelectedArtifactDraft = useCallback(
     (state: AgentConnectorState, key: string | null) => {
-      if (!key) return;
-      if (key === "memory:main") {
-        setMemoryDraft(state.memoryMd ?? "");
-        setArtifactTitleDraft("memory.md");
-      } else if (key === "cron:main") {
-        setMemoryDraft(
-          state.autonomousMode?.instructions ??
-            "Review your memory.md, artifacts, and CCRM state via MCP. Execute any pending autonomous goals, follow-ups, or subagent delegations recorded in memory.md. Update memory.md with your progress. If no autonomous actions are needed right now, reply with [IDLE].",
-        );
-        setArtifactTitleDraft("Autonomous Cron (cron.php)");
-      } else if (key.startsWith("artifact:")) {
-        const artId = key.slice("artifact:".length);
-        const found = (state.artifacts ?? []).find((a) => a.id === artId);
-        if (found) {
-          setMemoryDraft(found.content ?? "");
-          setArtifactTitleDraft(found.title || found.id);
-        }
-      } else if (key.startsWith("subagent:")) {
-        const subId = key.slice("subagent:".length);
-        const found = (state.subagents ?? []).find((s) => s.id === subId);
-        if (found) {
-          setMemoryDraft(found.memoryMd ?? "");
-          setSubPromptDraft(found.systemPrompt ?? "");
-          setArtifactTitleDraft(`${found.name} (${found.id})`);
-        }
-      } else if (key.startsWith("task:")) {
-        const taskId = key.slice("task:".length);
-        const found = (state.tasks ?? []).find((tk) => tk.id === taskId);
-        if (found) {
-          setMemoryDraft(found.prompt ?? "");
-          setArtifactTitleDraft(found.title || found.id);
-        }
-      }
+      const resolved = resolveAgentArtifactDraft(state, key);
+      if (!resolved) return;
+      setMemoryDraft(resolved.content);
+      setArtifactTitleDraft(resolved.title);
+      if (resolved.subPrompt !== undefined) setSubPromptDraft(resolved.subPrompt);
+      if (resolved.subSkillPackId !== undefined) setSubSkillPackDraft(resolved.subSkillPackId);
+      if (resolved.subModel !== undefined) setSubModelDraft(resolved.subModel);
     },
     [],
   );
@@ -1083,6 +1067,8 @@ export const EmailView: React.FC<EmailViewProps> = ({
           subagentId: subId,
           name: existingSub?.name || subId,
           role: existingSub?.role || "Subagent",
+          skillPackId: subSkillPackDraft,
+          agentModel: subModelDraft,
           systemPrompt: subPromptDraft || existingSub?.systemPrompt || "",
           memoryMd: memoryDraft,
           heartbeatEnabled: existingSub?.heartbeatEnabled ?? false,
@@ -1090,6 +1076,22 @@ export const EmailView: React.FC<EmailViewProps> = ({
           heartbeatInstructions: existingSub?.heartbeatInstructions ?? "",
           reactiveEnabled: existingSub?.reactiveEnabled ?? true,
         });
+      } else if (selectedArtifactKey.startsWith("skillfile:")) {
+        const curState = agentStates[selectedAccount.id];
+        const skId =
+          curState?.activeSkill?.id ||
+          curState?.effectiveSkillPackId ||
+          selectedAccount.settings?.skillPackId ||
+          "";
+        if (!skId) return;
+        const res = await saveSkillsetFile({
+          id: selectedAccount.id,
+          subagentId: activeChatSubagentId || undefined,
+          skillId: skId,
+          fileKey: selectedArtifactKey.slice("skillfile:".length),
+          content: memoryDraft,
+        });
+        st = res as AgentConnectorState;
       } else if (selectedArtifactKey.startsWith("task:")) {
         const taskId = selectedArtifactKey.slice("task:".length);
         const existingTask = (agentStates[selectedAccount.id]?.tasks ?? []).find((tk) => tk.id === taskId);
@@ -1193,6 +1195,32 @@ export const EmailView: React.FC<EmailViewProps> = ({
     }
   };
 
+  const handleDeleteSkillsetFile = async (fullKey: string) => {
+    if (!selectedAccount || !fullKey.startsWith("skillfile:")) return;
+    const curState = agentStates[selectedAccount.id];
+    const skId =
+      curState?.activeSkill?.id ||
+      curState?.effectiveSkillPackId ||
+      selectedAccount.settings?.skillPackId ||
+      "";
+    if (!skId) return;
+    try {
+      const res = await saveSkillsetFile({
+        id: selectedAccount.id,
+        subagentId: activeChatSubagentId || undefined,
+        skillId: skId,
+        fileKey: fullKey.slice("skillfile:".length),
+        delete: true,
+      });
+      setSelectedArtifactKey(null);
+      if (res.connectorId) {
+        applyAgentState(selectedAccount.id, res as AgentConnectorState, null);
+      }
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
   const handleCreateSubagent = async () => {
     if (!selectedAccount || !newSubName.trim() || !newSubRole.trim()) return;
     try {
@@ -1200,6 +1228,8 @@ export const EmailView: React.FC<EmailViewProps> = ({
         id: selectedAccount.id,
         name: newSubName.trim(),
         role: newSubRole.trim(),
+        skillPackId: newSubSkillPackId || undefined,
+        agentModel: newSubModel || undefined,
         systemPrompt:
           newSubPrompt.trim() ||
           `You are ${newSubName.trim()} (${newSubRole.trim()}), a specialized CCRM agent.`,
@@ -1217,6 +1247,8 @@ export const EmailView: React.FC<EmailViewProps> = ({
       setNewSubName("");
       setNewSubRole("");
       setNewSubPrompt("");
+      setNewSubSkillPackId("");
+      setNewSubModel("");
       setNewSubHeartbeat(false);
       setNewSubagentOpen(false);
       notify(t("Agent created!", "Agent vytvorený!", "Ügynök létrehozva!"));
@@ -1360,6 +1392,11 @@ export const EmailView: React.FC<EmailViewProps> = ({
         filter: trig.filter,
         instructions: trig.instructions,
         autoReply: trig.autoReply,
+        skillId: trig.skillId,
+        harnessMode: trig.harnessMode,
+        defaultDirectMode: trig.defaultDirectMode,
+        defaultGroupMode: trig.defaultGroupMode,
+        escalationAssignee: trig.escalationAssignee,
         proactiveEnabled: trig.proactiveEnabled,
         proactiveAfterMinutes: trig.proactiveAfterMinutes,
         proactiveMaxAttempts: trig.proactiveMaxAttempts,
@@ -1532,6 +1569,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
         id: accId,
         prompt: text,
         subagentId: subId || undefined,
+        sandboxChannel,
       });
       if (res.memoryMd !== undefined) {
         applyAgentState(accId, res, undefined, subId);
@@ -1642,7 +1680,7 @@ export const EmailView: React.FC<EmailViewProps> = ({
 
   const handleToggleWaChatAgentTakeover = async (
     chat: WhatsAppChatSummary,
-    nextMode: "active" | "paused" | "auto",
+    nextMode: "active" | "sentry" | "off" | "paused" | "auto",
     preferredAgentId?: string,
     preferredSubagentId?: string | null,
   ) => {
@@ -1669,17 +1707,25 @@ export const EmailView: React.FC<EmailViewProps> = ({
       } else if (nextMode === "active") {
         notify(
           t(
-            `AI Agent took over "${chat.name}" for this session.`,
-            `AI Agent prevzal konverzáciu „${chat.name}“ pre túto reláciu.`,
-            `Az AI ügynök átvette a(z) „${chat.name}” beszélgetést erre a munkamenetre.`,
+            `AI Agent set to Active for "${chat.name}".`,
+            `AI Agent nastavený na Active pre „${chat.name}“.`,
+            `Az AI ügynök Aktív módba állítva: „${chat.name}”.`,
+          ),
+        );
+      } else if (nextMode === "sentry") {
+        notify(
+          t(
+            `Sentry mode enabled for "${chat.name}" (silent emergency task watchdog).`,
+            `Režim Sentry zapnutý pre „${chat.name}“ (tichý strážca úloh).`,
+            `Sentry mód bekapcsolva: „${chat.name}” (csendes feladatfigyelő).`,
           ),
         );
       } else {
         notify(
           t(
-            `AI Agent turned off for "${chat.name}" in this session.`,
-            `AI Agent bol pre konverzáciu „${chat.name}“ v tejto relácii vypnutý.`,
-            `Az AI ügynök kikapcsolva a(z) „${chat.name}” beszélgetésben erre a munkamenetre.`,
+            `AI Agent turned off for "${chat.name}".`,
+            `AI Agent vypnutý pre „${chat.name}“.`,
+            `Az AI ügynök kikapcsolva: „${chat.name}”.`,
           ),
         );
       }
@@ -2261,7 +2307,14 @@ export const EmailView: React.FC<EmailViewProps> = ({
       />
 
       {/* RIGHT WORKSPACE: Dynamic Layout Depending on Selected Communication Channel */}
-      {isMessagingConnector(selectedChannelType) ? (
+      {isChatInterfaceConnector(selectedChannelType) ? (
+        <EmailChatInterfaceLayout
+          selectedAccount={selectedAccount}
+          currentUser={currentUser}
+          canEdit={canEdit}
+          t={t}
+        />
+      ) : isMessagingConnector(selectedChannelType) ? (
         /* WHATSAPP & BOTMAN MESSAGING LAYOUT */
         <EmailMessagingLayout
         waState={waState} selectedChannelType={selectedChannelType} leads={leads} waFilterType={waFilterType}
@@ -2337,6 +2390,13 @@ export const EmailView: React.FC<EmailViewProps> = ({
         triggerDraftInstructions={triggerDraftInstructions}
         setTriggerDraftInstructions={setTriggerDraftInstructions}
         triggerDraftAutoReply={triggerDraftAutoReply} setTriggerDraftAutoReply={setTriggerDraftAutoReply}
+        sandboxChannel={sandboxChannel} setSandboxChannel={setSandboxChannel}
+        newSubSkillPackId={newSubSkillPackId} setNewSubSkillPackId={setNewSubSkillPackId}
+        newSubModel={newSubModel} setNewSubModel={setNewSubModel}
+        subSkillPackDraft={subSkillPackDraft} setSubSkillPackDraft={setSubSkillPackDraft}
+        subModelDraft={subModelDraft} setSubModelDraft={setSubModelDraft}
+        handleDeleteSkillsetFile={handleDeleteSkillsetFile}
+        applyAgentState={applyAgentState} notify={notify}
         triggerDraftProactiveEnabled={triggerDraftProactiveEnabled}
         setTriggerDraftProactiveEnabled={setTriggerDraftProactiveEnabled}
         triggerDraftProactiveAfterMinutes={triggerDraftProactiveAfterMinutes}

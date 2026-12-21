@@ -1,1 +1,0 @@
-- **Tests: name-reference baseline** (`scripts/agent/name-reference-baseline.json`): removed the entry `deleted_records.deleted_by`. The recycle-bin table has had `deleted_by_id` beside it since sync-safety phase 3, so the guard's "baseline lists only columns that still need it" test failed in CI (PR 78). No app behaviour changes.

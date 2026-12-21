@@ -29,6 +29,7 @@ test("singular entity aliases and dynamic routes resolve to canonical section co
   assert.equal(resolveEntityHex("employee"), SECTION_PALETTE.employees.color);
   assert.equal(resolveEntityHex("agency_worker"), SECTION_PALETTE.agency.color);
   assert.equal(resolveEntityHex("newsletter"), SECTION_PALETTE.newsletter.color);
+  assert.equal(resolveEntityHex("device"), SECTION_PALETTE.devices.color);
   assert.equal(resolveEntityHex("ai"), SECTION_PALETTE.rag_ai.color);
   assert.equal(resolveEntityHex("time_tracking"), SECTION_PALETTE["time-tracking"].color);
 
@@ -36,6 +37,7 @@ test("singular entity aliases and dynamic routes resolve to canonical section co
   assert.equal(resolveRouteEntityHex("project-abc"), SECTION_PALETTE.projects.color);
   assert.equal(resolveRouteEntityHex("client-Acme"), SECTION_PALETTE.clients.color);
   assert.equal(resolveRouteEntityHex("employee-42"), SECTION_PALETTE.employees.color);
+  assert.equal(resolveRouteEntityHex("devices/dev-123"), SECTION_PALETTE.devices.color);
 });
 
 test("custom dashboards and unified entries honor custom hex colors", () => {

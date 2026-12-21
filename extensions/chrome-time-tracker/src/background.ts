@@ -193,12 +193,16 @@ function paintSnapshot(snapshot: PresenceSnapshot | null, idle: IdleState): void
   }
 }
 
+/** The check-in whose system notification is already showing (in memory: a restarted worker posts it once more). */
+let questionNotifiedFor: string | null = null;
+
 async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<void> {
   const testActive = Boolean(state.testAlertUntil && state.testAlertUntil > Date.now());
   const phase = localPhase(state.snapshot, idle);
   const questionActive = testActive || (phase === "question" && state.snapshot?.presence?.enabled !== false);
 
   if (!questionActive) {
+    questionNotifiedFor = null;
     await closeOffscreenDocument();
     if (chrome.notifications?.clear) {
       await chrome.notifications.clear(QUESTION_NOTIFICATION_ID).catch(() => {});
@@ -217,7 +221,13 @@ async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<
       ? Date.parse(deadlineIso) - (state.snapshot?.offsetMs || 0)
       : 0;
 
-  if (chrome.notifications?.create) {
+  // One check-in = one anchor. syncQuestionAlert runs several times per check-in (presence alarm,
+  // local repaint, the one-minute tick, idle changes); each must not re-post the system
+  // notification (Windows sounds it again) nor restart the chime.
+  const anchorKey = testActive ? "test" : String(state.snapshot?.presence?.anchorAt || state.snapshot?.presence?.promptAt || "active");
+
+  if (chrome.notifications?.create && questionNotifiedFor !== anchorKey) {
+    questionNotifiedFor = anchorKey;
     const clock = new Date(deadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const timeNote = deadlineMs > Date.now()
       ? t(
@@ -246,7 +256,6 @@ async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<
     await setWindowAttention(true);
   }
 
-  const anchorKey = testActive ? "test" : String(state.snapshot?.presence?.anchorAt || state.snapshot?.presence?.promptAt || "active");
   if (!testActive && state.prefs.autoPopoutAlert && state.popoutShownForAnchor !== anchorKey) {
     await saveLocal({ popoutShownForAnchor: anchorKey });
     await openAlertMiniWindow();
@@ -259,6 +268,7 @@ async function syncQuestionAlert(state: TrackerLocal, idle: IdleState): Promise<
       deadlineAtMs: deadlineMs,
       soundEnabled: state.prefs.soundEnabled,
       soundVolume: state.prefs.soundVolume,
+      alertKey: anchorKey,
       playNow: true,
     }).catch(() => {});
   }

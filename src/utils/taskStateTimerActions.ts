@@ -39,12 +39,16 @@ export function removeTimerActionKey(map: TaskStateTimerActions, name: string): 
   return next;
 }
 
-const IN_PROGRESS_NAMES = ["in progress", "rozpracované", "rozpracovane", "v riešení", "v riesenie", "folyamatban"];
+// Compared without case and diacritics. "Prebieha" is the Slovak default status (schema.php), and
+// was missing, so a Slovak install got no "starts the timer" suggestion.
+const IN_PROGRESS_NAMES = ["in progress", "in-progress", "prebieha", "rozpracovane", "v rieseni", "v procese", "folyamatban"];
+
+const plainName = (s: string) => s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 /** The usual mapping: the "In progress" status starts the timer, the last status stops it. */
 export function suggestTimerActions(states: readonly string[]): TaskStateTimerActions {
   const out: TaskStateTimerActions = {};
-  const start = states.find((s) => IN_PROGRESS_NAMES.includes(s.trim().toLowerCase()));
+  const start = states.find((s) => IN_PROGRESS_NAMES.includes(plainName(s)));
   if (start) out[start] = "start";
   const last = configuredDoneTaskState([...states]);
   if (last !== undefined && last !== start) out[last] = "stop";

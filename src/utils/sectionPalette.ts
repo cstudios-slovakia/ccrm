@@ -50,6 +50,7 @@ export type SectionVisualId =
   | "whatsapp"
   | "newsletter"
   | "files"
+  | "devices"
   | "updates";
 
 export interface SectionPaletteEntry {
@@ -100,5 +101,6 @@ export const SECTION_PALETTE: Record<SectionVisualId, SectionPaletteEntry> = {
   newsletter: entry("newsletter", "communication", "Send", "#0284c7"),
 
   files: entry("files", "reference", "FolderOpen", "#b45309"),
+  devices: entry("devices", "reference", "Cpu", "#2ec492"),
   updates: entry("updates", "reference", "Sparkles", "#d97706"),
 };

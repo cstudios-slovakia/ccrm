@@ -97,14 +97,14 @@ export const PwaInstallCard: React.FC<PwaInstallCardProps> = ({ systemLanguage, 
       on: badgeSupported,
       text: badgeSupported
         ? t(
-            "A badge on the icon with the number of missed and today's tasks.",
-            "Odznak na ikone s počtom zmeškaných a dnešných úloh.",
-            "Jelvény az ikonon a lejárt és a mai feladatok számával.",
+            "A badge on the icon with the number of unread notifications.",
+            "Odznak na ikone s počtom neprečítaných notifikácií.",
+            "Jelvény az ikonon az olvasatlan értesítések számával.",
           )
         : t(
-            "Task-count badge on the icon (Windows and macOS; this browser does not support it).",
-            "Odznak s počtom úloh na ikone (Windows a macOS; tento prehliadač ho nepodporuje).",
-            "Feladatszámláló jelvény az ikonon (Windows és macOS; ez a böngésző nem támogatja).",
+            "Unread-notification badge on the icon (Windows and macOS; this browser does not support it).",
+            "Odznak s počtom neprečítaných notifikácií na ikone (Windows a macOS; tento prehliadač ho nepodporuje).",
+            "Olvasatlan értesítések jelvénye az ikonon (Windows és macOS; ez a böngésző nem támogatja).",
           ),
     },
     {
@@ -168,9 +168,9 @@ export const PwaInstallCard: React.FC<PwaInstallCardProps> = ({ systemLanguage, 
             {state === "can-install" && (
               <p>
                 {t(
-                  `Install ${brand} as an app: its own window, a taskbar or dock icon, shortcuts and a task badge. No store, no admin rights.`,
-                  `Nainštalujte ${brand} ako aplikáciu: vlastné okno, ikona v paneli úloh alebo docku, skratky a odznak s úlohami. Bez obchodu a bez práv správcu.`,
-                  `Telepítse a ${brand}-et alkalmazásként: saját ablak, tálca- vagy dokkikon, gyorsparancsok és feladatjelvény. Áruház és rendszergazdai jog nélkül.`,
+                  `Install ${brand} as an app: its own window, a taskbar or dock icon, shortcuts and a notification badge. No store, no admin rights.`,
+                  `Nainštalujte ${brand} ako aplikáciu: vlastné okno, ikona v paneli úloh alebo docku, skratky a odznak s notifikáciami. Bez obchodu a bez práv správcu.`,
+                  `Telepítse a ${brand}-et alkalmazásként: saját ablak, tálca- vagy dokkikon, gyorsparancsok és értesítésjelvény. Áruház és rendszergazdai jog nélkül.`,
                 )}
               </p>
             )}

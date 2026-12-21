@@ -114,6 +114,12 @@ const withTasksSection = (layout: string[]): string[] => {
     const at = next.indexOf("meetings");
     next.splice(at === -1 ? next.length : at + 1, 0, "rooms");
   }
+  // External Devices: behind Automation (near Files & Updates).
+  if (!next.includes("devices")) {
+    next = [...next];
+    const at = next.indexOf("automation");
+    next.splice(at === -1 ? next.length : at + 1, 0, "devices");
+  }
   return next;
 };
 
@@ -477,6 +483,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ...dynamicDashItems.map((item) => item.id),
       "files",
       "automation",
+      "devices",
       "social_media",
       "updates"
     ];
@@ -536,6 +543,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: "newsletter", label: systemLanguage === "hu" ? "Hírlevél" : "Newsletter", icon: Icons.Send || Mail, color: "#0284c7" },
       { id: "automation", label: systemLanguage === "sk" ? "Automatizácia" : systemLanguage === "hu" ? "Automatizálás" : "Automation", icon: Icons.Workflow || Icons.Network || Icons.GitFork || FolderOpen, color: "var(--color-purple-800)" },
       { id: "social_media", label: systemLanguage === "sk" ? "Sociálne siete" : systemLanguage === "hu" ? "Közösségi média" : "Social Media", icon: Icons.Share2 || Icons.Globe, color: "var(--color-rose-500)" },
+      { id: "devices", label: systemLanguage === "sk" ? "Externé zariadenia" : systemLanguage === "hu" ? "Külső eszközök" : "External Devices", icon: Icons.Cpu || FolderOpen, color: "#2ec492" },
       { id: "updates", label: systemLanguage === "sk" ? "Novinky" : systemLanguage === "hu" ? "Újdonságok" : "Updates", icon: Sparkles, color: "var(--color-amber-600)" }
     ].filter((item) => !isRetiredSectionId(item.id)).map(applySectionVisual);
   }, [systemLanguage, dynamicUeItems, dynamicDashItems]);

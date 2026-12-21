@@ -1094,6 +1094,8 @@ async function stopAllAnswer(): Promise<void> {
   try {
     await answerNotWorking(state);
     if (isAlertWindow) {
+      // Repaint first: closing without it left the icon pulsing until the next server check.
+      await refreshBadge();
       window.close();
       return;
     }
@@ -1113,6 +1115,8 @@ async function confirmPresence(): Promise<void> {
   try {
     await answerStillWorking(state);
     if (isAlertWindow) {
+      // Repaint first: closing without it left the icon pulsing until the next server check.
+      await refreshBadge();
       window.close();
       return;
     }

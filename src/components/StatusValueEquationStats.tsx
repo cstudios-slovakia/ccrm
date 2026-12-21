@@ -81,6 +81,10 @@ export interface StatusValueEquationStatsProps {
   /** Controlled list of status keys left out of the total. */
   excludedKeys?: string[];
   onExcludedKeysChange?: (keys: string[]) => void;
+  /** Optional extra controls rendered in the top-right action bar (before Counts/Detail). */
+  extraActions?: React.ReactNode;
+  /** Optional label for the active metric inside the inspection drawer. */
+  valueLabel?: string;
 }
 
 interface DrawerData {
@@ -138,6 +142,8 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
   onShowCountsChange,
   excludedKeys,
   onExcludedKeysChange,
+  extraActions,
+  valueLabel,
 }) => {
   const resolvedCurrency = currency || "EUR";
 
@@ -382,6 +388,7 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
           {t("Select all", "Vybrať všetko", "Összes kijelölése")}
         </button>
       )}
+      {extraActions}
       {onShowCountsChange && (
         <button
           type="button"
@@ -553,7 +560,7 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
                   )}
                   <div>
                     <span className="type-overline text-amber-700 block">
-                      {t("Remaining Invoicable", "Zostáva vyfakturovať", "Hátralévő számlázható")}
+                      {valueLabel || t("Remaining Invoicable", "Zostáva vyfakturovať", "Hátralévő számlázható")}
                     </span>
                     <span className="font-heading font-bold text-amber-950 tabular-nums">
                       {formatMoney(drawerData.itemValue, resolvedCurrency, language, {
@@ -661,7 +668,7 @@ export const StatusValueEquationStats: React.FC<StatusValueEquationStatsProps> =
                       {/* Invoicable Value Badge */}
                       <div className="text-right shrink-0">
                         <span className="type-overline text-slate-400 block">
-                          {t("Invoicable", "Na fakturovanie", "Számlázható")}
+                          {valueLabel || t("Invoicable", "Na fakturovanie", "Számlázható")}
                         </span>
                         <span className="text-body font-heading font-bold text-emerald-600 tabular-nums">
                           {formatMoney(row.invoicable, resolvedCurrency, language, {

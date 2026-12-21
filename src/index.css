@@ -1902,9 +1902,11 @@ dialog[open]::backdrop {
 
 /* A task list row is its own container: the same row sits in a full-width list, in half of a
    two-column view (My Tasks with the calendar, Global Tasks) and in a narrow day view, so it must
-   switch between its one-line and two-line layout by its own width, not the workspace's. */
+   switch between its one-line and two-line layout by its own width, not the workspace's.
+   60em, not ws-sm's 40em: the one-line row spends about 30em on checkbox, status, flag, the 10rem
+   assignee column and the actions, so at 40em the title column was left ~100px wide. */
 .task-row-box { container: tasklist / inline-size; }
-@custom-variant row-sm { @container tasklist (width >= 40em) { @slot; } }
+@custom-variant row-sm { @container tasklist (width >= 60em) { @slot; } }
 
 /* The app header is its own container: a docked side panel (notifications) narrows
    it without changing the window width, so viewport breakpoints cannot see it. */

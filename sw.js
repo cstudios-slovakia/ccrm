@@ -25,6 +25,38 @@ self.addEventListener("activate", (event) => {
 // menu entry works without one, the button does not.
 self.addEventListener("fetch", () => {});
 
+// The number on the installed app's icon = the user's unread notifications. An open,
+// visible page keeps it current itself (useAppBadge in App.tsx); this covers the time
+// when every window is closed or minimised and the page does not poll. It asks the
+// server for the real count (session cookie, the same endpoint the page uses) rather
+// than trusting the push payload, so a notification read on another device counts too.
+// Signed out, offline or no Badging API: the badge is left as it was.
+function refreshAppBadge() {
+  const nav = self.navigator;
+  if (!nav || typeof nav.setAppBadge !== "function") return Promise.resolve();
+  return fetch("/api/notifications.php?limit=1", {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    cache: "no-store"
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((body) => {
+      if (!body || body.success !== true) return;
+      const count = Number(body.unreadCount);
+      if (!Number.isFinite(count)) return;
+      if (count > 0) return nav.setAppBadge(count);
+      return typeof nav.clearAppBadge === "function" ? nav.clearAppBadge() : nav.setAppBadge(0);
+    })
+    .catch(() => {});
+}
+
+// Periodic background sync (registered by registerBadgeSync() in src/utils/appBadge.ts):
+// the browser wakes the worker every few hours, so the badge catches up even when no
+// push arrives, e.g. after the notifications were read on another device.
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "ccrm-unread-badge") event.waitUntil(refreshAppBadge());
+});
+
 // Web Push event listener (RFC 8291/8292 payloads from Apple APNs / Google FCM)
 self.addEventListener("push", (event) => {
   let payload = {
@@ -90,6 +122,7 @@ self.addEventListener("push", (event) => {
       clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
         windowClients.forEach((c) => c.postMessage({ type: "ccrm-notification-received", data: payload.data || {} }));
       }),
+      refreshAppBadge(),
     ])
   );
 });

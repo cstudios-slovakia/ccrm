@@ -208,7 +208,11 @@ phase N", follow its Part A.
 - The production server has **no build step**. The compiled frontend is built
   locally and committed to `dist/`, then published by `php kprnq update`.
 - A `tasks` row with `task_kind = 'recurring'` is a template; read tasks through `ccrm_sql_real_tasks()`. The guard test enforces it.
-- **One 1.14 branch**: `1.14-orange` ships to every install, ours included. `1.14-css` is retired:
+- **Current branch: `1.15-pomelo`** (since 2026-12-21). Work branches from it and merges into it, and
+  builds are `-Pomelo`. `1.14-orange` (through v1.14.41) was merged into it; put no new work on orange.
+  Pomelo also carries the "1.14-human" line, which reused the numbers 1.14.40–51, so the 1.14 changelog
+  holds two v1.14.40/41 sections (orange's are tagged "1.14-orange").
+- **One 1.14 branch** (history): `1.14-orange` shipped to every install, ours included. `1.14-css` is retired:
   v1.14.24-Orange turned the KPI Performance Dashboard on for everyone (`NEW_DASHBOARD_EDITION = true`
   in `src/utils/dashboardSection.ts`), and `deploy/branch-successor.txt` on `1.14-css` moves an install
   on it to `1.14-orange` at its next update (README, "Retiring a branch"). Never merge `1.14-css` into

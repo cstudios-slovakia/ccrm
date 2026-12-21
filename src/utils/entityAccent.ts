@@ -24,6 +24,7 @@ export type EntityAlias =
   | "agency_worker"
   | "meeting"
   | "file"
+  | "device"
   | "user"
   | "salaries"
   | "vacations"
@@ -49,6 +50,7 @@ export const ENTITY_ALIAS_TO_SECTION: Record<EntityAlias, SectionVisualId> = {
   agency_worker: "agency",
   meeting: "meetings",
   file: "files",
+  device: "devices",
   user: "employees",
   salaries: "employees",
   vacations: "employees",
@@ -89,6 +91,7 @@ export function resolveSectionId(entityOrRoute: string | undefined | null): Sect
   if (base.startsWith("agency")) return "agency";
   if (base.startsWith("time-tracking")) return "time-tracking";
   if (base.startsWith("newsletter")) return "newsletter";
+  if (base.startsWith("devices")) return "devices";
   return null;
 }
 

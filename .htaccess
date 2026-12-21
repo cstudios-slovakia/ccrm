@@ -43,6 +43,8 @@ DirectoryIndex index.html index.php
     # Machine API v1 (WAAI): every /api/v1/... request goes to one front controller, which reads the
     # route from REQUEST_URI. The E= flag hands the Authorization header to PHP on hosts that drop it.
     RewriteRule ^api/v1(/.*)?$ api/integration.php [E=HTTP_AUTHORIZATION:%{HTTP:Authorization},L,QSA]
+    # TRMNL BYOS device protocol (/api/trmnl/api/setup, /api/trmnl/api/display, /api/trmnl/image, /api/trmnl/api/log)
+    RewriteRule ^api/trmnl(/.*)?$ api/trmnl.php [E=HTTP_ACCESS_TOKEN:%{HTTP:Access-Token},L,QSA]
     # OAuth discovery for the MCP gateway (api/oauth_lib.php): the RFC 9728 and RFC 8414 documents live
     # under /.well-known/, optionally followed by the resource or issuer path.
     RewriteRule ^\.well-known/oauth-protected-resource(/.*)?$ api/oauth_metadata.php?doc=protected-resource [L,QSA]

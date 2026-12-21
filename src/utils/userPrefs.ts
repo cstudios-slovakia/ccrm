@@ -114,6 +114,8 @@ export interface UserPrefs {
    * default.
    */
   projectsEquationView: "detail" | "summary";
+  /** Same panel: which figure each status pill and total show. */
+  projectsEquationMetric: "stillToBePaid" | "invoicable";
   /** Same panel: show how many projects each status and the total hold. */
   projectsEquationCounts: boolean;
   /**
@@ -306,6 +308,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   leadsFavoritesFirst: false,
   projectsVisibleStatuses: null,
   projectsEquationView: "detail",
+  projectsEquationMetric: "stillToBePaid",
   projectsEquationCounts: true,
   projectsEquationExcluded: [],
   dashboardEquationView: "detail",

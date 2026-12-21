@@ -148,10 +148,15 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const fitComposer = useCallback(() => {
     const el = composerRef.current;
     if (!el) return;
+    // Measuring collapses the box to "auto" (4 rows), which clamps its scroll position to the
+    // top; once the text is past the 12-line cap every keystroke then jumped between the first
+    // line and the caret. Keep the scroll position across the measurement.
+    const scrollTop = el.scrollTop;
     el.style.height = "auto";
     // A hidden composer (the Activity pane below lg while the Details tab shows) measures 0:
     // keep the 4-row default then instead of freezing the box at 0px.
     if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+    el.scrollTop = scrollTop;
   }, []);
   useLayoutEffect(fitComposer, [draftBody, filter, fitComposer]);
   // Re-measure when the composer is shown or resized (the pane becomes visible, the panel changes width).

@@ -150,6 +150,10 @@ if (!function_exists('ccrm_permission_sections')) {
                 $toggle('newsletter_send', 'nothing', 'nothing', ['key' => 'newsletter', 'level' => 'edit']),
                 $toggle('newsletter_settings', 'nothing', 'nothing', ['key' => 'newsletter', 'level' => 'edit']),
             ]],
+            ['id' => 'devices', 'permissions' => [
+                $access('devices', 'nothing', 'nothing'),
+                $deleteToggle('devices', 'nothing'),
+            ]],
             ['id' => 'files', 'permissions' => [
                 $access('files', 'edit', 'nothing', ['keys' => ['files.view', 'files.create'], 'edit' => ['files.create']]),
                 $toggle('files.delete', 'edit', 'nothing', ['key' => 'files', 'level' => 'edit'], ['files.delete']),
@@ -481,6 +485,8 @@ if (!function_exists('ccrm_permission_sections')) {
             'newsletter' => 'nothing',
             'newsletter_send' => 'nothing',
             'newsletter_settings' => 'nothing',
+            'devices' => 'nothing',
+            'devices.delete' => 'nothing',
             'files' => 'nothing',
             'files.delete' => 'nothing',
             'email' => 'nothing',

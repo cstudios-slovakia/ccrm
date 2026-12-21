@@ -1629,3 +1629,67 @@ Consumer: the host's `busy` answer per external room and window, valid 20 second
 The shared columns are listed once in `public/api/rooms_schema.php` (migration + rollout healing; rooms never go through `sync.php`).
 
 Module settings live in `system_settings.MEETING_ROOMS_SETTINGS`: `{ openMinute (480), closeMinute (1080), stepMinutes 15|30|60 (30), maxDaysAhead 0..365 (30), allowWeekends (false) }`.
+
+### `agent_chat_bindings`
+Backend-only Marveen security harness table pinning an external messaging conversation (`connector_id`, `chat_id`) to at most one CRM record (`agency_worker`, `lead`, `ticket`, or `group_watchdog`), preventing cross-user data leakage or phone/email hijacking. Never synced via `sync.php`.
+* `connector_id` VARCHAR(64) [PK]
+* `chat_id` VARCHAR(190) [PK]
+* `channel_type` VARCHAR(32) (`whatsapp`, `messenger`, etc.)
+* `is_group` TINYINT(1)
+* `verified_phone_digits` VARCHAR(24) [NULLable] (populated ONLY from channel-authenticated 1-on-1 WhatsApp JIDs)
+* `entity_type` ENUM('agency_worker','lead','ticket','group_watchdog')
+* `entity_id` VARCHAR(100)
+* `intake_state_json` TEXT [NULLable] (boolean presence of collected field keys for zero-PII-out channels)
+* `synced_media_ids_json` TEXT [NULLable] (message/attachment IDs already copied into private storage)
+* `last_escalation_task_id` VARCHAR(100) [NULLable]
+* `last_escalation_category` VARCHAR(64) [NULLable]
+* `last_escalation_at` DATETIME [NULLable]
+* `created_at` DATETIME
+* `updated_at` DATETIME
+
+Portable Marveen Skill Packs are stored per instance in `system_settings.MARVEEN_SKILL_PACKS` (and mirrored to `uploads/.marveen/skills/<id>/`).
+
+## 15. External Devices
+
+### `device_screens`
+Reusable screen layouts assignable to multiple devices of the same hardware model (`public/api/devices.php`). Never routed through `sync.php`; deletions unassign linked devices (`screen_id = NULL`) and leave a 30-day snapshot in `deleted_records`.
+* `id` VARCHAR(64) [PK] (`scr-<16 hex>`)
+* `name` VARCHAR(160) (Screen name)
+* `model_key` VARCHAR(64) (Target hardware model key, e.g. `trmnl_og`, `trmnl_x`, `trmnl_byod`)
+* `layout_json` MEDIUMTEXT [NULLable] (`TrmnlDashboardConfig` JSON: localization bar position + drag-and-drop sector widgets)
+* `created_by_id` VARCHAR(64) [NULLable] (User id who created the screen)
+* `created_at` DATETIME (UTC)
+* `updated_at` DATETIME (UTC)
+
+### `external_devices`
+Hardware devices registered in the External Device Manager (`public/api/devices.php`). Never routed through `sync.php`; deletions use `api/devices.php?action=delete` and leave a 30-day snapshot in `deleted_records`.
+* `id` VARCHAR(64) [PK] (`dev-<16 hex>`)
+* `name` VARCHAR(160) (User-assigned device name)
+* `model_key` VARCHAR(64) (Immutable code-defined catalog key from `ccrm_devices_catalog()`, e.g. `trmnl_og`, `trmnl_x`, `trmnl_byod`; manufacturer and device type are derived from this key)
+* `screen_id` VARCHAR(64) [NULLable] (FK to `device_screens.id`, matching `model_key`)
+* `mac_address` VARCHAR(32) [NULLable, UNIQUE] (Normalized `AA:BB:CC:DD:EE:FF` BYOS MAC address)
+* `friendly_id` VARCHAR(16) [NULLable] (6-char TRMNL BYOS Friendly ID)
+* `api_key_hash` VARCHAR(128) [NULLable] (SHA-256 hash of BYOS `Access-Token`)
+* `battery_voltage` DECIMAL(4,2) [NULLable] (Latest battery voltage)
+* `rssi` SMALLINT [NULLable] (Latest Wi-Fi signal strength in dBm)
+* `fw_version` VARCHAR(32) [NULLable] (Latest firmware version)
+* `last_seen_at` DATETIME [NULLable] (Latest BYOS check-in, UTC)
+* `location` VARCHAR(160) [NULLable] (Optional physical location)
+* `notes` TEXT [NULLable] (Optional plain-text notes)
+* `config_json` MEDIUMTEXT [NULLable] (Device-specific configuration JSON)
+* `created_by_id` VARCHAR(64) [NULLable] (User id who created the device)
+* `created_at` DATETIME (UTC)
+* `updated_at` DATETIME (UTC)
+
+### `device_pairings`
+Pending TRMNL BYOS devices that have polled `GET /api/trmnl/api/setup` and await pairing onto an `external_devices` row. Never routed through `sync.php`.
+* `mac_address` VARCHAR(32) [PK] (Normalized `AA:BB:CC:DD:EE:FF`)
+* `friendly_id` VARCHAR(16) (6-char pairing code displayed on the device)
+* `api_key_hash` VARCHAR(128) (SHA-256 hash of issued `api_key`)
+* `model_hint` VARCHAR(64) [NULLable]
+* `fw_version` VARCHAR(32) [NULLable]
+* `battery_voltage` DECIMAL(4,2) [NULLable]
+* `rssi` SMALLINT [NULLable]
+* `last_seen_at` DATETIME (UTC)
+* `created_at` DATETIME (UTC)
+

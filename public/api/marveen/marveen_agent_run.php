@@ -21,8 +21,28 @@ if (!function_exists('ccrm_marveen_execute_agent_tool_call')) {
         string &$effectiveSystemPrompt,
         array &$steps,
         array &$sentReplyTargets,
-        callable $delegateRunner
+        callable $delegateRunner,
+        ?array &$harnessScope = null
     ): string {
+        if ($harnessScope !== null && $pdo !== null && $connector !== null && function_exists('ccrm_marveen_execute_harness_tool')) {
+            $allowedMcp = is_array($harnessScope['allowedMcpTools'] ?? null) ? $harnessScope['allowedMcpTools'] : [];
+            $safeCatalog = function_exists('ccrm_marveen_safe_catalog_mcp_tools') ? ccrm_marveen_safe_catalog_mcp_tools() : [];
+            $isAllowedCatalogMcp = ($harnessScope['chatMode'] ?? 'active') !== 'sentry'
+                && in_array($fnName, $allowedMcp, true)
+                && in_array($fnName, $safeCatalog, true);
+            if (!$isAllowedCatalogMcp) {
+                return ccrm_marveen_execute_harness_tool(
+                    $pdo,
+                    $harnessScope,
+                    $connector,
+                    (string)($connector['owner_user_id'] ?? ''),
+                    $fnName,
+                    $fnArgs,
+                    $steps,
+                    $sentReplyTargets
+                );
+            }
+        }
         if ($pdo !== null && in_array($fnName, [
             'whatsapp_list_chats',
             'whatsapp_read_messages',
@@ -420,26 +440,38 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
         ?array $connector = null,
         ?string $subagentId = null,
         int $depth = 0,
-        string $apiEndpoint = ''
+        string $apiEndpoint = '',
+        ?array $harnessScope = null
     ): array {
         $trimmedPreferred = preg_replace('#^models/#', '', trim($preferredModel));
-        $candidateModels = array_values(array_unique(array_filter([
+        $rawCandidates = array_filter([
             ($trimmedPreferred !== '' && str_starts_with($trimmedPreferred, 'gemini-')) ? $trimmedPreferred : '',
-            'gemini-2.5-flash',
-            'gemini-3.5-flash-lite',
-            'gemini-3.6-flash',
-            'gemini-2.0-flash',
-        ])));
+            'gemini-4-hydrogen:low',
+            'gemini-3.8-flash',
+        ]);
+        // Deduplicate by base model so a 503/429 on `gemini-4-hydrogen:low` never wastes time retrying `gemini-4-hydrogen:medium`
+        $candidateModels = [];
+        $seenBase = [];
+        foreach ($rawCandidates as $cand) {
+            $baseKey = ccrm_marveen_parse_gemini_model($cand)['model'] ?: $cand;
+            if (!isset($seenBase[$baseKey])) {
+                $seenBase[$baseKey] = true;
+                $candidateModels[] = $cand;
+            }
+        }
         $modelIdx = 0;
-        $model = $candidateModels[0] ?? 'gemini-2.5-flash';
+        $model = $candidateModels[0] ?? 'gemini-4-hydrogen:low';
+        $lastTurnToolSig = '';
+        $repeatToolSigCount = 0;
+        $forceNoToolsNext = false;
         $connectorId = (string)($connector['id'] ?? 'default');
         $isSubagent = ($subagentId !== null && $subagentId !== '') || $depth > 0;
 
         $mcpCall = ccrm_marveen_mcp_rpc_caller($mcpUrl, $mcpBearerKey);
-        $funcDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, true);
+        $funcDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, true, $harnessScope);
 
         $effectiveSystemPrompt = ($pdo !== null && $connector !== null)
-            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId)
+            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId, $harnessScope)
             : $systemPrompt;
 
         $contents = [
@@ -485,7 +517,7 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                     'parts' => [['text' => $effectiveSystemPrompt]],
                 ];
             }
-            if (!empty($funcDecls) && $turn < $maxTurns - 1) {
+            if (!empty($funcDecls) && !$forceNoToolsNext && $turn < $maxTurns - 1) {
                 $payload['tools'] = [
                     ['functionDeclarations' => $funcDecls],
                 ];
@@ -497,17 +529,30 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
             for ($attempt = 0; $attempt < $numModels; $attempt++) {
                 $tryIdx = ($modelIdx + $attempt) % $numModels;
                 $model = $candidateModels[$tryIdx];
-                $url = ccrm_marveen_build_api_url('gemini_api', $apiEndpoint, $model, $apiKey);
+                $parsedModel = ccrm_marveen_parse_gemini_model($model);
+                $baseModel = $parsedModel['model'] !== '' ? $parsedModel['model'] : 'gemini-4-neon';
+                $thinkingLevel = $parsedModel['thinkingLevel'];
+                $attemptPayload = $payload;
+                if ($thinkingLevel !== '' && !str_starts_with($baseModel, 'gemini-2.')) {
+                    if (!isset($attemptPayload['generationConfig']) || !is_array($attemptPayload['generationConfig'])) {
+                        $attemptPayload['generationConfig'] = [];
+                    }
+                    $attemptPayload['generationConfig']['thinkingConfig'] = [
+                        'thinkingLevel' => $thinkingLevel,
+                    ];
+                }
+                $url = ccrm_marveen_build_api_url('gemini_api', $apiEndpoint, $baseModel, $apiKey);
                 $ch = curl_init($url);
                 curl_setopt_array($ch, [
                     CURLOPT_POST => true,
                     CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT => 25,
+                    CURLOPT_CONNECTTIMEOUT => 6,
+                    CURLOPT_TIMEOUT => ($thinkingLevel === 'HIGH' || $thinkingLevel === 'XHIGH') ? 50 : 35,
                     CURLOPT_HTTPHEADER => [
                         'Content-Type: application/json',
                         'x-goog-api-key: ' . $apiKey,
                     ],
-                    CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    CURLOPT_POSTFIELDS => json_encode($attemptPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ]);
                 $rawResp = curl_exec($ch);
                 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -531,10 +576,11 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                         'mode' => 'gemini_mcp',
                         'model' => $model,
                         'steps' => $steps,
+                        'harnessScope' => $harnessScope,
                     ];
                 }
                 $errMsg = (string)($resp['error']['message'] ?? ('Gemini API HTTP ' . $httpCode));
-                return ['ok' => false, 'error' => $errMsg, 'steps' => $steps];
+                return ['ok' => false, 'error' => $errMsg, 'steps' => $steps, 'harnessScope' => $harnessScope];
             }
 
             $parts = $resp['candidates'][0]['content']['parts'];
@@ -568,13 +614,16 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                     'mode' => 'gemini_mcp',
                     'model' => $model,
                     'steps' => $steps,
+                    'harnessScope' => $harnessScope,
                 ];
             }
 
+            $turnSigs = [];
             $responseParts = [];
             foreach ($funcCalls as $fc) {
                 $fnName = (string)$fc['name'];
                 $fnArgs = is_array($fc['args'] ?? null) ? $fc['args'] : (is_object($fc['args'] ?? null) ? (array)$fc['args'] : []);
+                $turnSigs[] = $fnName . ':' . json_encode($fnArgs);
                 $toolText = ccrm_marveen_execute_agent_tool_call(
                     $fnName,
                     $fnArgs,
@@ -588,7 +637,8 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                     $effectiveSystemPrompt,
                     $steps,
                     $sentReplyTargets,
-                    $delegateRunner
+                    $delegateRunner,
+                    $harnessScope
                 );
                 $responseParts[] = [
                     'functionResponse' => [
@@ -598,6 +648,36 @@ if (!function_exists('ccrm_marveen_run_gemini_mcp_agent')) {
                         ],
                     ],
                 ];
+            }
+
+            // Fast-path: in caller_isolated mode, once `reply_to_current_chat` has delivered/captured the reply
+            // (alongside any CRM upserts/tasks in the same turn), return immediately instead of spending a 2nd LLM round-trip.
+            if (
+                $harnessScope !== null &&
+                (!empty($sentReplyTargets) || !empty($harnessScope['sandboxReplies']))
+            ) {
+                $capturedText = !empty($harnessScope['sandboxReplies'])
+                    ? implode("\n\n", array_values(array_filter(array_map('trim', $harnessScope['sandboxReplies']))))
+                    : trim(implode("\n", $textParts));
+                return [
+                    'ok' => true,
+                    'text' => $capturedText !== '' ? $capturedText : 'Replied to caller.',
+                    'mode' => 'gemini_mcp',
+                    'model' => $model,
+                    'steps' => $steps,
+                    'harnessScope' => $harnessScope,
+                ];
+            }
+
+            $turnSigCombined = implode('|', $turnSigs);
+            if ($turnSigCombined !== '' && $turnSigCombined === $lastTurnToolSig) {
+                $repeatToolSigCount++;
+                if ($repeatToolSigCount >= 1) {
+                    $forceNoToolsNext = true;
+                }
+            } else {
+                $lastTurnToolSig = $turnSigCombined;
+                $repeatToolSigCount = 0;
             }
 
             $contents[] = [
@@ -625,19 +705,20 @@ if (!function_exists('ccrm_marveen_run_anthropic_mcp_agent')) {
         ?array $connector = null,
         ?string $subagentId = null,
         int $depth = 0,
-        string $apiEndpoint = ''
+        string $apiEndpoint = '',
+        ?array $harnessScope = null
     ): array {
         $trimmedPreferred = trim($preferredModel);
         $candidateModels = $trimmedPreferred !== ''
             ? [$trimmedPreferred]
-            : ['claude-sonnet-4-6', 'claude-haiku-4-5-20251001'];
+            : ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-sonnet-4-6'];
         $modelIdx = 0;
         $model = $candidateModels[0];
         $connectorId = (string)($connector['id'] ?? 'default');
         $isSubagent = ($subagentId !== null && $subagentId !== '') || $depth > 0;
 
         $mcpCall = ccrm_marveen_mcp_rpc_caller($mcpUrl, $mcpBearerKey);
-        $rawDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, false);
+        $rawDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, false, $harnessScope);
         $anthropicTools = [];
         foreach ($rawDecls as $d) {
             $anthropicTools[] = [
@@ -648,7 +729,7 @@ if (!function_exists('ccrm_marveen_run_anthropic_mcp_agent')) {
         }
 
         $effectiveSystemPrompt = ($pdo !== null && $connector !== null)
-            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId)
+            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId, $harnessScope)
             : $systemPrompt;
 
         $messages = [
@@ -761,6 +842,7 @@ if (!function_exists('ccrm_marveen_run_anthropic_mcp_agent')) {
                     'mode' => 'anthropic_mcp',
                     'model' => $model,
                     'steps' => $steps,
+                    'harnessScope' => $harnessScope,
                 ];
             }
 
@@ -781,7 +863,8 @@ if (!function_exists('ccrm_marveen_run_anthropic_mcp_agent')) {
                     $effectiveSystemPrompt,
                     $steps,
                     $sentReplyTargets,
-                    $delegateRunner
+                    $delegateRunner,
+                    $harnessScope
                 );
                 $toolResults[] = [
                     'type' => 'tool_result',
@@ -811,15 +894,16 @@ if (!function_exists('ccrm_marveen_run_openai_mcp_agent')) {
         ?array $connector = null,
         ?string $subagentId = null,
         int $depth = 0,
-        string $apiEndpoint = ''
+        string $apiEndpoint = '',
+        ?array $harnessScope = null
     ): array {
         $trimmedPreferred = trim($preferredModel);
-        $model = $trimmedPreferred !== '' ? $trimmedPreferred : 'gpt-4o';
+        $model = $trimmedPreferred !== '' ? $trimmedPreferred : 'gpt-6.1-terra';
         $connectorId = (string)($connector['id'] ?? 'default');
         $isSubagent = ($subagentId !== null && $subagentId !== '') || $depth > 0;
 
         $mcpCall = ccrm_marveen_mcp_rpc_caller($mcpUrl, $mcpBearerKey);
-        $rawDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, false);
+        $rawDecls = ccrm_marveen_collect_agent_tools($mcpCall, $isSubagent, false, $harnessScope);
         $openaiTools = [];
         foreach ($rawDecls as $d) {
             $openaiTools[] = [
@@ -833,7 +917,7 @@ if (!function_exists('ccrm_marveen_run_openai_mcp_agent')) {
         }
 
         $effectiveSystemPrompt = ($pdo !== null && $connector !== null)
-            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId)
+            ? ccrm_marveen_build_agent_system_prompt($pdo, $connector, $systemPrompt, $subagentId, $harnessScope)
             : $systemPrompt;
 
         $messages = [];
@@ -923,6 +1007,7 @@ if (!function_exists('ccrm_marveen_run_openai_mcp_agent')) {
                     'mode' => 'openai_mcp',
                     'model' => $model,
                     'steps' => $steps,
+                    'harnessScope' => $harnessScope,
                 ];
             }
 
@@ -944,7 +1029,8 @@ if (!function_exists('ccrm_marveen_run_openai_mcp_agent')) {
                     $effectiveSystemPrompt,
                     $steps,
                     $sentReplyTargets,
-                    $delegateRunner
+                    $delegateRunner,
+                    $harnessScope
                 );
                 $messages[] = [
                     'role' => 'tool',
@@ -965,7 +1051,8 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         string $userId,
         string $prompt,
         string $systemPrompt = '',
-        ?string $subagentId = null
+        ?string $subagentId = null,
+        ?array $harnessScope = null
     ): array {
         $connectorId = (string)($connector['id'] ?? 'default');
         $settings = is_array($connector['settings'] ?? null) ? $connector['settings'] : [];
@@ -975,13 +1062,27 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         $apiKey = ccrm_marveen_resolve_provider_api_key($pdo, $connectorId, $provider, $settings);
         $agentEndpoint = trim((string)($settings['agentEndpoint'] ?? ''));
         $model = trim((string)($settings['agentModel'] ?? ''));
+        if ($subagentId !== null && $subagentId !== '' && $subagentId !== 'main' && function_exists('ccrm_marveen_list_subagents')) {
+            foreach (ccrm_marveen_list_subagents($pdo, $connector) as $subRec) {
+                if (($subRec['id'] ?? '') === $subagentId) {
+                    $subModel = trim((string)($subRec['agentModel'] ?? ''));
+                    if ($subModel !== '') {
+                        $model = $subModel;
+                    }
+                    break;
+                }
+            }
+        }
 
-        $mcpKey = ccrm_marveen_ensure_user_mcp_key($pdo, $userId);
-        $mcpUrl = ccrm_marveen_internal_mcp_url();
-        $ctx = ccrm_marveen_ensure_worker_dir($connectorId, $provider, $token !== '' ? $token : $apiKey, $mcpUrl, $mcpKey);
+        $needsMcp = $harnessScope === null || !empty($harnessScope['allowedMcpTools']);
+        $mcpKey = ($needsMcp && $userId !== '') ? ccrm_marveen_ensure_user_mcp_key($pdo, $userId) : '';
+        $mcpUrl = $needsMcp ? ccrm_marveen_internal_mcp_url() : '';
+        $ctx = $harnessScope === null
+            ? ccrm_marveen_ensure_worker_dir($connectorId, $provider, $token !== '' ? $token : $apiKey, $mcpUrl, $mcpKey)
+            : [];
 
         // Tier 2: Remote Marveen Bridge (only for subscription connectors; API-key connectors use agentEndpoint as custom API base URL)
-        if (!$isApiKeyMode) {
+        if (!$isApiKeyMode && $harnessScope === null) {
             $remoteUrl = $agentEndpoint ?: trim((string)(getenv('MARVEEN_URL') ?: ''));
             if ($remoteUrl !== '') {
                 return ccrm_marveen_bridge_post($remoteUrl, '/run', [
@@ -998,7 +1099,42 @@ if (!function_exists('ccrm_marveen_run_agent')) {
             }
         }
 
-        // Pure-PHP HTTPS Gemini API + CCRM MCP loop (`gemini_api` or `antigravity` with OAuth/AIza key)
+        // Google Antigravity Subscription via official `agy` CLI (supports both unscoped Admin and 4-layer caller-isolated runs)
+        if ($provider === 'antigravity' && !str_starts_with($token, 'AIza')) {
+            $agyBin = ccrm_marveen_find_bin('agy');
+            $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '_', $connectorId ?: 'default');
+            $workerHome = ccrm_marveen_storage_root() . '/connectors/' . $safeId;
+            if (str_starts_with($token, 'agy-oauth:') && function_exists('ccrm_marveen_hydrate_agy_home')) {
+                ccrm_marveen_hydrate_agy_home($workerHome, $token, false);
+            }
+            $hasAgySession = str_starts_with($token, 'agy-oauth:')
+                || (!str_starts_with($token, 'gemini-oauth:') && $agyBin !== null && function_exists('ccrm_marveen_agy_is_authenticated') && ccrm_marveen_agy_is_authenticated($agyBin, $workerHome));
+            if ($hasAgySession && $agyBin !== null && ccrm_marveen_can_proc_open() && function_exists('ccrm_marveen_run_agy_agent')) {
+                return ccrm_marveen_run_agy_agent(
+                    $pdo,
+                    $connector,
+                    $userId,
+                    $prompt,
+                    $systemPrompt,
+                    $model,
+                    $subagentId,
+                    $harnessScope,
+                    $mcpUrl,
+                    $mcpKey
+                );
+            }
+            if (str_starts_with($token, 'agy-oauth:')) {
+                return [
+                    'ok' => false,
+                    'error' => 'Google Antigravity CLI (`agy`) is unavailable or session expired. Re-install `agy` or click "Sign in with Subscription".',
+                    'connectorId' => $connectorId,
+                    'provider' => $provider,
+                    'steps' => [],
+                ];
+            }
+        }
+
+        // Pure-PHP HTTPS Gemini API + CCRM MCP loop (`gemini_api` or `antigravity` with legacy OAuth/AIza key)
         if ($provider === 'gemini_api' || ($provider === 'antigravity' && $token !== '')) {
             $geminiKey = ($provider === 'gemini_api')
                 ? ($apiKey !== '' ? $apiKey : null)
@@ -1024,7 +1160,8 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                     $connector,
                     $subagentId,
                     0,
-                    $isApiKeyMode ? $agentEndpoint : ''
+                    $isApiKeyMode ? $agentEndpoint : '',
+                    $harnessScope
                 );
                 return array_merge($geminiRes, [
                     'connectorId' => $connectorId,
@@ -1055,7 +1192,8 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                 $connector,
                 $subagentId,
                 0,
-                $isApiKeyMode ? $agentEndpoint : ''
+                $isApiKeyMode ? $agentEndpoint : '',
+                $harnessScope
             );
             return array_merge($anthropicRes, [
                 'connectorId' => $connectorId,
@@ -1065,7 +1203,7 @@ if (!function_exists('ccrm_marveen_run_agent')) {
 
         // Pure-PHP HTTPS OpenAI Chat Completions API + CCRM MCP loop (`openai_api` or `chatgpt` with standard sk-* API key when CLI is unavailable)
         $looksLikeOpenAiApiKey = $apiKey !== '' && str_starts_with($apiKey, 'sk-') && !str_contains($apiKey, ' ') && substr_count($apiKey, '.') !== 2;
-        if ($provider === 'openai_api' || ($provider === 'chatgpt' && $looksLikeOpenAiApiKey && !ccrm_marveen_can_proc_open())) {
+        if ($provider === 'openai_api' || ($provider === 'chatgpt' && $looksLikeOpenAiApiKey && (!ccrm_marveen_can_proc_open() || $harnessScope !== null))) {
             if ($apiKey === '') {
                 return [
                     'ok' => false,
@@ -1086,12 +1224,24 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                 $connector,
                 $subagentId,
                 0,
-                $isApiKeyMode ? $agentEndpoint : ''
+                $isApiKeyMode ? $agentEndpoint : '',
+                $harnessScope
             );
             return array_merge($openaiRes, [
                 'connectorId' => $connectorId,
                 'provider' => $provider,
             ]);
+        }
+
+        // Fail-closed guard for caller-isolated runs: refuse unscoped CLI / Remote Bridge fallback.
+        if ($harnessScope !== null) {
+            return [
+                'ok' => false,
+                'error' => 'HARNESS_FAIL_CLOSED: Caller-isolated skill requires an HTTPS API connector (Gemini/Antigravity OAuth, Anthropic API, or OpenAI API). Unscoped CLI/Bridge fallback is blocked.',
+                'connectorId' => $connectorId,
+                'provider' => $provider,
+                'steps' => [],
+            ];
         }
 
         // Tier 1: Local Embedded CLI Runner with isolated .mcp.json and memory.md (mirrored to CLAUDE.md / GEMINI.md / AGENTS.md)
@@ -1102,6 +1252,20 @@ if (!function_exists('ccrm_marveen_run_agent')) {
         $fullPrompt = $builtSystem . "\n\n## User Instruction\n" . $prompt;
 
         if ($bin !== null && ccrm_marveen_can_proc_open() && $token !== '') {
+            if ($provider === 'antigravity' && basename($bin) === 'agy' && function_exists('ccrm_marveen_run_agy_agent')) {
+                return ccrm_marveen_run_agy_agent(
+                    $pdo,
+                    $connector,
+                    $userId,
+                    $prompt,
+                    $systemPrompt,
+                    $model,
+                    $subagentId,
+                    null,
+                    $mcpUrl,
+                    $mcpKey
+                );
+            }
             $resolvedGeminiKey = ($provider === 'antigravity')
                 ? (ccrm_marveen_resolve_gemini_api_key($connectorId, $token) ?? (!str_starts_with($token, 'gemini-oauth:') ? $token : ''))
                 : '';
