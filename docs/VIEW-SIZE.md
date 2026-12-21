@@ -336,8 +336,9 @@ breakpoints move with the view size:
 **A component that is shown in columns of different widths measures itself.** `ws-*` describes the
 whole workspace, so a row inside half of a two-column view still sees a wide workspace and lays out
 for it. The task list row is wrapped in `.task-row-box` (a container named `tasklist`) and uses
-`row-sm:` (`@container tasklist (width >= 40em)`), the same em thresholds as `ws-sm`, instead of
-`ws-sm:`. Do the same for any other row or card that is placed in a column.
+`row-sm:` (`@container tasklist (width >= 60em)`) instead of `ws-sm:`. Its threshold is set by
+what the one-line layout must fit, not copied from `ws-sm`: the row's fixed parts take about
+30em, so at 40em the title was squeezed to ~100px. Do the same for any other row or card that is placed in a column.
 
 The same window therefore gets fewer columns when a user picks a bigger size,
 and the pinned aside, the Copilot side panel or a resized window are accounted
