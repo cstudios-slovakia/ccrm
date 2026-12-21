@@ -1,1 +1,0 @@
-- **TRMNL Sales Pipeline PNG fix** (`public/api/trmnl_widgets_render.php`): fixed PHP 8 `ArgumentCountError` (`max()` with string-keyed stage array splat) that caused HTTP 500 on `/api/trmnl/image` whenever a screen included the Sales Pipeline widget with open leads.
