@@ -1,1 +1,0 @@
-- **Tests** (`src/utils/marveenHarness.test.ts`): the Marveen harness test is skipped, not failed, on a machine without PHP (`PHP_BIN` or `php` on PATH), like the other PHP-backed unit tests, so `npm run check` passes on a bare dev machine.

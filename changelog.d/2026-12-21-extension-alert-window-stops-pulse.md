@@ -1,1 +1,0 @@
-- **Chrome extension stops pulsing as soon as "Still working?" is answered in its pop-out window** (`extensions/chrome-time-tracker/src/popup.ts`): Yes or No in the alert window closed it without telling the background, so the toolbar icon kept flashing until the next server check. The window now repaints the icon before it closes, as the popup already did.

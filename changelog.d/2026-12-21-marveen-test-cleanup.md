@@ -1,1 +1,0 @@
-- **Tests** (`scripts/test-marveen-harness.php`): the Marveen harness test removes its temp folder with PHP on every exit (a failed check included) and closes its SQLite file first; the shell `rm -rf` it used failed on Windows ("Device or resource busy") and left a database in `%TEMP%` on every run.
