@@ -1,4 +1,4 @@
-export const VERSION = "1.15.4-Pomelo";
+export const VERSION = "1.15.5-Pomelo";
 // Release codename ("Pomelo"), used to name the RAG assistant. Kept as its own
 // export because RagAiView reads it at module scope — dropping it silently named
 // the assistant `undefined`.
