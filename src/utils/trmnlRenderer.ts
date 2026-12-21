@@ -104,25 +104,6 @@ function fmtMinuteOfDay(minute: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-function fmtDuration(minutes: number, lang: TrmnlLang): string {
-  const mins = Math.max(0, Math.round(minutes));
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (lang === "sk") {
-    if (h > 0 && m > 0) return `${h} h ${m} min`;
-    if (h > 0) return `${h} h`;
-    return `${m} min`;
-  }
-  if (lang === "hu") {
-    if (h > 0 && m > 0) return `${h} ó ${m} p`;
-    if (h > 0) return `${h} óra`;
-    return `${m} perc`;
-  }
-  if (h > 0 && m > 0) return `${h}h ${m}m`;
-  if (h > 0) return `${h}h`;
-  return `${m} min`;
-}
-
 function tr(lang: TrmnlLang, en: string, sk: string, hu: string): string {
   return lang === "sk" ? sk : lang === "hu" ? hu : en;
 }
@@ -266,21 +247,21 @@ function renderRoomWidget(
       tr(lang, "FREE", "VOĽNÉ", "SZABAD")
     )}</span>`;
     if (status.next) {
-      const freeMins = Math.max(0, Math.round((status.next.start - nowMs) / 60000));
+      const nextTime = fmtTime(status.next.start);
       primaryLine = `<div class="rm-primary" style="font-size:${Math.round(17 * scale)}px;">${esc(
         tr(
           lang,
-          `Free for ${fmtDuration(freeMins, lang)}`,
-          `Voľné ešte ${fmtDuration(freeMins, lang)}`,
-          `Szabad még ${fmtDuration(freeMins, lang)}`
+          `Free until ${nextTime}`,
+          `Voľné do ${nextTime}`,
+          `Szabad ${nextTime}-ig`
         )
       )}</div>`;
       secondaryLine = `<div class="rm-sec" style="font-size:${Math.round(13 * scale)}px;">${esc(
         tr(
           lang,
-          `Next: ${fmtTime(status.next.start)} · ${status.next.title}`,
-          `Ďalšie: ${fmtTime(status.next.start)} · ${status.next.title}`,
-          `Következő: ${fmtTime(status.next.start)} · ${status.next.title}`
+          `Next: ${status.next.title}`,
+          `Ďalšie: ${status.next.title}`,
+          `Következő: ${status.next.title}`
         )
       )}</div>`;
     } else {
@@ -306,7 +287,6 @@ function renderRoomWidget(
   if (isWide && closeMs > openMs) {
     const span = closeMs - openMs;
     const pct = (ms: number) => Math.max(0, Math.min(100, ((ms - openMs) / span) * 100));
-    const nowPct = pct(nowMs);
     const blocks = todays
       .map((b) => {
         const left = pct(b.start);
@@ -318,9 +298,7 @@ function renderRoomWidget(
     const midMinute = Math.round((rules.openMinute + rules.closeMinute) / 2);
     barHtml = `<div class="tl-bar-wrap">
       <div class="tl-track">
-        <div class="tl-elapsed" style="width:${nowPct.toFixed(2)}%;"></div>
         ${blocks}
-        ${nowMs >= openMs && nowMs <= closeMs ? `<div class="tl-now" style="left:${nowPct.toFixed(2)}%;"></div>` : ""}
       </div>
       <div class="tl-ticks" style="font-size:${Math.round(11 * scale)}px;">
         <span>${fmtMinuteOfDay(rules.openMinute)}</span>

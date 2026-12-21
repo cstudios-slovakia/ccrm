@@ -183,7 +183,8 @@ test("Localization bar respects bottom/disabled and room occupancy shows free st
   assert.equal(htmlDisabledBar.includes("<header class=\"loc-bar"), false);
   assert.equal(htmlDisabledBar.includes('<div class="cell-inner rm-wrap rm-wrap-occupied">'), false);
   assert.equal(htmlDisabledBar.includes('<div class="rm-occupied-top">'), false);
-  assert.ok(htmlDisabledBar.includes("Free for 45 min"));
+  assert.ok(htmlDisabledBar.includes("Free until 15:45"));
+  assert.ok(htmlDisabledBar.includes("Next: Standup"));
   assert.ok(htmlDisabledBar.includes("Free until end of day"));
 });
 

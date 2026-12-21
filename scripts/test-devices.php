@@ -544,6 +544,21 @@ if (extension_loaded('gd')) {
     );
     $utf8Ihdr = unpack('Nwidth/Nheight/Cdepth/Ccolor', substr($utf8Png, 16, 10));
     assert(substr($utf8Png, 0, 8) === "\x89PNG\r\n\x1a\n" && $utf8Ihdr['depth'] === 2 && $utf8Ihdr['color'] === 0 && strlen($utf8Png) < 90000, 'UTF-8 OG PNG invalid');
+
+    // Upcoming meeting in occupancy widget must NOT cause pixel churn 1 minute later (no minute countdown)
+    $utf8Png1MinLater = ccrm_trmnl_render_screen_png(
+        $pdo,
+        ['name' => 'Tárgyaló', 'modelKey' => 'trmnl_og'],
+        ['id' => 'scr-utf8', 'modelKey' => 'trmnl_og', 'layout' => ['version' => 1, 'bar' => ['position' => 'top'], 'widgets' => [
+            ['id' => 'u1', 'type' => 'meeting_room_occupancy', 'row' => 0, 'col' => 0, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['roomId' => 'r-sk1']],
+            ['id' => 'u2', 'type' => 'meeting_room_occupancy', 'row' => 0, 'col' => 1, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['roomId' => 'r-sk2']],
+            ['id' => 'u3', 'type' => 'text', 'row' => 0, 'col' => 2, 'colSpan' => 1, 'rowSpan' => 1, 'settings' => ['title' => 'Dnešný prehľad', 'body' => 'Voľná · Ebéd idő · Mimo rezervačných hodín']],
+        ]]],
+        $workTs + 60,
+        'sk',
+        $utf8Rooms
+    );
+    assert(hash('sha256', $utf8Png) === hash('sha256', $utf8Png1MinLater), 'Occupancy PNG with upcoming meeting must stay byte-identical 1 minute later');
 }
 
 // 6. Unpair & cleanup checks

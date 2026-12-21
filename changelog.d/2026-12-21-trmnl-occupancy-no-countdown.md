@@ -1,0 +1,1 @@
+- **TRMNL Room Occupancy static next-meeting time** (`src/utils/trmnlRenderer.ts`, `public/api/trmnl_render.php`): replaced the per-minute `"Free for X min"` countdown (and moving wide-bar `now` cursor) with static `"Free until HH:MM"` + `"Next: <title>"` so screens with upcoming meetings stay byte-identical and do not re-render/flash every minute.

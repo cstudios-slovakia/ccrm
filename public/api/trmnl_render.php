@@ -291,22 +291,6 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
         return $lang === 'sk' ? $sk : ($lang === 'hu' ? $hu : $en);
     }
 
-    function ccrm_trmnl_fmt_duration(int $minutes, string $lang): string {
-        $mins = max(0, $minutes);
-        $h = intdiv($mins, 60);
-        $m = $mins % 60;
-        if ($lang === 'sk') {
-            if ($h > 0 && $m > 0) return "{$h} h {$m} min";
-            return $h > 0 ? "{$h} h" : "{$m} min";
-        }
-        if ($lang === 'hu') {
-            if ($h > 0 && $m > 0) return "{$h} ó {$m} p";
-            return $h > 0 ? "{$h} óra" : "{$m} perc";
-        }
-        if ($h > 0 && $m > 0) return "{$h}h {$m}m";
-        return $h > 0 ? "{$h}h" : "{$m} min";
-    }
-
     function ccrm_trmnl_draw_rect_border($im, int $x1, int $y1, int $x2, int $y2, int $color, int $thick): void {
         if (!function_exists('imagerectangle')) return;
         for ($i = 0; $i < $thick; $i++) {
@@ -425,10 +409,9 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             $badgeFg = $colors['black'];
             $badgeBorder = $colors['black'];
             if ($next) {
-                $freeMins = max(0, (int)round(($next['s'] - $nowTs) / 60));
-                $dur = ccrm_trmnl_fmt_duration($freeMins, $lang);
-                $primary = ccrm_trmnl_t($lang, "Free for {$dur}", "Voľné ešte {$dur}", "Szabad még {$dur}");
-                $secondary = ccrm_trmnl_t($lang, 'Next: ' . date('H:i', $next['s']) . ' · ' . $next['title'], 'Ďalšie: ' . date('H:i', $next['s']) . ' · ' . $next['title'], 'Következő: ' . date('H:i', $next['s']) . ' · ' . $next['title']);
+                $nextTime = date('H:i', $next['s']);
+                $primary = ccrm_trmnl_t($lang, "Free until {$nextTime}", "Voľné do {$nextTime}", "Szabad {$nextTime}-ig");
+                $secondary = ccrm_trmnl_t($lang, 'Next: ' . $next['title'], 'Ďalšie: ' . $next['title'], 'Következő: ' . $next['title']);
             } else {
                 $primary = ccrm_trmnl_t($lang, 'Free until end of day', 'Voľné do konca dňa', 'Nap végéig szabad');
                 $secondary = ccrm_trmnl_t($lang, 'Until ' . date('H:i', $closeTs), 'Do ' . date('H:i', $closeTs), date('H:i', $closeTs) . '-ig');
@@ -460,11 +443,6 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
             $barH = (int)round(13 * $scale);
             $span = $closeTs - $openTs;
             imagefilledrectangle($im, $ix, $curY, $ix + $iw, $curY + $barH, $colors['white']);
-            $nowFrac = max(0.0, min(1.0, ($nowTs - $openTs) / $span));
-            $nowX = $ix + (int)round($iw * $nowFrac);
-            if ($nowX > $ix) {
-                imagefilledrectangle($im, $ix, $curY, $nowX, $curY + $barH, $colors['light']);
-            }
             foreach ($bookings as $b) {
                 $f1 = max(0.0, min(1.0, ($b['s'] - $openTs) / $span));
                 $f2 = max(0.0, min(1.0, ($b['e'] - $openTs) / $span));
@@ -474,9 +452,6 @@ if (!function_exists('ccrm_trmnl_grid_spec')) {
                 imagefilledrectangle($im, $bx1, $curY, min($ix + $iw, $bx2), $curY + $barH, $colors['black']);
             }
             imagerectangle($im, $ix, $curY, $ix + $iw, $curY + $barH, $colors['black']);
-            if ($nowTs >= $openTs && $nowTs <= $closeTs) {
-                imagefilledrectangle($im, $nowX, $curY, min($ix + $iw, $nowX + max(2, (int)round(2 * $scale))), $curY + $barH, $colors['black']);
-            }
             $curY += $barH + (int)round(14 * $scale);
         }
 
