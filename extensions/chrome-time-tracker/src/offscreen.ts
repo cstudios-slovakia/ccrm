@@ -73,13 +73,32 @@ function scheduleNextChime(): void {
   }, delayMs);
 }
 
-function startAlert(payload: { deadlineAtMs?: number; soundEnabled?: boolean; soundVolume?: number }, playNow: boolean): void {
-  stopTimers();
-  config = {
+/** The check-in the running alert belongs to; a repeat start for it must not chime again. */
+let activeAlertKey: string | null = null;
+
+function startAlert(
+  payload: { deadlineAtMs?: number; soundEnabled?: boolean; soundVolume?: number; alertKey?: string },
+  playNow: boolean
+): void {
+  const nextConfig = {
     deadlineAtMs: Number(payload.deadlineAtMs) || 0,
     soundEnabled: payload.soundEnabled !== false,
     soundVolume: typeof payload.soundVolume === "number" ? payload.soundVolume : 0.7,
   };
+  const alertKey = typeof payload.alertKey === "string" && payload.alertKey ? payload.alertKey : null;
+  // The service worker re-syncs the alert from several places (presence alarm, local repaint,
+  // the one-minute tick, idle changes) for the same check-in. Restarting it each time played the
+  // chime twice when the question opened and again every minute. Keep the running cadence and
+  // only take the new settings, unless sound was just switched on.
+  if (alertKey && alertKey === activeAlertKey && pulseTimer !== null) {
+    const soundTurnedOn = nextConfig.soundEnabled && !config.soundEnabled;
+    config = nextConfig;
+    if (soundTurnedOn || !config.soundEnabled) scheduleNextChime();
+    return;
+  }
+  stopTimers();
+  activeAlertKey = alertKey;
+  config = nextConfig;
   frame = 0;
   tickCount = 0;
   if (playNow && config.soundEnabled) {
@@ -104,6 +123,7 @@ chrome.runtime.onMessage.addListener((message: any, _sender: unknown, sendRespon
   }
   if (message?.type === "offscreen-alert-stop") {
     stopTimers();
+    activeAlertKey = null;
     sendResponse({ ok: true });
     return true;
   }
