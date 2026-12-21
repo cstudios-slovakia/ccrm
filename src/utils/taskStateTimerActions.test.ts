@@ -27,4 +27,7 @@ test("suggestion maps In progress to start and the last status to stop", () => {
   assert.deepEqual(suggestTimerActions(["Nové", "Rozpracované", "Hotové"]), { "Rozpracované": "start", "Hotové": "stop" });
   assert.deepEqual(suggestTimerActions(["Új", "Folyamatban"]), { Folyamatban: "start" });
   assert.deepEqual(suggestTimerActions(["A", "B"]), { B: "stop" });
+  // The Slovak default states (schema.php).
+  assert.deepEqual(suggestTimerActions(["Nový", "Prebieha", "Blokovaný", "Hotovo"]), { Prebieha: "start", Hotovo: "stop" });
+  assert.deepEqual(suggestTimerActions(["Nové", "V riešení", "Hotové"]), { "V riešení": "start", "Hotové": "stop" });
 });
