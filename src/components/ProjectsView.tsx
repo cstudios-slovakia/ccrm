@@ -44,6 +44,7 @@ import {
 } from "../utils/projects";
 import { useProjectStatuses } from "../hooks/useProjectStatuses";
 import { StatusValueEquationStats, type StatusStatItem, type StatusStatDetailRow } from "./StatusValueEquationStats";
+import { SegmentedToggle } from "./dashboard/widgetKit";
 import type { ProjectDeadlineStatus } from "../utils/projects";
 import { todayLocal, formatDateLocalized, formatTimestampLocalized } from "../utils/localTime";
 import { useUserPref } from "../utils/userPrefs";
@@ -285,8 +286,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [storedEquationView, setEquationView] = useUserPref("projectsEquationView");
   const [equationCounts, setEquationCounts] = useUserPref("projectsEquationCounts");
   const [storedEquationExcluded, setEquationExcluded] = useUserPref("projectsEquationExcluded");
+  const [storedEquationMetric, setEquationMetric] = useUserPref("projectsEquationMetric");
   const equationView = storedEquationView === "summary" ? "summary" : "detail";
   const equationExcluded = Array.isArray(storedEquationExcluded) ? storedEquationExcluded : [];
+  const equationMetric = storedEquationMetric === "invoicable" ? "invoicable" : "stillToBePaid";
 
   /* How the list is ordered. The table's column headers and the sort menu in the
      filter bar write the same DB-backed preference, so cards and table agree and
@@ -708,7 +711,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         const pairedLead = p.leadId ? leads.find((l) => l.id === p.leadId) : undefined;
         const fin = getProjectFinancials(p, pType, pairedLead);
 
-        statusInvoicableVal += fin.invoicable;
+        const metricVal = equationMetric === "invoicable" ? fin.invoicable : fin.stillToBePaid;
+        statusInvoicableVal += metricVal;
         statusTotalBudgetValue += fin.totalBudget;
         statusTotalInvoicedValue += fin.invoiced;
 
@@ -721,7 +725,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           date: p.createdAt ? formatDateLocalized(p.createdAt, userLanguage) : undefined,
           totalBudget: fin.totalBudget,
           invoiced: fin.invoiced,
-          invoicable: fin.invoicable,
+          invoicable: metricVal,
           type: "project",
           url: `#projects/${encodeURIComponent(p.id)}`,
         });
@@ -746,6 +750,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     financialRecords,
     facets.passesOtherThanStatus,
     defaultCurrency,
+    equationMetric,
     t,
   ]);
 
@@ -1784,6 +1789,26 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               "Kattintson egy állapotra a végösszegből való kizáráshoz/hozzáadáshoz",
             )}
             unitLabel={t("projects", "projektov", "projekt")}
+            totalLabel={
+              equationMetric === "invoicable"
+                ? t("invoicable in total", "na fakturovanie spolu", "számlázható összesen")
+                : t("still to be paid in total", "zostáva uhradiť spolu", "még fizetendő összesen")
+            }
+            valueLabel={
+              equationMetric === "invoicable"
+                ? t("Invoicable", "Na fakturovanie", "Számlázható")
+                : t("Still to be paid", "Zostáva uhradiť", "Még fizetendő")
+            }
+            extraActions={
+              <SegmentedToggle
+                value={equationMetric}
+                onChange={(next) => setEquationMetric(next as "stillToBePaid" | "invoicable")}
+                options={[
+                  { value: "stillToBePaid", label: t("Still to be paid", "Zostáva uhradiť", "Még fizetendő") },
+                  { value: "invoicable", label: t("Invoicable", "Fakturovateľné", "Számlázható") },
+                ]}
+              />
+            }
             themeColor="purple"
             view={equationView}
             onViewChange={setEquationView}
