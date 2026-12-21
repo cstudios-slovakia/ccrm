@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { gotoView, startSession, waitForAppReady } from './helpers/appDriver';
-import { TEST_USER, buildSyncPayload } from './helpers/fixture';
+import { TEST_USER } from './helpers/fixture';
 
 /**
  * Installing CCRM as an app, and what comes with it: the Settings card, the
  * automatic offer, the `#tasks?newTask=` / `?voice=1` deep links the app
- * shortcuts and the share target use, the task badge and the mini window.
+ * shortcuts and the share target use, the notification badge and the mini window.
  *
  * A real install cannot be driven from Playwright, so the browser's side is
  * simulated: a `beforeinstallprompt` event with a stubbed `prompt()`. What is
@@ -295,32 +295,40 @@ test.describe('Deep links into Tasks', () => {
   });
 });
 
-test.describe('Task badge', () => {
-  test('the app badge follows the missed + today count and clears at zero', async ({ page }) => {
-    await startSession(page);
+test.describe('Notification badge', () => {
+  test('the app badge is the unread-notification count and drops when they are read', async ({ page }) => {
+    const note = (id: number, isRead: boolean) => ({
+      id,
+      actorName: 'Jana',
+      kind: 'mention',
+      entityType: 'lead',
+      entityId: 'lead-novak',
+      title: `Note ${id}`,
+      body: '@Erik look',
+      url: '/#lead-novak',
+      isRead,
+      createdAt: '2026-11-30 07:40:00.000',
+    });
+    await startSession(page, { notifications: [note(201, false), note(202, false), note(203, true)] });
     await page.addInitScript(() => {
       (window as any).__badge = [];
       (navigator as any).setAppBadge = async (n: number) => (window as any).__badge.push(n);
       (navigator as any).clearAppBadge = async () => (window as any).__badge.push(0);
     });
+    const lastBadge = async () => (await page.evaluate(() => (window as any).__badge as number[])).slice(-1)[0] ?? -1;
 
-    // Independent of the app's own rule: an open task of Erik's due today or earlier.
-    const payload = buildSyncPayload() as any;
-    const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-    const done = (s: string) => s.toLowerCase() === 'done' || s === payload.taskStates?.[payload.taskStates.length - 1];
-    const expected = (payload.tasks as any[]).filter(
-      (t) =>
-        !t.archived &&
-        !done(t.status) &&
-        t.deadline &&
-        t.deadline <= todayStr &&
-        ((t.assignedUsers ?? []).includes('Erik') || t.createdBy === 'Erik'),
-    ).length;
-
+    await page.setViewportSize({ width: 1440, height: 900 });
     await gotoView(page, '#projects');
-    await expect
-      .poll(async () => (await page.evaluate(() => (window as any).__badge as number[])).slice(-1)[0] ?? -1)
-      .toBe(expected);
+    await expect.poll(lastBadge).toBe(2);
+
+    await page.getByTestId('notification-sidebar-toggle').click();
+    await page.getByTestId('notif-item-201').click();
+    await expect.poll(lastBadge).toBe(1);
+
+    // The docked sidebar stays open after following a notification.
+    await expect(page.getByTestId('notification-sidebar')).toBeVisible();
+    await page.getByTestId('notif-mark-all-read').click();
+    await expect.poll(lastBadge).toBe(0);
   });
 
   test('the mini window does not touch the badge', async ({ page }) => {

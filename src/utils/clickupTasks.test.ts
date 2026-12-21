@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { excludeClickUpTasks, groupTasksWithSubtasks, isClickUpTask } from "./clickupTasks.ts";
-import { countBadgeTasks } from "./taskBadge.ts";
 import { buildProjectBreakdown, EMPTY_BREAKDOWN_TIME } from "./projectBreakdown.ts";
 import { DEFAULT_TICKET_STATUS_DEFS } from "./tickets.ts";
 import type { Lead, Project, ProjectType, Task, UserProfile } from "../types";
@@ -21,7 +20,7 @@ const mkTask = (id: string, overrides: Partial<Task> = {}): Task => ({
 });
 
 describe("ClickUp task mirror rules", () => {
-  it("excludes ClickUp tasks from #tasks lists and app badge while keeping manual and WAAI tasks", () => {
+  it("excludes ClickUp tasks from #tasks lists while keeping manual and WAAI tasks", () => {
     const manual = mkTask("t-1");
     const waai = mkTask("t-2", { externalSource: "waai", relatedProjectId: "p1" });
     const clickupParent = mkTask("cu-1", {
@@ -33,7 +32,6 @@ describe("ClickUp task mirror rules", () => {
       externalSource: "clickup",
       relatedProjectId: "p1",
       parentTaskId: "cu-1",
-      deadline: "2026-11-20", // overdue, yet must stay out of badge
     });
 
     assert.equal(isClickUpTask(clickupParent), true);
@@ -44,14 +42,6 @@ describe("ClickUp task mirror rules", () => {
       visibleInTasksModule.map((t) => t.id),
       ["t-1", "t-2"],
     );
-
-    const badge = countBadgeTasks(
-      [manual, waai, clickupParent, clickupSubtask],
-      "Erik Putz",
-      TASK_STATES,
-      new Date("2026-11-23T10:00:00"),
-    );
-    assert.deepEqual(badge, { missed: 0, today: 2, total: 2 });
   });
 
   it("nests subtasks under same-bucket parents and attaches orphanParentTitle across buckets", () => {

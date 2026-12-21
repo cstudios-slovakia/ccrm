@@ -57,7 +57,6 @@ import { useWorkspaceScrollReset } from "./utils/workspaceScroll";
 import { isClientRecord, recordHref } from "./utils/clientRecord";
 import { hasLaunchIntent } from "./utils/launchIntent";
 import { useAppBadge } from "./utils/appBadge";
-import { countBadgeTasks } from "./utils/taskBadge";
 import { PwaInstallBanner } from "./components/PwaInstallBanner";
 import { HOME_DASHBOARD_ID, buildDefaultHomeDashboard } from "./utils/dashboardWidgets";
 import { SOCIAL_MEDIA_ENABLED } from "./utils/featureFlags";
@@ -3440,20 +3439,10 @@ ${log.payload || ''}
     [activeTab, customDashboards, unifiedEntries]
   );
 
-  // Badge on the installed app's icon: missed + today tasks of the signed-in user.
-  // Recomputed every minute because a task turns "missed" when its time passes.
-  const [badgeCount, setBadgeCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!currentUser || isEmbeddedTasks || !taskAccess.view) {
-      setBadgeCount(null);
-      return;
-    }
-    const update = () => setBadgeCount(countBadgeTasks(tasks, currentUser, taskStates).total);
-    update();
-    const timer = window.setInterval(update, 60000);
-    return () => window.clearInterval(timer);
-  }, [tasks, taskStates, currentUser?.name, isEmbeddedTasks, taskAccess.view]);
-  useAppBadge(badgeCount);
+  // Badge on the installed app's icon: the user's unread notifications, the same
+  // number as the bell, so reading one (or "Mark all read") lowers it at once.
+  // Not set in the mini window, which has no notifications.
+  useAppBadge(currentUser && !isEmbeddedTasks ? notificationsFeed.unreadCount : null);
 
   // View router
   const renderWorkspaceView = () => {

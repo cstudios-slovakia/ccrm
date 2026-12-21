@@ -13,7 +13,7 @@ developer mode. It replaces the former `chrome-extension/`.
 | Settings → Profile → "Install CCRM app" card | `src/components/PwaInstallCard.tsx` |
 | Automatic install offer (dismissible, 30-day re-offer) | `src/components/PwaInstallBanner.tsx` |
 | Deep links `#tasks?newTask=` / `#tasks?voice=1`, share-target rewrite, bookmarklet | `src/utils/launchIntent.ts` |
-| Task count on the app icon (Badging API) | `src/utils/appBadge.ts`, `src/utils/taskBadge.ts` |
+| Unread-notification count on the app icon (Badging API) | `src/utils/appBadge.ts`, fed by `useNotifications()` in `App.tsx` |
 | Mini window (Document Picture-in-Picture, popup fallback) | `src/utils/popOut.ts` |
 
 ## Behaviour worth knowing
@@ -51,15 +51,18 @@ developer mode. It replaces the former `chrome-extension/`.
   or in a small popup where PiP is unavailable (not always on top). Sign-in is
   per window (`sessionStorage`), so the PiP frame is seeded with the opener's
   user; `window.open` popups inherit it from the browser.
-- **Badge** = tasks on the user's own board (assigned to or created by them) that
-  are Missed or due Today, refreshed every minute. Not set in the mini window.
+- **Badge** = the user's unread notifications, the same number as the bell in the
+  header. Reading a notification or "Mark all read" lowers it at once; new ones
+  arrive with the 8 s notification poll. Not set in the mini window. (Until
+  1.15 it counted missed and today's tasks, which read as a stale notification
+  count.)
 
 ## Desktop support
 
 | Feature | Windows | macOS | Linux | ChromeOS |
 |---|---|---|---|---|
 | Install, shortcuts, notifications | yes | yes | yes | yes |
-| Task-count badge | yes | yes | not reliable — feature-detected, the card says so | yes |
+| Unread-notification badge | yes | yes | not reliable — feature-detected, the card says so | yes |
 | Mini window — Picture-in-Picture (always on top) | Chrome / Edge 116+ | Chrome / Edge 116+ | Chrome / Edge 116+ | Chrome 116+ |
 | Share a page into CCRM from the browser's Share command | yes | no | no | yes |
 | "Send to CCRM" bookmarklet (selected text) | yes | yes | yes | yes |
@@ -78,7 +81,7 @@ deliberately avoids.
 ## Tests
 
 - Unit: `pwaInstallLogic.test.ts`, `launchIntent.test.ts` (also runs the bookmarklet
-  in a VM), `taskBadge.test.ts`.
+  in a VM).
 - QA: `tests/e2e/pwaInstall.spec.ts` simulates the browser's side
   (`beforeinstallprompt`, `appinstalled`, `documentPictureInPicture`,
   `setAppBadge`, microphone permission). A real install cannot be driven from
