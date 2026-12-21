@@ -53,7 +53,10 @@ developer mode. It replaces the former `chrome-extension/`.
   user; `window.open` popups inherit it from the browser.
 - **Badge** = the user's unread notifications, the same number as the bell in the
   header. Reading a notification or "Mark all read" lowers it at once; new ones
-  arrive with the 8 s notification poll. Not set in the mini window. (Until
+  arrive with the 8 s notification poll while a window is visible. When every
+  window is closed or minimised the page does not poll, so the service worker
+  sets it instead: on each push it asks `/api/notifications.php?limit=1` for the
+  real count (`refreshAppBadge()` in `public/sw.js`). Not set in the mini window. (Until
   1.15 it counted missed and today's tasks, which read as a stale notification
   count.)
 
@@ -81,7 +84,7 @@ deliberately avoids.
 ## Tests
 
 - Unit: `pwaInstallLogic.test.ts`, `launchIntent.test.ts` (also runs the bookmarklet
-  in a VM).
+  in a VM), `serviceWorkerBadge.test.ts` (runs `public/sw.js` in a VM).
 - QA: `tests/e2e/pwaInstall.spec.ts` simulates the browser's side
   (`beforeinstallprompt`, `appinstalled`, `documentPictureInPicture`,
   `setAppBadge`, microphone permission). A real install cannot be driven from
