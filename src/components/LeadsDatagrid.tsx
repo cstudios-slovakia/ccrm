@@ -156,6 +156,14 @@ import { LeadFacetSelect } from "./leads/LeadFacetSelect";
 import { PinnedFilterChips } from "./ui/PinnedFilterChips";
 import { evaluateLeadSla, type LeadSlaStatus, type LeadStateSla, isClosedLeadState } from "../utils/leadSla";
 import { orderLeadStates } from "../utils/leadStates";
+import {
+    UNCATEGORIZED_COLOR,
+    UNCATEGORIZED_STATE,
+    configuredStageSet,
+    isUncategorizedLead,
+    leadFilingKey,
+    uncategorizedLabel,
+} from "../utils/leadUncategorized";
 import { StatusValueEquationStats, type StatusStatItem, type StatusStatDetailRow } from "./StatusValueEquationStats";
 import { FULL_MODULE_ACCESS, type ModuleAccess } from "../utils/permissions";
 import { isSystemMailConfigured } from "../utils/taskReminders";
@@ -4295,13 +4303,23 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     };
 
 
+    // Stages the lists group by; a lead on none of them goes to the "Uncategorized" group (utils/leadUncategorized).
+    const configuredStages = useMemo(() => configuredStageSet(leadStates), [leadStates]);
+    const groupHeading = (state: string) =>
+        state === UNCATEGORIZED_STATE ? uncategorizedLabel(t) : state;
+
     // Group processed leads by lead states dynamically (always used for Kanban & Top Summary counters)
     const stateGroupedLeads = useMemo(() => {
         const groups: Record<string, Lead[]> = {};
+        const uncategorized: Lead[] = [];
         leadStates.forEach((state) => {
             groups[state.toLowerCase()] = [];
         });
         processedLeads.forEach((lead) => {
+            if (isUncategorizedLead(lead, configuredStages)) {
+                uncategorized.push(lead);
+                return;
+            }
             const statusKey = lead.status.toLowerCase();
             const parent = leadStateParents[statusKey];
             const target = parent ? parent.toLowerCase() : statusKey;
@@ -4310,14 +4328,18 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             }
             groups[target].push(lead);
         });
-        return leadStates
+        const stageGroups = leadStates
             .filter((state) => !leadStateParents[state.toLowerCase()])
             .map((state) => ({
                 state: state,
                 colorOverride: undefined as string | undefined,
                 leads: groups[state.toLowerCase()] || [],
             }));
-    }, [processedLeads, leadStates, leadStateParents]);
+        // Not a stage: only there while some lead has no configured stage.
+        return uncategorized.length > 0
+            ? [...stageGroups, { state: UNCATEGORIZED_STATE, colorOverride: UNCATEGORIZED_COLOR as string | undefined, leads: uncategorized }]
+            : stageGroups;
+    }, [processedLeads, leadStates, leadStateParents, configuredStages]);
 
 
     // Active lead status items calculation for the expandable equation statistics
@@ -4501,7 +4523,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                 .map((group) => ({
                     ...group,
                     leads: group.leads.filter((lead) => {
-                        const statusKey = (lead.status || "").toLowerCase();
+                        const statusKey = leadFilingKey(lead, configuredStages);
                         const parent = leadStateParents[statusKey];
                         const target = parent
                             ? parent.toLowerCase()
@@ -4517,6 +4539,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     }, [
         processedLeads,
         stateGroupedLeads,
+        configuredStages,
         leadSort,
         resolvedVisibleStates,
         leadStateParents,
@@ -8897,7 +8920,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                     ) : leadSort.key ===
                                                                     "pm"
                                                                         ? `${t("Project Manager", "Projektový manažér", "Projektmenedzser")}: ${group.state}`
-                                                                        : group.state}
+                                                                        : groupHeading(group.state)}
                                                                 </span>
                                                                 <span
                                                                     className="px-2 py-0.5 rounded-full type-overline border font-sans"
@@ -8989,7 +9012,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                 "Žiadne aktívne leady v",
                                                                 "Nincs aktív lead itt:",
                                                             )}{" "}
-                                                            {group.state}
+                                                            {groupHeading(group.state)}
                                                         </td>
                                                     </tr>
                                                 ) : (
@@ -9520,6 +9543,8 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     (sum, l) => sum + l.value,
                                     0,
                                 );
+                                // Favorites and "Uncategorized" are not stages: nothing can be dropped onto them.
+                                const isNoDropColumn = isFavoritesGroup || group.state === UNCATEGORIZED_STATE;
                                 const columnState = group.state.toLowerCase();
                                 const isOver = dragOverColumn === columnState;
                                 const visibleCount = getGroupVisibleCount(
@@ -9535,8 +9560,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         )}
                                         <div
                                             onDragOver={(e) => {
-                                                // Favorites are not a state: nothing to drop onto.
-                                                if (isFavoritesGroup) return;
+                                                if (isNoDropColumn) return;
                                                 e.preventDefault();
                                                 setDragOverColumn(columnState);
                                             }}
@@ -9546,7 +9570,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                             onDrop={(e) => {
                                                 e.preventDefault();
                                                 setDragOverColumn(null);
-                                                if (draggedLeadId && !isFavoritesGroup) {
+                                                if (draggedLeadId && !isNoDropColumn) {
                                                     handleLeadDrop(
                                                         draggedLeadId,
                                                         group.state,
@@ -9582,7 +9606,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     <span data-kanban-col-header="" className="type-overline text-gray-800">
                                                         {isFavoritesGroup
                                                             ? t("Favorites", "Obľúbené", "Kedvencek")
-                                                            : group.state}
+                                                            : groupHeading(group.state)}
                                                     </span>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">

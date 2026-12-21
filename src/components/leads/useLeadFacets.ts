@@ -3,13 +3,13 @@ import type { Lead, ProjectAttribute, UserProfile } from "../../types";
 import { userPickerNames } from "../../utils/projectEmployees";
 import { useListMultiFilter, usePinnedFilterOptions } from "../../hooks/useListFilter";
 import { applyFacets, withCounts, type FacetOption } from "../../utils/facetedFilters";
-import { leadMatchesCustomFieldQuery } from "../../utils/leadAttributes";
+import { leadMatchesSearch } from "../../utils/leadSearch";
+import { UNCATEGORIZED_COLOR, UNCATEGORIZED_STATE, configuredStageSet, isUncategorizedLead, uncategorizedLabel } from "../../utils/leadUncategorized";
 import { parseAppHash } from "../../utils/hash";
 import { ratingFacetValues, ratingFilterOptions } from "../../utils/rating";
 import { getTranslation } from "../../utils/translations";
 import { referrerLabel, type ReferralIndex } from "../../utils/referrals";
 import { leadDateInRange, type LeadDateBasis } from "./leadDateBasis";
-import { foldSearch } from "../../utils/searchText";
 
 export type LeadFacetId = "state" | "owner" | "employees" | "source" | "division" | "type" | "city" | "rating" | "referral";
 const FACET_IDS: LeadFacetId[] = ["state", "owner", "employees", "source", "division", "type", "city", "rating", "referral"];
@@ -123,21 +123,16 @@ export function useLeadFacets(input: Input) {
     window.history.replaceState(null, "", `#${qs ? `leads?${qs}` : "leads"}`);
   }, [state]);
 
+  // Leads whose stage matches no configured stage get a filter option and a list group of their own.
+  const configured = useMemo(() => configuredStageSet(leadStates), [leadStates]);
+  const hasUncategorized = useMemo(() => leads.some((l) => isUncategorizedLead(l, configured)), [leads, configured]);
+
   const base = useCallback(
     (lead: Lead) => {
       if (input.favoritesOnly && !input.isFavorite(lead.id)) return false;
       if (input.archive === "archived" ? !lead.archived : input.archive === "active" ? !!lead.archived : false) return false;
       if (input.datePreset !== "All Time" && (input.dateStart || input.dateEnd) && !leadDateInRange(lead, input.dateBasis, input.dateStart, input.dateEnd)) return false;
-      const q = foldSearch(input.searchQuery);
-      return (
-        foldSearch(lead.name).includes(q) ||
-        foldSearch(lead.city).includes(q) ||
-        foldSearch(lead.owner).includes(q) ||
-        (lead.assignedEmployees || []).some((n) => foldSearch(n).includes(q)) ||
-        foldSearch(lead.email).includes(q) ||
-        foldSearch(lead.phone).includes(q) ||
-        leadMatchesCustomFieldQuery(lead, input.leadAttributes, q, (id) => input.resolveContactName(id) || "")
-      );
+      return leadMatchesSearch(lead, input.searchQuery, { leadAttributes: input.leadAttributes, resolveContactName: input.resolveContactName });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [input.favoritesOnly, input.isFavorite, input.archive, input.dateBasis, input.datePreset, input.dateStart, input.dateEnd, input.searchQuery, input.leadAttributes, input.resolveContactName],
@@ -149,6 +144,7 @@ export function useLeadFacets(input: Input) {
       leads,
       [
         one("state", (l) => {
+          if (isUncategorizedLead(l, configured)) return [UNCATEGORIZED_STATE];
           const s = lower(l.status);
           const parent = leadStateParents[s];
           return parent ? [s, lower(parent)] : [s];
@@ -165,7 +161,7 @@ export function useLeadFacets(input: Input) {
       base,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leads, leadStateParents, base, state, owner, employees, source, division, type, city, rating, referral, input.referralIndex]);
+  }, [leads, leadStateParents, configured, base, state, owner, employees, source, division, type, city, rating, referral, input.referralIndex]);
 
   const options = useMemo(() => {
     const counts = result.counts;
@@ -191,6 +187,10 @@ export function useLeadFacets(input: Input) {
         leadStates.filter((s) => leadStateParents[s.toLowerCase()] === main.toLowerCase()).forEach((sub) => place(sub, 1));
       });
     leadStates.filter((s) => !placed.has(s)).forEach((s) => place(s, 1));
+    // Not a stage: where the leads with no configured stage are found. Offered only while there are such leads.
+    if (hasUncategorized || state.includes(UNCATEGORIZED_STATE)) {
+      stateRows.push({ value: UNCATEGORIZED_STATE, label: uncategorizedLabel(t), color: UNCATEGORIZED_COLOR, indent: 0 });
+    }
     const out: Record<LeadFacetId, FacetOption[]> = {
       state: withCounts(stateRows, counts.state),
       owner: withCounts(named([...userPickerNames(input.users), ...leads.map((l) => l.owner || "")]), counts.owner),
@@ -214,14 +214,15 @@ export function useLeadFacets(input: Input) {
     };
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, leads, leadStates, leadStateParents, input.users, input.leadSources, input.divisions, input.stateColor, input.referralIndex, systemLanguage]);
+  }, [result, leads, leadStates, leadStateParents, hasUncategorized, state, input.users, input.leadSources, input.divisions, input.stateColor, input.referralIndex, systemLanguage]);
 
   /** Stages the kanban columns / list groups show: the selected ones (with their parent), else every main stage. */
   const resolvedVisibleStates = useMemo(() => {
     if (state.length > 0) {
       return Array.from(new Set(state.flatMap((s) => (leadStateParents[s] ? [leadStateParents[s].toLowerCase(), s] : [s]))));
     }
-    return leadStates.filter((s) => !leadStateParents[s.toLowerCase()]).map((s) => s.toLowerCase());
+    // With no stage chosen the bucket for leads with no configured stage is shown too (only when it has leads).
+    return [...leadStates.filter((s) => !leadStateParents[s.toLowerCase()]).map((s) => s.toLowerCase()), UNCATEGORIZED_STATE];
   }, [state, leadStates, leadStateParents]);
 
   const processedLeads = useMemo(
