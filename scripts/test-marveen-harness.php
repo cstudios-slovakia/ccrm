@@ -14,6 +14,28 @@ $tmpUploads = sys_get_temp_dir() . '/ccrm_harness_test_' . bin2hex(random_bytes(
 @mkdir($tmpUploads . '/.waai/accounts/wa-testacc/media', 0755, true);
 @mkdir($tmpUploads . '/private/agency', 0755, true);
 
+// Remove a temp tree in PHP, not with a shell `rm -rf` (absent or path-mangled on Windows).
+function harnessRemoveTree(string $dir): void {
+    if (!is_dir($dir)) {
+        return;
+    }
+    $items = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($items as $item) {
+        $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+    }
+    @rmdir($dir);
+}
+
+// Clean up on every exit, a failed assertion's exit(1) included. The stdio SQLite handle is
+// released first: Windows will not delete a file that is still open.
+register_shutdown_function(static function () use ($tmpUploads): void {
+    $GLOBALS['stdioPdo'] = null;
+    harnessRemoveTree($tmpUploads);
+});
+
 // Override ccrm_uploads_dir via constant or symlink? Let's check how ccrm_uploads_dir works.
 if (!defined('CCRM_UPLOADS_DIR')) {
     define('CCRM_UPLOADS_DIR', $tmpUploads . '/');
@@ -613,7 +635,7 @@ $afterReset = ccrm_marveen_chat_interface_get_state($pdo, $ciConn);
 assertTrue(count($afterReset['messages'][$visCreated['thread']['id']] ?? []) === 1, 'Reset keeps welcome message on visitor thread and clears chat history');
 $leftBinding = ccrm_marveen_harness_get_binding($pdo, 'ci-test-1', (string)$visCreated['thread']['chatId']);
 assertTrue($leftBinding === null, 'Reset deletes agent_chat_bindings row for fresh re-testing');
-@exec('rm -rf ' . escapeshellarg(dirname($ciMediaDir)));
+harnessRemoveTree(dirname($ciMediaDir));
 
 // 10. Official Antigravity CLI (`agy`) slug mapping, credential hydration, PreToolUse gate & stdio MCP bridge
 assertTrue(ccrm_marveen_to_agy_model_slug('') === 'gemini-4-hydrogen-low', 'Empty model defaults to gemini-4-hydrogen-low');
@@ -762,8 +784,5 @@ assertTrue(($persistedRes['harnessScope']['sandboxReplies'][0] ?? '') === 'Hello
 assertTrue(!empty($persistedRes['sentReplyTargets']['harness_reply']), 'result.json records sentReplyTargets');
 $candCount = (int)$stdioPdo->query("SELECT COUNT(*) FROM agency_workers WHERE full_name = 'Stdio Test Candidate'")->fetchColumn();
 assertTrue($candCount === 1, 'Candidate persisted in SQLite via stdio MCP');
-
-// Cleanup temp directory
-@exec('rm -rf ' . escapeshellarg($tmpUploads));
 
 echo "ALL_HARNESS_TESTS_PASSED\n";
