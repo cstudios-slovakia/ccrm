@@ -12,6 +12,7 @@ import { DEFAULT_SHIPPING_METHODS } from "../utils/shipping";
 import { DEFAULT_PAYMENT_METHODS, DEFAULT_STANDARD_PAYMENT_METHOD } from "../utils/payment";
 import { leadAssignableUserNames, leadAssignmentPanel, resolveAssignmentPool, type LeadAssignmentPanel } from "../utils/leadAssignment";
 import { normalizeSlaDays, type LeadStateSla } from "../utils/leadSla";
+import { renameInLead, renameInStageList, renameInStageParents, renameStageMapKey } from "../utils/leadStateRename";
 import { listIdFor, nextListId, type ListIds } from "../utils/listIds";
 import { getTranslation, formatTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -921,36 +922,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const next = raw.trim().toLowerCase();
     if (!next || next === oldName) return;
     if (leadStates.some((s) => s.toLowerCase() === next)) { toastNameExists(); return; }
-    setLeadStates((prev) => prev.map((s) => (s === oldName ? next : s)));
-    setLeadStateColors((prev) => migrateMapKey(prev, oldName, next));
-    setLeadStageGroups((prev) => migrateMapKey(prev, oldName, next));
-    setLeadStateParents((prev) => {
-      const out: Record<string, string> = {};
-      Object.entries(prev).forEach(([child, parent]) => {
-        out[child === oldName ? next : child] = parent === oldName ? next : parent;
-      });
-      return out;
-    });
+    // Every per-stage map is keyed by the lower-cased name and a lead may hold the stage in any
+    // case, so all of them are matched case-insensitively (utils/leadStateRename).
+    setLeadStates((prev) => renameInStageList(prev, oldName, next));
+    setLeadStateColors((prev) => renameStageMapKey(prev, oldName, next));
+    setLeadStageGroups((prev) => renameStageMapKey(prev, oldName, next));
+    setLeadStateParents((prev) => renameInStageParents(prev, oldName, next));
     // The SLA limit and the "track follow-up" flag are keyed by the lowercased
     // state name too — without this, both silently orphan under the old key: the
     // SLA badge disappears for the whole phase and the follow-up checkbox stops
     // showing up on every lead in it.
-    setLeadStateSla((prev) => migrateMapKey(prev, oldName, next));
-    setLeadStateFollowUp((prev) => migrateMapKey(prev, oldName, next));
-    setLeads?.((prev) =>
-      prev.map((l) => {
-        const renamed = l.status === oldName ? { ...l, status: next } : l;
-        // Each lead's own follow-up ticks are keyed the same way, so a rename
-        // must move them too or every completed follow-up in the phase unticks.
-        if (renamed.followUps && oldName in renamed.followUps) {
-          const followUps = { ...renamed.followUps };
-          followUps[next] = followUps[oldName];
-          delete followUps[oldName];
-          return { ...renamed, followUps };
-        }
-        return renamed;
-      })
-    );
+    setLeadStateSla((prev) => renameStageMapKey(prev, oldName, next));
+    setLeadStateFollowUp((prev) => renameStageMapKey(prev, oldName, next));
+    // Each lead's own follow-up ticks are keyed the same way, so the rename moves them too, or
+    // every completed follow-up in the phase unticks.
+    setLeads?.((prev) => prev.map((l) => renameInLead(l, oldName, next)));
   };
 
   // Rename an interested category: list + color map + cascade onto each lead's categories array.

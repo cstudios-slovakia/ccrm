@@ -1,0 +1,2 @@
+- **Fix: renaming a pipeline stage no longer leaves leads and settings behind** (`SettingsView.tsx`, `leadStateRename.ts`): a rename matched the old name exactly, but a lead may hold the stage in another case ("akceptovaná" under a stage "Akceptovaná") and the stage's colour, group, parent, SLA and follow-up settings are keyed by the lower-cased name. Those leads stayed on a stage that no longer existed (and so vanished from the lists), and a mixed-case stage lost its settings. The rename now matches case-insensitively everywhere.
+- **Tests**: `leadStateRename.test.ts`.
