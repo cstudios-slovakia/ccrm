@@ -1,0 +1,2 @@
+- **Start menu is readable on smaller screens** (`StartMenu.tsx`): the number of columns now follows the width of the menu itself instead of the browser window, which also holds the sidebar. Narrower windows get three, two or one wider columns, short groups share a column with longer ones, and module names no longer break in the middle of a word.
+- **Tests**: `startMenuResponsive.spec.ts` (column count and unbroken module names at five window widths).

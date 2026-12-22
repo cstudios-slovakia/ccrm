@@ -960,8 +960,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({
 
 
         {/* Dynamic Multi-Column Grouped Menu Grid */}
-        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-thin space-y-4 sm:space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 items-start">
+        <div ref={scrollContainerRef} className="@container flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-thin">
+          {/* Sized by the panel, not the viewport (the sidebar takes 20rem of it). Below four
+              columns the groups flow as CSS columns, so a short group shares one with a long group. */}
+          <div data-start-menu-groups className="columns-1 @lg:columns-2 @2xl:columns-3 gap-4 @[54rem]:grid @[54rem]:grid-cols-4 @5xl:gap-6 items-start">
             {resolvedGroupsData.groupsWithItems.map((group) => {
               const IconComp = (Icons as any)[group.iconName || "FolderOpen"] || FolderOpen;
               const filteredItems = searchFilter(group.items);
@@ -970,7 +972,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               return (
                 <div
                   key={group.id}
-                  className="space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-300 fill-mode-both flex flex-col p-3 rounded-3xl bg-slate-50 border border-slate-200/50"
+                  className="break-inside-avoid mb-4 @[54rem]:mb-0 space-y-3 animate-in fade-in slide-in-from-bottom-2 duration-300 fill-mode-both flex flex-col p-3 rounded-3xl bg-slate-50 border border-slate-200/50"
                 >
                   <div className={`flex items-start justify-between pb-2.5 border-b border-slate-200/70 type-overline ${group.color || "text-slate-700 "}`}>
                     <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -1158,7 +1160,7 @@ const StartMenuItemTile: React.FC<StartMenuItemTileProps> = ({
       </div>
 
       {/* Active Indicator or Hover Arrow */}
-      <div className="shrink-0 pt-1 text-slate-300  group-hover:text-indigo-500  transition-all group-hover:translate-x-0.5">
+      <div className={`${isActive ? "" : "hidden @5xl:block"} shrink-0 pt-1 text-slate-300  group-hover:text-indigo-500  transition-all group-hover:translate-x-0.5`}>
         {isActive ? (
           <Check className="h-3.5 w-3.5 text-indigo-600 " />
         ) : (
