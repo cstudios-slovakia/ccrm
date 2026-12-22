@@ -128,6 +128,7 @@ import {
 } from "lucide-react";
 import { EntityTasksPanel } from "./EntityTasksPanel";
 import { LeadStageGateCard } from "./leads/LeadStageGateCard";
+import { LeadProjectButtons } from "./leads/LeadProjectButtons";
 import type {
     Lead,
     TimelineEvent,
@@ -6014,6 +6015,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                     {/* RIGHT PANEL: Timeline History & Quick Logger / Lead Tasks */}
                     <div id="lead-detail-tabs" className="ws-lg:col-span-7 scroll-mt-4">
+                        {setActiveTab && (
+                            <LeadProjectButtons lead={activeLead} projects={projects} projectStatuses={projectStatuses} onOpen={openProject} t={t} />
+                        )}
                         <div className="p-6 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-6">
                             {/* Tab Navigation Switches */}
                             <Tabs
