@@ -1,1 +1,0 @@
-- **Big "Open project" button on the lead** (`src/components/leads/LeadProjectButtons.tsx`, `LeadsDatagrid.tsx`): a lead with a paired project shows a full-width button with the project's name and status above the timeline tabs, one per project. A lead without a project shows nothing. Test: `leadProjectButton.spec.ts`.
