@@ -61,6 +61,21 @@ test.describe('Tasks — Expandable Activity & Chat Panel, Reactions & State His
     await commentBubble.getByRole('button', { name: '❤️' }).click();
     await expect(commentBubble).toContainText('❤️', SETTLE);
 
+    // Edit the message: "@" offers the same people as the composer, also before existing text
+    await commentBubble.getByTitle(/^(Edit message|Upraviť správu|Üzenet szerkesztése)$/).click();
+    const editInput = commentBubble.getByTestId('task-comment-edit-input');
+    await editInput.press('Control+Home');
+    await editInput.pressSequentially('@');
+    const firstPerson = commentBubble.getByTestId('task-mention-list').getByRole('button').first();
+    await expect(firstPerson).toBeInViewport(SETTLE);
+    const personName = (await firstPerson.locator('span').first().innerText()).trim();
+    await firstPerson.click();
+    await expect(editInput).toHaveValue(`@${personName} Checked with @Mária — looks good!`);
+    await expect(commentBubble.getByTestId('task-mention-list')).toHaveCount(0);
+    await commentBubble.getByTestId('task-comment-edit-save').click();
+    await expect(editInput).toHaveCount(0);
+    await expect(commentBubble).toContainText(personName, SETTLE);
+
     // Change task priority (high -> medium) and save
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: /Medium|Stredná|Közepes/i }).click();

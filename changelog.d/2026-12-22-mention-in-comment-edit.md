@@ -1,0 +1,2 @@
+- **You can tag people while editing a task comment** (`TaskCommentEditBox.tsx`, `useMentionPicker.ts`, `MentionCandidateList.tsx`, `TaskActivityPanel.tsx`): typing `@` in the edit box of a posted message now offers the same list of colleagues as the message composer; before, only the composer had it. A person newly tagged in an edit is notified (the server already did this).
+- **Tests**: `taskActivityChat.spec.ts` tags a colleague in the middle of an edited comment.

@@ -30,6 +30,9 @@ import { TaskPillText, type MentionEntity } from "../TaskPillText";
 import { compressTaskChatImage } from "../../utils/taskChatImage";
 import { TaskFilesPanel } from "./TaskFilesPanel";
 import { TaskFollowersMenu } from "./TaskFollowersMenu";
+import { TaskCommentEditBox } from "./TaskCommentEditBox";
+import { MentionCandidateList } from "./MentionCandidateList";
+import { useMentionPicker } from "./useMentionPicker";
 import {
   deleteTaskComment,
   editTaskComment,
@@ -49,7 +52,6 @@ import {
   toggleReactionMap,
 } from "../../utils/taskActivityFormat";
 import { useOutsideDismiss } from "../../hooks/useOutsideDismiss";
-import { foldSearch } from "../../utils/searchText";
 
 interface PendingUpload {
   localId: string;
@@ -135,15 +137,15 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [lightboxImage, setLightboxImage] = useState<TaskChatImage | null>(null);
 
-  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const composerPanelRef = useRef<HTMLDivElement>(null);
-  useOutsideDismiss(mentionQuery !== null, composerPanelRef, () => setMentionQuery(null));
   const cursorUpdatedRef = useRef<string>("1970-01-01 00:00:00.000");
   const maxIdRef = useRef<number>(0);
   const pollInFlightRef = useRef(false);
   const streamEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const mention = useMentionPicker(users, composerRef, draftBody, setDraftBody);
+  useOutsideDismiss(mention.open, composerPanelRef, mention.close);
   // The composer starts at 4 rows and grows with its text; CSS caps it at 12 lines, then it scrolls.
   const fitComposer = useCallback(() => {
     const el = composerRef.current;
@@ -409,7 +411,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
       setCommentCount(res.commentCount);
       notifyMeta(res.commentCount, taskReactions);
       setDraftBody("");
-      setMentionQuery(null);
+      mention.close();
       pendingUploads.forEach((p) => URL.revokeObjectURL(p.previewUrl));
       setPendingUploads([]);
       setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: "smooth" }), 30);
@@ -448,39 +450,6 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
     } catch (err) {
       (window as any).showToast?.(err instanceof Error ? err.message : "Delete failed", "error");
     }
-  };
-
-  const handleDraftChange = (val: string) => {
-    setDraftBody(val);
-    const el = composerRef.current;
-    const caret = el ? el.selectionStart : val.length;
-    const beforeCaret = val.slice(0, caret);
-    const match = beforeCaret.match(/(?:^|\s)@([^\s@]{0,25})$/);
-    setMentionQuery(match ? match[1] : null);
-  };
-
-  const mentionCandidates = useMemo(() => {
-    if (mentionQuery === null) return [];
-    const q = foldSearch(mentionQuery);
-    return users
-      .filter((u) => foldSearch(u.name).includes(q))
-      .slice(0, 6);
-  }, [mentionQuery, users]);
-
-  const insertMention = (name: string) => {
-    const el = composerRef.current;
-    const caret = el ? el.selectionStart : draftBody.length;
-    const before = draftBody.slice(0, caret);
-    const after = draftBody.slice(caret);
-    const replaced = before.replace(/@([^\s@]{0,25})$/, `@${name} `);
-    setDraftBody(replaced + after);
-    setMentionQuery(null);
-    setTimeout(() => {
-      if (el) {
-        el.focus();
-        el.selectionStart = el.selectionEnd = replaced.length;
-      }
-    }, 0);
   };
 
   const filteredItems = useMemo(() => {
@@ -839,33 +808,17 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
                 )}
 
                 {isEditing ? (
-                  <div className="space-y-1.5">
-                    <textarea
-                      rows={4}
-                      value={editingBody}
-                      onChange={(e) => setEditingBody(e.target.value)}
-                      className="w-full max-h-[12lh] resize-y px-2.5 py-1.5 rounded-md border border-entity-border text-caption focus:outline-none focus:ring-2 focus:ring-entity-ring"
-                    />
-                    <div className="flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCommentId(null);
-                          setEditingBody("");
-                        }}
-                        className="px-2 py-1 rounded text-micro font-semibold text-gray-600 hover:bg-gray-100 cursor-pointer"
-                      >
-                        {t("Cancel", "Zrušiť", "Mégse")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveCommentEdit(item.id)}
-                        className="px-2.5 py-1 rounded bg-entity-solid text-white text-micro font-semibold hover:opacity-90 cursor-pointer"
-                      >
-                        {t("Save", "Uložiť", "Mentés")}
-                      </button>
-                    </div>
-                  </div>
+                  <TaskCommentEditBox
+                    value={editingBody}
+                    onChange={setEditingBody}
+                    users={users}
+                    onCancel={() => {
+                      setEditingCommentId(null);
+                      setEditingBody("");
+                    }}
+                    onSave={() => void handleSaveCommentEdit(item.id)}
+                    t={t}
+                  />
                 ) : (
                   item.body && (
                     <p className="text-caption text-gray-800 whitespace-pre-wrap break-words leading-relaxed">
@@ -932,21 +885,11 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
 
       {/* Composer */}
       <div ref={composerPanelRef} className="relative p-3 border-t border-gray-200 bg-white space-y-2 shrink-0">
-        {mentionCandidates.length > 0 && (
-          <div className="absolute bottom-full left-3 right-3 mb-1 bg-white border border-gray-200 rounded-lg shadow-lg p-1 z-40 max-h-40 overflow-y-auto">
-            {mentionCandidates.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => insertMention(u.name)}
-                className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-entity-subtle text-caption font-medium text-gray-800 flex items-center justify-between cursor-pointer"
-              >
-                <span>{u.name}</span>
-                <span className="text-micro text-gray-400">{u.role}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <MentionCandidateList
+          candidates={mention.candidates}
+          onPick={mention.insert}
+          className="absolute bottom-full left-3 right-3 mb-1 z-40"
+        />
 
         {composerEmojiOpen && (
           <div className="absolute bottom-full right-3 mb-2 z-50">
@@ -1001,7 +944,7 @@ export const TaskActivityPanel: React.FC<TaskActivityPanelProps> = ({
             rows={4}
             maxLength={4000}
             value={draftBody}
-            onChange={(e) => handleDraftChange(e.target.value)}
+            onChange={(e) => mention.handleChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
