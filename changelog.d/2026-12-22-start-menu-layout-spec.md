@@ -1,0 +1,1 @@
+- **Tests**: `startMenuLayoutShared.spec.ts` renames a group through the current edit dialog again, so a customised Start menu following the account to another browser is covered.

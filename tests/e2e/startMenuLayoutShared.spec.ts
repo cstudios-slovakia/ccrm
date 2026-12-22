@@ -15,7 +15,10 @@ import { TEST_USER, buildSyncPayload } from './helpers/fixture';
 
 const LEGACY_KEY = `ccrm_start_menu_groups_v2_${TEST_USER.id}`;
 const EDIT = /^(Edit|Upraviť|Szerkesztés)$/;
-const RENAME = /Rename group|Premenovať skupinu|Csoport átnevezése/;
+const EDIT_DIALOG = /^(Edit menu|Upraviť menu|Menü szerkesztése)$/;
+const GROUP_OPTIONS = /^(Options for group|Možnosti skupiny) | csoport beállításai$/;
+const RENAME = /^(Rename|Premenovať|Átnevezés)$/;
+const GROUP_NAME = /^(Group name|Názov skupiny|Csoport neve)$/;
 
 const RENAMED = 'QA Launcher Column';
 const LEGACY_NAME = 'Column From The Old Build';
@@ -94,13 +97,15 @@ test.describe('Start Menu layout', () => {
     // --- the first user renames a launcher column -------------------------
     await openStartMenu(page);
     await page.getByRole('button', { name: EDIT }).first().click();
-    await page.getByRole('button', { name: RENAME }).first().click();
+    const dialog = page.getByRole('dialog', { name: EDIT_DIALOG });
+    await dialog.getByRole('button', { name: GROUP_OPTIONS }).first().click();
+    await page.getByRole('menuitem', { name: RENAME }).click();
 
-    const nameInput = page.locator('input[type="text"].border-indigo-400').first();
+    const nameInput = dialog.getByRole('textbox', { name: GROUP_NAME });
     await expect(nameInput).toBeVisible();
     await nameInput.fill(RENAMED);
     await nameInput.press('Enter');
-    await expect(page.locator('span', { hasText: RENAMED }).first()).toBeVisible();
+    await expect(dialog.getByRole('heading', { level: 3, name: RENAMED })).toBeVisible();
 
     // It left the browser rather than settling into localStorage.
     await expect.poll(() => storedLayout(store), { timeout: 10_000 }).toContain(RENAMED);
