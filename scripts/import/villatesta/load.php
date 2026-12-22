@@ -16,8 +16,12 @@
  *                         hold yet and never changes an existing row. New history entries (and mail) are added
  *                         to existing records; their fields, owners, statuses and categories stay as they are.
  *                         A new client or lead whose e-mail or phone matches a record made in the CRM itself
- *                         (not by this importer) is passed over and listed. Config and products never run.
+ *                         (not by this importer) is passed over and listed; when it matches exactly one record,
+ *                         the history people added in the old CRM (not the web form) is copied onto that record.
+ *                         Config and products never run.
  *  --skip-leads=<list>    with --add-only: old lead codes or ids that must not be created (tests), e.g. PL26518,819
+ *  --skip-clients=<list>  with --add-only: client ids that must not be created (the person is already a lead in the CRM),
+ *                         e.g. client-vt-368,client-vt-369
  *
  * Target: the database config.php points at. NEVER aim a half-built run at production: use --dry-run first.
  * Plan: Claude outputs/villatesta-migration/PLAN.md (C0-C9, B).
@@ -36,6 +40,8 @@ $want = fn(string $name) => (!$only || in_array($name, $only, true)) && !($addOn
 if ($addOnly && !empty($cli['reset'])) { fwrite(STDERR, "--reset and --add-only exclude each other\n"); exit(1); }
 $skipLeads = [];
 foreach (array_filter(array_map('trim', explode(',', (string)($cli['skip-leads'] ?? '')))) as $s) $skipLeads[strtoupper($s)] = true;
+$skipClients = [];
+foreach (array_filter(array_map('trim', explode(',', (string)($cli['skip-clients'] ?? '')))) as $s) $skipClients[$s] = true;
 
 $configPath = (string)($cli['config'] ?? '');
 if ($configPath === '') {
@@ -117,6 +123,17 @@ function vt_put_event(PDO $pdo, string $ownerId, array $e, string $fallbackTs, b
         'is_outgoing' => !empty($e['isOutgoing']) ? 1 : 0, 'author' => $e['author'] ?? null,
     ];
     return $insertOnly ? vt_insert_new($pdo, 'timeline_events', $row) : vt_upsert($pdo, 'timeline_events', $row, ['hidden']);
+}
+
+/**
+ * True for a history entry a person made in the old CRM (a note, a status change, an offer and its history), false for
+ * what the website or the system wrote itself: the web form (te-vt-form-*) and lead history without an author.
+ */
+function vt_is_staff_history(array $e): bool {
+    $id = (string)($e['id'] ?? '');
+    if (strncmp($id, 'te-vt-form-', 11) === 0) return false;
+    if (strncmp($id, 'te-vt-ph-', 9) === 0 && trim((string)($e['author'] ?? '')) === '') return false;
+    return true;
 }
 
 // ── add-only bookkeeping ─────────────────────────────────────────────────────
@@ -251,7 +268,7 @@ if ($want('clients')) {
     $owners = [];
     foreach ($clients as $c) $owners[$c['owner']] = ($owners[$c['owner']] ?? 0) + 1;
     vt_check_owners($pdo, $owners, $dry ? array_column(vt_json_read("{$dataDir}/users.json"), 'name') : []);
-    vt_tx($pdo, $dry, function () use ($pdo, $clients, $clientCats, $report, $addOnly, $existingIds, $native, &$redirect) {
+    vt_tx($pdo, $dry, function () use ($pdo, $clients, $clientCats, $report, $addOnly, $existingIds, $native, $skipClients, &$redirect) {
         // rv-exempt: one-off migration of another system's data, run by an operator
         $delCat = $pdo->prepare("DELETE FROM `lead_categories` WHERE `lead_id` = ?");
         // rv-exempt: one-off migration of another system's data, run by an operator
@@ -261,6 +278,12 @@ if ($want('clients')) {
                 // already imported: only history the old CRM gained since then is added
                 foreach ($c['timeline'] as $e) if (vt_put_event($pdo, $c['id'], $e, $c['createdAt'] . ' 00:00:00', true)) $report->count('new history entries on existing clients');
                 $report->count('clients already present (fields untouched)');
+                continue;
+            }
+            if ($addOnly && isset($skipClients[$c['id']])) {
+                $redirect[$c['id']] = null;
+                $report->line('Clients passed over: --skip-clients', "{$c['name']} ({$c['id']})");
+                $report->count('clients passed over (--skip-clients)');
                 continue;
             }
             if ($addOnly && ($dupes = vt_native_match($native, $c['email'], $c['phone'], 'client-'))) {
@@ -318,7 +341,17 @@ if ($want('leads')) {
             }
             if ($addOnly && ($dupes = vt_native_match($native, $l['email'], $l['phone'], 'lead-'))) {
                 $redirect[$l['id']] = $dupes[0]['id'];
-                $report->line('Leads passed over: already entered in the CRM', "{$l['code']} {$l['name']} ({$l['id']}, {$l['createdAt']}) = " . implode(', ', array_map(fn($d) => "{$d['name']} ({$d['id']})", $dupes)) . ', ' . count($l['timeline']) . ' old history entries not copied');
+                // The work people did on it in the old CRM (their notes, status changes, offers) goes onto the CRM's own
+                // record, insert-only by id. The web form and the system's own entries are left out: the form's webhook
+                // already put the same inquiry there.
+                $copied = 0;
+                if (count($dupes) === 1) {
+                    foreach ($l['timeline'] as $e) {
+                        if (!vt_is_staff_history($e)) continue;
+                        if (vt_put_event($pdo, $dupes[0]['id'], $e, $l['createdAt'] . ' 00:00:00', true)) { $copied++; $report->count('history entries copied onto the CRM record of a passed-over lead'); }
+                    }
+                }
+                $report->line('Leads passed over: already entered in the CRM', "{$l['code']} {$l['name']} ({$l['id']}, {$l['createdAt']}) = " . implode(', ', array_map(fn($d) => "{$d['name']} ({$d['id']})", $dupes)) . ', ' . (count($dupes) === 1 ? "{$copied} old history entries copied onto it" : count($l['timeline']) . ' old history entries not copied (several matches)'));
                 $report->count('leads passed over (duplicate of a CRM record)');
                 continue;
             }
