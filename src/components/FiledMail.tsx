@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Inbox, Paperclip } from "lucide-react";
+import { Building2, Inbox, Paperclip } from "lucide-react";
 import type { TimelineEvent } from "../types";
 import type { Language } from "../utils/translations";
 import { fetchFiledMail, filedMailAttachmentUrl, type FiledMailBody as FiledMailBodyData } from "../utils/filedMail";
+import { isInheritedMail } from "../utils/leadMailSource";
 
 /*
   Mail that the background job filed onto a timeline (api/mail_filing.php) comes from a
@@ -24,6 +25,27 @@ export const MailAccountBadge: React.FC<{ event: TimelineEvent; language: Langua
     >
       <Inbox className="h-3 w-3" />
       <span className="truncate max-w-40">{event.mailAccount}</span>
+    </span>
+  );
+};
+
+/** On a lead without its own e-mail: this message belongs to the lead's client. Nothing for any other entry. */
+export const ClientMailBadge: React.FC<{ event: TimelineEvent; language: Language }> = ({ event, language }) => {
+  if (!isInheritedMail(event)) return null;
+  const name = event.inheritedFromClient;
+  return (
+    <span
+      data-testid="client-mail-badge"
+      title={tr(
+        language,
+        `This lead has no e-mail address, so the e-mails of its client ${name} are shown. They can be edited or deleted on the client.`,
+        `Tento lead nemá e-mailovú adresu, preto sa zobrazujú e-maily jeho klienta ${name}. Upraviť alebo odstrániť ich môžete pri klientovi.`,
+        `Ennek a leadnek nincs e-mail címe, ezért az ügyfele (${name}) e-mailjei láthatók. Szerkeszteni vagy törölni az ügyfélnél lehet őket.`,
+      )}
+      className="inline-flex items-center gap-1 type-overline px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600"
+    >
+      <Building2 className="h-3 w-3" />
+      {tr(language, "Client's e-mail", "E-mail klienta", "Ügyfél e-mailje")}
     </span>
   );
 };

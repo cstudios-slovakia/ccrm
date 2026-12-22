@@ -92,7 +92,8 @@ const RULES = [
   [/^src\/components\/DynamicDashboardView\./, ['Dashboard', 'Overview']],
   [/^src\/components\/TaskDashboardView\./, ['Dashboard', 'Tasks']],
   [/^src\/components\/Dashboard\./, ['Dashboard']],
-  [/^src\/components\/LeadsDatagrid\./, ['Leads / Pipeline']],
+  [/^src\/components\/LeadsDatagrid\./, ['Leads / Pipeline', 'Lead client mail']],
+  [/^src\/(utils\/(leadMailSource|mailTimeline|filedMail)|components\/(FiledMail|leads\/useLeadMails))\./, ['Lead client mail', 'Mail filed by the background job']],
   [/^src\/components\/ClientsView\./, ['Clients Register']],
   [/^src\/components\/ProjectSettings\./, ['Projects', 'Project type attributes']],
   /* The pinned project journeys are named after what they walk ("Project

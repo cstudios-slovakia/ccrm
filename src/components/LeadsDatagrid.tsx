@@ -29,9 +29,11 @@ import {
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
 import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
 import { isClientRecord } from "../utils/clientRecord";
-import { isOutgoingMail, mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
+import { mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
 import { hasAiConfigured } from "../utils/aiConfig";
-import { FiledMailBody, MailAccountBadge } from "./FiledMail";
+import { ClientMailBadge, FiledMailBody, MailAccountBadge } from "./FiledMail";
+import { isInheritedMail, leadMailSource } from "../utils/leadMailSource";
+import { useLeadMails } from "./leads/useLeadMails";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { archiveLeadsWithUndo, deleteLeadsWithUndo } from "../utils/leadActions";
 import { runUndoable } from "../utils/undoable";
@@ -2454,10 +2456,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         return null;
     }, [currentUser]);
 
-    const [leadEmails, setLeadEmails] = useState<TimelineEvent[]>([]);
-    const [isLoadingMails, setIsLoadingMails] = useState(false);
-    // Why the mail half of the timeline is empty, when it is empty for a reason.
-    const [leadMailError, setLeadMailError] = useState<string | null>(null);
+    // A lead without its own e-mail shows its client's messages (utils/leadMailSource.ts).
+    const mailSource = useMemo(() => leadMailSource(activeLead, leads), [activeLead, leads]);
+    const { leadEmails, setLeadEmails, isLoadingMails, leadMailError } = useLeadMails({
+        lead: activeLead,
+        source: mailSource,
+        enabled: !!userEmailSettings?.isValidated,
+        currentUser,
+        language: systemLanguage,
+    });
 
     // // --- TIMELINE EMAIL VIEW DRAWER STATE ---
     // const [selectedTimelineEmail, setSelectedTimelineEmail] = useState<
@@ -2535,117 +2542,6 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         // }
     // };
 
-    useEffect(() => {
-        if (
-            !activeLead ||
-            !activeLead.email ||
-            !userEmailSettings ||
-            !userEmailSettings.isValidated
-        ) {
-            setLeadEmails([]);
-            setLeadMailError(null);
-            return;
-        }
-
-        const fetchLeadMails = async () => {
-            setIsLoadingMails(true);
-            // A mailbox that cannot be reached used to fail in total silence: the
-            // Sent request was wrapped in an empty catch and the INBOX one only
-            // reached the console. The timeline then rendered as "no history" and
-            // stayed that way for months while every sent mail went unrecorded.
-            // Whatever the server says now goes on screen.
-            let mailError: string | null = null;
-            const readMails = async (folder: string) => {
-                try {
-                    const res = await fetch(
-                        `/api/mail_broker.php?action=get_emails&folder=${encodeURIComponent(folder)}&email=${encodeURIComponent(activeLead.email || "")}`,
-                    );
-                    const data = await res.json();
-                    if (data && data.success && Array.isArray(data.emails)) {
-                        return data.emails as any[];
-                    }
-                    mailError =
-                        (data && data.error) ||
-                        t(
-                            `Could not read the ${folder} folder.`,
-                            `Priečinok ${folder} sa nepodarilo načítať.`,
-                            `A(z) ${folder} mappát nem sikerült beolvasni.`,
-                        );
-                } catch (e) {
-                    mailError = t(
-                        "The mail server could not be reached.",
-                        "Poštový server je nedostupný.",
-                        "A levelezőszerver nem érhető el.",
-                    );
-                }
-                return [] as any[];
-            };
-
-            try {
-                const [inboxEmails, sentEmails] = await Promise.all([
-                    readMails("INBOX"),
-                    readMails("Sent"),
-                ]);
-
-                const combinedEmails: TimelineEvent[] = [];
-
-                const processMail = (mail: any) => {
-                    const isOutgoing =
-                        isOutgoingMail(mail, currentUser?.email);
-                    const folderPrefix = isOutgoing ? "sent" : "inbox";
-                    return {
-                        // The server hands back the id it stores this message under.
-                        // Minting a different one here ("email-sent-<uid>") meant the
-                        // de-duplication below never matched the stored row, so every
-                        // imported mail rendered twice. Keep the old shape only as a
-                        // fallback for a backend that predates `event_id`.
-                        id:
-                            mail.event_id ||
-                            `email-${folderPrefix}-${mail.uid}`,
-                        type: "email" as const,
-                        timestamp: mail.date.substring(0, 16),
-                        title:
-                            mail.subject ||
-                            t(
-                                "(No Subject)",
-                                "(Bez predmetu)",
-                                "(Nincs tárgy)",
-                            ),
-                        content: `${t("From", "Od", "Feladó")}: ${mail.from.name || mail.from.address} <${mail.from.address}>\n${t("Date", "Dátum", "Dátum")}: ${mail.date}\n\n${t("To view this email or reply, please open the Mail Client.", "Pre zobrazenie alebo odpovedanie na tento e-mail otvorte poštového klienta.", "Az e-mail megtekintéséhez vagy megválaszolásához nyissa meg a levelezőklienst.")}`,
-                        seen: mail.seen,
-                        isOutgoing: isOutgoing,
-                        // Only a sent mail has an author inside the CRM. What the
-                        // client wrote to us was nobody's action here, so it stays
-                        // unattributed.
-                        author: isOutgoing ? currentUser?.name || "" : "",
-                    };
-                };
-
-                // A message the user deleted from this timeline is still in the
-                // mailbox; the server flags it so it is not filed again.
-                [...inboxEmails, ...sentEmails]
-                    .filter((m: any) => !m.timeline_hidden)
-                    .forEach((m: any) => combinedEmails.push(processMail(m)));
-
-                setLeadEmails(combinedEmails);
-                setLeadMailError(mailError);
-            } catch (err) {
-                console.error("Failed to load timeline lead emails", err);
-                setLeadMailError(
-                    t(
-                        "The mail server could not be reached.",
-                        "Poštový server je nedostupný.",
-                        "A levelezőszerver nem érhető el.",
-                    ),
-                );
-            } finally {
-                setIsLoadingMails(false);
-            }
-        };
-
-        fetchLeadMails();
-    }, [activeLead, userEmailSettings, currentUser]);
-
     // The lead's notes, held once for the timeline and the Notes tab: a note written in
     // either place is the same record, and both show it.
     const leadNotes = useEntityNotes({
@@ -2662,12 +2558,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const activeLeadTimeline = useMemo(() => {
         if (!activeLead) return [];
         const merged = mergeNotesIntoTimeline(
-            mergeLeadTimeline(activeLead.timeline || [], leadEmails),
+            mergeLeadTimeline([...(activeLead.timeline || []), ...mailSource.filed], leadEmails),
             leadNotes.status === "ready" ? leadNotes.notes : null,
             systemLanguage,
         );
         return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    }, [activeLead, leadEmails, leadNotes.status, leadNotes.notes, systemLanguage]);
+    }, [activeLead, mailSource, leadEmails, leadNotes.status, leadNotes.notes, systemLanguage]);
 
     const { futureEvents, pastEvents } = useMemo(() => {
         if (!activeLead) return { futureEvents: [], pastEvents: [] };
@@ -3469,7 +3365,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     // its moment. A rich note (JSON blocks) is edited in the rich editor it was
     // written in, so its formatting survives the edit.
     const handleStartEditEvent = (event: TimelineEvent) => {
-        if (!canEdit) return;
+        if (!canEdit || isInheritedMail(event)) return;
         setEditingEventBlocks(isRichNoteEvent(event) ? parseNotesToBlocks(event.content) : null);
         setEditingEventId(event.id);
         setEditingEventDraft(event.content || "");
@@ -3504,7 +3400,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         // A mail read live from the mailbox may not be in the stored timeline
         // yet; withTimelineEvent adds it so the edit has something to land on.
         const edited = activeLeadTimeline.find((e) => e.id === eventId);
-        if (!edited) return;
+        if (!edited || isInheritedMail(edited)) return;
         // A note is saved through the notes endpoint, not with the lead.
         const note = leadNotes.notes.find((n) => n.id === eventId);
         if (note) {
@@ -3620,7 +3516,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const handleDeleteTimelineEvent = (eventId: string) => {
         if (!canDelete || !activeLead) return;
         const target = activeLeadTimeline.find((e) => e.id === eventId);
-        if (!target) return;
+        if (!target || isInheritedMail(target)) return;
         const note = leadNotes.notes.find((n) => n.id === eventId);
         if (note) {
             if (editingEventId === eventId) handleCancelEditEvent();
@@ -6948,10 +6844,11 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         {pmName}
                                                                     </span>
                                                                     <MailAccountBadge event={event} language={systemLanguage} />
+                                                                    <ClientMailBadge event={event} language={systemLanguage} />
                                                                     {/* Imported mail is correctable too: sync.php
                                                                         applies the edit, and a delete hides the
                                                                         entry without touching the mailbox. */}
-                                                                    {editingEventId !==
+                                                                    {!isInheritedMail(event) && editingEventId !==
                                                                         event.id && (
                                                                         <div className="flex items-center gap-0.5 pointer-fine:opacity-40 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100 transition-opacity">
                                                                             <button

@@ -111,6 +111,9 @@ export interface TimelineEvent {
   // kept so the mailbox importer does not file the message again.
   hidden?: boolean;
   externalUrl?: string; // deep link into the external system (e.g. /c/xyz?m=abc)
+  // Never stored: name of the client this message belongs to, set while a lead without
+  // its own e-mail shows its client's mail (utils/leadMailSource.ts). Read-only there.
+  inheritedFromClient?: string;
 }
 
 /**
