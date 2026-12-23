@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "check": "node scripts/agent/check.mjs",
+    "perf:audit": "node scripts/perf/run-perf-audit.mjs",
     "release:collect": "node scripts/release/collect-changelog.mjs",
     "preview": "vite preview",
     "test": "npm run test:unit && npm run test:demo-packs && npm run test:demo-seed && npm run test:demo-wipe && npm run test:qa",

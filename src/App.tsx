@@ -18,6 +18,7 @@ import type { TimeDeps } from "./components/timeTracking/shared";
 import { canEditTask as userMayEditTask, keepTaskPeopleIds } from "./utils/taskSelectors";
 import { QuickTaskModal, composerOriginFrom, type ComposerOrigin } from "./components/QuickTaskModal";
 import { TableFullscreenEnhancer } from "./components/ui/TableFullscreenEnhancer";
+import { PerfDiagnosticsGate } from "./components/ui/PerfDiagnosticsGate";
 import type { Lead, UserProfile, RolePermission, Task, RecurringTaskTemplate, UnifiedEntryRegistry, UnifiedEntryRow, CustomDashboard, TaskSettings, ProjectType, ProjectAttribute, Project, Warehouse, Supplier, WarehouseItem, WarehouseStock, WarehouseBatch, WarehouseMovement, FinancialCategory, ClientCategory, ClientContact, OfferCategory, FinancialRecord, FinancialOperatingMode, FinancialSimplifiedTable, InvoiceOffer, CompanyBillingSettings, ExternalInvoicingConfig, AiCustomTemplate, LeadAssignmentSettings, ProjectAutoCreateSettings, Employee, EmployeeSalary, EmployeeVacation, EmployeeSettings, Order, Ticket, SupportContract, TicketStatusDef, TicketSystemSettings } from "./types";
 import { clearedSecretKeys } from "./utils/secretClears";
 import { findSelf, isDifferentSessionUser } from "./utils/sessionIdentity";
@@ -5099,6 +5100,7 @@ ${log.payload || ''}
               </ErrorBoundary>
             </div>
             <TableFullscreenEnhancer userLanguage={userLanguage} />
+            <PerfDiagnosticsGate getEntityCounts={() => ({ leads: leads.length, clients: leads.filter(isClientRecord).length, projects: projects.length, tasks: tasks.length, financialRecords: financialRecords.length, invoicesOffers: invoicesOffers.length, tickets: tickets.length, warehouseItems: warehouseItems.length })} />
             {whatsappHost}
             <footer className={`mt-12 pt-4 border-t border-gray-200/70 flex justify-end items-center type-overline text-gray-400 select-none${whatsappActive ? " hidden" : ""}`}>
               <span>
