@@ -3,7 +3,7 @@ import { Copy, Info, Lock, Plus } from "lucide-react";
 import { Surface } from "../layout";
 import { CustomSelect } from "../ui/CustomSelect";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { addDays, holidayName } from "../../utils/holidays.ts";
 import { isAdminRoleName } from "../../utils/permissions";
 import { paidMonthsForOwner } from "../../utils/timeLock";
@@ -45,7 +45,8 @@ interface Props {
 /** Weekly grid: a row is a project and a task, a column is a day, and the last row totals the hours. */
 export function TimeTimesheetView({ deps, scope, recentProjectIds, secondsByProject, onOpen }: Props) {
   const tt = useTimeTracking();
-  const { t, settings, nowMs } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const lookups = useTimeLookups(deps);
   const [anchor, setAnchor] = useState(() => todayIso());
   const [extra, setExtra] = useState<TimesheetRowKey[]>([]);

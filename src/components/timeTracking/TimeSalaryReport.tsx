@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { formatMoney } from "../../utils/currency";
 import { resolveWorkCountry } from "../../utils/holidays.ts";
 import { costRateTooltip } from "../../utils/timeCost.ts";
@@ -23,11 +23,12 @@ import type { TimeDeps } from "./shared";
 /** Where each salary went in a month that has already closed. Admins with time_tracking_salary_report. */
 export function TimeSalaryReport({ deps }: { deps: TimeDeps }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const { t, viewer, settings } = tt;
   const [month, setMonth] = useState(() => lastClosedMonth(todayIso()));
   const range = monthRange(month);
   const { entries, loading } = useTimeEntries({ from: range.from, to: range.to, userId: viewer.canTeam ? "all" : undefined });
-  const clock = entries.some((e) => e.running) ? tt.nowMs : 0;
+  const clock = entries.some((e) => e.running) ? nowMs : 0;
   const closed = lastClosedMonth(todayIso());
   const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const [y, m] = month.split("-").map(Number);
@@ -39,7 +40,7 @@ export function TimeSalaryReport({ deps }: { deps: TimeDeps }) {
     const employeeByUser = new Map(deps.employees.filter((e) => e.userId).map((e) => [e.userId as string, e]));
     const ids = new Set<string>([...deps.users.map((u) => u.id).filter(Boolean) as string[], ...employeeByUser.keys()]);
     return buildSalaryReport({
-      nowMs: tt.nowMs,
+      nowMs,
       entries: entries.map((e) => ({
         id: e.id,
         running: e.running,

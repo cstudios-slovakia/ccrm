@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { StatGrid, StatTile, Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { addDays } from "../../utils/holidays.ts";
 import { isClientRecord } from "../../utils/clientRecord.ts";
 import {
@@ -56,6 +56,7 @@ const downloadText = (filename: string, text: string, type: string) => {
 /** Summary and detailed reports. Rounding applies here and in the client PDF only. */
 export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   const tt = useTimeTracking();
+  const { nowMs: liveNowMs } = useTimeTrackingClock();
   const { t, viewer, settings } = tt;
   const lookups = useTimeLookups(deps);
   const today = todayIso();
@@ -89,7 +90,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   const toggleOpen = (key: string) => setOpenState({ sig: openSignature, keys: openKeys.has(key) ? [...openKeys].filter((k) => k !== key) : [...openKeys, key] });
 
   const { entries, loading } = useTimeEntries({ from, to, userId: viewer.canTeam ? "all" : undefined });
-  const clock = entries.some((e) => e.running) ? tt.nowMs : 0;
+  const clock = entries.some((e) => e.running) ? liveNowMs : 0;
   const locale = deps.language === "sk" ? "sk-SK" : deps.language === "hu" ? "hu-HU" : "en-GB";
   const fmtDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "numeric", year: "numeric" });
 
@@ -131,7 +132,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
 
   const report = useMemo(() => {
     const clientByProject = new Map(deps.projects.map((p) => [p.id, clientIdOf(p, deps.leads)]));
-    const nowMs = clock || tt.nowMs;
+    const nowMs = clock || liveNowMs;
     const shares = entries.some((e) => e.running) ? liveWorkedShares(entries, nowMs) : undefined;
     return buildReport({
       entries: entries.map((e: TimeEntry) => ({
@@ -165,7 +166,7 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
       currency: deps.currency,
       workingDays,
     });
-  }, [billable, clientId, clock, deps, entries, from, groupBy, internalProjects, parallelOnly, projectId, tt.nowMs, settings.rounding, to, tt.userId, userId, viewer.canCosts, workingDays]);
+  }, [billable, clientId, clock, deps, entries, from, groupBy, internalProjects, parallelOnly, projectId, liveNowMs, settings.rounding, to, tt.userId, userId, viewer.canCosts, workingDays]);
 
   const personName = (id: string) => deps.users.find((u) => u.id === id)?.name || id;
   const projectName = (id: string | null) => (id ? lookups.projectName(id) : t("Unallocated", "Nepriradené", "Nincs projekt"));

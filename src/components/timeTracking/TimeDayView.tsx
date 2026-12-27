@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Surface } from "../layout";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
 import { addDays, holidayName } from "../../utils/holidays.ts";
 import { matchOpenTasks } from "../../utils/timeLinks.ts";
@@ -47,7 +47,8 @@ const STRIP_DAYS = 14;
 /** The Day tab: a 14-day strip, the day's header, an inline "Add row" for hours-only time, and the saved logs. */
 export function TimeDayView({ deps, scope, recentProjectIds, secondsByProject, onOpen }: Props) {
   const tt = useTimeTracking();
-  const { t, nowMs, settings } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const money = useMoney(deps);
   const lookups = useTimeLookups(deps);
   const today = todayIso();

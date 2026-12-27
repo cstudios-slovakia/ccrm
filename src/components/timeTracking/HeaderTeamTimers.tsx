@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, RefreshCw, Users } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { fetchTeamRunning, type TeamRunningEntry } from "../../utils/timeTrackingApi.ts";
 import { elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
 import { entityAccentStyle } from "../../utils/entityAccent";
@@ -23,7 +23,8 @@ const initialsOf = (name: string): string =>
  * listing each person, what they are tracking, and live elapsed clocks.
  */
 export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
-  const { enabled, ready, viewer, running: myRunning, nowMs, t } = useTimeTracking();
+  const { enabled, ready, viewer, running: myRunning, t } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const canTeam = enabled && ready && viewer.canTeam;
   const [entries, setEntries] = useState<TeamRunningEntry[]>([]);
   const [open, setOpen] = useState(false);

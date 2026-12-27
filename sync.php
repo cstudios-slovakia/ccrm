@@ -180,6 +180,7 @@ function ccrm_ensure_project_type_tables(PDO $pdo, $ragPdo, array $pt): void {
         FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
     $pdo->exec($createData);
+    if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $dataTable);
     // The RAG mirror has no `projects` table, so drop the FK — with the
     // comma before it, or the statement ends in ", )" and never parses.
     if ($ragPdo) try { $ragPdo->exec(preg_replace('/,\s*FOREIGN KEY \(`project_id`\) REFERENCES `projects` \(`id`\) ON DELETE CASCADE/', '', $createData)); } catch(\Exception $e) {}
@@ -216,16 +217,22 @@ function ccrm_ensure_project_type_tables(PDO $pdo, $ragPdo, array $pt): void {
         `timestamp` DATETIME NOT NULL,
         `title` VARCHAR(255) NOT NULL,
         `content` TEXT NULL,
+        INDEX `idx_ptl_project_ts` (`project_id`, `timestamp`),
         FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
     $pdo->exec($createTimeline);
     if ($ragPdo) try { $ragPdo->exec(preg_replace('/,\s*FOREIGN KEY \(`project_id`\) REFERENCES `projects` \(`id`\) ON DELETE CASCADE/', '', $createTimeline)); } catch(\Exception $e) {}
+    if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $timelineTable);
+    if (function_exists('ccrm_index_exists') && !ccrm_index_exists($pdo, $timelineTable, 'idx_ptl_project_ts')) {
+        try { $pdo->exec("ALTER TABLE `{$timelineTable}` ADD INDEX `idx_ptl_project_ts` (`project_id`, `timestamp`)"); } catch (\Throwable $e) {}
+    }
 
     // Add event_type if missing in existing table
     if (!ccrm_column_exists($pdo, $timelineTable, 'event_type')) {
         $addEvType = "ALTER TABLE `{$timelineTable}` ADD COLUMN `event_type` VARCHAR(50) NULL";
         $pdo->exec($addEvType);
         if ($ragPdo) try { $ragPdo->exec($addEvType); } catch(\Exception $e) {}
+        if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $timelineTable);
     }
 
     // Add Columns for Timeline Table (never removed either)
@@ -267,6 +274,7 @@ function ccrm_ensure_project_type_tables(PDO $pdo, $ragPdo, array $pt): void {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
     $pdo->exec($createGantt);
     if ($ragPdo) try { $ragPdo->exec(preg_replace('/,\s*FOREIGN KEY \(`project_id`\) REFERENCES `projects` \(`id`\) ON DELETE CASCADE/', '', $createGantt)); } catch(\Exception $e) {}
+    if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $ganttTable);
 }
 
 /**
@@ -360,21 +368,8 @@ function ccrm_decode_attr_value($stored) {
     return $stored;
 }
 
-function ccrm_compute_data_version($pdo) {
-    $candidates = ['leads', 'timeline_events', 'lead_categories', 'tasks', 'task_assignees', 'tags', 'task_tags', 'users', 'roles', 'meeting_notes', 'meeting_tasks', 'unified_entries', 'system_settings', 'project_types', 'projects', 'project_managers', 'project_employees', 'warehouses', 'suppliers', 'warehouse_items', 'warehouse_stock', 'warehouse_batches', 'warehouse_movements', 'warehouse_movement_items', 'financial_categories', 'client_categories', 'offer_categories', 'financial_records', 'invoices_offers', 'invoice_offer_items', 'ai_custom_templates', 'employees', 'employee_salaries', 'employee_vacations', 'orders', 'order_items', 'support_contracts', 'tickets', 'ticket_messages', 'ticket_task_links', 'ticket_time_entries', 'whatsapp_links', 'whatsapp_numbers'];
-    try {
-        $existing = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
-        $existingSet = array_flip($existing);
-        $tables = array_values(array_filter($candidates, function ($t) use ($existingSet) {
-            return isset($existingSet[$t]);
-        }));
-        if (empty($tables)) return '0';
-        $quoted = implode(',', array_map(function ($t) { return "`{$t}`"; }, $tables));
-        $rows = $pdo->query("CHECKSUM TABLE {$quoted} EXTENDED")->fetchAll(PDO::FETCH_KEY_PAIR);
-        return md5(json_encode($rows));
-    } catch (\Throwable $e) {
-        return '0';
-    }
+function ccrm_compute_data_version($pdo, ?array $settings = null) {
+    return ccrm_get_data_version($pdo, $settings);
 }
 
 // Coerce a string to valid, storable UTF-8 and clamp it to a safe byte length.
@@ -666,7 +661,7 @@ function ccrm_leads_are_identical($inc, $db, $defaultOwner = '') {
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $settings = fetch_system_settings($pdo);
     $isDemoMode = ($settings['DEMO_MODE'] ?? 'false') === 'true';
-    $dataVersion = ccrm_compute_data_version($pdo);
+    $dataVersion = ccrm_get_data_version($pdo, $settings);
 
     // SECURITY: reading CRM state requires an authenticated session.
     // If not authenticated, we only allow access to non-sensitive user profile
@@ -761,9 +756,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $sessionEmailStmt->execute([$sessionUser['id']]);
     $sessionEmail = (string)($sessionEmailStmt->fetchColumn() ?: ($sessionUser['email'] ?? ''));
 
-    // Resolve caller read scope and permissions
-    $scope = ccrm_read_scope($pdo, $sessionUser);
-
     // Lightweight probe: the SPA polls this every few seconds to learn whether
     // anything changed. It returns only the current data version (one cheap
     // settings query — no leads/tasks/timeline reads, no multi-MB payload), so
@@ -777,6 +769,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         ]);
         exit;
     }
+
+    // Resolve caller read scope and permissions
+    $scope = ccrm_read_scope($pdo, $sessionUser);
 
     // 3.1. Fetch Leads.
     // Categories and timeline events are pre-fetched in ONE query each and
@@ -1545,11 +1540,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 }
             }
 
-            $projStmt = $pdo->query("SELECT * FROM `projects` ORDER BY `created_at` DESC, `id` DESC");
-            while ($pRow = $projStmt->fetch(PDO::FETCH_ASSOC)) {
+            $projRows = $pdo->query("SELECT * FROM `projects` ORDER BY `created_at` DESC, `id` DESC")->fetchAll(PDO::FETCH_ASSOC);
+
+            // Bulk-preload dynamic project child tables once per unique project_type
+            // instead of 3×N SHOW TABLES + SELECT queries inside the project loop.
+            $existingProjTables = array_flip($pdo->query("SHOW TABLES LIKE 'proj\\_%'")->fetchAll(PDO::FETCH_COLUMN));
+            $uniqueProjTypes = [];
+            foreach ($projRows as $pr0) { $pt0 = $pr0['project_type_id']; if (!isset($uniqueProjTypes[$pt0])) $uniqueProjTypes[$pt0] = preg_replace('/[^a-z0-9_]/', '', strtolower($pt0)); }
+            $projDataByType = []; $projTimelineByType = []; $projGanttByType = [];
+            foreach ($uniqueProjTypes as $pt0 => $safe0) {
+                if (isset($existingProjTables[$dataTable = "proj_data_{$safe0}"])) {
+                    $idByCol = $attrIdByColumn[$pt0] ?? [];
+                    foreach ($pdo->query("SELECT * FROM `{$dataTable}`")->fetchAll(PDO::FETCH_ASSOC) as $dRow) {
+                        $dProjId = $dRow['project_id'];
+                        if (isset($projDataByType[$pt0][$dProjId])) continue;
+                        $parsedData = [];
+                        foreach ($dRow as $col => $val) if (str_starts_with($col, 'attr_')) $parsedData[ccrm_attr_id_for_column($idByCol, $col)] = ccrm_decode_attr_value($val);
+                        $projDataByType[$pt0][$dProjId] = $parsedData;
+                    }
+                }
+                if (isset($existingProjTables[$timelineTable = "proj_timeline_{$safe0}"])) {
+                    $tlIdByCol = $tlAttrIdByColumn[$pt0] ?? [];
+                    $tStmt = $pdo->query("SELECT * FROM `{$timelineTable}` ORDER BY `timestamp` ASC");
+                    while ($tRow = $tStmt->fetch(PDO::FETCH_ASSOC)) {
+                        $parsedTeData = [];
+                        foreach ($tRow as $col => $val) if (str_starts_with($col, 'attr_')) $parsedTeData[ccrm_attr_id_for_column($tlIdByCol, $col)] = ccrm_decode_attr_value($val);
+                        $projTimelineByType[$pt0][$tRow['project_id']][] = ['id' => $tRow['id'], 'type' => $tRow['type'], 'eventType' => $tRow['event_type'] ?? null, 'timestamp' => $tRow['timestamp'], 'title' => $tRow['title'], 'content' => $tRow['content'], 'data' => $parsedTeData];
+                    }
+                }
+                if (isset($existingProjTables[$ganttTable = "proj_gantt_{$safe0}"])) {
+                    $gStmt = $pdo->query("SELECT * FROM `{$ganttTable}`");
+                    while ($gRow = $gStmt->fetch(PDO::FETCH_ASSOC)) {
+                        $projGanttByType[$pt0][$gRow['project_id']][] = ['id' => $gRow['id'], 'title' => $gRow['title'], 'contactId' => $gRow['contact_id'], 'startDate' => $gRow['start_date'], 'endDate' => $gRow['end_date'], 'progress' => (int)$gRow['progress']];
+                    }
+                }
+            }
+
+            foreach ($projRows as $pRow) {
                 $projId = $pRow['id'];
                 $ptId = $pRow['project_type_id'];
-                $safeId = preg_replace('/[^a-z0-9_]/', '', strtolower($ptId));
                 
                 $projectItem = [
                     'id' => $projId,
@@ -1595,73 +1624,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'archived' => isset($pRow['archived']) && (int)$pRow['archived'] === 1,
                     'managers' => $managersByProject[$projId] ?? [],
                     'employees' => $employeesByProject[$projId] ?? [],
-                    'data' => [],
-                    'timeline' => [],
-                    'gantt' => []
+                    'data' => $projDataByType[$ptId][$projId] ?? [],
+                    'timeline' => $projTimelineByType[$ptId][$projId] ?? [],
+                    'gantt' => $projGanttByType[$ptId][$projId] ?? []
                 ];
-
-                // Fetch dynamic data
-                $dataTable = "proj_data_" . $safeId;
-                $chkData = $pdo->query("SHOW TABLES LIKE '{$dataTable}'")->rowCount() > 0;
-                if ($chkData) {
-                    $dStmt = $pdo->prepare("SELECT * FROM `{$dataTable}` WHERE `project_id` = ?");
-                    $dStmt->execute([$projId]);
-                    $dRow = $dStmt->fetch(PDO::FETCH_ASSOC);
-                    if ($dRow) {
-                        $parsedData = [];
-                        $idByCol = $attrIdByColumn[$ptId] ?? [];
-                        foreach ($dRow as $col => $val) {
-                            if (str_starts_with($col, 'attr_')) {
-                                $parsedData[ccrm_attr_id_for_column($idByCol, $col)] = ccrm_decode_attr_value($val);
-                            }
-                        }
-                        $projectItem['data'] = $parsedData;
-                    }
-                }
-
-                 // Fetch timeline
-                 $timelineTable = "proj_timeline_" . $safeId;
-                 $chkTimeline = $pdo->query("SHOW TABLES LIKE '{$timelineTable}'")->rowCount() > 0;
-                 if ($chkTimeline) {
-                     $tStmt = $pdo->prepare("SELECT * FROM `{$timelineTable}` WHERE `project_id` = ? ORDER BY `timestamp` ASC");
-                     $tStmt->execute([$projId]);
-                     while ($tRow = $tStmt->fetch(PDO::FETCH_ASSOC)) {
-                         $parsedTeData = [];
-                         $tlIdByCol = $tlAttrIdByColumn[$ptId] ?? [];
-                         foreach ($tRow as $col => $val) {
-                             if (str_starts_with($col, 'attr_')) {
-                                 $parsedTeData[ccrm_attr_id_for_column($tlIdByCol, $col)] = ccrm_decode_attr_value($val);
-                             }
-                         }
-                         $projectItem['timeline'][] = [
-                             'id' => $tRow['id'],
-                             'type' => $tRow['type'],
-                             'eventType' => $tRow['event_type'] ?? null,
-                             'timestamp' => $tRow['timestamp'],
-                             'title' => $tRow['title'],
-                             'content' => $tRow['content'],
-                             'data' => $parsedTeData
-                         ];
-                     }
-                 }
-
-                // Fetch gantt
-                $ganttTable = "proj_gantt_" . $safeId;
-                $chkGantt = $pdo->query("SHOW TABLES LIKE '{$ganttTable}'")->rowCount() > 0;
-                if ($chkGantt) {
-                    $gStmt = $pdo->prepare("SELECT * FROM `{$ganttTable}` WHERE `project_id` = ?");
-                    $gStmt->execute([$projId]);
-                    while ($gRow = $gStmt->fetch(PDO::FETCH_ASSOC)) {
-                        $projectItem['gantt'][] = [
-                            'id' => $gRow['id'],
-                            'title' => $gRow['title'],
-                            'contactId' => $gRow['contact_id'],
-                            'startDate' => $gRow['start_date'],
-                            'endDate' => $gRow['end_date'],
-                            'progress' => (int)$gRow['progress']
-                        ];
-                    }
-                }
 
                 $projects[] = $projectItem;
             }
@@ -2972,7 +2938,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // only after the commit, and only if no record references them any more.
     $deferredEmployeeFileKeys = [];
 
+    $postResponded = false;
     try {
+        // Preload TABLES + COLUMNS into a per-PDO request cache (2 queries total)
+        // so all ccrm_table_exists/ccrm_column_exists healing checks below are O(1).
+        if (function_exists('ccrm_enable_schema_cache')) {
+            ccrm_enable_schema_cache($pdo);
+        }
         // Ensure dynamic unified-entry table schemas BEFORE opening the
         // transaction. DDL (CREATE/ALTER TABLE) triggers an implicit commit in
         // MySQL, so running it inside the transaction would silently end it and
@@ -3046,11 +3018,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->exec("ALTER TABLE `{$tableName}` ADD COLUMN `money_amount` DECIMAL(20,4) NULL, ADD COLUMN `money_currency` VARCHAR(10) NULL");
                     }
                 }
+                if (function_exists('ccrm_invalidate_schema_cache')) {
+                    ccrm_invalidate_schema_cache($pdo, $tableName);
+                }
             }
         }
 
         // Project Types dynamic table generation
-        if (isset($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
+        if (!empty($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
             require_once __DIR__ . '/api/agent_utils.php';
             // The stored, decrypted config: the pushed copy carries the masked
             // password and the raw row the encrypted one, so neither could connect.
@@ -3065,7 +3040,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // A project can point at a type whose tables were never made (see
         // ccrm_heal_project_type_tables). This is DDL, so it has to run before
         // beginTransaction() below, which it would otherwise commit.
-        if (isset($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
+        if (!empty($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
             ccrm_heal_project_type_tables($pdo, $payload['projects'], $ragPdo ?? null);
         }
 
@@ -3074,82 +3049,119 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // transaction below they silently committed the writes before them,
         // made a later failure impossible to roll back, and then made the final
         // commit() throw "There is no active transaction" (VULN-25). They belong here.
-        if (isset($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
+        if (!empty($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
             if (!ccrm_column_exists($pdo, 'project_types', 'has_tickets')) {
                 try { $pdo->exec("ALTER TABLE `project_types` ADD COLUMN `has_tickets` TINYINT(1) NOT NULL DEFAULT 0 AFTER `has_files`"); } catch (\Throwable $e) {}
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'project_types');
             }
         }
-        if (isset($payload['employees']) && is_array($payload['employees']) && ccrm_table_exists($pdo, 'employees') && !ccrm_column_exists($pdo, 'employees', 'hours_per_day')) {
+        if (!empty($payload['employees']) && is_array($payload['employees']) && ccrm_table_exists($pdo, 'employees') && !ccrm_column_exists($pdo, 'employees', 'hours_per_day')) {
             try { $pdo->exec("ALTER TABLE `employees` ADD COLUMN `hours_per_day` DECIMAL(4,2) NULL COMMENT 'Contracted hours per day; NULL = company hoursPerDay (time tracking settings)' AFTER `salary_due_day`"); } catch (\Throwable $e) {}
+            if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'employees');
         }
-        if (isset($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
+        if (!empty($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
+            $projHealed = false;
             if (!ccrm_column_exists($pdo, 'projects', 'value')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `value` DECIMAL(14,2) NULL COMMENT 'Project Contract Value / Invoicable' AFTER `budget`");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'invoice_date') && ccrm_column_exists($pdo, 'projects', 'deadline')) {
                 $pdo->exec("ALTER TABLE `projects` CHANGE COLUMN `deadline` `invoice_date` DATE NULL");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'completion_deadline')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `completion_deadline` DATE NULL AFTER `invoice_date`");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'hours_budget')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `hours_budget` DECIMAL(8,2) NULL COMMENT 'Hours the project is expected to take'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'billable_rate')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `billable_rate` DECIMAL(10,2) NULL COMMENT 'Default billable hourly rate for time entries'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'is_internal')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `is_internal` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Internal work: excluded from client billing'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'contact_phone')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `contact_phone` VARCHAR(50) NULL COMMENT 'Phone of the project contact; WhatsApp chats are paired to the project by it'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'acceptance_criteria_json')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `acceptance_criteria_json` TEXT NULL");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'github_repo')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `github_repo` VARCHAR(200) NULL COMMENT 'Paired GitHub repository, owner/name; pushes to it are stored in project_pushes'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'github_branch')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `github_branch` VARCHAR(200) NULL COMMENT 'Server branch whose pushes count; NULL = the repository default branch'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'contact_email')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `contact_email` VARCHAR(190) NULL COMMENT 'E-mail of the project contact; copied from the lead on conversion'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'referral_lead_id')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `referral_lead_id` VARCHAR(50) NULL COMMENT 'Lead/client who referred this project; same id space and no-FK reasoning as leads.referral_lead_id'");
+                $projHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'projects', 'clickup_lists_json')) {
                 $pdo->exec("ALTER TABLE `projects` ADD COLUMN `clickup_lists_json` TEXT NULL COMMENT 'JSON array of linked ClickUp lists [{id,name,folderName,spaceName}]'");
+                $projHealed = true;
+            }
+            if ($projHealed && function_exists('ccrm_invalidate_schema_cache')) {
+                ccrm_invalidate_schema_cache($pdo, 'projects');
             }
             // Assigned employees: same shape as project_managers (healed here, never inside the transaction).
-            $pdo->exec("CREATE TABLE IF NOT EXISTS `project_employees` (
-              `project_id` VARCHAR(50) NOT NULL,
-              `user_id` VARCHAR(50) NOT NULL,
-              PRIMARY KEY (`project_id`, `user_id`),
-              FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            if (!ccrm_table_exists($pdo, 'project_employees')) {
+                $pdo->exec("CREATE TABLE IF NOT EXISTS `project_employees` (
+                  `project_id` VARCHAR(50) NOT NULL,
+                  `user_id` VARCHAR(50) NOT NULL,
+                  PRIMARY KEY (`project_id`, `user_id`),
+                  INDEX idx_pe_user (`user_id`),
+                  FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'project_employees');
+            }
         }
-        if (isset($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
+        if (!empty($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
+            $tasksHealed = false;
             if (!ccrm_column_exists($pdo, 'tasks', 'original_deadline')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `original_deadline` DATE NULL COMMENT 'Deadline the task was first given; set when it is created or first postponed'");
+                $tasksHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'deadline_moves')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `deadline_moves` INT NOT NULL DEFAULT 0 COMMENT 'How many times the deadline was pushed to a later date'");
+                $tasksHealed = true;
+            }
+            if ($tasksHealed && function_exists('ccrm_invalidate_schema_cache')) {
+                ccrm_invalidate_schema_cache($pdo, 'tasks');
             }
             require_once __DIR__ . '/api/task_activity_lib.php';
             ccrm_migrate_task_activities($pdo);
             require_once __DIR__ . '/api/task_files_lib.php';
             ccrm_migrate_task_files($pdo);
         }
-        if ((isset($payload['tasks']) && is_array($payload['tasks'])) || (isset($payload['projects']) && is_array($payload['projects']))) {
+        if ((!empty($payload['tasks']) && is_array($payload['tasks'])) || (!empty($payload['projects']) && is_array($payload['projects']))) {
             ccrm_heal_clickup_columns($pdo);
+            if (function_exists('ccrm_invalidate_schema_cache')) {
+                ccrm_invalidate_schema_cache($pdo, 'tasks');
+                ccrm_invalidate_schema_cache($pdo, 'projects');
+            }
         }
-        if ((isset($payload['tasks']) && is_array($payload['tasks'])) || (isset($payload['tickets']) && is_array($payload['tickets']))) {
+        if ((!empty($payload['tasks']) && is_array($payload['tasks'])) || (!empty($payload['tickets']) && is_array($payload['tickets']))) {
             require_once __DIR__ . '/api/project_breakdown_migrations.php';
             ccrm_heal_project_breakdown_columns($pdo);
+            if (function_exists('ccrm_invalidate_schema_cache')) {
+                ccrm_invalidate_schema_cache($pdo, 'tasks');
+                ccrm_invalidate_schema_cache($pdo, 'tickets');
+            }
         }
-        if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
+        if (!empty($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
             ccrm_ensure_timeline_written_at($pdo); // rows another writer added survive a stale lead save
             // A newer event type (e.g. 'attachment') must be in the ENUM before the INSERT below, even when a
             // stale worker stamped the schema fingerprint without running the migration.
@@ -3157,17 +3169,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ccrm_lead_quiet_heal($pdo); // leads.stale_snooze_until / stale_notified_sig: server-owned, never written here, but a lead row must carry them
             if (!ccrm_column_exists($pdo, 'timeline_events', 'external_url')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `external_url` VARCHAR(255) NULL COMMENT 'Deep link path into the external system (e.g. /c/xyz?m=abc)'");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'timeline_events');
             }
             // The task a comment note belongs to (written by the MCP add_task_comment tool, carried through every save below).
             if (!ccrm_column_exists($pdo, 'timeline_events', 'task_id')) {
                 $pdo->exec("ALTER TABLE `timeline_events` ADD COLUMN `task_id` VARCHAR(50) NULL COMMENT 'The task a note comments on (written by the MCP add_task_comment tool); NULL for every other entry. No foreign key: the note stays on the client timeline when the task goes'");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'timeline_events');
             }
             // The contact person's first / last name, written right after the lead upsert below.
             if (!ccrm_column_exists($pdo, 'leads', 'contact_first_name')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_first_name` VARCHAR(100) NULL AFTER `contact_person`");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'leads');
             }
             if (!ccrm_column_exists($pdo, 'leads', 'contact_last_name')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_last_name` VARCHAR(100) NULL AFTER `contact_first_name`");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'leads');
             }
         }
         if (!ccrm_table_exists($pdo, 'mail_envelopes')) {
@@ -3198,23 +3214,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                       INDEX `idx_mail_envelopes_lookup` (`mailbox_key`, `folder`, `email_date` DESC, `uid` DESC)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
                 );
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'mail_envelopes');
             } catch (\Throwable $e) {}
         }
 
-        if ((isset($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks'))
-            || (isset($payload['recurringTasks']) && is_array($payload['recurringTasks']))) {
+        if ((!empty($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks'))
+            || (!empty($payload['recurringTasks']) && is_array($payload['recurringTasks']))) {
+            $tasksRecHealed = false;
             if (!ccrm_column_exists($pdo, 'tasks', 'task_kind')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `task_kind` VARCHAR(20) NULL COMMENT 'NULL = normal task, recurring = series template'");
+                $tasksRecHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'recurrence_json')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `recurrence_json` TEXT NULL COMMENT 'Template only: recurrence schedule config and cursor'");
+                $tasksRecHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'recurring_source_id')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `recurring_source_id` VARCHAR(50) NULL COMMENT 'Occurrence only: template id'");
+                $tasksRecHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'recurring_occurrence_date')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `recurring_occurrence_date` DATE NULL COMMENT 'Occurrence only: the unshifted scheduled date'");
+                $tasksRecHealed = true;
             }
+            if ($tasksRecHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'tasks');
             if (!ccrm_index_exists($pdo, 'tasks', 'idx_task_kind')) {
                 try { $pdo->exec("ALTER TABLE `tasks` ADD INDEX `idx_task_kind` (`task_kind`)"); } catch (\Throwable $e) {}
             }
@@ -3226,38 +3249,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (isset($payload['employees']) && is_array($payload['employees']) && !$ccrm_skip_writes('employees', 'employees')) {
+        if (!empty($payload['employees']) && is_array($payload['employees']) && !$ccrm_skip_writes('employees', 'employees')) {
             if (ccrm_table_exists($pdo, 'employees') && !ccrm_column_exists($pdo, 'employees', 'contractor_type')) {
                 $pdo->exec("ALTER TABLE `employees` ADD COLUMN `contractor_type` VARCHAR(20) NULL COMMENT 'person | sole_trader | company (for kind = contractor)' AFTER `kind`");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'employees');
             }
         }
 
-        if (isset($payload['employeeSalaries']) && is_array($payload['employeeSalaries']) && !$ccrm_skip_writes('employees', 'employeeSalaries')) {
-            if (ccrm_table_exists($pdo, 'employee_salaries') && !ccrm_column_exists($pdo, 'employee_salaries', 'labor_cost')) {
-                $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `labor_cost` DECIMAL(12, 2) NULL COMMENT 'Cena práce from the payslip, typed by hand; employees only' AFTER `total_paid`");
-            }
-            if (ccrm_table_exists($pdo, 'employee_salaries') && !ccrm_column_exists($pdo, 'employee_salaries', 'net_pay')) {
-                $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `net_pay` DECIMAL(12, 2) NULL COMMENT 'Na výplatu from the payslip, typed by hand; employees only' AFTER `labor_cost`");
-            }
-            if (ccrm_table_exists($pdo, 'employee_salaries') && !ccrm_column_exists($pdo, 'employee_salaries', 'closed_at')) {
-                $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `closed_at` DATETIME NULL COMMENT 'Month closed: stamped when first paid in full; locks its time entries; cleared only by an admin reopen' AFTER `note`");
-            }
-            if (ccrm_table_exists($pdo, 'employee_salaries') && !ccrm_column_exists($pdo, 'employee_salaries', 'closed_by')) {
-                $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `closed_by` VARCHAR(255) NULL COMMENT 'Who saved the record that closed the month' AFTER `closed_at`");
+        if (!empty($payload['employeeSalaries']) && is_array($payload['employeeSalaries']) && !$ccrm_skip_writes('employees', 'employeeSalaries')) {
+            if (ccrm_table_exists($pdo, 'employee_salaries')) {
+                $salHealed = false;
+                if (!ccrm_column_exists($pdo, 'employee_salaries', 'labor_cost')) {
+                    $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `labor_cost` DECIMAL(12, 2) NULL COMMENT 'Cena práce from the payslip, typed by hand; employees only' AFTER `total_paid`");
+                    $salHealed = true;
+                }
+                if (!ccrm_column_exists($pdo, 'employee_salaries', 'net_pay')) {
+                    $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `net_pay` DECIMAL(12, 2) NULL COMMENT 'Na výplatu from the payslip, typed by hand; employees only' AFTER `labor_cost`");
+                    $salHealed = true;
+                }
+                if (!ccrm_column_exists($pdo, 'employee_salaries', 'closed_at')) {
+                    $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `closed_at` DATETIME NULL COMMENT 'Month closed: stamped when first paid in full; locks its time entries; cleared only by an admin reopen' AFTER `note`");
+                    $salHealed = true;
+                }
+                if (!ccrm_column_exists($pdo, 'employee_salaries', 'closed_by')) {
+                    $pdo->exec("ALTER TABLE `employee_salaries` ADD COLUMN `closed_by` VARCHAR(255) NULL COMMENT 'Who saved the record that closed the month' AFTER `closed_at`");
+                    $salHealed = true;
+                }
+                if ($salHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'employee_salaries');
             }
         }
 
         // 4.14 writes the recurring rule's watermark (recurringRuleDeletion.ts).
-        if (isset($payload['financialRecords']) && is_array($payload['financialRecords']) && !$ccrm_skip_writes('financial', 'financialRecords')) {
+        if (!empty($payload['financialRecords']) && is_array($payload['financialRecords']) && !$ccrm_skip_writes('financial', 'financialRecords')) {
             if (ccrm_table_exists($pdo, 'financial_records') && !ccrm_column_exists($pdo, 'financial_records', 'recurring_materialized_through')) {
                 $pdo->exec("ALTER TABLE `financial_records` ADD COLUMN `recurring_materialized_through` DATE NULL COMMENT 'Recurring rule: every charge on or before this day is stored or deliberately absent; the schedule only draws after it'");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'financial_records');
             }
         }
 
         // Offer categories: the table, and the column that files an offer under one.
         // A worker still holding the previous release's schema.php can stamp the
         // schema fingerprint without having created either (see the 4-place rule).
-        if (isset($payload['offerCategories']) && is_array($payload['offerCategories']) && !$ccrm_skip_writes('invoices', 'offerCategories')) {
+        if (!empty($payload['offerCategories']) && is_array($payload['offerCategories']) && !$ccrm_skip_writes('invoices', 'offerCategories')) {
             if (!ccrm_table_exists($pdo, 'offer_categories')) {
                 $pdo->exec("CREATE TABLE IF NOT EXISTS `offer_categories` (
                   `id` VARCHAR(50) NOT NULL PRIMARY KEY,
@@ -3272,31 +3305,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   INDEX idx_oc_parent (`parent_id`),
                   INDEX idx_oc_level (`level`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'offer_categories');
             }
         }
-        if (isset($payload['invoicesOffers']) && is_array($payload['invoicesOffers']) && !$ccrm_skip_writes('invoices', 'invoicesOffers')) {
+        if (!empty($payload['invoicesOffers']) && is_array($payload['invoicesOffers']) && !$ccrm_skip_writes('invoices', 'invoicesOffers')) {
             if (!ccrm_column_exists($pdo, 'invoices_offers', 'category_id')) {
                 $pdo->exec("ALTER TABLE `invoices_offers` ADD COLUMN `category_id` VARCHAR(50) NULL COMMENT 'offer_categories.id - not a foreign key, the app clears it when a category is deleted' AFTER `custom_template_style_json`");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'invoices_offers');
             }
         }
         // Same guard for the AI offer template columns the upsert below names: a worker
         // on a cached schema.php can stamp SCHEMA_FINGERPRINT without adding them, and
         // every save then fails with "Unknown column" until `php ccrm migrate` runs.
-        if (isset($payload['aiCustomTemplates']) && is_array($payload['aiCustomTemplates']) && !$ccrm_skip_writes('general_config', 'aiCustomTemplates')) {
+        if (!empty($payload['aiCustomTemplates']) && is_array($payload['aiCustomTemplates']) && !$ccrm_skip_writes('general_config', 'aiCustomTemplates')) {
+            $tplHealed = false;
             if (!ccrm_column_exists($pdo, 'ai_custom_templates', 'layout_json')) {
                 $pdo->exec("ALTER TABLE `ai_custom_templates` ADD COLUMN `layout_json` TEXT NULL AFTER `badge_style`");
+                $tplHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'ai_custom_templates', 'document_json')) {
                 $pdo->exec("ALTER TABLE `ai_custom_templates` ADD COLUMN `document_json` LONGTEXT NULL AFTER `layout_json`");
+                $tplHealed = true;
             }
+            if ($tplHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'ai_custom_templates');
         }
 
         // Stock tables gained `updated_at` (MCP change visibility). The upserts below do not name it,
         // but a database without it must not lag behind the migration: heal it here, outside the transaction.
         foreach (['suppliers' => 'suppliers', 'warehouseItems' => 'warehouse_items', 'warehouseBatches' => 'warehouse_batches', 'warehouseMovements' => 'warehouse_movements'] as $stockKey => $stockTable) {
-            if (isset($payload[$stockKey]) && is_array($payload[$stockKey]) && !$ccrm_skip_writes('warehouse', $stockKey)) {
+            if (!empty($payload[$stockKey]) && is_array($payload[$stockKey]) && !$ccrm_skip_writes('warehouse', $stockKey)) {
                 if (!ccrm_column_exists($pdo, $stockTable, 'updated_at')) {
                     $pdo->exec("ALTER TABLE `{$stockTable}` ADD COLUMN `updated_at` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)");
+                    if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $stockTable);
                 }
             }
         }
@@ -3305,67 +3345,97 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // commits); ccrm_record_deleted() is fail-soft on top, so a push never 500s over it.
         ccrm_heal_deleted_records($pdo); // table + recycle-bin columns (api/deleted_records.php)
         ccrm_heal_record_versions($pdo, array_keys($payload)); ccrm_rv_probe($pdo, $payload); // `version` of the collections this save carries, and which of its records exist (api/record_versions.php)
-        if (!ccrm_table_exists($pdo, 'client_contacts')) { require_once __DIR__ . '/api/client_contacts_lib.php'; ccrm_migrate_client_contacts($pdo); }
+        if (!ccrm_table_exists($pdo, 'client_contacts')) {
+            require_once __DIR__ . '/api/client_contacts_lib.php';
+            ccrm_migrate_client_contacts($pdo);
+            if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'client_contacts');
+        }
 
-        if (isset($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
+        if (!empty($payload['leads']) && is_array($payload['leads']) && !$ccrm_skip_writes('leads', 'leads')) {
+            $leadsHealed = false;
             if (!ccrm_column_exists($pdo, 'leads', 'company_client_id')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `company_client_id` VARCHAR(50) NULL AFTER `client_category_id`");
+                $leadsHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'leads', 'contact_role')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_role` VARCHAR(120) NULL AFTER `company_client_id`");
+                $leadsHealed = true;
             }
             ccrm_ensure_lead_client_unlinked($pdo); // api/lead_save_guards.php
             if (!ccrm_column_exists($pdo, 'leads', 'contact_tags')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `contact_tags` TEXT NULL AFTER `contact_role`");
+                $leadsHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'leads', 'assigned_employees')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `assigned_employees` TEXT NULL COMMENT 'JSON array of user names working on the lead besides its owner' AFTER `owner`");
+                $leadsHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'leads', 'custom_fields_json')) {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id' AFTER `ticket_allowed_emails`");
+                $leadsHealed = true;
             }
+            if ($leadsHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'leads');
             if (!ccrm_index_exists($pdo, 'leads', 'idx_lead_company_client')) {
                 try { $pdo->exec("ALTER TABLE `leads` ADD INDEX `idx_lead_company_client` (`company_client_id`)"); } catch (\Throwable $e) {}
             }
         }
 
-        if (isset($payload['orders']) && is_array($payload['orders']) && !$ccrm_skip_writes('orders', 'orders') && ccrm_table_exists($pdo, 'orders')) {
+        if (!empty($payload['orders']) && is_array($payload['orders']) && !$ccrm_skip_writes('orders', 'orders') && ccrm_table_exists($pdo, 'orders')) {
             if (!ccrm_column_exists($pdo, 'orders', 'project_id')) {
                 $pdo->exec("ALTER TABLE `orders` ADD COLUMN `project_id` VARCHAR(50) NULL COMMENT 'References projects.id: the project this order belongs to' AFTER `supplier_id`");
+                if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'orders');
             }
             if (!ccrm_index_exists($pdo, 'orders', 'idx_orders_project')) {
                 try { $pdo->exec("ALTER TABLE `orders` ADD INDEX `idx_orders_project` (`project_id`)"); } catch (\Throwable $e) {}
             }
         }
 
-        if ((isset($payload['tasks']) || isset($payload['recurringTasks'])) && !$ccrm_skip_writes('tasks', 'tasks')) {
+        if (((!empty($payload['tasks']) && is_array($payload['tasks'])) || (!empty($payload['recurringTasks']) && is_array($payload['recurringTasks']))) && !$ccrm_skip_writes('tasks', 'tasks')) {
+            $tasksExtraHealed = false;
             if (!ccrm_column_exists($pdo, 'tasks', 'related_agency_worker_id')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `related_agency_worker_id` VARCHAR(64) NULL AFTER `related_ticket_id`");
+                $tasksExtraHealed = true;
             }
             if (!ccrm_index_exists($pdo, 'tasks', 'idx_task_agency_worker')) {
                 try { $pdo->exec("ALTER TABLE `tasks` ADD INDEX `idx_task_agency_worker` (`related_agency_worker_id`)"); } catch (\Throwable $e) {}
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'category')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `category` VARCHAR(32) NULL");
+                $tasksExtraHealed = true;
             }
             if (!ccrm_column_exists($pdo, 'tasks', 'reopens_json')) {
                 $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `reopens_json` TEXT NULL");
+                $tasksExtraHealed = true;
             }
-            if (!ccrm_task_people_ready($pdo)) { require_once __DIR__ . '/api/task_people_migrations.php'; ccrm_task_people_add_columns($pdo); } // user ids beside the task names
-            if (!ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) { $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL"); } // the task upsert below names it
+            if (!ccrm_task_people_ready($pdo)) {
+                require_once __DIR__ . '/api/task_people_migrations.php';
+                ccrm_task_people_add_columns($pdo);
+                $tasksExtraHealed = true;
+            } // user ids beside the task names
+            if (!ccrm_column_exists($pdo, 'tasks', 'conclusion_source')) {
+                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `conclusion_source` VARCHAR(20) NULL");
+                $tasksExtraHealed = true;
+            } // the task upsert below names it
+            if ($tasksExtraHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'tasks');
         }
-        if (!empty($payload['tickets']) && !ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json')) { require_once __DIR__ . '/api/task_people_migrations.php'; ccrm_task_people_add_columns($pdo); } // watcher user ids
+        if (!empty($payload['tickets']) && is_array($payload['tickets']) && !ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json')) {
+            require_once __DIR__ . '/api/task_people_migrations.php';
+            ccrm_task_people_add_columns($pdo);
+            if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'tickets');
+        } // watcher user ids
 
-        if (isset($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
+        if (!empty($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
             if (ccrm_table_exists($pdo, 'tickets')) {
                 if (!ccrm_column_exists($pdo, 'tickets', 'agency_worker_id')) {
                     $pdo->exec("ALTER TABLE `tickets` ADD COLUMN `agency_worker_id` VARCHAR(64) NULL AFTER `client_id`");
+                    if (function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'tickets');
                 }
                 if (!ccrm_index_exists($pdo, 'tickets', 'idx_tickets_agency_worker')) {
                     try { $pdo->exec("ALTER TABLE `tickets` ADD INDEX `idx_tickets_agency_worker` (`agency_worker_id`)"); } catch (\Throwable $e) {}
                 }
             }
         }
+        $hasTicketWatcherIds = ccrm_table_exists($pdo, 'tickets') && ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json');
 
         $pdo->beginTransaction();
         ccrm_rv_begin($pdo, $payload, $conflictedIds); // a record based on an older version is refused here, children included (api/record_versions.php)
@@ -3739,7 +3809,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.2. Synchronize Users list
-        if (isset($payload['users']) && is_array($payload['users'])) {
+        if (!empty($payload['users']) && is_array($payload['users'])) {
             // Existing rows with their current password hashes so we can preserve
             // a user's password when the client does not send a new one.
             $emailToUser = [];
@@ -3974,7 +4044,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.2.5. Synchronize Project Types & Projects
-        if (isset($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
+        if (!empty($payload['projectTypes']) && is_array($payload['projectTypes']) && !$ccrm_skip_writes('general_config', 'projectTypes')) {
             // (`has_tickets` column healing runs before the transaction opens — see above.)
             $existingPtIds = $pdo->query("SELECT `id` FROM `project_types`")->fetchAll(PDO::FETCH_COLUMN);
             $processedPtIds = [];
@@ -4062,15 +4132,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (isset($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
+        if (!empty($payload['projects']) && is_array($payload['projects']) && !$ccrm_skip_writes('projects', 'projects')) {
             // (`value` / `invoice_date` / `completion_deadline` column healing runs
             // before the transaction opens — see above.)
-            $existingProjRows = $pdo->query("SELECT `id`, `ticket_widget_enabled`, `ticket_public_hash` FROM `projects`")->fetchAll(PDO::FETCH_ASSOC);
-            $existingProjIds = [];
-            $existingProjMap = [];
-            foreach ($existingProjRows as $epr) {
-                $existingProjIds[] = $epr['id'];
-                $existingProjMap[$epr['id']] = $epr;
+            $pushedProjIds = array_values(array_unique(array_filter(array_map(static fn($p0) => is_array($p0) && isset($p0['id']) ? (string)$p0['id'] : '', $payload['projects']), static fn($id) => $id !== '')));
+            $existingProjIds = []; $existingProjMap = [];
+            foreach (array_chunk($pushedProjIds, 500) as $idChunk) {
+                $epStmt = $pdo->prepare("SELECT `id`, `ticket_widget_enabled`, `ticket_public_hash` FROM `projects` WHERE `id` IN (" . implode(',', array_fill(0, count($idChunk), '?')) . ")");
+                $epStmt->execute($idChunk);
+                while ($epr = $epStmt->fetch(PDO::FETCH_ASSOC)) { $existingProjIds[] = $epr['id']; $existingProjMap[$epr['id']] = $epr; }
             }
             $visibleProjIds = (!empty($scope['isAdmin']) || ccrm_can($scope, 'projects.view_all')) ? null : ccrm_visible_project_ids($pdo, $scope, $existingProjIds);
             $processedProjIds = [];
@@ -4425,7 +4495,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $clientDeletePerm = ccrm_perm_module($perms, 'clients');
         $canDeleteLead = $isAdmin || !empty($leadDeletePerm['delete']);
         $canDeleteClient = $isAdmin || !empty($clientDeletePerm['delete']);
-        if (isset($payload['leads']) && is_array($payload['leads']) && ($canWriteLead || $canWriteClient || $canDeleteLead || $canDeleteClient)) {
+        if (!empty($payload['leads']) && is_array($payload['leads']) && ($canWriteLead || $canWriteClient || $canDeleteLead || $canDeleteClient)) {
+            // Kept whole: ccrm_apply_rename_links() inspects all stored leads/clients for cross-record rename preservation.
             $stmt = $pdo->query("SELECT * FROM `leads`");
             $dbLeads = [];
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -4434,20 +4505,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $dbLeads[$row['id']]['timeline'] = [];
             }
 
-            // Fetch all categories
-            $stmt = $pdo->query("SELECT * FROM `lead_categories`");
-            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                if (isset($dbLeads[$row['lead_id']])) {
-                    $dbLeads[$row['lead_id']]['categories'][] = $row['category_name'];
-                }
-            }
-
-            // Fetch all timeline events
-            $stmt = $pdo->query("SELECT * FROM `timeline_events`");
-            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                if (isset($dbLeads[$row['lead_id']])) {
-                    $dbLeads[$row['lead_id']]['timeline'][] = $row;
-                }
+            // Scope category and timeline preloads strictly to pushed lead IDs.
+            $pushedLeadIds = array_values(array_unique(array_filter(array_map(static fn($l0) => is_array($l0) && isset($l0['id']) ? (string)$l0['id'] : '', $payload['leads']), static fn($id) => $id !== '')));
+            foreach (array_chunk($pushedLeadIds, 500) as $idChunk) {
+                $ph = implode(',', array_fill(0, count($idChunk), '?'));
+                $catStmt = $pdo->prepare("SELECT * FROM `lead_categories` WHERE `lead_id` IN ({$ph})"); $catStmt->execute($idChunk);
+                while ($row = $catStmt->fetch(PDO::FETCH_ASSOC)) if (isset($dbLeads[$row['lead_id']])) $dbLeads[$row['lead_id']]['categories'][] = $row['category_name'];
+                $teStmt = $pdo->prepare("SELECT * FROM `timeline_events` WHERE `lead_id` IN ({$ph})"); $teStmt->execute($idChunk);
+                while ($row = $teStmt->fetch(PDO::FETCH_ASSOC)) if (isset($dbLeads[$row['lead_id']])) $dbLeads[$row['lead_id']]['timeline'][] = $row;
             }
 
             $existingLeadIds = array_keys($dbLeads);
@@ -4942,13 +5007,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.4. Synchronize Tasks
-        if (isset($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
+        if (!empty($payload['tasks']) && is_array($payload['tasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
             // updated_at comes along so the conflict guard below can tell a stale
             // re-send apart from a genuine edit.
             $dbTasks = []; ccrm_user_ref_forget(); // users saved earlier in this request resolve by their new names
-            $stmt = $pdo->query("SELECT `id`, `updated_at` FROM `tasks` WHERE " . ccrm_sql_real_tasks());
-            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                $dbTasks[$row['id']] = $row;
+            $pushedTaskIds = array_values(array_unique(array_filter(array_map(static fn($t0) => is_array($t0) && isset($t0['id']) ? (string)$t0['id'] : '', $payload['tasks']), static fn($id) => $id !== '')));
+            foreach (array_chunk($pushedTaskIds, 500) as $idChunk) {
+                $stmt = $pdo->prepare("SELECT `id`, `updated_at` FROM `tasks` WHERE `id` IN (" . implode(',', array_fill(0, count($idChunk), '?')) . ") AND " . ccrm_sql_real_tasks());
+                $stmt->execute($idChunk);
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) $dbTasks[$row['id']] = $row;
             }
             $existingTaskIds = array_keys($dbTasks);
             $processedTaskIds = [];
@@ -5316,7 +5383,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.4b. Synchronize Recurring Task Templates
-        if (isset($payload['recurringTasks']) && is_array($payload['recurringTasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
+        if (!empty($payload['recurringTasks']) && is_array($payload['recurringTasks']) && !$ccrm_skip_writes('tasks', 'tasks')) {
             $dbTemplates = [];
             $stmt = $pdo->query("SELECT `id`, `updated_at`, `recurrence_json`, `related_agency_worker_id` FROM `tasks` WHERE `task_kind` = 'recurring'"); /* recurring-template: sync existing templates */
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -5423,7 +5490,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.5. Synchronize Meeting Notes & meeting_tasks
-        if (isset($payload['meetingNotes']) && is_array($payload['meetingNotes']) && !$ccrm_skip_writes('meetings', 'meetingNotes')) {
+        if (!empty($payload['meetingNotes']) && is_array($payload['meetingNotes']) && !$ccrm_skip_writes('meetings', 'meetingNotes')) {
             // Fetch existing ids to delete
             // updated_at comes along so the conflict guard below can tell a stale
             // re-send apart from a genuine edit.
@@ -5549,7 +5616,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // commit in MySQL.
 
                 // If rows data is supplied, synchronize it to this dynamic table
-                if (!$skipUeData && isset($payload['unifiedEntriesData'][$ueId]) && is_array($payload['unifiedEntriesData'][$ueId])) {
+                if (!$skipUeData && !empty($payload['unifiedEntriesData'][$ueId]) && is_array($payload['unifiedEntriesData'][$ueId])) {
                     $rows = $payload['unifiedEntriesData'][$ueId];
                     $stmtRows = $pdo->query("SELECT `id` FROM `{$tableName}`");
                     $existingRowIds = $stmtRows->fetchAll(PDO::FETCH_COLUMN);
@@ -5702,7 +5769,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.7. Synchronize Custom Dynamic Dashboards
-        if (isset($payload['customDashboards']) && is_array($payload['customDashboards'])) {
+        if (!empty($payload['customDashboards']) && is_array($payload['customDashboards'])) {
             $stmt = $pdo->query("SELECT `id` FROM `custom_dashboards`");
             $existingDashIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedDashIds = [];
@@ -5734,7 +5801,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.8. Synchronize Warehouses
-        if (isset($payload['warehouses']) && is_array($payload['warehouses']) && !$ccrm_skip_writes('warehouse', 'warehouses')) {
+        if (!empty($payload['warehouses']) && is_array($payload['warehouses']) && !$ccrm_skip_writes('warehouse', 'warehouses')) {
             $stmt = $pdo->query("SELECT `id` FROM `warehouses`");
             $existingWhIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedWhIds = [];
@@ -5757,7 +5824,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.9. Synchronize Suppliers
-        if (isset($payload['suppliers']) && is_array($payload['suppliers']) && !$ccrm_skip_writes('warehouse', 'suppliers')) {
+        if (!empty($payload['suppliers']) && is_array($payload['suppliers']) && !$ccrm_skip_writes('warehouse', 'suppliers')) {
             $stmt = $pdo->query("SELECT `id` FROM `suppliers`");
             $existingSupIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedSupIds = [];
@@ -5791,7 +5858,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.10. Synchronize Warehouse Items
-        if (isset($payload['warehouseItems']) && is_array($payload['warehouseItems']) && !$ccrm_skip_writes('warehouse', 'warehouseItems')) {
+        if (!empty($payload['warehouseItems']) && is_array($payload['warehouseItems']) && !$ccrm_skip_writes('warehouse', 'warehouseItems')) {
             $stmt = $pdo->query("SELECT `id` FROM `warehouse_items`");
             $existingItemIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedItemIds = [];
@@ -5824,7 +5891,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.11. Synchronize Warehouse Stock & Batches
-        if (isset($payload['warehouseStock']) && is_array($payload['warehouseStock']) && !$ccrm_skip_writes('warehouse', 'warehouseStock')) {
+        if (!empty($payload['warehouseStock']) && is_array($payload['warehouseStock']) && !$ccrm_skip_writes('warehouse', 'warehouseStock')) {
             $insStock = $pdo->prepare("INSERT INTO `warehouse_stock` (`warehouse_id`, `item_id`, `quantity`, `reserved_quantity`, `location`) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `quantity` = VALUES(`quantity`), `reserved_quantity` = VALUES(`reserved_quantity`), `location` = VALUES(`location`)");
             foreach ($payload['warehouseStock'] as $stk) {
                 if (!empty($stk['warehouseId']) && !empty($stk['itemId'])) {
@@ -5843,7 +5910,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (isset($payload['warehouseBatches']) && is_array($payload['warehouseBatches']) && !$ccrm_skip_writes('warehouse', 'warehouseBatches')) {
+        if (!empty($payload['warehouseBatches']) && is_array($payload['warehouseBatches']) && !$ccrm_skip_writes('warehouse', 'warehouseBatches')) {
             $stmt = $pdo->query("SELECT `id` FROM `warehouse_batches`");
             $existingBatchIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedBatchIds = [];
@@ -5872,7 +5939,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.12. Synchronize Warehouse Movements
-        if (isset($payload['warehouseMovements']) && is_array($payload['warehouseMovements']) && !$ccrm_skip_writes('warehouse', 'warehouseMovements')) {
+        if (!empty($payload['warehouseMovements']) && is_array($payload['warehouseMovements']) && !$ccrm_skip_writes('warehouse', 'warehouseMovements')) {
             $stmt = $pdo->query("SELECT `id` FROM `warehouse_movements`");
             $existingMovIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedMovIds = [];
@@ -5931,7 +5998,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.13. Synchronize Financial Categories
-        if (isset($payload['financialCategories']) && is_array($payload['financialCategories']) && !$ccrm_skip_writes('financial', 'financialCategories')) {
+        if (!empty($payload['financialCategories']) && is_array($payload['financialCategories']) && !$ccrm_skip_writes('financial', 'financialCategories')) {
             $stmt = $pdo->query("SELECT `id` FROM `financial_categories`");
             $existingFcIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedFcIds = [];
@@ -5959,7 +6026,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // above, minus the income/expense type. Deleting a category does not
         // touch the clients filed under it here: the app clears their
         // clientCategoryId itself and pushes those leads alongside.
-        if (isset($payload['clientCategories']) && is_array($payload['clientCategories']) && !$ccrm_skip_writes('clients', 'clientCategories')) {
+        if (!empty($payload['clientCategories']) && is_array($payload['clientCategories']) && !$ccrm_skip_writes('clients', 'clientCategories')) {
             $stmt = $pdo->query("SELECT `id` FROM `client_categories`");
             $existingCcIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedCcIds = [];
@@ -5985,7 +6052,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.13d. Synchronize Client Contacts (company contact persons + standalone personal contacts).
-        if (isset($payload['clientContacts']) && is_array($payload['clientContacts']) && !$ccrm_skip_writes('clients', 'clientContacts')) {
+        if (!empty($payload['clientContacts']) && is_array($payload['clientContacts']) && !$ccrm_skip_writes('clients', 'clientContacts')) {
             require_once __DIR__ . '/api/client_contacts_lib.php';
             ccrm_sync_save_client_contacts($pdo, $payload['clientContacts']);
         }
@@ -5994,7 +6061,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // offers they file (`invoices`). Deleting a category does not touch the offers
         // filed under it here: the app clears their categoryId itself and pushes those
         // offers alongside.
-        if (isset($payload['offerCategories']) && is_array($payload['offerCategories']) && !$ccrm_skip_writes('invoices', 'offerCategories')) {
+        if (!empty($payload['offerCategories']) && is_array($payload['offerCategories']) && !$ccrm_skip_writes('invoices', 'offerCategories')) {
             $stmt = $pdo->query("SELECT `id` FROM `offer_categories`");
             $existingOcIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedOcIds = [];
@@ -6020,7 +6087,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.14. Synchronize Financial Records
-        if (isset($payload['financialRecords']) && is_array($payload['financialRecords']) && !$ccrm_skip_writes('financial', 'financialRecords')) {
+        if (!empty($payload['financialRecords']) && is_array($payload['financialRecords']) && !$ccrm_skip_writes('financial', 'financialRecords')) {
             $storedFr = [];
             $stmt = $pdo->query("SELECT `id`, `subtype`, `title`, `description` FROM `financial_records`");
             while ($frRow0 = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -6152,9 +6219,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.15. Synchronize Invoices & Price Offers
-        if (isset($payload['invoicesOffers']) && is_array($payload['invoicesOffers']) && !$ccrm_skip_writes('invoices', 'invoicesOffers')) {
-            $stmt = $pdo->query("SELECT `id` FROM `invoices_offers`");
-            $existingIoIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (!empty($payload['invoicesOffers']) && is_array($payload['invoicesOffers']) && !$ccrm_skip_writes('invoices', 'invoicesOffers')) {
             $processedIoIds = [];
 
             $insIo = $pdo->prepare("INSERT INTO `invoices_offers` (
@@ -6278,7 +6343,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.16. Synchronize AI Custom PDF Templates
-        if (isset($payload['aiCustomTemplates']) && is_array($payload['aiCustomTemplates']) && !$ccrm_skip_writes('general_config', 'aiCustomTemplates')) {
+        if (!empty($payload['aiCustomTemplates']) && is_array($payload['aiCustomTemplates']) && !$ccrm_skip_writes('general_config', 'aiCustomTemplates')) {
             $stmt = $pdo->query("SELECT `id` FROM `ai_custom_templates`");
             $existingActIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedActIds = [];
@@ -6327,7 +6392,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.17. Synchronize Employees
-        if (isset($payload['employees']) && is_array($payload['employees']) && !$ccrm_skip_writes('employees', 'employees')) {
+        if (!empty($payload['employees']) && is_array($payload['employees']) && !$ccrm_skip_writes('employees', 'employees')) {
             // Stored rows, for the field-group merge below. A caller sees only the
             // groups their toggles allow (see ccrm_project_employee_row), so the row
             // they push back is missing the rest. Writing the missing fields with
@@ -6498,7 +6563,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.18. Synchronize Employee Salaries & Auto-Expense Linkage
-        if (isset($payload['employeeSalaries']) && is_array($payload['employeeSalaries']) && !$ccrm_skip_writes('employees', 'employeeSalaries') && !$ccrm_skip_unless('employees.salaries', 'employeeSalaries')) {
+        if (!empty($payload['employeeSalaries']) && is_array($payload['employeeSalaries']) && !$ccrm_skip_writes('employees', 'employeeSalaries') && !$ccrm_skip_unless('employees.salaries', 'employeeSalaries')) {
             // Stored status and close stamp per id: `closed_at` is server-owned (stamped when the month
             // first becomes paid, cleared only by an admin reopen), so the payload never sets it.
             $storedSalById = [];
@@ -6693,7 +6758,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.19. Synchronize Employee Vacations
-        if (isset($payload['employeeVacations']) && is_array($payload['employeeVacations']) && !$ccrm_skip_writes('employees', 'employeeVacations') && !$ccrm_skip_unless('employees.vacations', 'employeeVacations')) {
+        if (!empty($payload['employeeVacations']) && is_array($payload['employeeVacations']) && !$ccrm_skip_writes('employees', 'employeeVacations') && !$ccrm_skip_unless('employees.vacations', 'employeeVacations')) {
             $storedVac = [];
             $stmt = $pdo->query("SELECT `id`, `status`, `approved_by` FROM `employee_vacations`");
             while ($vRow = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -6805,7 +6870,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.21. Synchronize Orders & Order Items
-        if (isset($payload['orders']) && is_array($payload['orders']) && !$ccrm_skip_writes('orders', 'orders')) {
+        if (!empty($payload['orders']) && is_array($payload['orders']) && !$ccrm_skip_writes('orders', 'orders')) {
             $stmt = $pdo->query("SELECT `id` FROM `orders`");
             $existingOrderIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
             $processedOrderIds = [];
@@ -6982,7 +7047,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 19. Support Contracts
-        if (isset($payload['supportContracts']) && is_array($payload['supportContracts']) && !$ccrm_skip_writes('tickets', 'supportContracts')) {
+        if (!empty($payload['supportContracts']) && is_array($payload['supportContracts']) && !$ccrm_skip_writes('tickets', 'supportContracts')) {
             try {
                 if ($pdo->query("SHOW TABLES LIKE 'support_contracts'")->rowCount() > 0) {
                     $existingContractIds = $pdo->query("SELECT `id` FROM `support_contracts`")->fetchAll(PDO::FETCH_COLUMN) ?: [];
@@ -7068,15 +7133,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 20. Tickets (with nested messages, taskLinks, timeEntries)
-        if (isset($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
+        if (!empty($payload['tickets']) && is_array($payload['tickets']) && !$ccrm_skip_writes('tickets', 'tickets')) {
             try {
-                if ($pdo->query("SHOW TABLES LIKE 'tickets'")->rowCount() > 0) {
-                    $existingTicketWorkers = [];
-                    $existingTicketStatuses = [];
-                    $tckWStmt = $pdo->query("SELECT `id`, `agency_worker_id`, `status` FROM `tickets`");
-                    while ($tw = $tckWStmt->fetch(PDO::FETCH_ASSOC)) {
-                        $existingTicketWorkers[(string)$tw['id']] = !empty($tw['agency_worker_id']) ? (string)$tw['agency_worker_id'] : null;
-                        $existingTicketStatuses[(string)$tw['id']] = (string)($tw['status'] ?? 'new');
+                if (ccrm_table_exists($pdo, 'tickets')) {
+                    $pushedTicketIds = array_values(array_unique(array_filter(array_map(static fn($tck0) => is_array($tck0) ? (string)($tck0['id'] ?? '') : '', $payload['tickets']), static fn($id) => $id !== '')));
+                    $hasWatcherIds = !empty($hasTicketWatcherIds);
+                    $existingTicketWorkers = []; $existingTicketStatuses = []; $prevTicketWatchers = [];
+                    $tckCols = $hasWatcherIds ? "`id`, `agency_worker_id`, `status`, `watchers_json`, `watcher_ids_json`" : "`id`, `agency_worker_id`, `status`";
+                    foreach (array_chunk($pushedTicketIds, 500) as $idChunk) {
+                        $tckWStmt = $pdo->prepare("SELECT {$tckCols} FROM `tickets` WHERE `id` IN (" . implode(',', array_fill(0, count($idChunk), '?')) . ")");
+                        $tckWStmt->execute($idChunk);
+                        while ($tw = $tckWStmt->fetch(PDO::FETCH_ASSOC)) {
+                            $twId = (string)$tw['id'];
+                            $existingTicketWorkers[$twId] = !empty($tw['agency_worker_id']) ? (string)$tw['agency_worker_id'] : null;
+                            $existingTicketStatuses[$twId] = (string)($tw['status'] ?? 'new');
+                            if ($hasWatcherIds) $prevTicketWatchers[$twId] = ['watchers_json' => $tw['watchers_json'] ?? null, 'watcher_ids_json' => $tw['watcher_ids_json'] ?? null];
+                        }
                     }
                     require_once __DIR__ . '/api/project_breakdown_migrations.php';
                     $terminalTicketKeys = ccrm_ticket_terminal_keys($pdo);
@@ -7151,10 +7223,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ON DUPLICATE KEY UPDATE `sync_mode` = VALUES(`sync_mode`)
                     ");
 
-                    $prevTicketWatchers = []; // what each ticket's watchers were, so a renamed watcher keeps their id
-                    if ($hasWatcherIds = ccrm_column_exists($pdo, 'tickets', 'watcher_ids_json')) {
-                        foreach ($pdo->query("SELECT `id`, `watchers_json`, `watcher_ids_json` FROM `tickets`")->fetchAll(PDO::FETCH_ASSOC) as $pw) $prevTicketWatchers[(string)$pw['id']] = $pw;
-                    }
                     foreach ($payload['tickets'] as $tck) {
                         $tckId = (string)($tck['id'] ?? '');
                         if ($tckId === '') continue;
@@ -7314,6 +7382,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit(); ccrm_task_notify_mark_committed(); // deferred task pushes may go out at shutdown
         }
 
+        // Bump the O(1) monotonic DATA_VERSION token right after commit so the
+        // client adopts the new token immediately and skips a redundant pull.
+        $newDataVersion = ccrm_bump_data_version($pdo);
+        $serverTime = ccrm_db_clock($pdo);
+        $ignoredDeletes = ccrm_sync_ignored_deletes_report(ccrm_sync_ignored_deletes($payload, $isDeltaSync), $conflictedIds);
+        $storedAfter = fetch_system_settings($pdo);
+        echo json_encode($ignoredDeletes + [
+            // Every version this person may write (what the previous build adopted), and the ones this save wrote:
+            // a tab adopts only the second, so it never claims to have seen a value a colleague changed meanwhile.
+            'settingsVersions' => ccrm_settings_versions($storedAfter, $settingsScope),
+            'settingsWritten' => (object) ccrm_settings_written_versions($storedAfter, $settingsWritten),
+        ] + [
+            'success' => true,
+            'message' => (KOPERNIQ_PRODUCT_NAME . ' Database Synced Successfully!'),
+            'dataVersion' => $newDataVersion !== '' ? $newDataVersion : ccrm_get_data_version($pdo, $storedAfter),
+            'serverTime' => $serverTime,
+            // Ids whose stored row was newer than this client's snapshot and were
+            // therefore left as-is. Always reported; only a delta client can treat
+            // them as a real conflict (see ccrm_write_would_clobber).
+            'conflicts' => (object) $conflictedIds,
+            'recordVersions' => (object) ccrm_rv_answer($recordVersions), // the versions this save wrote (not what a post-commit workflow moved), for the tab to adopt
+            'recordVersionsDrop' => (object) ccrm_rv_drops(), // rows this save derived from the tab's edit: the tab drops its base for them
+            // Accounts refused by the licensed seat count, if any.
+            'seatRejections' => array_values($seatRejections),
+            // New leads the server put an owner on, so the client can adopt the
+            // assignment rather than pushing its blank owner back over it.
+            'assignedOwners' => (object) $assignedOwners,
+            // Projects the server paired with brand-new leads, so the client can
+            // show them straight away instead of after the next full pull.
+            'createdProjects' => array_values($createdProjects),
+            'permissionSkipped' => array_values($permissionSkipped),
+            'deleteBlocked' => (object) ($GLOBALS['ccrm_delete_blocked'] ?? []),
+        ]);
+        $postResponded = true;
+
+        // Flush the HTTP response before running post-commit background work under PHP-FPM.
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+
         // Immediately process pending workflow queue items
         try {
             require_once __DIR__ . '/api/workflows_engine.php';
@@ -7333,44 +7441,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 error_log('[ccrm recurring_tasks post-sync] ' . $e->getMessage());
             }
         }
-
-        // Report the post-commit content version so the client can immediately
-        // sync its local `dataVersion` and avoid an extra full pull on the next
-        // probe. Computed after commit so it reflects what we just wrote.
-        //
-        // Also return the post-commit DB clock so the client advances its
-        // baseSyncedAt and can safely delete rows it just created/edited on a
-        // later sync.
-        $serverTime = ccrm_db_clock($pdo);
-        $ignoredDeletes = ccrm_sync_ignored_deletes_report(ccrm_sync_ignored_deletes($payload, $isDeltaSync), $conflictedIds);
-        $storedAfter = fetch_system_settings($pdo);
-        echo json_encode($ignoredDeletes + [
-            // Every version this person may write (what the previous build adopted), and the ones this save wrote:
-            // a tab adopts only the second, so it never claims to have seen a value a colleague changed meanwhile.
-            'settingsVersions' => ccrm_settings_versions($storedAfter, $settingsScope),
-            'settingsWritten' => (object) ccrm_settings_written_versions($storedAfter, $settingsWritten),
-        ] + [
-            'success' => true,
-            'message' => (KOPERNIQ_PRODUCT_NAME . ' Database Synced Successfully!'),
-            'dataVersion' => ccrm_compute_data_version($pdo),
-            'serverTime' => $serverTime,
-            // Ids whose stored row was newer than this client's snapshot and were
-            // therefore left as-is. Always reported; only a delta client can treat
-            // them as a real conflict (see ccrm_write_would_clobber).
-            'conflicts' => (object) $conflictedIds,
-            'recordVersions' => (object) ccrm_rv_answer($recordVersions), // the versions this save wrote (not what a post-commit workflow moved), for the tab to adopt
-            'recordVersionsDrop' => (object) ccrm_rv_drops(), // rows this save derived from the tab's edit: the tab drops its base for them
-            // Accounts refused by the licensed seat count, if any.
-            'seatRejections' => array_values($seatRejections),
-            // New leads the server put an owner on, so the client can adopt the
-            // assignment rather than pushing its blank owner back over it.
-            'assignedOwners' => (object) $assignedOwners,
-            // Projects the server paired with brand-new leads, so the client can
-            // show them straight away instead of after the next full pull.
-            'createdProjects' => array_values($createdProjects),
-            'permissionSkipped' => array_values($permissionSkipped),
-            'deleteBlocked' => (object) ($GLOBALS['ccrm_delete_blocked'] ?? []),
-        ]);
     } catch (\Throwable $e) {
         if (isset($pdo) && $pdo->inTransaction()) {
             $pdo->rollBack();
@@ -7378,17 +7448,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (function_exists('ccrm_log_exception')) {
             ccrm_log_exception($e);
         }
-        http_response_code(500);
-        // The raw PDO message names tables, columns and sometimes the offending
-        // value. It is captured in error_logs (admin-only) above; the client gets
-        // a generic message.
-        $failMessage = 'Failed database synchronization.';
-        // An admin can read error_logs anyway; showing the cause here saves the
-        // trip when the failure is reproducible from the screen they are on.
-        if (!empty($isAdmin)) {
-            $failMessage .= ' (' . $e->getMessage() . ')';
+        if (!$postResponded) {
+            http_response_code(500);
+            // The raw PDO message names tables, columns and sometimes the offending
+            // value. It is captured in error_logs (admin-only) above; the client gets
+            // a generic message.
+            $failMessage = 'Failed database synchronization.';
+            // An admin can read error_logs anyway; showing the cause here saves the
+            // trip when the failure is reproducible from the screen they are on.
+            if (!empty($isAdmin)) {
+                $failMessage .= ' (' . $e->getMessage() . ')';
+            }
+            echo json_encode(['success' => false, 'message' => $failMessage]);
         }
-        echo json_encode(['success' => false, 'message' => $failMessage]);
     }
     exit;
 }

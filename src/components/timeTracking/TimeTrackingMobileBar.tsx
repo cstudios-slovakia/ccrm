@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ListTodo, Play, Plus, Timer, X } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { extraItemsLabel, workedClockSeconds } from "../../utils/timeContainer.ts";
 import { elapsedSeconds, formatDuration } from "../../utils/timeTracking.ts";
 import { CycleRing } from "./CycleRing";
@@ -26,7 +26,8 @@ interface Props {
  */
 export function TimeTrackingMobileBar({ onNavigate, deps, recentProjectIds, secondsByProject }: Props) {
   const tt = useTimeTracking();
-  const { t, primaryRunning: running, running: all, nowMs } = tt;
+  const { t, primaryRunning: running, running: all } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const several = all.length > 1;
   const [sheet, setSheet] = useState(false);
   const [dragY, setDragY] = useState(0);

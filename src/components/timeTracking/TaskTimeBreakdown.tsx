@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { UserProfile } from "../../types";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { formatMoney } from "../../utils/currency";
 import { taskCostFigure, withRunningSeconds, type TaskPersonTime } from "../../utils/taskTimeSummary.ts";
 import { getTaskPeople } from "../../utils/timeTrackingApi.ts";
@@ -13,6 +13,7 @@ import { readTimeCreate } from "./timeCreateBridge";
  */
 export function TaskTimeBreakdown({ taskId, users }: { taskId?: string; users: UserProfile[] }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const [people, setPeople] = useState<TaskPersonTime[] | null>(null);
 
   useEffect(() => {
@@ -42,7 +43,7 @@ export function TaskTimeBreakdown({ taskId, users }: { taskId?: string; users: U
   const nameOf = (userId: string) => users.find((u) => u.id === userId)?.name || t("Unknown", "Neznámy", "Ismeretlen");
   const runningEntry = tt.running.find((e) => e.taskId === taskId);
   const runningHere = runningEntry && tt.userId
-    ? { userId: tt.userId, seconds: elapsedSeconds(runningEntry.startAt, tt.nowMs) }
+    ? { userId: tt.userId, seconds: elapsedSeconds(runningEntry.startAt, nowMs) }
     : null;
   const rows = withRunningSeconds(people, runningHere).sort(
     (a, b) => b.seconds - a.seconds || nameOf(a.userId).localeCompare(nameOf(b.userId)),

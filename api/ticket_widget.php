@@ -12,8 +12,8 @@ require_once $configFile;
 
 try {
     $pdo = get_db_connection();
-    // Public endpoint: never backfill embed keys from here (VULN-08).
-    ccrm_migrate_tickets($pdo, false);
+    // Public endpoint: ccrm_apply_schema() is fingerprinted so normal requests skip DDL.
+    ccrm_apply_schema($pdo);
 } catch (\Throwable $e) {
     http_response_code(500);
     exit;
@@ -376,6 +376,7 @@ if ($action === 'submit') {
         $description ?: $subject,
         json_encode($attachments),
     ]);
+    ccrm_bump_data_version($pdo);
 
     echo json_encode([
         'success' => true,
@@ -472,6 +473,7 @@ if ($action === 'followup') {
         // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
         $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `updated_at` = NOW() WHERE `id` = ?")->execute([$newStatus, $reopenInc, $ticketId]);
     }
+    ccrm_bump_data_version($pdo);
 
     echo json_encode([
         'success' => true,

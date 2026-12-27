@@ -27,6 +27,7 @@
  * 'adminEmail' => ?string, 'adminPassword' => ?string] - the admin is set only for a full reset.
  */
 require_once __DIR__ . '/helpers.php';
+require_once dirname(__DIR__) . '/record_versions.php';
 require_once __DIR__ . '/wipe.php';
 
 if (!function_exists('demo_leave_demo_mode')) {
@@ -103,6 +104,7 @@ if (!function_exists('demo_leave_demo_mode')) {
             }
             $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
             $pdo->commit();
+            ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             demo_leave_abort($pdo);
             throw $e;
@@ -149,6 +151,7 @@ if (!function_exists('demo_leave_demo_mode')) {
             }
             $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
             $pdo->commit();
+            ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             demo_leave_abort($pdo);
             throw $e;

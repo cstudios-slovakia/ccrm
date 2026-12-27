@@ -5,7 +5,7 @@ import { Surface } from "../layout";
 import { CustomSelect } from "../ui/CustomSelect";
 import { useProjectStatuses } from "../../hooks/useProjectStatuses";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { formatMoney } from "../../utils/currency";
 import { resolveWorkCountry } from "../../utils/holidays.ts";
 import { isClosedProjectStatus } from "../../utils/projects";
@@ -64,7 +64,8 @@ const downloadText = (filename: string, text: string) => {
 /** People × week or month. Hours in teal, cost in violet, basis under 75% in amber. */
 export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate: (route: string) => void }) {
   const tt = useTimeTracking();
-  const { t, viewer, settings, nowMs } = tt;
+  const { t, viewer, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   /** ISO week label: "W37" / "T37" / "37. hét". */
   const weekLabel = (week: number) => t(`W${week}`, `T${week}`, `${week}. hét`);
   const lookups = useTimeLookups(deps);
@@ -107,7 +108,7 @@ export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate:
     const employeeByUser = new Map(deps.employees.filter((e) => e.userId).map((e) => [e.userId as string, e]));
     const ids = new Set<string>([...people.keys(), ...employeeByUser.keys()]);
     return buildTeamMatrix({
-      nowMs: tt.nowMs,
+      nowMs,
       entries: entries.map((e) => ({
         id: e.id,
         running: e.running,

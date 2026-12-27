@@ -72,7 +72,7 @@ $isCallback = isset($_GET['state']) && (isset($_GET['code']) || isset($_GET['err
 if (!$isCallback) {
     header('Content-Type: application/json');
 }
-$user = ccrm_current_user();
+$user = ccrm_current_user(true);
 if ($user === null) {
     if ($isCallback) {
         ccrm_graph_oauth_page(['ok' => false, 'error' => 'You are no longer signed in to the application. Sign in and connect the mailbox again.'], '', 'en');

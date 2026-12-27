@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ClockDigits } from "./ClockDigits";
 import { Pencil } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { clockTime, clockTimeSec, elapsedSeconds, formatDuration, localDateOf, localIsoDate, todayIso, type TimeEntry } from "../../utils/timeTracking.ts";
 import { MAX_RUNNING_START_BACK_MS, localInstantMs, runningStartProblem, shiftedStartMs, startChanged } from "../../utils/runningStart.ts";
 import { TimeApiError, timeErrorMessage, updateEntry } from "../../utils/timeTrackingApi.ts";
@@ -67,7 +67,8 @@ export function RunningClock({ entry, seconds, digitsClassName = "", digitsTestI
  */
 export function StartTimeButton({ entry, align = "right", label, className, touch = false, "data-testid": testId = "start-time-button" }: Props) {
   const tt = useTimeTracking();
-  const { t, nowMs } = tt;
+  const { t } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");

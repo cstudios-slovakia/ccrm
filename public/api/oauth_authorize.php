@@ -186,7 +186,7 @@ if (!ccrm_oauth_resource_ok($resource)) {
     $failToApp('invalid_target', 'The resource is not this MCP server');
 }
 
-$user = ccrm_current_user();
+$user = ccrm_current_user(true);
 if ($user === null) {
     // Sign in first; the app's login page sends the browser back here afterwards.
     $params = ['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => $redirectUri, 'code_challenge' => $challenge,

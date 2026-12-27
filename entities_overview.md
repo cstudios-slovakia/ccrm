@@ -1693,3 +1693,21 @@ Pending TRMNL BYOS devices that have polled `GET /api/trmnl/api/setup` and await
 * `last_seen_at` DATETIME (UTC)
 * `created_at` DATETIME (UTC)
 
+## Secondary Performance Indexes
+
+Added in `public/api/schema.php` (`ccrm_schema_statements()` + idempotent `ccrm_apply_migrations()`) and `public/sync.php` (`ccrm_ensure_project_type_tables()`):
+
+* `projects`: `idx_proj_lead (lead_id)`, `idx_proj_client (client_id)`, `idx_proj_status (status)`, `idx_proj_archived_created (archived, created_at)`
+* `timeline_events`: `idx_event_lead_hidden_ts (lead_id, hidden, timestamp)`, `idx_event_type_hidden_ts (type, hidden, timestamp)`
+* `proj_timeline_<type>`: `idx_ptl_project_ts (project_id, timestamp)` (applied to new dynamic tables in `ccrm_ensure_project_type_tables()` and existing `proj_timeline_%` tables in `ccrm_apply_migrations()`)
+* `leads`: `idx_lead_client (client_id)`, `idx_lead_email (email)`, `idx_lead_company_id (company_id)`, `idx_lead_archived_created (archived, created_at)`
+* `tasks`: `idx_task_archived_created (archived, created_at)`, `idx_task_owner (owner)`
+* `meeting_notes`: `idx_meeting_date_created (date, created_at)`, `idx_meeting_lead (lead_id)`
+* `tickets`: `idx_tickets_archived_created (archived, created_at)`
+* `time_entries`: `idx_te_deleted_date (deleted_at, entry_date)`
+* `error_logs`: `idx_error_logs_created (created_at)`
+* `project_managers`: `idx_pm_user (user_id)`
+* `project_employees`: `idx_pe_user (user_id)`
+* `invoices_offers`: `idx_io_client (client_id)`
+
+

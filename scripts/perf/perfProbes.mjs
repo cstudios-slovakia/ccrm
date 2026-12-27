@@ -73,6 +73,15 @@ export function buildInitProbeScript({ disableWorkspaceObserver = false } = {}) 
   };
   const walkMutated = (fiber, depth, limit) => {
     if (!fiber || depth > 24 || limit.count <= 0) return;
+    if (
+      fiber.alternate &&
+      fiber.child === fiber.alternate.child &&
+      (fiber.lanes || 0) === 0 &&
+      (fiber.childLanes || 0) === 0
+    ) {
+      if (fiber.sibling) walkMutated(fiber.sibling, depth, limit);
+      return;
+    }
     limit.count--;
     const flags = fiber.flags || fiber.effectTag || 0;
     const subtreeFlags = fiber.subtreeFlags || 0;

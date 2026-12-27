@@ -13,6 +13,7 @@
  */
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/read_scope.php';
 
@@ -101,6 +102,7 @@ try {
 }
 
 ccrm_audit_log($pdo, $sessionUser, 'project.create.time_tracking', json_encode(['id' => $id, 'name' => $name], JSON_UNESCAPED_UNICODE));
+ccrm_bump_data_version($pdo);
 
 echo json_encode([
     'success' => true,

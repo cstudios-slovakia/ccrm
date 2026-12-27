@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Pause, Plus, Square } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { deliveredSeconds, workedClockSeconds } from "../../utils/timeContainer.ts";
 import { orderTimers, readTimerSlots, writeTimerSlots } from "../../utils/timerOrder.ts";
 import { elapsedSeconds, formatDuration, projectColor, type TimeEntry } from "../../utils/timeTracking.ts";
@@ -34,7 +34,8 @@ const BTN =
  * "+ Add timer", the worked and delivered clocks, Pause all and Stop all.
  */
 export function TimerContainer({ projectName, renderAdd, onAdd, footer, touch = false }: Props) {
-  const { t, running, paused, nowMs, pause, pauseAll, resume, stop, stopAll } = useTimeTracking();
+  const { t, running, paused, pause, pauseAll, resume, stop, stopAll } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const size = touch ? "min-h-11 min-w-11 px-3" : "h-9 px-3.5";

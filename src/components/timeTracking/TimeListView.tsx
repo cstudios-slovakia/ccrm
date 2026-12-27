@@ -3,7 +3,7 @@ import { Lock, Trash2 } from "lucide-react";
 import { Surface } from "../layout";
 import { StatGrid, StatTile } from "../layout/StatGrid";
 import { HoldToConfirmButton } from "../ui/HoldToConfirm";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
 import { holidayName } from "../../utils/holidays.ts";
 import {
@@ -47,7 +47,8 @@ export const scopeParam = (scope: string): string | undefined => (scope === "me"
 /** The List tab: this week's stat strip and the entries as day cards, newest first. */
 export function TimeListView({ deps, scope, onOpen }: Props) {
   const tt = useTimeTracking();
-  const { t, nowMs, settings } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const money = useMoney(deps);
   const lookups = useTimeLookups(deps);
   const [anchor, setAnchor] = useState(todayIso());

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { CheckSquare, ChevronRight, Paperclip, Square, Terminal } from "lucide-react";
 import { cn } from "../utils/cn";
 import { sanitizeRichHtml } from "../utils/safeHtml";
@@ -10,23 +10,50 @@ interface BlockNotesPreviewProps {
   className?: string;
 }
 
+const SANITIZE_CACHE_MAX = 200;
+const sanitizedBlockCache = new Map<string, string>();
+
+const getSanitizedBlockHtml = (raw: string): string => {
+  if (!raw) return "";
+  const hit = sanitizedBlockCache.get(raw);
+  if (hit !== undefined) {
+    sanitizedBlockCache.delete(raw);
+    sanitizedBlockCache.set(raw, hit);
+    return hit;
+  }
+  const clean = sanitizeRichHtml(raw, "block");
+  if (sanitizedBlockCache.size >= SANITIZE_CACHE_MAX) {
+    const oldest = sanitizedBlockCache.keys().next().value;
+    if (oldest !== undefined) sanitizedBlockCache.delete(oldest);
+  }
+  sanitizedBlockCache.set(raw, clean);
+  return clean;
+};
+
 /**
  * Compact read-only renderer for rich `EditorBlock[]` descriptions inside
  * popovers (such as `<TaskDescriptionMark>`) and preview panels.
  */
-export const BlockNotesPreview: React.FC<BlockNotesPreviewProps> = ({ blocks, className = "" }) => {
+export const BlockNotesPreview: React.FC<BlockNotesPreviewProps> = React.memo(({ blocks, className = "" }) => {
+  const sanitized = useMemo(
+    () =>
+      (blocks || []).map((block) => ({
+        html: getSanitizedBlockHtml(block.content || ""),
+        toggleHtml: block.toggleContent ? getSanitizedBlockHtml(block.toggleContent) : "",
+      })),
+    [blocks],
+  );
   if (!blocks || blocks.length === 0) return null;
 
   let numCount = 0;
 
   return (
     <div className={cn("space-y-1.5 text-left", className)}>
-      {blocks.map((block) => {
+      {blocks.map((block, index) => {
         if (block.type === "number") numCount += 1;
         const numberIndex = numCount;
         const bannerInfo = block.type === "banner" ? getBannerStyles(block) : null;
-        const html = sanitizeRichHtml(block.content || "", "block");
-        const toggleHtml = block.toggleContent ? sanitizeRichHtml(block.toggleContent, "block") : "";
+        const { html, toggleHtml } = sanitized[index];
 
         return (
           <div
@@ -124,4 +151,4 @@ export const BlockNotesPreview: React.FC<BlockNotesPreviewProps> = ({ blocks, cl
       })}
     </div>
   );
-};
+});

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Building2, CheckSquare, ChevronRight, Euro, Link2, MoreHorizontal, Play } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import {
   clockTime,
   endsNextDay,
@@ -44,7 +44,8 @@ interface Props {
 
 /** One entry as a row, shared by the List and the Day view. */
 export function EntryRow({ entry, members, expanded, onToggleGroup, nested, deps, showPerson, selected, onSelect, onOpen, onContinue, actions }: Props) {
-  const { t, nowMs, isRunningTarget, stop, userId: myUserId } = useTimeTracking();
+  const { t, isRunningTarget, stop, userId: myUserId } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const lookups = useTimeLookups(deps);
   const money = useMoney(deps);
   const person = lookups.userById.get(entry.userId);

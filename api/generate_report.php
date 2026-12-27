@@ -5,6 +5,7 @@
  * and uses OpenAI to generate a multi-year revenue history table and written analysis.
  */
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/ai_gateway.php';
@@ -248,6 +249,7 @@ try {
     // refused as a conflict and replaced by the stored copy on the next pull.
     $updateStmt = $pdo->prepare("UPDATE `leads` SET `financial_summary` = ?, `updated_at` = `updated_at` WHERE `company_id` = ?");
     $updateStmt->execute([$aiReply, $companyId]);
+    if ($updateStmt->rowCount() > 0) ccrm_bump_data_version($pdo);
 } catch (\Exception $e) {
     // Ignore
 }

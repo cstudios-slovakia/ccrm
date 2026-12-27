@@ -9,6 +9,7 @@
  *   POST (JSON: action=delete, taskId, fileId)
  */
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/permissions.php';
@@ -195,6 +196,7 @@ if ($method === 'GET') {
     if ((int)($taskRow['file_count'] ?? 0) !== $count) {
         $pdo->prepare("UPDATE `tasks` SET `file_count` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
             ->execute([$count, $taskId]);
+        ccrm_bump_data_version($pdo);
     }
 
     echo json_encode([
@@ -295,6 +297,7 @@ if ($isMultipart) {
         $pdo->prepare("UPDATE `tasks` SET `file_count` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
             ->execute([$fileCount, $taskId]);
         $pdo->commit();
+        ccrm_bump_data_version($pdo);
     } catch (\Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         @unlink($destPath);

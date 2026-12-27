@@ -1,6 +1,6 @@
 import { Play, Square } from "lucide-react";
 import type { Task } from "../../../types";
-import { useTimeTracking } from "../../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../../hooks/useTimeTracking";
 import { elapsedSeconds, formatDuration } from "../../../utils/timeTracking.ts";
 import { ClockDigits } from "../../timeTracking/ClockDigits";
 
@@ -11,11 +11,12 @@ import { ClockDigits } from "../../timeTracking/ClockDigits";
  */
 export function TaskTimerCell({ task, className = "" }: { task: Task; className?: string }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   if (!tt.enabled || !tt.viewer.canEdit) return null;
   const t = tt.t;
   const running = tt.running.filter((e) => e.taskId === task.id);
   const runningEntry = running[0] ?? null;
-  const tracked = (tt.totals.byTask[task.id] ?? 0) + running.reduce((sum, e) => sum + elapsedSeconds(e.startAt, tt.nowMs), 0);
+  const tracked = (tt.totals.byTask[task.id] ?? 0) + running.reduce((sum, e) => sum + elapsedSeconds(e.startAt, nowMs), 0);
   const estimate = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes * 60 : null;
 
   const onClick = async (anchor: Element) => {

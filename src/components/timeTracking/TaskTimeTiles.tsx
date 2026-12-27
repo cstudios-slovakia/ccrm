@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { elapsedSeconds, formatDuration } from "../../utils/timeTracking.ts";
 import { formatEstimateMinutes, parseEstimateMinutes } from "../../utils/taskEstimate";
 import type { Task } from "../../types";
@@ -23,10 +23,11 @@ export function TaskTimeTiles({
   onEstimateChange?: (minutes: number | null) => void;
 }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const t = tt.t;
   const runningSec = tt.running
     .filter((e) => e.taskId === task.id)
-    .reduce((sum, e) => sum + elapsedSeconds(e.startAt, tt.nowMs), 0);
+    .reduce((sum, e) => sum + elapsedSeconds(e.startAt, nowMs), 0);
   const tracked = (tt.totals.byTask[task.id] ?? 0) + runningSec;
   const estimateSec = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes * 60 : null;
   const over = estimateSec !== null && tracked > estimateSec;

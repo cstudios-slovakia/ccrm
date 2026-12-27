@@ -64,13 +64,16 @@ export const TimelineCollapsible = ({
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    const measure = () => setContentHeight(el.scrollHeight);
+    const measure = () => {
+      const h = el.scrollHeight;
+      setContentHeight((prev) => (prev === h ? prev : h));
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [children]);
+  }, [collapsedBase, scale]);
 
   const overflows = contentHeight > collapsedHeight + 4;
   const isClipped = overflows && !isExpanded;

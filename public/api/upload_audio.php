@@ -3,6 +3,7 @@
  * Handles uploading meeting audio recordings.
  */
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/read_scope.php';
 
 header('Content-Type: application/json');
@@ -99,6 +100,7 @@ if (move_uploaded_file($file['tmp_name'], $targetPath)) {
                 // The client re-sends this same audio path itself, so nothing is lost.
                 $stmt = $db->prepare("UPDATE `meeting_notes` SET `audio_file` = ?, `updated_at` = `updated_at` WHERE `id` = ?");
                 $stmt->execute([$filePath, $meetingId]);
+                ccrm_bump_data_version($db);
             } elseif (strpos($meetingId, 'note_event_') === 0) {
                 // A voice note recorded onto a lead/client timeline entry. The
                 // recording belongs to that timeline event (the client stores the
@@ -119,6 +121,7 @@ if (move_uploaded_file($file['tmp_name'], $targetPath)) {
                     '[]',
                     $filePath
                 ]);
+                ccrm_bump_data_version($db);
             }
         }
     } catch (\Throwable $e) {

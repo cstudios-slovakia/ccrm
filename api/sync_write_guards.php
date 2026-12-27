@@ -348,6 +348,9 @@ function ccrm_delete_omitted(PDO $pdo, string $table, array $idsToDelete, ?strin
             elseif (function_exists('ccrm_delete_alarm_note')) ccrm_delete_alarm_note($table, (string)$id); // no tombstone for this table: still counts for the alarm
         }
     }
+    if (!empty($deleted) && function_exists('ccrm_bump_data_version')) {
+        ccrm_bump_data_version($pdo);
+    }
     return $deleted;
 }
 

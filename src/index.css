@@ -2478,3 +2478,9 @@ progress.loading-spinner:indeterminate {
 /* Resizable list columns: once a width is stored the table is fixed-layout and cells truncate. */
 table[data-col-resized] { table-layout: fixed; }
 table[data-col-resized] td { overflow: hidden; text-overflow: ellipsis; }
+
+/* Deferred paint/layout for long list rows below the fold. */
+.perf-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.25rem;
+}

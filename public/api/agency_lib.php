@@ -289,6 +289,7 @@ HTACCESS
         $encoded = json_encode($normalized, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         $stmt = $pdo->prepare("INSERT INTO `system_settings` (`key`, `value`) VALUES ('AGENCY_SETTINGS', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
         $stmt->execute([$encoded]);
+        ccrm_bump_data_version($pdo);
         return $normalized;
     }
 
@@ -450,6 +451,7 @@ HTACCESS
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
         );
         $stmt->execute([$id, $workerId, $eventType, $title, $description, $metaJson, $ts, $createdBy]);
+        ccrm_bump_data_version($pdo);
         if (strpos($title . ' ' . $description, '@') !== false) {
             require_once __DIR__ . '/notifications_lib.php';
             $wNameStmt = $pdo->prepare("SELECT `full_name` FROM `agency_workers` WHERE `id` = ? LIMIT 1");

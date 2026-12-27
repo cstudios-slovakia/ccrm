@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 export interface FlipRect {
   x: number;
@@ -61,6 +61,10 @@ export function useGridFlip(
     const nodes = Array.from(
       container.querySelectorAll<HTMLElement>(":scope > [data-flip]:not([data-flip-skip])")
     );
+    if (nodes.length > 80) {
+      previous.current = new Map();
+      return;
+    }
 
     const next = new Map<string, FlipRect>();
     const moves: { node: HTMLElement; dx: number; dy: number; sx: number; sy: number }[] = [];
@@ -146,7 +150,34 @@ export function useGridFlip(
         );
       }
     });
-  });
+  }, [signature, enabled]);
+
+  // Keep stored rects current when the container resizes without triggering a layout animation.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !enabled || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const nodes = container.querySelectorAll<HTMLElement>(":scope > [data-flip]:not([data-flip-skip])");
+      if (nodes.length > 80) {
+        previous.current = new Map();
+        return;
+      }
+      const next = new Map<string, FlipRect>();
+      nodes.forEach((node) => {
+        const id = node.dataset.flip;
+        if (!id) return;
+        next.set(id, {
+          x: node.offsetLeft,
+          y: node.offsetTop,
+          w: node.offsetWidth,
+          h: node.offsetHeight,
+        });
+      });
+      previous.current = next;
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [containerRef, enabled]);
 
   useLayoutEffect(() => {
     const running = timers.current;

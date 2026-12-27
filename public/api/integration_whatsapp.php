@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 /**
  * Machine API v1 — chat links and WhatsApp number checks (docs/WAAI-INTEGRATION.md §4.1, §4.4).
  * Required by integration.php after integration_tasks.php (it uses the audit helper and the user directory).
@@ -125,6 +126,7 @@ if (!function_exists('ccrm_int_handle_whatsapp_links_put')) {
                 }
             }
             $pdo->commit();
+            ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -149,6 +151,7 @@ if (!function_exists('ccrm_int_handle_whatsapp_links_put')) {
         $stmt = $pdo->prepare("DELETE FROM `whatsapp_links` WHERE `conversation_ref` = ? AND `client_id` = ?");
         $stmt->execute([$ref, $client['id']]);
         if ($stmt->rowCount() > 0) {
+            ccrm_bump_data_version($pdo);
             ccrm_int_audit($pdo, $client, 'integration_whatsapp_links', 'delete ' . $ref . ' n=' . $stmt->rowCount());
         }
         return [200, ['conversation_ref' => $ref, 'deleted' => $stmt->rowCount()]];
@@ -186,6 +189,7 @@ if (!function_exists('ccrm_int_handle_whatsapp_links_put')) {
                 $upsert->execute([(string)$phone, $status, $checkedAt]);
             }
             $pdo->commit();
+            if ($rows) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -305,6 +309,7 @@ if (!function_exists('ccrm_int_handle_whatsapp_links_put')) {
                     ->execute([$localId, $revision, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $ref['id']]);
             }
             $pdo->commit();
+            if (!$stale) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

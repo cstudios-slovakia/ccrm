@@ -46,7 +46,7 @@ import {
 import { isDoneTaskState, tasksFromServer } from "./utils/projectTasks";
 import { sanitizeTimerActions, type TaskStateTimerActions } from "./utils/taskStateTimerActions";
 import { normalizeListIds, type ListIds } from "./utils/listIds";
-import { computeSettingsSig, computePushSig } from "./utils/settingsSig";
+import { computeSettingsSig, computePushSig, computeEmptyDeltaPushSig } from "./utils/settingsSig";
 import { adoptWrittenVersions, advanceSettingsBaseline, changedSettings, rolesToSend, settingsEligible, takeSettingsBaseline, type SettingsBaseline } from "./utils/settingsDelta";
 import { agencyRightsFrom } from "./utils/agencyRights";
 import { VERSION } from "./utils/version";
@@ -108,7 +108,7 @@ import { WhatsAppLinksContext } from "./hooks/useWhatsAppLinks";
 import { EMPTY_WHATSAPP_DATA, parseWhatsAppData, sameWhatsAppData, type WhatsAppData } from "./utils/whatsappLinks";
 import { adoptableSessionUser } from "./utils/sessionUser";
 import { beginPull, onDeletionRefused, pendingDeletionIds, pendingDeletionRecords, withoutPendingDeletions } from "./utils/pendingDeletions";
-import { NOT_SAVED_TOAST, PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
+import { encodePendingPush, NOT_SAVED_TOAST, PENDING_PUSH_STORAGE_KEY, usePendingPushReplay } from "./hooks/usePendingPushReplay";
 import { createUndoQueue } from "./utils/undoQueue";
 import { asLang, restoredMessage } from "./utils/undoMessages";
 import { fetchWithTimeout, runInSyncOrder, setPageClosing, SYNC_WRITE_TIMEOUT_MS, syncTail, whenWritesSettled } from "./utils/syncOrder";
@@ -235,6 +235,8 @@ const TicketsView = safeLazy(() => import("./components/TicketsView").then(m => 
 const PublicProjectTicketsView = safeLazy(() => import("./components/PublicProjectTicketsView").then(m => ({ default: m.PublicProjectTicketsView })));
 
 
+const EMPTY_DEMO_DIRECTORY = { get: () => null, search: () => [] };
+
 function App() {
   const activePushesRef = useRef(0);
   const visiblePushesRef = useRef(0);
@@ -329,11 +331,20 @@ function App() {
   // run" flag is not enough: the first run is often consumed by the pre-session
   // 401 bootstrap, before the real settings even arrive.)
   const lastSyncedSettingsSigRef = useRef<string | null>(null);
+  const lastAppliedSettingsJsonRef = useRef<string | null>(null);
   const [settingsPullTick, setSettingsPullTick] = useState(0); // re-runs the settings effect after each pull
   // Pending debounced settings push (see the settings-sync effect). Non-null means a
   // settings edit is on screen but not yet on its way to the server, which the
   // beforeunload guard has to treat exactly like an in-flight save.
   const settingsPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Pending debounced preference push (filter chips, sort order, UI toggles).
+  // Kept separate from `settingsPushTimerRef` so filter clicks react in 1 frame
+  // without flashing "Saving..." or triggering the unload warning dialog.
+  const prefPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pushStateToServerRef = useRef<(...args: any[]) => Promise<void>>(async () => {});
+  const flushPrefPushRef = useRef<() => void>(() => {});
+  // Minute-granular local date string (YYYY-MM-DD) for Sidebar overdue badges.
+  const [todayKey, setTodayKey] = useState(() => todayLocal());
   // Signature of the full push payload the server last confirmed (via a successful
   // push or a fresh poll pull). A 401'd push only counts as a "lost" edit — worth
   // alarming the user about and replaying after re-login — when its content
@@ -592,7 +603,11 @@ function App() {
   // keepalive, so the request outlives the page).
   useEffect(() => {
     const commitAll = (unloading: boolean) => {
-      if (unloading) { unloadingRef.current = true; setPageClosing(true); }
+      if (unloading) {
+        unloadingRef.current = true;
+        setPageClosing(true);
+        flushPrefPushRef.current();
+      }
       if (undoQueueRef.current.commitAll() > 0) setUndoToast(null);
     };
     const onPageHide = () => commitAll(true);
@@ -799,7 +814,10 @@ function App() {
   // Initial states set to empty / defaults without localStorage or mockData loaders
   const [leads, setLeads] = useState<Lead[]>([]);
   // What the WhatsApp module's demo chats link to (docs/WHATSAPP-DEMO-MODULE.md C5.4); only read in demo mode.
-  const whatsappDemoDirectory = useMemo(() => buildDemoDirectory(leads, projects), [leads, projects]);
+  const whatsappDemoDirectory = useMemo(
+    () => (isDemoMode ? buildDemoDirectory(leads, projects) : EMPTY_DEMO_DIRECTORY),
+    [isDemoMode, leads, projects],
+  );
   const [tasks, setTasks] = useState<Task[]>([]);
   const [recurringTasks, setRecurringTasks] = useState<RecurringTaskTemplate[]>([]);
   const lastKnownRecurringTasksRef = useRef<RecurringTaskTemplate[] | null>(null);
@@ -1241,7 +1259,14 @@ ${log.payload || ''}
   // Single permission resolver for the shell: sidebar, launcher, header
   // shortcuts and the route guard all read from it. Views receive their own
   // `ModuleAccess` slice so none of them has to know about roles.
-  const access = useMemo(() => buildAccess(currentUser, roles), [currentUser, roles]);
+  const hasCurrentUser = !!currentUser;
+  const currentUserId = currentUser?.id;
+  const currentUserRole = currentUser?.role;
+  const currentUserEmail = currentUser?.email;
+  const access = useMemo(
+    () => buildAccess(hasCurrentUser ? ({ id: currentUserId, role: currentUserRole } as UserProfile) : null, roles),
+    [hasCurrentUser, currentUserId, currentUserRole, roles],
+  );
   const employeeRights = useMemo(() => employeeRightsFrom(access), [access]);
   const agencyRights = useMemo(() => agencyRightsFrom(access), [access]);
   const agencyEnabled = !!currentUser?.id && access.can("agency") && !(integrationsConfig?.disabledModules || []).includes("agency");
@@ -1567,7 +1592,7 @@ ${log.payload || ''}
       const body = JSON.stringify(payload);
       try {
         if (body.length < 4_000_000) {
-          sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, JSON.stringify({ at: Date.now(), body }));
+          sessionStorage.setItem(PENDING_PUSH_STORAGE_KEY, encodePendingPush(body));
         }
       } catch { /* private mode or a full quota — the request itself still goes out */ }
       // No answer ends by itself (an abort is a network failure: the tab keeps its changes and retries), not holding the lane.
@@ -1635,7 +1660,13 @@ ${log.payload || ''}
           recordVersionsRef.current = settleRecordVersions(recordVersionsRef.current, payload.recordBase, out); // the versions this save wrote: the next save of the same record proves them (none readable: its bases are dropped)
           // The server ignored deletions this save asked for (only a body replayed from an older
           // build can): our copy is not what the server holds, so pull.
-          if (out?.reloadRequired === true) pullAfterConflictRef.current = true;
+          if (out?.reloadRequired === true) {
+            pullAfterConflictRef.current = true;
+            lastAppliedSettingsJsonRef.current = null;
+          }
+          if (conflicted.settings) {
+            lastAppliedSettingsJsonRef.current = null;
+          }
           for (const [key, next] of Object.entries(pendingBaselines)) {
             // A reason suffix (users:nameTaken, leads:outside-scope, …) refuses
             // the collection the same way a bare name does: keep the previous
@@ -2272,6 +2303,23 @@ ${log.payload || ''}
     [isLoggedIn, currentUserMetaJson, anonPrefs]
   );
 
+  pushStateToServerRef.current = pushStateToServer;
+
+  const flushPrefPush = () => {
+    if (prefPushTimerRef.current !== null) {
+      clearTimeout(prefPushTimerRef.current);
+      prefPushTimerRef.current = null;
+      void pushStateToServerRef.current(
+        undefined, undefined, undefined, undefined, usersRef.current,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        { showIndicator: false }
+      );
+    }
+  };
+  flushPrefPushRef.current = flushPrefPush;
+
   // `change` receives the latest stored preferences (usersRef, not a render
   // snapshot) and returns the fields to overwrite, so two writes in one tick —
   // "clear all filters" — build on each other instead of the second undoing the first.
@@ -2281,7 +2329,7 @@ ${log.payload || ''}
       return;
     }
     let updatedMeta: any = null;
-    updateUsersAndSync(prevUsers => prevUsers.map(u => {
+    const nextUsers = usersRef.current.map(u => {
       if (u.email === currentUser.email) {
         const meta = parseUserMetadata(u);
         const current = readUserPrefs(u);
@@ -2293,10 +2341,25 @@ ${log.payload || ''}
         return { ...u, metadata_json: nextMeta };
       }
       return u;
-    }));
+    });
+    usersRef.current = nextUsers;
+    setUsers(nextUsers);
     if (updatedMeta) {
       setCurrentUser(prev => prev ? { ...prev, metadata_json: updatedMeta } : prev);
     }
+    // Debounce the network write so filter chips / view toggles react in 1 frame
+    // without flashing "Saving..." or kicking off a push storm.
+    if (prefPushTimerRef.current) clearTimeout(prefPushTimerRef.current);
+    prefPushTimerRef.current = setTimeout(() => {
+      prefPushTimerRef.current = null;
+      void pushStateToServerRef.current(
+        undefined, undefined, undefined, undefined, usersRef.current,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        { showIndicator: false }
+      );
+    }, 800);
   };
 
   const setUserPref = <K extends keyof UserPrefs>(key: K, value: UserPrefs[K]) => {
@@ -2332,7 +2395,13 @@ ${log.payload || ''}
   }, [financialRecords, canMaterializeCharges]);
   useEffect(() => {
     // An app left open across midnight must still notice the new day.
-    const timer = window.setInterval(() => materializeChargesRef.current(), 10 * 60 * 1000);
+    const timer = window.setInterval(() => {
+      materializeChargesRef.current();
+      setTodayKey(prev => {
+        const next = todayLocal();
+        return prev === next ? prev : next;
+      });
+    }, 60 * 1000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -2686,6 +2755,8 @@ ${log.payload || ''}
   // (or any edit) is never lost by reloading/closing before it reaches the server.
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
+      // Flush any debounced preference edit right away (keepalive push).
+      flushPrefPushRef.current();
       // A debounced settings edit has not left the browser yet, so it counts as
       // unsaved just as much as a request already in flight.
       // An autosave still waiting inside a component (project, project type,
@@ -2787,13 +2858,9 @@ ${log.payload || ''}
   // Server data poller.
   //
   // The server exposes a cheap `?probe=1` endpoint that returns only the
-  // current data version. We poll that on every tick and only pull the full
-  // (multi-MB) snapshot when the version actually moves. This replaces the old
-  // behaviour of re-fetching, re-serialising and JSON.stringify-comparing the
-  // entire dataset every few seconds — the main source of UI jank with ~1k
-  // leads. Every ~12th tick we force a full pull regardless, so writes made
-  // outside the SPA (cron agents, AI summaries) that don't bump the version
-  // still surface within a minute.
+  // current data version. We poll that on every tick while the tab is visible
+  // (and re-probe immediately on visibilitychange), and only pull the full
+  // (multi-MB) snapshot when the version actually moves or after a conflict.
   // The server session outlives the tab ("Remember me"), the per-tab
   // sessionStorage login does not. Only the first pull after the page loads may
   // sign the tab back in from the server's session; a later pull that finds a
@@ -2810,7 +2877,6 @@ ${log.payload || ''}
     if (!isInstalled) return;
 
     let lastDataVersion: string | null = null;
-    let tick = 0;
 
     /* The PHP session is a cookie shared by every tab, while the logged-in user
        here lives in per-tab sessionStorage. Logging in as a colleague in a
@@ -2822,11 +2888,18 @@ ${log.payload || ''}
 
     // A pull hands back the same data as a brand-new object. Keep the old
     // identity when nothing changed: editors seed their drafts from these
-    // stores in effects keyed on them, so a fresh object every forced pull
-    // (about once a minute) re-seeded the draft and wiped what the user was
-    // still typing — a product card, the billing form, invoicing credentials.
-    const sameOr = <T,>(next: T) => (prev: T): T =>
-      JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+    // stores in effects keyed on them, so a fresh object re-seeds the draft and
+    // wipes what the user was still typing — a product card, the billing form,
+    // invoicing credentials. Fast reference and array-length checks avoid
+    // JSON.stringify when sizes differ or both collections are empty.
+    const sameOr = <T,>(next: T) => (prev: T): T => {
+      if (Object.is(prev, next)) return prev;
+      if (Array.isArray(prev) && Array.isArray(next)) {
+        if (prev.length !== next.length) return next;
+        if (prev.length === 0) return prev;
+      }
+      return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+    };
 
     const applyServerData = (rawData: any, adoptSession = false, pullStart?: number, versionsSince?: number) => {
       // The server still holds records the user just deleted and can undo; applying
@@ -2882,18 +2955,18 @@ ${log.payload || ''}
         setWhatsAppData((prev) => (sameWhatsAppData(prev, incomingWa) ? prev : incomingWa));
       }
       if (data.leads && Array.isArray(data.leads)) {
-        setLeads((prev) => JSON.stringify(prev) === JSON.stringify(data.leads) ? prev : data.leads);
+        setLeads(sameOr(data.leads));
       }
       if (data.tasks && Array.isArray(data.tasks)) {
         const incomingTasks = tasksFromServer<Task>(data.tasks);
-        setTasks((prev) => JSON.stringify(prev) === JSON.stringify(incomingTasks) ? prev : incomingTasks);
+        setTasks(sameOr(incomingTasks));
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
         lastKnownRecurringTasksRef.current = data.recurringTasks;
-        setRecurringTasks((prev) => JSON.stringify(prev) === JSON.stringify(data.recurringTasks) ? prev : data.recurringTasks);
+        setRecurringTasks(sameOr(data.recurringTasks));
       }
       if (data.users && Array.isArray(data.users)) {
-        setUsers((prev) => JSON.stringify(prev) === JSON.stringify(data.users) ? prev : data.users);
+        setUsers(sameOr(data.users));
         // Compare against the CURRENT user via the updater, not the one captured
         // in this closure: the closure is only refreshed when the logged-in email
         // changes, so comparing against it kept reporting "changed" and handed
@@ -2915,21 +2988,21 @@ ${log.payload || ''}
         });
       }
       if (data.db_info) {
-        setDbInfo(data.db_info);
+        setDbInfo(sameOr(data.db_info));
       }
       if (data.roles && Array.isArray(data.roles)) {
         rolesSigRef.current = JSON.stringify(data.roles);
-        setRoles((prev) => JSON.stringify(prev) === JSON.stringify(data.roles) ? prev : data.roles);
+        setRoles(sameOr(data.roles));
       }
       if (data.meetingNotes && Array.isArray(data.meetingNotes)) {
-        setMeetingNotes((prev) => JSON.stringify(prev) === JSON.stringify(data.meetingNotes) ? prev : data.meetingNotes);
+        setMeetingNotes(sameOr(data.meetingNotes));
       }
       if (data.unifiedEntries && Array.isArray(data.unifiedEntries)) {
         unifiedEntriesSigRef.current = JSON.stringify(data.unifiedEntries);
-        setUnifiedEntries((prev) => JSON.stringify(prev) === JSON.stringify(data.unifiedEntries) ? prev : data.unifiedEntries);
+        setUnifiedEntries(sameOr(data.unifiedEntries));
       }
       if (data.unifiedEntriesData) {
-        setUnifiedEntriesData((prev) => JSON.stringify(prev) === JSON.stringify(data.unifiedEntriesData) ? prev : data.unifiedEntriesData);
+        setUnifiedEntriesData(sameOr(data.unifiedEntriesData));
       }
       if (data.customDashboards && Array.isArray(data.customDashboards)) {
         setCustomDashboards(sameOr(data.customDashboards));
@@ -3112,13 +3185,18 @@ ${log.payload || ''}
           return JSON.stringify(next) !== JSON.stringify(prev) ? next : prev;
         });
         if (s.integrationsConfig) syncIntegrationsConfig(s.integrationsConfig);
-        settingsEpochRef.current += 1; // renders and baselines from before this pull no longer count
-        // The settings-sync effect adopts the state this pull leaves as the server's, so
-        // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
-        // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
-        lastSyncedSettingsSigRef.current = null;
         if (data.settingsVersions && typeof data.settingsVersions === "object") settingsVersionsRef.current = data.settingsVersions;
-        setSettingsPullTick((n) => n + 1);
+        const incomingSettingsJson = JSON.stringify(s);
+        const settingsChanged = lastAppliedSettingsJsonRef.current !== incomingSettingsJson || pullAfterConflictRef.current;
+        lastAppliedSettingsJsonRef.current = incomingSettingsJson;
+        if (settingsChanged) {
+          settingsEpochRef.current += 1; // renders and baselines from before this pull no longer count
+          // The settings-sync effect adopts the state this pull leaves as the server's, so
+          // applying it never echoes a push. Reading the sig off `s` guessed that state wrong
+          // (lists kept when empty, finance blobs sent outside settings, blobs saved apart).
+          lastSyncedSettingsSigRef.current = null;
+          setSettingsPullTick((n) => n + 1);
+        }
       }
       // Re-anchor the delta baseline on server truth. This is what makes the whole
       // scheme self-healing: however far local bookkeeping drifted — a lost
@@ -3159,44 +3237,8 @@ ${log.payload || ''}
         nextUeBaselines[ueId] = baselineOf(rows as any[]);
       }
       stagedBaselineRef.current = { records: stagedRecords, ue: nextUeBaselines, versions: adoptPulledVersions(rawData.recordVersions), since: versionsSince };
-      // Baseline for the "was this a real unsaved edit" check on a future 401
-      // (see pushStateToServer) — local state now matches what the server holds.
-      lastConfirmedPushSigRef.current = computePushSig({
-        leads: data.leads ?? leadsRef.current,
-        tasks: data.tasks ?? tasksRef.current,
-        recurringTasks: data.recurringTasks ?? recurringTasksRef.current,
-        users: data.users ?? usersRef.current,
-        roles: data.roles ?? rolesRef.current,
-        meetingNotes: data.meetingNotes ?? meetingNotesRef.current,
-        unifiedEntries: data.unifiedEntries ?? unifiedEntriesRef.current,
-        unifiedEntriesData: data.unifiedEntriesData ?? unifiedEntriesDataRef.current,
-        customDashboards: data.customDashboards ?? customDashboardsRef.current,
-        projectTypes: data.projectTypes ?? projectTypesRef.current,
-        projects: data.projects ?? projectsRef.current,
-        warehouses: data.warehouses ?? warehousesRef.current,
-        suppliers: data.suppliers ?? suppliersRef.current,
-        warehouseItems: data.warehouseItems ?? warehouseItemsRef.current,
-        warehouseStock: data.warehouseStock ?? warehouseStockRef.current,
-        warehouseBatches: data.warehouseBatches ?? warehouseBatchesRef.current,
-        warehouseMovements: data.warehouseMovements ?? warehouseMovementsRef.current,
-        financialCategories: data.financialCategories ?? financialCategoriesRef.current,
-        financialRecords: data.financialRecords ?? financialRecordsRef.current,
-        financialMode: data.financialMode ?? data.settings?.financialMode ?? financialModeRef.current,
-        financialSimplifiedTable: data.financialSimplifiedTable ?? data.settings?.financialSimplifiedTable ?? financialSimplifiedTableRef.current,
-        invoicesOffers: data.invoicesOffers ?? invoicesOffersRef.current,
-        aiCustomTemplates: data.aiCustomTemplates ?? aiCustomTemplatesRef.current,
-        clientCategories: data.clientCategories ?? clientCategoriesRef.current,
-        clientContacts: data.clientContacts ?? clientContactsRef.current,
-        offerCategories: data.offerCategories ?? offerCategoriesRef.current,
-        employees: data.employees ?? employeesRef.current,
-        employeeSalaries: data.employeeSalaries ?? employeeSalariesRef.current,
-        employeeVacations: data.employeeVacations ?? employeeVacationsRef.current,
-        employeeSettings: data.employeeSettings ?? employeeSettingsRef.current,
-        orders: data.orders ?? ordersRef.current,
-        tickets: data.tickets ?? ticketsRef.current,
-        supportContracts: data.supportContracts ?? supportContractsRef.current,
-        settings: data.settings ?? {},
-      });
+      // Seed the 401 unsaved-change baseline in O(1) so session expiry before the first 200 OK push never drops a real edit.
+      lastConfirmedPushSigRef.current = computeEmptyDeltaPushSig(rawData.roles ?? rolesRef.current, rawData.unifiedEntries ?? unifiedEntriesRef.current, Object.keys(ueData));
     };
 
     const fetchFull = async (adoptSession = false) => {
@@ -3262,50 +3304,46 @@ ${log.payload || ''}
     // be handed a new poll every tick on top of the ones still running, and the
     // pile-up is what turned "slow" into a wall of timeouts and resets.
     let pollInFlight = false;
-    const poller = setInterval(async () => {
-      if (pollInFlight) return;
+    const runPoll = async () => {
+      if (document.hidden || pollInFlight) return;
       pollInFlight = true;
       const pollStartTime = Date.now();
       try {
-        tick++;
-        const forceFull = tick % 12 === 0;
-        if (!forceFull) {
-          const probeRes = await fetch(`/sync.php?probe=1&t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
-          if (probeRes.status === 401) {
-            setIsInstalled(true);
-            setCurrentUser(null);
-            return;
-          }
-          if (!probeRes.ok) return;
-          const probe = await probeRes.json();
-          // Under DEMO_MODE a dead session answers 200, not 401 (see
-          // applyServerData). Without this the logout only surfaces on the next
-          // forced full pull, up to a minute later.
-          if (probe && probe.authenticated === false) {
-            setIsInstalled(true);
-            setCurrentUser(null);
-            return;
-          }
-          // Cheapest place to catch a session taken over by another tab: the
-          // probe runs every 5s, the full pull only when data actually moves.
-          if (probe && sessionUserChanged(probe)) {
-            setIsInstalled(true);
-            setCurrentUser(null);
-            return;
-          }
-          if (activePushesRef.current > 0 || pollStartTime < lastPushTimeRef.current || Date.now() - lastPushTimeRef.current < 4000) {
-            return;
-          }
-          if (probe && probe.installed === false) {
-            setIsInstalled(false);
-            return;
-          }
-          // Nothing changed since our last full pull — skip the heavy fetch.
-          // Except after a conflicted push: our copy of the refused record is
-          // stale even though the checksum has not moved since we last looked.
-          if (lastDataVersion !== null && probe.dataVersion === lastDataVersion && !pullAfterConflictRef.current) {
-            return;
-          }
+        const probeRes = await fetch(`/sync.php?probe=1&t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) });
+        if (probeRes.status === 401) {
+          setIsInstalled(true);
+          setCurrentUser(null);
+          return;
+        }
+        if (!probeRes.ok) return;
+        const probe = await probeRes.json();
+        // Under DEMO_MODE a dead session answers 200, not 401 (see
+        // applyServerData). Without this the logout only surfaces on the next
+        // data-version change.
+        if (probe && probe.authenticated === false) {
+          setIsInstalled(true);
+          setCurrentUser(null);
+          return;
+        }
+        // Cheapest place to catch a session taken over by another tab: the
+        // probe runs every 5s, the full pull only when data actually moves.
+        if (probe && sessionUserChanged(probe)) {
+          setIsInstalled(true);
+          setCurrentUser(null);
+          return;
+        }
+        if (activePushesRef.current > 0 || pollStartTime < lastPushTimeRef.current || Date.now() - lastPushTimeRef.current < 4000) {
+          return;
+        }
+        if (probe && probe.installed === false) {
+          setIsInstalled(false);
+          return;
+        }
+        // Nothing changed since our last full pull — skip the heavy fetch.
+        // Except after a conflicted push: our copy of the refused record is
+        // stale even though the checksum has not moved since we last looked.
+        if (lastDataVersion !== null && probe.dataVersion === lastDataVersion && !pullAfterConflictRef.current) {
+          return;
         }
         await fetchFull();
       } catch (err) {
@@ -3313,7 +3351,12 @@ ${log.payload || ''}
       } finally {
         pollInFlight = false;
       }
-    }, 5000);
+    };
+    const poller = setInterval(runPoll, 5000);
+    const onPollVisibility = () => {
+      if (!document.hidden) void runPoll();
+    };
+    document.addEventListener("visibilitychange", onPollVisibility);
 
     const handleReloadEvent = () => {
       fetchFull();
@@ -3322,36 +3365,35 @@ ${log.payload || ''}
 
     return () => {
       clearInterval(poller);
+      document.removeEventListener("visibilitychange", onPollVisibility);
       window.removeEventListener("ccrm:reload-data", handleReloadEvent);
     };
     // Re-subscribe on login/logout so a fresh session immediately re-syncs
     // (the GET now requires auth) and the poller closure never holds a stale user.
   }, [isInstalled, currentUser?.email]);
 
-  // Background email fetching poller when the user is logged in
-  useEffect(() => {
-    if (!currentUser) return;
-
-    let emailSettings: any = null;
+  // Primitive boolean so filter-chip edits inside metadata_json.preferences never re-trigger IMAP polling.
+  const isEmailValidated = useMemo(() => {
+    if (!currentUserId || !currentUserEmail || !currentUserMetaJson) return false;
     try {
-      if (currentUser.metadata_json) {
-        const metadata = typeof currentUser.metadata_json === 'string'
-          ? JSON.parse(currentUser.metadata_json)
-          : currentUser.metadata_json;
-        emailSettings = metadata.emailSettings || null;
-      }
+      const metadata = typeof currentUserMetaJson === "string"
+        ? JSON.parse(currentUserMetaJson)
+        : currentUserMetaJson;
+      return Boolean(metadata?.emailSettings?.isValidated);
     } catch (e) {
       console.warn("Error parsing emailSettings for background fetching", e);
+      return false;
     }
+  }, [currentUserId, currentUserEmail, currentUserMetaJson]);
 
-    if (!emailSettings || !emailSettings.isValidated) {
-      return;
-    }
+  // Background email fetching poller when the user is logged in
+  useEffect(() => {
+    if (!currentUserId || !currentUserEmail || !isEmailValidated) return;
 
     const fetchEmailsInBackground = async () => {
       try {
         await fetch(`/api/mail_broker.php?action=get_emails&folder=INBOX&page=1`, {
-          headers: { "X-User-Email": currentUser.email }
+          headers: { "X-User-Email": currentUserEmail }
         });
       } catch (err) {
         console.warn("Background email fetching failed", err);
@@ -3364,12 +3406,12 @@ ${log.payload || ''}
     // Poll every 2 minutes
     const interval = setInterval(fetchEmailsInBackground, 120000);
     return () => clearInterval(interval);
-  }, [currentUser]);
+  }, [currentUserId, currentUserEmail, isEmailValidated]);
 
   // Track whether the current user is authorized to see at least one shared communication connector
   const [hasAuthorizedConnector, setHasAuthorizedConnector] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUserId || !currentUserEmail) {
       setHasAuthorizedConnector(false);
       return;
     }
@@ -3386,7 +3428,16 @@ ${log.payload || ''}
     refreshConnectors();
     window.addEventListener("ccrm:connectors-updated", refreshConnectors);
     return () => window.removeEventListener("ccrm:connectors-updated", refreshConnectors);
-  }, [currentUser]);
+  }, [currentUserId, currentUserEmail]);
+
+  const sidebarBadges = useMemo(
+    () => ({
+      whatsapp: whatsappUnread,
+      tickets: tickets.filter((tk) => !isClosedTicketStatus(tk.status, ticketStatuses)).length,
+      tasks: tasks.filter((tk) => !tk.archived && !isDoneTaskState(tk.status, taskStates) && !!tk.deadline && tk.deadline.slice(0, 10) <= todayKey).length,
+    }),
+    [whatsappUnread, tickets, ticketStatuses, tasks, taskStates, todayKey],
+  );
 
   const canOpenRouteWithComm = (route: string) =>
     (route.split("/")[0].toLowerCase() === "email" && Boolean(hasAuthorizedConnector)) || access.canOpenRoute(route);
@@ -4601,6 +4652,7 @@ ${log.payload || ''}
             roleName={currentUser?.role}
             hasKnownRole={access.hasKnownRole}
             onLogout={() => {
+              flushPrefPush();
               commitPendingUndos().then(() => fetch("/api/logout.php", { method: "POST" }))
                 .finally(() => {
                   setCurrentUser(null);
@@ -4947,7 +4999,7 @@ ${log.payload || ''}
               defaultPage={getDefaultPageForUser(currentUser) || "dashboard"}
               onSaveDefaultPage={handleSaveDefaultPage}
               disabledModules={integrationsConfig?.disabledModules || []}
-              badges={{ whatsapp: whatsappUnread, tickets: tickets.filter((t) => !isClosedTicketStatus(t.status, ticketStatuses)).length, tasks: tasks.filter((t) => !t.archived && !isDoneTaskState(t.status, taskStates) && !!t.deadline && t.deadline.slice(0, 10) <= todayLocal()).length }}
+              badges={sidebarBadges}
             />
         
         {/* Workspace Area - Add pb-20 on mobile viewports so that the bottom navigation bar never overlaps content */}
@@ -4956,6 +5008,7 @@ ${log.payload || ''}
             systemName={systemName}
             currentUser={displayUser}
             onLogout={() => {
+              flushPrefPush();
               commitPendingUndos().then(() => fetch("/api/logout.php", { method: "POST" }))
                 .finally(() => {
                   setCurrentUser(null);

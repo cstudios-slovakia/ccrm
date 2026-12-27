@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { UserPlus } from "lucide-react";
 import type { Lead } from "../../types";
 import { CustomSelect, type DropdownGroup, type DropdownOption } from "./CustomSelect";
@@ -101,49 +101,62 @@ export const ClientSelect: React.FC<ClientSelectProps> = ({
 
   const [recentIds, setRecentIds] = useUserPref("recentClientIds");
 
-  const excluded = excludeIds && excludeIds.length ? new Set(excludeIds) : null;
-  const toOption = (l: Lead): DropdownOption => {
-    const label = renderLabel ? renderLabel(l) : showCity && l.city ? `${l.name} (${l.city})` : l.name;
-    if (!showKind) return { value: l.id, label, searchText: searchTextFor(l, label) };
-    const kind = isClientRecord(l) ? "client" : "lead";
-    const kindLabel = KIND_LABEL[kind][language];
-    return {
-      value: l.id,
-      label: (
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate">{label}</span>
-          <span
-            className={`shrink-0 rounded-md px-1.5 py-0.5 type-overline ${
-              kind === "client" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
-            }`}
-          >
-            {kindLabel}
-          </span>
-        </span>
-      ),
-      searchText: `${searchTextFor(l, label)} ${kindLabel}`,
-    };
-  };
+  const excludedKey = excludeIds && excludeIds.length ? excludeIds.join("\0") : "";
+  const filteredLeads = useMemo(() => {
+    const excluded = excludeIds && excludeIds.length ? new Set(excludeIds) : null;
+    // Archived records live only in the Archived section — but a record that is
+    // already chosen stays visible so an existing link still shows its name.
+    return leads.filter((l) => (!l.archived || l.id === value) && (!excluded || !excluded.has(l.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leads, value, excludedKey]);
 
   // Last picked first, then the newest records, then the register as it stands.
   // Each section pages ten at a time — the register can be hundreds long.
-  const { recent, newest, rest } = splitClientsForPicker(
-    // Archived records live only in the Archived section — but a record that is
-    // already chosen stays visible so an existing link still shows its name.
-    leads.filter(l => (!l.archived || l.id === value) && (!excluded || !excluded.has(l.id))),
-    recentIds,
+  const { recent, newest, rest } = useMemo(
+    () => splitClientsForPicker(filteredLeads, recentIds),
+    [filteredLeads, recentIds],
   );
-  const options: DropdownOption[] = [
-    ...recent.map(l => ({ ...toOption(l), group: "recent" })),
-    ...newest.map(l => ({ ...toOption(l), group: "newest" })),
-    ...rest.map(l => ({ ...toOption(l), group: "rest", hideIfShownIn: "newest" })),
-  ];
+
+  const options = useMemo<DropdownOption[]>(() => {
+    const toOption = (l: Lead): DropdownOption => {
+      const label = renderLabel ? renderLabel(l) : showCity && l.city ? `${l.name} (${l.city})` : l.name;
+      if (!showKind) return { value: l.id, label, searchText: searchTextFor(l, label) };
+      const kind = isClientRecord(l) ? "client" : "lead";
+      const kindLabel = KIND_LABEL[kind][language];
+      return {
+        value: l.id,
+        label: (
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{label}</span>
+            <span
+              className={`shrink-0 rounded-md px-1.5 py-0.5 type-overline ${
+                kind === "client" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {kindLabel}
+            </span>
+          </span>
+        ),
+        searchText: `${searchTextFor(l, label)} ${kindLabel}`,
+      };
+    };
+    const grouped: DropdownOption[] = [
+      ...recent.map((l) => ({ ...toOption(l), group: "recent" })),
+      ...newest.map((l) => ({ ...toOption(l), group: "newest" })),
+      ...rest.map((l) => ({ ...toOption(l), group: "rest", hideIfShownIn: "newest" })),
+    ];
+    return noneLabel !== undefined ? [{ value: "", label: noneLabel }, ...grouped] : grouped;
+  }, [recent, newest, rest, renderLabel, showCity, showKind, language, noneLabel]);
+
   const groupCopy = GROUP_LABEL[language];
-  const groups: DropdownGroup[] = [
-    { id: "recent", label: groupCopy.recent, pageSize: CLIENT_PICKER_PAGE_SIZE },
-    { id: "newest", label: groupCopy.newest, pageSize: CLIENT_PICKER_PAGE_SIZE },
-    { id: "rest", label: groupCopy.rest },
-  ];
+  const groups = useMemo<DropdownGroup[]>(
+    () => [
+      { id: "recent", label: groupCopy.recent, pageSize: CLIENT_PICKER_PAGE_SIZE },
+      { id: "newest", label: groupCopy.newest, pageSize: CLIENT_PICKER_PAGE_SIZE },
+      { id: "rest", label: groupCopy.rest, pageSize: CLIENT_PICKER_PAGE_SIZE },
+    ],
+    [groupCopy],
+  );
 
   /** Remembers the pick for next time; the "none" option has no record to remember. */
   const choose = (id: string) => {
@@ -165,7 +178,7 @@ export const ClientSelect: React.FC<ClientSelectProps> = ({
       className={className}
       panelClassName={panelClassName}
       placeholder={placeholder}
-      options={noneLabel !== undefined ? [{ value: "", label: noneLabel }, ...options] : options}
+      options={options}
       addNewLabel={addLabel}
       addNewIcon={<UserPlus className="h-4 w-4" />}
       onAddNew={

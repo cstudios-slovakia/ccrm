@@ -114,10 +114,8 @@ if (!function_exists('ccrm_schema_statements')) {
               `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),
-              INDEX idx_lead_status (`status`),
-              INDEX idx_lead_owner (`owner`),
-              INDEX idx_lead_created (`created_at`),
-              INDEX idx_lead_company_client (`company_client_id`)
+              INDEX idx_lead_status (`status`), INDEX idx_lead_owner (`owner`), INDEX idx_lead_created (`created_at`), INDEX idx_lead_company_client (`company_client_id`),
+              INDEX idx_lead_client (`client_id`), INDEX idx_lead_email (`email`), INDEX idx_lead_company_id (`company_id`), INDEX idx_lead_archived_created (`archived`, `created_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Lead Categories Link
@@ -152,9 +150,8 @@ if (!function_exists('ccrm_schema_statements')) {
               `written_at` TIMESTAMP(3) NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT 'When the row was last inserted or updated; a lead save from an older browser copy does not delete newer rows (api/lead_save_guards.php). NULL = before the column existed',
               PRIMARY KEY (`id`),
               FOREIGN KEY (`lead_id`) REFERENCES `leads` (`id`) ON DELETE CASCADE,
-              INDEX idx_event_timestamp (`timestamp`),
-              INDEX idx_event_type (`type`),
-              INDEX idx_event_task (`task_id`)
+              INDEX idx_event_timestamp (`timestamp`), INDEX idx_event_type (`type`), INDEX idx_event_task (`task_id`),
+              INDEX idx_event_lead_hidden_ts (`lead_id`, `hidden`, `timestamp`), INDEX idx_event_type_hidden_ts (`type`, `hidden`, `timestamp`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Notes: free-text notes attached to one record of any module (leads, projects, later orders). No foreign key on purpose:
@@ -224,8 +221,8 @@ if (!function_exists('ccrm_schema_statements')) {
               INDEX idx_task_project (`related_project_id`),
               INDEX idx_task_parent (`parent_task_id`), INDEX idx_task_owner_id (`owner_id`), INDEX idx_task_created_by_id (`created_by_id`),
               INDEX idx_task_agency_worker (`related_agency_worker_id`),
-              INDEX idx_task_kind (`task_kind`),
-              INDEX idx_task_recurring_source (`recurring_source_id`),
+              INDEX idx_task_kind (`task_kind`), INDEX idx_task_recurring_source (`recurring_source_id`),
+              INDEX idx_task_archived_created (`archived`, `created_at`), INDEX idx_task_owner (`owner`),
               UNIQUE KEY uq_recurring_occurrence (`recurring_source_id`, `recurring_occurrence_date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
@@ -337,7 +334,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
               `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-              PRIMARY KEY (`id`)
+              PRIMARY KEY (`id`), INDEX idx_meeting_date_created (`date`, `created_at`), INDEX idx_meeting_lead (`lead_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
             // Meeting Tasks
             "CREATE TABLE IF NOT EXISTS `meeting_tasks` (
@@ -407,7 +404,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `request_uri` VARCHAR(255) NULL,
               `request_method` VARCHAR(10) NULL,
               `payload` LONGTEXT NULL,
-              `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_error_logs_created (`created_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             "CREATE TABLE IF NOT EXISTS `password_resets` (
@@ -521,14 +518,15 @@ if (!function_exists('ccrm_schema_statements')) {
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
               `version` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'Record version: moves on every write; a save based on an older one is refused (api/record_versions.php)',
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-              FOREIGN KEY (`project_type_id`) REFERENCES `project_types` (`id`) ON DELETE RESTRICT
+              FOREIGN KEY (`project_type_id`) REFERENCES `project_types` (`id`) ON DELETE RESTRICT,
+              INDEX idx_proj_lead (`lead_id`), INDEX idx_proj_client (`client_id`), INDEX idx_proj_status (`status`), INDEX idx_proj_archived_created (`archived`, `created_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Project Managers (Junction table)
             "CREATE TABLE IF NOT EXISTS `project_managers` (
               `project_id` VARCHAR(50) NOT NULL,
               `user_id` VARCHAR(50) NOT NULL,
-              PRIMARY KEY (`project_id`, `user_id`),
+              PRIMARY KEY (`project_id`, `user_id`), INDEX idx_pm_user (`user_id`),
               FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
@@ -536,7 +534,7 @@ if (!function_exists('ccrm_schema_statements')) {
             "CREATE TABLE IF NOT EXISTS `project_employees` (
               `project_id` VARCHAR(50) NOT NULL,
               `user_id` VARCHAR(50) NOT NULL,
-              PRIMARY KEY (`project_id`, `user_id`),
+              PRIMARY KEY (`project_id`, `user_id`), INDEX idx_pe_user (`user_id`),
               FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
@@ -993,9 +991,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               INDEX idx_io_doc (`document_number`),
               INDEX idx_io_type (`type`),
-              INDEX idx_io_lead (`lead_id`),
-              INDEX idx_io_status (`status`),
-              INDEX idx_io_issued (`issued_at`)
+              INDEX idx_io_lead (`lead_id`), INDEX idx_io_client (`client_id`), INDEX idx_io_status (`status`), INDEX idx_io_issued (`issued_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Invoice & Offer Items (Položky cenovej ponuky / faktúry)
@@ -1406,9 +1402,8 @@ if (!function_exists('ccrm_schema_statements')) {
               INDEX `idx_tickets_project` (`project_id`),
               INDEX `idx_tickets_client` (`client_id`),
               INDEX `idx_tickets_agency_worker` (`agency_worker_id`),
-              INDEX `idx_tickets_status_prio` (`status`, `priority`),
-              INDEX `idx_tickets_assignee` (`assignee_id`),
-              INDEX `idx_tickets_email_msgid` (`email_message_id`)
+              INDEX `idx_tickets_status_prio` (`status`, `priority`), INDEX `idx_tickets_assignee` (`assignee_id`),
+              INDEX `idx_tickets_email_msgid` (`email_message_id`), INDEX `idx_tickets_archived_created` (`archived`, `created_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
 
             // Ticket Messages (Public Replies, Internal Notes, System Events)
@@ -1500,8 +1495,7 @@ if (!function_exists('ccrm_schema_statements')) {
               INDEX `idx_te_user_date` (`user_id`, `entry_date`),
               INDEX `idx_te_project_date` (`project_id`, `entry_date`),
               INDEX `idx_te_task` (`task_id`),
-              INDEX `idx_te_ticket` (`ticket_id`),
-              INDEX `idx_te_employee_date` (`employee_id`, `entry_date`)
+              INDEX `idx_te_ticket` (`ticket_id`), INDEX `idx_te_employee_date` (`employee_id`, `entry_date`), INDEX `idx_te_deleted_date` (`deleted_at`, `entry_date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
             // TT2 D5.1/D7.1: the per-user timer lock row (time_lock.php) and the presence state of phase 6.
             "CREATE TABLE IF NOT EXISTS `time_presence` (`user_id` VARCHAR(50) NOT NULL PRIMARY KEY, `anchor_at` DATETIME NULL, `last_push_at` DATETIME NULL, `auto_paused_at` DATETIME NULL,
@@ -1908,43 +1902,52 @@ if (!function_exists('ccrm_schema_statements')) {
         ], ccrm_oauth_schema_statements(), ccrm_marveen_schema_statements(), ccrm_devices_schema_statements());
     }
 
-    /**
-     * True if $column exists on $table in the current database.
-     */
-    function ccrm_table_exists(PDO $pdo, string $table): bool {
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?");
-        $stmt->execute([$table]);
-        return (int)$stmt->fetchColumn() > 0;
+    if (!function_exists('ccrm_schema_cache_store')) {
+        function &ccrm_schema_cache_store(): array { static $c = []; return $c; }
     }
-
-    // Also defined (guarded) in recurring_tasks.php, which read_scope.php loads before this file.
-    if (!function_exists('ccrm_sql_real_tasks')) {
-        function ccrm_sql_real_tasks(string $alias = ''): string {
-            $alias = trim($alias);
-            if ($alias !== '') {
-                $a = trim($alias, '`.');
-                return "(`{$a}`.`task_kind` IS NULL)";
-            }
-            return "(`task_kind` IS NULL)";
+    if (!function_exists('ccrm_enable_schema_cache')) {
+        function ccrm_enable_schema_cache(PDO $pdo): void {
+            try {
+                $t = []; $c = [];
+                foreach ($pdo->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")->fetchAll(PDO::FETCH_COLUMN) as $n) $t[strtolower((string)$n)] = true;
+                foreach ($pdo->query("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()")->fetchAll(PDO::FETCH_NUM) as $r) $c[strtolower((string)$r[0])][strtolower((string)$r[1])] = true;
+                $s = &ccrm_schema_cache_store(); $s[spl_object_id($pdo)] = ['tables' => $t, 'columns' => $c];
+            } catch (\Throwable $e) { error_log('[ccrm schema] cache preload skipped: ' . $e->getMessage()); }
         }
     }
-
-    function ccrm_index_exists(PDO $pdo, string $table, string $index): bool {
-        $stmt = $pdo->prepare(
-            "SELECT COUNT(*) FROM information_schema.STATISTICS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?"
-        );
-        $stmt->execute([$table, $index]);
-        return (int)$stmt->fetchColumn() > 0;
+    if (!function_exists('ccrm_invalidate_schema_cache')) {
+        function ccrm_invalidate_schema_cache(PDO $pdo, ?string $table = null): void {
+            $oid = spl_object_id($pdo); $s = &ccrm_schema_cache_store();
+            if (!isset($s[$oid])) return;
+            if ($table === null) { unset($s[$oid]); return; }
+            $k = strtolower($table); unset($s[$oid]['tables'][$k], $s[$oid]['columns'][$k]);
+            try {
+                $ts = $pdo->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?"); $ts->execute([$table]);
+                if ($ts->fetchColumn() === false) return;
+                $s[$oid]['tables'][$k] = true;
+                $cs = $pdo->prepare("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?"); $cs->execute([$table]);
+                foreach ($cs->fetchAll(PDO::FETCH_COLUMN) as $col) $s[$oid]['columns'][$k][strtolower((string)$col)] = true;
+            } catch (\Throwable $e) { unset($s[$oid]); }
+        }
     }
-
+    function ccrm_table_exists(PDO $pdo, string $table): bool {
+        $s = &ccrm_schema_cache_store(); $oid = spl_object_id($pdo);
+        if (isset($s[$oid])) return !empty($s[$oid]['tables'][strtolower($table)]);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?");
+        $stmt->execute([$table]); return (int)$stmt->fetchColumn() > 0;
+    }
+    if (!function_exists('ccrm_sql_real_tasks')) {
+        function ccrm_sql_real_tasks(string $alias = ''): string { $a = trim(trim($alias), '`.'); return $a !== '' ? "(`{$a}`.`task_kind` IS NULL)" : "(`task_kind` IS NULL)"; }
+    }
+    function ccrm_index_exists(PDO $pdo, string $table, string $index): bool {
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?");
+        $stmt->execute([$table, $index]); return (int)$stmt->fetchColumn() > 0;
+    }
     function ccrm_column_exists(PDO $pdo, string $table, string $column): bool {
-        $stmt = $pdo->prepare(
-            "SELECT COUNT(*) FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?"
-        );
-        $stmt->execute([$table, $column]);
-        return (int)$stmt->fetchColumn() > 0;
+        $s = &ccrm_schema_cache_store(); $oid = spl_object_id($pdo);
+        if (isset($s[$oid])) return !empty($s[$oid]['columns'][strtolower($table)][strtolower($column)]);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?");
+        $stmt->execute([$table, $column]); return (int)$stmt->fetchColumn() > 0;
     }
 
     /**
@@ -2630,6 +2633,13 @@ if (!function_exists('ccrm_schema_statements')) {
         if (ccrm_table_exists($pdo, 'leads') && !ccrm_column_exists($pdo, 'leads', 'custom_fields_json')) {
             $pdo->exec("ALTER TABLE `leads` ADD COLUMN `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id' AFTER `ticket_allowed_emails`");
         }
+
+        // Secondary performance indexes (idempotent)
+        $perfIndexes = [['projects','idx_proj_lead','(`lead_id`)'],['projects','idx_proj_client','(`client_id`)'],['projects','idx_proj_status','(`status`)'],['projects','idx_proj_archived_created','(`archived`,`created_at`)'],['timeline_events','idx_event_lead_hidden_ts','(`lead_id`,`hidden`,`timestamp`)'],['timeline_events','idx_event_type_hidden_ts','(`type`,`hidden`,`timestamp`)'],['leads','idx_lead_client','(`client_id`)'],['leads','idx_lead_email','(`email`)'],['leads','idx_lead_company_id','(`company_id`)'],['leads','idx_lead_archived_created','(`archived`,`created_at`)'],['tasks','idx_task_archived_created','(`archived`,`created_at`)'],['tasks','idx_task_owner','(`owner`)'],['meeting_notes','idx_meeting_date_created','(`date`,`created_at`)'],['meeting_notes','idx_meeting_lead','(`lead_id`)'],['tickets','idx_tickets_archived_created','(`archived`,`created_at`)'],['time_entries','idx_te_deleted_date','(`deleted_at`,`entry_date`)'],['error_logs','idx_error_logs_created','(`created_at`)'],['project_managers','idx_pm_user','(`user_id`)'],['project_employees','idx_pe_user','(`user_id`)'],['invoices_offers','idx_io_client','(`client_id`)']];
+        foreach ($perfIndexes as [$tbl, $idxName, $colsExpr]) {
+            if (ccrm_table_exists($pdo, $tbl) && !ccrm_index_exists($pdo, $tbl, $idxName)) { try { $pdo->exec("ALTER TABLE `{$tbl}` ADD INDEX `{$idxName}` {$colsExpr}"); } catch (\Throwable $e) { error_log("[ccrm schema] {$tbl}.{$idxName}: " . $e->getMessage()); } }
+        }
+        try { foreach ($pdo->query("SHOW TABLES LIKE 'proj\\_%'")->fetchAll(PDO::FETCH_COLUMN) as $ptTbl) { if (strpos((string)$ptTbl, 'proj_timeline_') === 0 && !ccrm_index_exists($pdo, (string)$ptTbl, 'idx_ptl_project_ts')) { try { $pdo->exec("ALTER TABLE `{$ptTbl}` ADD INDEX `idx_ptl_project_ts` (`project_id`, `timestamp`)"); } catch (\Throwable $e) {} } } } catch (\Throwable $e) {}
     }
 
     /**
@@ -3775,7 +3785,10 @@ if (!function_exists('ccrm_schema_statements')) {
                 } catch (\Throwable $e) {}
             }
             try {
-                $pdo->exec("ALTER TABLE `tickets` MODIFY COLUMN `type` VARCHAR(50) DEFAULT 'support', MODIFY COLUMN `source` VARCHAR(50) DEFAULT 'manual'");
+                $tckCols = $pdo->query("SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME IN ('type', 'source')")->fetchAll(PDO::FETCH_KEY_PAIR);
+                if (strtolower((string)($tckCols['type'] ?? '')) !== 'varchar(50)' || strtolower((string)($tckCols['source'] ?? '')) !== 'varchar(50)') {
+                    $pdo->exec("ALTER TABLE `tickets` MODIFY COLUMN `type` VARCHAR(50) DEFAULT 'support', MODIFY COLUMN `source` VARCHAR(50) DEFAULT 'manual'");
+                }
             } catch (\Throwable $e) {}
             $hasRelatedTicketCol = (int)$pdo->query(
                 "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'related_ticket_id'"

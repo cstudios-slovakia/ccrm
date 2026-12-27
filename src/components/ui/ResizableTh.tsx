@@ -81,29 +81,52 @@ export function ResizableTh({ listKey, colKey, className, style, children, ...re
       return -1;
     };
     const col = startOf(shown(row), th);
-    const cells: HTMLElement[] = [th];
+    const bodyCells: HTMLElement[] = [];
+    const footerCells: HTMLElement[] = [];
     table.querySelectorAll<HTMLTableRowElement>("tbody > tr, tfoot > tr").forEach((tr) => {
       const rowCells = shown(tr);
       const cell = rowCells.find((c) => startOf(rowCells, c) === col);
-      if (cell && cell.colSpan === (th.colSpan || 1)) cells.push(cell);
+      if (cell && cell.colSpan === (th.colSpan || 1)) {
+        if (tr.parentElement?.tagName === "TFOOT") footerCells.push(cell);
+        else bodyCells.push(cell);
+      }
     });
+    // Sample at most ~60 body/footer cells (first 30 + top 30 longest textContent.length, deduplicated),
+    // always keeping the header cell and any footer/totals rows.
+    const sampleSet = new Set<HTMLElement>([th, ...footerCells]);
+    const allSamples = bodyCells;
+    for (let i = 0; i < Math.min(30, allSamples.length); i++) {
+      sampleSet.add(allSamples[i]);
+    }
+    if (allSamples.length > 30) {
+      const longest = allSamples
+        .slice(30)
+        .map((cell) => ({ cell, len: (cell.textContent ?? "").length }))
+        .sort((a, b) => b.len - a.len)
+        .slice(0, 30);
+      for (const entry of longest) sampleSet.add(entry.cell);
+    }
+    const cells = Array.from(sampleSet);
     // A cell clips its content (overflow hidden, truncating spans), so its own scrollWidth lies. Measure
-    // a copy of each cell's content laid out at its natural width inside the cell (same fonts), plus the
-    // cell's padding; the resize handle itself is left out.
+    // a copy of each sampled cell's content laid out at its natural width inside the cell (same fonts),
+    // plus the cell's padding; the resize handle itself is left out.
+    // Batched: insert all probes -> read all widths in one reflow -> remove all probes.
+    const probes: Array<{ cell: HTMLElement; probe: HTMLDivElement }> = cells.map((cell) => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;width:max-content;white-space:nowrap;pointer-events:none";
+      cell.childNodes.forEach((n) => {
+        if (!(n instanceof Element && n.matches('[role="separator"]'))) probe.appendChild(n.cloneNode(true));
+      });
+      cell.appendChild(probe);
+      return { cell, probe };
+    });
     const natural = Math.max(
-      ...cells.map((cell) => {
-        const probe = document.createElement("div");
-        probe.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;width:max-content;white-space:nowrap;pointer-events:none";
-        cell.childNodes.forEach((n) => {
-          if (!(n instanceof Element && n.matches('[role="separator"]'))) probe.appendChild(n.cloneNode(true));
-        });
-        cell.appendChild(probe);
+      ...probes.map(({ cell, probe }) => {
         const cs = getComputedStyle(cell);
-        const w = probe.offsetWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-        probe.remove();
-        return w;
+        return probe.offsetWidth + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
       })
     );
+    for (const { probe } of probes) probe.remove();
     const fit = clampColumnWidth(natural + 2);
     setW(th, fit);
     setWidth(colKey, fit);

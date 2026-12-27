@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 /**
  * Machine API v1 — tasks (docs/WAAI-INTEGRATION.md §4.1, §4.5). Required by integration.php.
  *
@@ -573,6 +574,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                     ->execute([$row['id'], $in['revision'], json_encode($composed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $ref['id']]);
             }
             $pdo->commit();
+            if (!$stale) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -981,6 +983,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
                 $completedNow = false;
             }
             $pdo->commit();
+            if ($completedNow) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

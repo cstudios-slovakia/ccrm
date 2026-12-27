@@ -1,5 +1,5 @@
 import { CheckSquare, Euro } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { clockTime, elapsedSeconds, projectColor } from "../../utils/timeTracking.ts";
 import { RunningClock } from "./StartTimeButton";
 import { CycleRing } from "./CycleRing";
@@ -21,7 +21,8 @@ interface Props {
  * timer bar. The chips open the bar's fields so project, task and billable can be changed while it runs.
  */
 export function MobileRunningCard({ deps, editing, onToggleEdit, onAdd }: Props) {
-  const { t, primaryRunning: running, running: all, paused, nowMs, stop, settings } = useTimeTracking();
+  const { t, primaryRunning: running, running: all, paused, stop, settings } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const lookups = useTimeLookups(deps);
   if (!running || all.length !== 1 || paused.length > 0) return null;
   const task = running.taskId ? lookups.taskById.get(running.taskId) : undefined;

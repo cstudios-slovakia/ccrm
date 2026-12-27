@@ -914,6 +914,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                           $street, $postalCode, $country, $companyId, $taxId, $vatId, $contactPerson, $website
                         ]);
                         ccrm_set_contact_parts_from_person($pdo, $leadId);
+                        ccrm_bump_data_version($pdo);
                         // A lead an automation created is still a new lead, so it
                         // gets the same paired projects as one typed in by hand or
                         // captured by the web form (Projects → Settings). It carries
@@ -1006,6 +1007,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                             // The owner hears about it as if a colleague had assigned it.
                             require_once __DIR__ . '/task_reminders.php';
                             ccrm_notify_new_task_assignees($pdo, $taskId);
+                            ccrm_bump_data_version($pdo);
 
                             $outputPayload = [
                                 'id' => $taskId,
@@ -1226,6 +1228,7 @@ if (!function_exists('ccrm_execute_workflow')) {
                             } catch (\Throwable $e) {
                                 // Attributes stay empty; the project itself is already saved.
                             }
+                            ccrm_bump_data_version($pdo);
 
                             $outputPayload = [
                                 'id' => $projectId,

@@ -152,6 +152,7 @@
  * returns no rows and is listed as a warning - keep module SQL simple.
  */
 require_once __DIR__ . '/helpers.php';
+require_once dirname(__DIR__) . '/record_versions.php';
 
 /** The DEMO_DATASET `version`: bump whenever a module is added, so old installs are told to re-seed (C8). */
 if (!defined('DEMO_DATASET_VERSION')) {
@@ -254,6 +255,7 @@ if (!function_exists('demo_seed_modules')) {
             "INSERT INTO `system_settings` (`key`, `value`) VALUES ('DEMO_DATASET', ?)
              ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
         )->execute([json_encode($dataset, JSON_UNESCAPED_UNICODE)]);
+        ccrm_bump_data_version($pdo);
     }
 
     /**

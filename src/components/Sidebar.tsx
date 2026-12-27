@@ -201,11 +201,125 @@ interface SidebarDockButtonProps {
   onDragOver: (e: React.DragEvent, indexInGroup: number) => void;
 }
 
-const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
+const getSidebarButtonClass = (
+  widthClasses: SidebarDockButtonProps["widthClasses"],
+  dragOverIndex: number | null,
+  indexInGroup: number,
+  isActive: boolean,
+) =>
+  cn(
+    "w-full flex items-center gap-2 rounded-md transition-colors duration-150 group text-left relative select-none",
+    "cursor-pointer",
+    widthClasses.itemPad,
+    // Fixed height: a badge or label taller than the icon must not resize the row when the
+    // sidebar expands on hover (the buttons below would jump away from the cursor).
+    widthClasses.itemHeight,
+    "shrink-0",
+    dragOverIndex === indexInGroup && "ring-2 ring-indigo-400 bg-indigo-50/50",
+    isActive
+      ? "bg-gray-100 text-gray-900 font-semibold ring-1 ring-gray-200"
+      : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
+  );
+
+const renderSidebarButtonContent = (
+  item: any,
+  isActive: boolean,
+  isExpanded: boolean,
+  badge: number | undefined,
+  widthClasses: SidebarDockButtonProps["widthClasses"],
+) => {
+  const Icon = item.icon;
+  const badgeStyle =
+    item.id !== "whatsapp" && (item.color || item.customColor)
+      ? { backgroundColor: item.color || item.customColor }
+      : undefined;
+  const badgeText = badge ? (badge > 99 ? "99+" : badge) : null;
+
+  return (
+    <>
+      <span className="relative shrink-0 inline-flex">
+        <Icon
+          className={cn(
+            widthClasses.iconSize,
+            "shrink-0 transition-transform duration-200",
+          )}
+          style={{ color: item.color || item.customColor }}
+        />
+        {badgeText && !isExpanded ? (
+          <span
+            aria-label={String(badge)}
+            style={badgeStyle}
+            className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-emerald-600 text-white text-micro font-bold leading-4 text-center shadow-sm tabular-nums"
+          >
+            {badgeText}
+          </span>
+        ) : null}
+      </span>
+      {isExpanded && (
+        <span
+          className={cn(
+            "font-heading font-medium truncate min-w-0 flex-1 normal-case",
+            widthClasses.textSize,
+            isActive ? "text-slate-900 font-semibold" : "text-slate-600"
+          )}
+        >
+          {item.label}
+        </span>
+      )}
+      {badgeText && isExpanded ? (
+        <span
+          aria-label={String(badge)}
+          style={badgeStyle}
+          className="ml-auto shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-emerald-600 text-white text-micro font-bold leading-5 text-center shadow-2xs tabular-nums"
+        >
+          {badgeText}
+        </span>
+      ) : null}
+    </>
+  );
+};
+
+const SidebarPlainNavButton: React.FC<SidebarDockButtonProps> = React.memo(({
   entry,
   isActive,
   isExpanded,
-  isDockMode,
+  badge,
+  widthClasses,
+  dragOverIndex,
+  onItemClick,
+  onDrop,
+  onDragOver,
+}) => {
+  const item = entry.item;
+  return (
+    <button
+      type="button"
+      onClick={() => onItemClick(item.id)}
+      data-dock-id={item.id}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        onDragOver(e, entry.indexInGroup);
+      }}
+      onDrop={(e) => {
+        e.stopPropagation();
+        onDrop(e, entry.group.id, entry.indexInGroup);
+      }}
+      className={getSidebarButtonClass(widthClasses, dragOverIndex, entry.indexInGroup, isActive)}
+      title={item.label}
+      aria-current={isActive ? "page" : undefined}
+      data-nav-id={item.id}
+    >
+      {renderSidebarButtonContent(item, isActive, isExpanded, badge, widthClasses)}
+    </button>
+  );
+});
+
+const SidebarMagnifiedDockButton: React.FC<SidebarDockButtonProps> = React.memo(({
+  entry,
+  isActive,
+  isExpanded,
   badge,
   mouseY,
   widthClasses,
@@ -216,11 +330,10 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
   onDragOver,
 }) => {
   const item = entry.item;
-  const Icon = item.icon;
   const btnRef = useRef<any>(null);
   // Magic UI Framer Motion distance & physics spring animation
   const distanceCalc = useTransform(mouseY, (val: number) => {
-    if (!isDockMode || isExpanded || val === Infinity) return Infinity;
+    if (val === Infinity) return Infinity;
     const bounds = btnRef.current?.getBoundingClientRect();
     if (!bounds) return Infinity;
     return val - (bounds.y + bounds.height / 2);
@@ -256,44 +369,12 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
   });
 
   const commonStyle = {
-    scale: !isExpanded && isDockMode ? springScale : 1,
-    x: !isExpanded && isDockMode ? xTransform : 0,
-    y: !isExpanded && isDockMode ? springY : 0,
-    zIndex: !isExpanded && isDockMode ? zIndexTransform : undefined,
+    scale: springScale,
+    x: xTransform,
+    y: springY,
+    zIndex: zIndexTransform,
     transformOrigin: "center left" as const,
   };
-
-  const commonClass = cn(
-    "w-full flex items-center gap-2 rounded-md transition-colors duration-150 group text-left relative select-none",
-    "cursor-pointer",
-    widthClasses.itemPad,
-    // Fixed height: a badge or label taller than the icon must not resize the row when the
-    // sidebar expands on hover (the buttons below would jump away from the cursor).
-    widthClasses.itemHeight,
-    "shrink-0",
-    dragOverIndex === entry.indexInGroup && "ring-2 ring-indigo-400 bg-indigo-50/50",
-    isActive
-      ? "bg-gray-100 text-gray-900 font-semibold ring-1 ring-gray-200"
-      : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-  );
-
-  const innerLabel = isExpanded && (
-    <span
-      className={cn(
-        "font-heading font-medium truncate min-w-0 flex-1 normal-case",
-        widthClasses.textSize,
-        isActive ? "text-slate-900 font-semibold" : "text-slate-600"
-      )}
-    >
-      {item.label}
-    </span>
-  );
-
-  const badgeStyle =
-    item.id !== "whatsapp" && (item.color || item.customColor)
-      ? { backgroundColor: item.color || item.customColor }
-      : undefined;
-  const badgeText = badge ? (badge > 99 ? "99+" : badge) : null;
 
   return (
     <motion.button
@@ -301,9 +382,7 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
       ref={btnRef}
       onClick={() => onItemClick(item.id)}
       data-dock-id={item.id}
-      onMouseEnter={() => {
-        if (isDockMode && !isExpanded) onHoverStart(item.id);
-      }}
+      onMouseEnter={() => onHoverStart(item.id)}
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -315,45 +394,23 @@ const SidebarDockButton: React.FC<SidebarDockButtonProps> = ({
         onDrop(e, entry.group.id, entry.indexInGroup);
       }}
       style={commonStyle}
-      className={commonClass}
-      title={!isDockMode || isExpanded ? item.label : undefined}
+      className={getSidebarButtonClass(widthClasses, dragOverIndex, entry.indexInGroup, isActive)}
       aria-current={isActive ? "page" : undefined}
       data-nav-id={item.id}
     >
-      <span className="relative shrink-0 inline-flex">
-        <Icon
-          className={cn(
-            widthClasses.iconSize,
-            "shrink-0 transition-transform duration-200",
-            "shrink-0"
-          )}
-          style={{ color: item.color || item.customColor }}
-        />
-        {badgeText && !isExpanded ? (
-          <span
-            aria-label={String(badge)}
-            style={badgeStyle}
-            className="absolute -top-1.5 -right-2 min-w-4 h-4 px-1 rounded-full bg-emerald-600 text-white text-micro font-bold leading-4 text-center shadow-sm tabular-nums"
-          >
-            {badgeText}
-          </span>
-        ) : null}
-      </span>
-      {innerLabel}
-      {badgeText && isExpanded ? (
-        <span
-          aria-label={String(badge)}
-          style={badgeStyle}
-          className="ml-auto shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-emerald-600 text-white text-micro font-bold leading-5 text-center shadow-2xs tabular-nums"
-        >
-          {badgeText}
-        </span>
-      ) : null}
+      {renderSidebarButtonContent(item, isActive, isExpanded, badge, widthClasses)}
     </motion.button>
   );
-};
+});
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const SidebarDockButton: React.FC<SidebarDockButtonProps> = React.memo((props) => {
+  if (!props.isDockMode || props.isExpanded) {
+    return <SidebarPlainNavButton {...props} />;
+  }
+  return <SidebarMagnifiedDockButton {...props} />;
+});
+
+export const Sidebar: React.FC<SidebarProps> = React.memo(({
   activeTab,
   setActiveTab,
   showSettings = true,
@@ -1708,4 +1765,4 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
     </>
   );
-};
+});

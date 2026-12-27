@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
 import { useMoneyPresent } from "./MoneyShield";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { holidayName } from "../../utils/holidays.ts";
 import { isAdminRoleName } from "../../utils/permissions";
 import {
@@ -93,7 +93,8 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 /** Calendar tab: day, week (the default) and month, with an untimed lane and a task rail. */
 export function TimeCalendarView({ deps, scope, recentProjectIds, secondsByProject, onOpen }: Props) {
   const tt = useTimeTracking();
-  const { t, nowMs, settings } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const lookups = useTimeLookups(deps);
   const remove = useEntryDeletion();
   const rootRef = useRef<HTMLDivElement>(null);

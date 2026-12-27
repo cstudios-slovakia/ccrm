@@ -166,8 +166,101 @@ if (!function_exists('ccrm_bump_version')) {
                 if (!empty($state['finished'])) $state['late'][$table][$id] = true; // after the save's answer was computed (workflows, recurring generators)
                 if (empty($state['quiet'])) ccrm_rv_announce($table, $id);
             }
+            ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             error_log('[ccrm] record versions: bump of ' . $table . ' skipped: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('ccrm_dv_pending')) {
+    /** Per-PDO deferred DATA_VERSION flush flags (prevents mid-transaction row lock contention). */
+    function &ccrm_dv_pending(): array {
+        static $pending = [];
+        return $pending;
+    }
+}
+
+if (!function_exists('ccrm_flush_data_version')) {
+    /**
+     * Persist a fresh monotonic DATA_VERSION token in `system_settings`.
+     * Refuses to write while `$pdo->inTransaction()` is active so no writer ever
+     * takes a row lock on `system_settings` mid-transaction. Fail-soft for CLI/test DBs.
+     */
+    function ccrm_flush_data_version(PDO $pdo): ?string {
+        $oid = spl_object_id($pdo);
+        if ($pdo->inTransaction()) {
+            return null;
+        }
+        $pending = &ccrm_dv_pending();
+        unset($pending[$oid]);
+        try {
+            $token = sprintf('%.6f-%s', microtime(true), bin2hex(random_bytes(3)));
+            $pdo->prepare(
+                "INSERT INTO `system_settings` (`key`, `value`) VALUES ('DATA_VERSION', ?)
+                 ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
+            )->execute([$token]);
+            return $token;
+        } catch (\Throwable $e) {
+            error_log('[ccrm] DATA_VERSION flush skipped: ' . $e->getMessage());
+            return null;
+        }
+    }
+}
+
+if (!function_exists('ccrm_bump_data_version')) {
+    /**
+     * Bump the O(1) monotonic `DATA_VERSION` token. When called inside an active
+     * transaction, marks a per-PDO deferred flag and registers a one-shot shutdown
+     * flush that writes only once `!$pdo->inTransaction()`.
+     */
+    function ccrm_bump_data_version(PDO $pdo): string {
+        $oid = spl_object_id($pdo);
+        if ($pdo->inTransaction()) {
+            $pending = &ccrm_dv_pending();
+            if (empty($pending[$oid])) {
+                $pending[$oid] = true;
+                register_shutdown_function(static function () use ($pdo, $oid): void {
+                    $p = &ccrm_dv_pending();
+                    if (!empty($p[$oid]) && !$pdo->inTransaction()) {
+                        ccrm_flush_data_version($pdo);
+                    }
+                });
+            }
+            return '';
+        }
+        return ccrm_flush_data_version($pdo) ?? '';
+    }
+}
+
+if (!function_exists('ccrm_get_data_version')) {
+    /**
+     * Read the current `DATA_VERSION` token in O(1). Uses `$settings['DATA_VERSION']`
+     * with 0 SQL queries when already loaded. Seeds one persistent initial token if
+     * missing so consecutive idle `?probe=1` polls return the exact same value.
+     */
+    function ccrm_get_data_version(PDO $pdo, ?array $settings = null): string {
+        if ($settings !== null && isset($settings['DATA_VERSION']) && is_string($settings['DATA_VERSION']) && $settings['DATA_VERSION'] !== '') {
+            return $settings['DATA_VERSION'];
+        }
+        try {
+            $stmt = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'DATA_VERSION' LIMIT 1");
+            $val = $stmt ? $stmt->fetchColumn() : false;
+            if (is_string($val) && $val !== '') {
+                return $val;
+            }
+            $seed = sprintf('%.6f-%s', microtime(true), bin2hex(random_bytes(3)));
+            $pdo->prepare(
+                "INSERT IGNORE INTO `system_settings` (`key`, `value`) VALUES ('DATA_VERSION', ?)"
+            )->execute([$seed]);
+            $stmt2 = $pdo->query("SELECT `value` FROM `system_settings` WHERE `key` = 'DATA_VERSION' LIMIT 1");
+            $val2 = $stmt2 ? $stmt2->fetchColumn() : false;
+            if (is_string($val2) && $val2 !== '') {
+                return $val2;
+            }
+            return $seed;
+        } catch (\Throwable $e) {
+            return '0';
         }
     }
 }

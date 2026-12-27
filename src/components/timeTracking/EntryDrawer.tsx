@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Building2, CheckCircle2, Clock, Copy, Trash2, Unlink, X } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { HoldToConfirmButton } from "../ui/HoldToConfirm";
 import { CustomSelect } from "../ui/CustomSelect";
 import { Switch } from "../ui/Switch";
@@ -64,6 +64,7 @@ const SOURCE_LABEL: Record<string, [string, string, string]> = {
 /** The right-hand drawer for one entry, opened from any list. */
 export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, onClose, onDelete, isNew = false, taskRequired = false }: Props) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const { t, viewer, userId } = tt;
   const lookups = useTimeLookups(deps);
   const money = useMoney(deps);
@@ -134,7 +135,7 @@ export function EntryDrawer({ entry, deps, recentProjectIds, secondsByProject, o
     if (entry.running) {
       // The start moves only when it was edited (an untouched one would lose its seconds), and only to a time the timer can have.
       if (!start || (start === clockTimeSec(entry.startAt) && date === entry.entryDate)) return { entryDate: date };
-      const problem = runningStartProblem(localInstantMs(date, start), tt.nowMs);
+      const problem = runningStartProblem(localInstantMs(date, start), nowMs);
       if (problem) return problem;
       return { startAt: isoFromLocal(date, start), entryDate: date };
     }

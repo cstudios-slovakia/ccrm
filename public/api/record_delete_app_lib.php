@@ -21,6 +21,7 @@
  */
 
 require_once __DIR__ . '/record_delete_lib.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/employee_files.php';
 require_once __DIR__ . '/record_delete_tasks_lib.php'; // recurring task templates
@@ -86,6 +87,7 @@ function ccrm_app_delete_project_type(\PDO $pdo, array $sessionUser, string $id,
     $use->closeCursor();
     if ($used) return ccrm_delete_result(false, 409, "Project type {$id} still has projects: move them to another type or delete them first.");
     $pdo->prepare("DELETE FROM `project_types` WHERE `id` = ?")->execute([$id]);
+    ccrm_bump_data_version($pdo);
     $safe = preg_replace('/[^a-z0-9_]/', '', strtolower($id));
     ccrm_audit_log($pdo, $sessionUser, 'project_types.delete', $auditPrefix . $id . ': ' . (string)$name);
     return ccrm_delete_result(true, 200, 'Project type deleted.', ['id' => $id, 'name' => (string)$name,

@@ -221,38 +221,56 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const allOpts = normalizeOptions(options);
-  const selected = allOpts.find((o) => o.value === value);
+  // Fast path while closed: scan for the selected option without allocating normalized lists,
+  // filtering, grouping, or creatable computations.
+  const rawSelected = options.find((o) => (typeof o === "string" ? o === value : o.value === value));
+  const selected =
+    rawSelected === undefined
+      ? undefined
+      : typeof rawSelected === "string"
+      ? { value: rawSelected, label: rawSelected }
+      : rawSelected;
   // A list of coloured values is set in capitals throughout, its "All" and "None" entries included.
-  const capitals = allOpts.some((o) => o.color);
-  const showSearch = searchable ?? allOpts.length >= SEARCH_THRESHOLD;
+  const capitals =
+    isOpen || Boolean(selected)
+      ? options.some((o) => typeof o !== "string" && Boolean(o.color))
+      : false;
+  const allOpts = isOpen ? normalizeOptions(options) : [];
+  const showSearch = isOpen ? (searchable ?? allOpts.length >= SEARCH_THRESHOLD) : false;
   const copy = SEARCH_COPY[getStoredLanguage()];
-  const needle = showSearch ? foldSearch(query) : "";
-  const matching = needle ? allOpts.filter((o) => foldSearch(optionSearchText(o)).includes(needle)) : allOpts;
+  const needle = isOpen && showSearch ? foldSearch(query) : "";
+  const matching = isOpen
+    ? needle
+      ? allOpts.filter((o) => foldSearch(optionSearchText(o)).includes(needle))
+      : allOpts
+    : [];
 
   // With sections, the visible rows are the ungrouped ones, then each section's
   // current page. `opts` stays the flat list of what is on screen, because the
   // keyboard walks it by index.
-  const ungrouped = groups ? matching.filter((o) => !groups.some((g) => g.id === o.group)) : [];
-  const sections = groups
-    ? (() => {
-        const shownIn = new Map<string, Set<string>>();
-        return groups.map((g) => {
-          const items = matching.filter(
-            (o) => o.group === g.id && !(o.hideIfShownIn && shownIn.get(o.hideIfShownIn)?.has(o.value)),
-          );
-          const limit = g.pageSize ? g.pageSize * (1 + (extraPages[g.id] ?? 0)) : items.length;
-          const visible = items.slice(0, limit);
-          shownIn.set(g.id, new Set(visible.map((o) => o.value)));
-          return { group: g, visible, hidden: items.length - visible.length };
-        });
-      })()
-    : null;
-  const opts = sections ? [...ungrouped, ...sections.flatMap((s) => s.visible)] : matching;
+  const ungrouped = isOpen && groups ? matching.filter((o) => !groups.some((g) => g.id === o.group)) : [];
+  const sections =
+    isOpen && groups
+      ? (() => {
+          const shownIn = new Map<string, Set<string>>();
+          return groups.map((g) => {
+            const items = matching.filter(
+              (o) => o.group === g.id && !(o.hideIfShownIn && shownIn.get(o.hideIfShownIn)?.has(o.value)),
+            );
+            const limit = g.pageSize ? g.pageSize * (1 + (extraPages[g.id] ?? 0)) : items.length;
+            const visible = items.slice(0, limit);
+            shownIn.set(g.id, new Set(visible.map((o) => o.value)));
+            return { group: g, visible, hidden: items.length - visible.length };
+          });
+        })()
+      : null;
+  const opts = isOpen ? (sections ? [...ungrouped, ...sections.flatMap((s) => s.visible)] : matching) : [];
   // What the add-new button would create: the typed text, unless an option already is that text.
-  const typed = query.trim();
+  const typed = isOpen ? query.trim() : "";
   const creatable =
-    onCreate && typed && !allOpts.some((o) => foldText(optionSearchText(o).trim()) === foldText(typed)) ? typed : "";
+    isOpen && onCreate && typed && !allOpts.some((o) => foldText(optionSearchText(o).trim()) === foldText(typed))
+      ? typed
+      : "";
 
   const updatePosition = () => {
     const el = triggerRef.current;

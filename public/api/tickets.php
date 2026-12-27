@@ -485,6 +485,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
             }
             @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
             $repliedCount++;
+            ccrm_bump_data_version($pdo);
             continue;
         }
 
@@ -604,6 +605,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
 
         @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
         $createdCount++;
+        ccrm_bump_data_version($pdo);
     }
 
     imap_errors();
@@ -637,9 +639,9 @@ require_once $configFile;
 
 try {
     $pdo = get_db_connection();
-    // The public status board shares this entry point; only a signed-in caller may
-    // trigger the hash backfill (VULN-08).
-    ccrm_migrate_tickets($pdo, ccrm_current_user() !== null);
+    // The public status board shares this entry point; ccrm_apply_schema() is
+    // fingerprinted in system_settings so normal requests do not run DDL.
+    ccrm_apply_schema($pdo);
 } catch (\Throwable $e) {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Database connection failed.']);

@@ -193,7 +193,18 @@ const Ctx = createContext<TimeTrackingContextValue>({
   notify: () => {},
 });
 
+export interface TimeTrackingClockValue {
+  nowMs: number;
+  presenceView: PresenceView;
+}
+
+const ClockCtx = createContext<TimeTrackingClockValue>({
+  nowMs: Date.now(),
+  presenceView: IDLE_PRESENCE_VIEW,
+});
+
 export const useTimeTracking = (): TimeTrackingContextValue => useContext(Ctx);
+export const useTimeTrackingClock = (): TimeTrackingClockValue => useContext(ClockCtx);
 
 const notifyToast = (message: string, variant?: "error" | "warning") => {
   if (typeof window !== "undefined") window.showToast?.(message, variant);
@@ -430,6 +441,13 @@ export function TimeTrackingProvider({
   }, [boundary, enabled, userId, clock, refreshRunning]);
 
   const presenceView = useMemo(() => derivePresenceView(presence, nowMs), [presence, nowMs]);
+  const clockValue = useMemo<TimeTrackingClockValue>(() => ({ nowMs, presenceView }), [nowMs, presenceView]);
+  // Snapshot refs keep legacy `nowMs`/`presenceView` fields on `Ctx` populated without
+  // re-rendering non-clock `useTimeTracking()` consumers on every 1 Hz tick.
+  const snapshotNowRef = useRef(nowMs);
+  const snapshotPresenceViewRef = useRef(presenceView);
+  snapshotNowRef.current = nowMs;
+  snapshotPresenceViewRef.current = presenceView;
   usePresenceSound(presenceView.phase === "question", presenceView.secondsToPause, settings.presence.confirmWindowMinutes * 60, presenceSound);
 
   // The browser tab shows the timer: "▶ 1:12:05 · CCRM". The prefix pattern also strips the
@@ -880,64 +898,105 @@ export function TimeTrackingProvider({
   const shownRunning = useMemo(() => withoutFixedPayMoneyList(running, userId || "", viewer.canCosts) as TimeEntry[], [running, userId, viewer.canCosts]);
   const shownPaused = useMemo(() => withoutFixedPayMoneyList(paused, userId || "", viewer.canCosts) as TimeEntry[], [paused, userId, viewer.canCosts]);
 
-  const value: TimeTrackingContextValue = {
-    enabled,
-    ready,
-    t,
-    settings,
-    viewer,
-    userId,
-    workCountry,
-    defaultCountry,
-    running: shownRunning,
-    paused: shownPaused,
-    presence,
-    presenceView,
-    confirm,
-    serverOffsetMs,
-    primaryRunning,
-    isRunningTarget,
-    startWhileRunning,
-    saveStartWhileRunning,
-    presenceSound,
-    savePresenceSound,
-    totals,
-    nowMs,
-    version,
-    bump,
-    start,
-    stop,
-    stopAll,
-    pause,
-    pauseAll,
-    resume,
-    resumeAll,
-    calendarFor,
-    ensureHolidayYears,
-    holidaysFallback,
-    reloadSettings,
-    setSettingsLocal: setSettings,
-    projectRequest,
-    requestProject: askProject,
-    notify: notifyToast,
-  };
+  const value = useMemo<TimeTrackingContextValue>(
+    () => ({
+      enabled,
+      ready,
+      t,
+      settings,
+      viewer,
+      userId,
+      workCountry,
+      defaultCountry,
+      running: shownRunning,
+      paused: shownPaused,
+      presence,
+      presenceView: snapshotPresenceViewRef.current,
+      confirm,
+      serverOffsetMs,
+      primaryRunning,
+      isRunningTarget,
+      startWhileRunning,
+      saveStartWhileRunning,
+      presenceSound,
+      savePresenceSound,
+      totals,
+      nowMs: snapshotNowRef.current,
+      version,
+      bump,
+      start,
+      stop,
+      stopAll,
+      pause,
+      pauseAll,
+      resume,
+      resumeAll,
+      calendarFor,
+      ensureHolidayYears,
+      holidaysFallback,
+      reloadSettings,
+      setSettingsLocal: setSettings,
+      projectRequest,
+      requestProject: askProject,
+      notify: notifyToast,
+    }),
+    [
+      enabled,
+      ready,
+      t,
+      settings,
+      viewer,
+      userId,
+      workCountry,
+      defaultCountry,
+      shownRunning,
+      shownPaused,
+      presence,
+      confirm,
+      serverOffsetMs,
+      primaryRunning,
+      isRunningTarget,
+      startWhileRunning,
+      saveStartWhileRunning,
+      presenceSound,
+      savePresenceSound,
+      totals,
+      version,
+      bump,
+      start,
+      stop,
+      stopAll,
+      pause,
+      pauseAll,
+      resume,
+      resumeAll,
+      calendarFor,
+      ensureHolidayYears,
+      holidaysFallback,
+      reloadSettings,
+      projectRequest,
+      askProject,
+    ],
+  );
   return (
     <Ctx.Provider value={value}>
-      {children}
-      <PresenceSwListener />
-      {modeRequest && (
-        <StartModePopover
-          key={modeRequest.id}
-          anchor={modeRequest.anchor}
-          variant={modeRequest.variant}
-          runningCount={modeRequest.runningCount}
-          parallelEnabled={!!settings.parallel?.enabled}
-          message={modeRequest.message}
-          t={t}
-          onChoose={(mode, remember) => modeRequest.resolve({ mode, remember })}
-          onCancel={() => modeRequest.resolve(null)}
-        />
-      )}
+      <ClockCtx.Provider value={clockValue}>
+        {children}
+        <PresenceSwListener />
+        {modeRequest && (
+          <StartModePopover
+            key={modeRequest.id}
+            anchor={modeRequest.anchor}
+            variant={modeRequest.variant}
+            runningCount={modeRequest.runningCount}
+            parallelEnabled={!!settings.parallel?.enabled}
+            message={modeRequest.message}
+            t={t}
+            onChoose={(mode, remember) => modeRequest.resolve({ mode, remember })}
+            onCancel={() => modeRequest.resolve(null)}
+          />
+        )}
+      </ClockCtx.Provider>
     </Ctx.Provider>
   );
 }

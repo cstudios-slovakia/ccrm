@@ -511,17 +511,23 @@ if (!function_exists('ccrm_send_cors')) {
         return true;
     }
 
-    function ccrm_current_user(): ?array {
+    function ccrm_current_user(bool $keepSessionOpen = false): ?array {
         ccrm_start_session();
         // A cross-origin write is never allowed to use the session cookie, and the
         // remember-me cookie is no different: check before it can rebuild a session.
         if (ccrm_is_cross_site_mutation()) {
+            if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             return null;
         }
         if (empty($_SESSION['ccrm_uid'])) {
             // No login in the PHP session (browser restarted, or the file was
             // collected): a remembered browser signs itself back in here.
             if (!ccrm_remember_restore()) {
+                if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
                 return null;
             }
         }
@@ -563,10 +569,16 @@ if (!function_exists('ccrm_send_cors')) {
                     if (!$row) {
                         // Account deleted — the session must not outlive it.
                         ccrm_destroy_session($pdo);
+                        if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+                            session_write_close();
+                        }
                         return null;
                     }
                     if (!empty($row['session_retired'])) {
                         ccrm_destroy_session($pdo);
+                        if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+                            session_write_close();
+                        }
                         return null;
                     }
 
@@ -581,11 +593,15 @@ if (!function_exists('ccrm_send_cors')) {
             }
         }
 
-        return [
+        $user = [
             'id'    => $_SESSION['ccrm_uid'],
             'role'  => $_SESSION['ccrm_role'] ?? 'Viewer',
             'email' => $_SESSION['ccrm_email'] ?? '',
         ];
+        if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        return $user;
     }
 
     /**
@@ -607,8 +623,8 @@ if (!function_exists('ccrm_send_cors')) {
     /**
      * Require an authenticated session, else emit 401 and stop.
      */
-    function ccrm_require_auth(): array {
-        $user = ccrm_current_user();
+    function ccrm_require_auth(bool $keepSessionOpen = false): array {
+        $user = ccrm_current_user($keepSessionOpen);
         if ($user === null) {
             if (ccrm_is_cross_site_mutation()) {
                 http_response_code(403);

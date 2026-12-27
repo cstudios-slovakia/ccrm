@@ -456,6 +456,10 @@ $reply = mcp_proto_handle($rpc, [
     'call' => function (string $toolName, array $toolArgs) use ($pdo, $sessionUser): array {
         try {
             $toolResult = mcp_execute_tool($pdo, $sessionUser, $toolName, $toolArgs);
+            $toolPerm = mcp_tool_permissions()[$toolName] ?? [];
+            if (!empty($toolPerm['edit']) || !empty($toolPerm['any_edit']) || !empty($toolPerm['delete'])) {
+                ccrm_bump_data_version($pdo);
+            }
             return [
                 'text' => is_string($toolResult) ? $toolResult : json_encode($toolResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE),
                 'isError' => false,

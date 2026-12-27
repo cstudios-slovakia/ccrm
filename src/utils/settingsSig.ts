@@ -85,3 +85,20 @@ export const computePushSig = (p: {
   p.tickets, p.supportContracts,
   computeSettingsSig(p.settings),
 ]);
+
+/** O(1) baseline signature for an empty syncProtocol=2 delta push after a pull. */
+export const computeEmptyDeltaPushSig = (roles: unknown, unifiedEntries: unknown, ueIds: Iterable<string>): string => {
+  const unifiedEntriesData: Record<string, any[]> = {};
+  for (const id of ueIds) unifiedEntriesData[id] = [];
+  return computePushSig({
+    leads: [], tasks: [], recurringTasks: [], users: [], roles,
+    meetingNotes: [], unifiedEntries, unifiedEntriesData,
+    customDashboards: [], projectTypes: [], projects: [],
+    warehouses: [], suppliers: [], warehouseItems: [],
+    warehouseStock: [], warehouseBatches: [], warehouseMovements: [],
+    financialCategories: [], financialRecords: [],
+    invoicesOffers: [], aiCustomTemplates: [], clientCategories: [], clientContacts: [], offerCategories: [],
+    employees: [], employeeSalaries: [], employeeVacations: [],
+    orders: [], tickets: [], supportContracts: [],
+  });
+};

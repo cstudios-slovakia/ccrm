@@ -400,6 +400,7 @@ if (!function_exists('ccrm_restore_deleted_many')) {
                 $restored = array_map(static fn($r) => $r['item'], $done);
             }
             if ($owns) $pdo->commit();
+            if ($restored) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($owns && $pdo->inTransaction()) $pdo->rollBack();
             error_log('[ccrm] recycle bin: restore aborted: ' . $e->getMessage());
@@ -492,6 +493,7 @@ if (!function_exists('ccrm_restore_deleted_batch_relink')) {
                 unset($obj, $entries);
             }
             if ($owns) $pdo->commit();
+            if ($relinked > 0) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($owns && $pdo->inTransaction()) $pdo->rollBack();
             error_log('[ccrm] recycle bin: relink pass failed: ' . $e->getMessage());

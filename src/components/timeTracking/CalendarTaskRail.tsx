@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { CheckSquare, GripVertical } from "lucide-react";
 import { Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { clientForTask } from "../../utils/timeLinks.ts";
 import { entryDurationSec } from "../../utils/timeCalendar.ts";
 import { formatDuration, projectColor, todayIso, weekDays } from "../../utils/timeTracking.ts";
@@ -15,7 +15,8 @@ import { useTimeLookups, type TimeDeps } from "./shared";
  */
 export function CalendarTaskRail({ deps }: { deps: TimeDeps }) {
   const tt = useTimeTracking();
-  const { t, nowMs, settings } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const lookups = useTimeLookups(deps);
   const week = useMemo(() => weekDays(todayIso(new Date(nowMs))), [nowMs]);
   const { entries: weekEntries } = useTimeEntries({ from: week[0], to: week[6] });

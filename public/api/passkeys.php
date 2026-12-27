@@ -217,7 +217,7 @@ try {
             exit;
 
         case 'register_options':
-            $sessionUser = ccrm_require_auth();
+            $sessionUser = ccrm_require_auth(true);
             $password = (string)($data['password'] ?? '');
             // No password is needed right after a password sign-in (the offer shown
             // by the app). Left in the session until register_verify succeeds, so a
@@ -276,7 +276,7 @@ try {
             exit;
 
         case 'register_verify':
-            $sessionUser = ccrm_require_auth();
+            $sessionUser = ccrm_require_auth(true);
             $name = trim((string)($data['name'] ?? ''));
             if ($name === '' || mb_strlen($name) > 100) {
                 http_response_code(400);

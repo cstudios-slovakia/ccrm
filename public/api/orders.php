@@ -39,8 +39,8 @@ try {
     exit;
 }
 
-// Ensure schema is up to date
-ccrm_apply_migrations($pdo);
+// Ensure schema is up to date (fingerprinted; skips DDL when current)
+ccrm_apply_schema($pdo);
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $_GET['action'] ?? null;

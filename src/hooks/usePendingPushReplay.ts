@@ -7,6 +7,46 @@ export const PENDING_PUSH_STORAGE_KEY = "ccrm_pending_push_v1";
 const pageOpenedAt = Date.now();
 
 /**
+ * Encode a pending push payload without double-JSON.stringify: `${at}\n${body}`.
+ */
+export function encodePendingPush(body: string, at: number = Date.now()): string {
+  return `${at}\n${body}`;
+}
+
+/**
+ * Decode a pending push payload. Reads the current `${at}\n${body}` format and
+ * stays backwards-compatible with legacy JSON-wrapped `{ at, body }` entries.
+ */
+export function decodePendingPush(raw: string): { at: number; body: string } | null {
+  if (!raw) return null;
+  const nl = raw.indexOf("\n");
+  if (nl > 0) {
+    const atStr = raw.slice(0, nl);
+    if (/^\d+$/.test(atStr)) {
+      const at = Number(atStr);
+      const body = raw.slice(nl + 1);
+      if (Number.isFinite(at) && body) return { at, body };
+    }
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof parsed.at === "number" &&
+      Number.isFinite(parsed.at) &&
+      typeof parsed.body === "string" &&
+      parsed.body
+    ) {
+      return { at: parsed.at, body: parsed.body };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
  * The saved body without its deletions, or null when it cannot be read. The
  * `deleted` block was worked out against what the previous page believed the
  * server held. Replayed later, possibly hours later, after colleagues changed the
@@ -45,12 +85,12 @@ export function usePendingPushReplay(currentUser: unknown, isInitialSyncResolved
     let raw: string | null = null;
     try { raw = sessionStorage.getItem(PENDING_PUSH_STORAGE_KEY); } catch { return; }
     if (!raw) return;
-    let saved: { at?: number; body?: string };
-    try { saved = JSON.parse(raw); } catch {
+    const saved = decodePendingPush(raw);
+    if (!saved) {
       try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
       return;
     }
-    if (!saved.body || typeof saved.at !== "number" || saved.at >= pageOpenedAt) return;
+    if (saved.at >= pageOpenedAt) return;
     try { sessionStorage.removeItem(PENDING_PUSH_STORAGE_KEY); } catch { /* ignore */ }
     const body = replayableBody(saved.body);
     if (body === null) return;

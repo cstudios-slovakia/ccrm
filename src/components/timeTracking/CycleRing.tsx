@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Check, Pause } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { minutesLeft, ringArcs } from "../../utils/timePresenceUi.ts";
 
 interface Props {
@@ -24,7 +24,8 @@ interface Props {
  * No ring while idle or with presence checks off.
  */
 export function CycleRing({ children, radius = 12, swap = false, label = false, buttonClass = "", className = "" }: Props) {
-  const { t, presence, presenceView: v, confirm, resumeAll, paused } = useTimeTracking();
+  const { t, presence, confirm, resumeAll, paused } = useTimeTracking();
+  const { presenceView: v } = useTimeTrackingClock();
   const phase = v.phase;
   const active = !!presence?.enabled && phase !== "idle" && (phase !== "paused" || paused.length > 0);
   if (!active) return <span className={`relative inline-flex ${className}`}>{children}</span>;

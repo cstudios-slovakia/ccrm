@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 /**
  * Background mail filing: read the company mailboxes and every user's mailbox over
  * IMAP and file each message from or to a known customer onto that customer's
@@ -226,6 +227,7 @@ function ccrm_mail_store_event(PDO $pdo, array $m): string {
         // Files an earlier read kept that this one did not carry over.
         ccrm_mail_attachment_delete(array_diff(ccrm_mail_attachment_keys($previous), $keys));
     }
+    ccrm_bump_data_version($pdo);
     return $result;
 }
 

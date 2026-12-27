@@ -21,12 +21,8 @@ interface Groupable {
   createdAt?: string | null;
 }
 
-const createdTime = (l: Groupable): number => {
-  const raw = l.createdAt;
-  if (!raw) return 0;
-  const t = new Date(raw.replace(" ", "T")).getTime();
-  return Number.isNaN(t) ? 0 : t;
-};
+const normalizeCreated = (l: Groupable): string =>
+  l.createdAt ? l.createdAt.trim().replace(" ", "T") : "";
 
 export function splitClientsForPicker<T extends Groupable>(
   leads: T[],
@@ -43,7 +39,11 @@ export function splitClientsForPicker<T extends Groupable>(
   }
   const rest = leads.filter((l) => !taken.has(l.id));
   // Stable sort: records without a date keep register order among themselves.
-  const newest = [...rest].sort((a, b) => createdTime(b) - createdTime(a));
+  // Empty normalized keys sort last because "" < any non-empty ISO timestamp.
+  const newest = rest
+    .map((item) => ({ item, key: normalizeCreated(item) }))
+    .sort((a, b) => (b.key > a.key ? 1 : b.key < a.key ? -1 : 0))
+    .map((entry) => entry.item);
   return { recent, newest, rest };
 }
 

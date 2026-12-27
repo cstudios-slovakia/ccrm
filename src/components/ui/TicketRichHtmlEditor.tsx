@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useRef, useState, useEffect, useMemo } from "react";
 import {
   Bold,
   Italic,
@@ -616,13 +616,18 @@ export const TicketRichHtmlEditor: React.FC<TicketRichHtmlEditorProps> = ({
 export const TicketHtmlContent: React.FC<{
   content?: string | null;
   className?: string;
-}> = ({ content, className = "" }) => {
+}> = React.memo(({ content, className = "" }) => {
+  const isHtml = useMemo(() => (content ? looksLikeHtml(content) : false), [content]);
+  const sanitizedHtml = useMemo(
+    () => (content && isHtml ? sanitizeTicketHtml(content) : ""),
+    [content, isHtml],
+  );
   if (!content) return null;
-  if (looksLikeHtml(content)) {
+  if (isHtml) {
     return (
       <div
         className={`text-caption leading-relaxed break-words [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_h3]:font-heading [&_h3]:font-bold [&_h3]:text-ui [&_pre]:bg-slate-900 [&_pre]:text-slate-100 [&_pre]:p-2.5 [&_pre]:rounded-xl [&_pre]:font-mono [&_pre]:text-micro [&_pre]:overflow-x-auto [&_a]:text-indigo-600 [&_a]:underline [&_img]:max-h-56 [&_img]:rounded-xl [&_img]:border [&_img]:border-slate-200 [&_img]:my-1.5 ${className}`}
-        dangerouslySetInnerHTML={{ __html: sanitizeTicketHtml(content) }}
+        dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
       />
     );
   }
@@ -631,7 +636,7 @@ export const TicketHtmlContent: React.FC<{
       {content}
     </div>
   );
-};
+});
 
 export const TicketAttachmentsList: React.FC<{
   attachments?: TicketAttachment[] | null;

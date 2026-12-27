@@ -34,6 +34,7 @@
  */
 
 require_once __DIR__ . '/delete_alarm.php'; // counts this request's deletions for the mass-deletion alarm
+require_once __DIR__ . '/record_versions.php';
 
 if (!function_exists('ccrm_deleted_entities')) {
     /**
@@ -193,6 +194,7 @@ if (!function_exists('ccrm_record_deleted')) {
         } catch (\Throwable $e) {
             error_log('[ccrm] tombstone for ' . $table . ' ' . $id . ' not written: ' . $e->getMessage());
         }
+        ccrm_bump_data_version($pdo);
     }
 }
 

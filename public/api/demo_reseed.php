@@ -24,6 +24,7 @@
  * handler does not run.
  */
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/demo_seed/index.php';
 require_once __DIR__ . '/demo_seed/wipe.php';
 
@@ -46,6 +47,7 @@ if (!function_exists('demo_reseed_run')) {
             "INSERT INTO `system_settings` (`key`, `value`) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)"
         )->execute([$key, $value]);
+        ccrm_bump_data_version($pdo);
     }
 
     /**

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TaskOpenLink } from "./TaskOpenLink";
 import { AlignLeft, ArrowRight, Building2, CalendarDays, CheckSquare, Clock, Euro, ListPlus, Plus, X } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { clientForTask, matchOpenTasks, matchOpenTickets } from "../../utils/timeLinks.ts";
 import {
   elapsedSeconds,
@@ -108,7 +108,8 @@ function SingleTimerBar({ deps, recentProjectIds, secondsByProject, footer, addi
   const timerButtonSize = compact ? "bar" : "lg";
   // Compact: the round button sits in a 36px slot, the controls' height, with room for its presence ring.
   const timerSlot = (node: ReactNode) => (compact ? <span className="inline-flex size-9 shrink-0 items-center justify-center">{node}</span> : node);
-  const { t, nowMs, settings } = tt;
+  const { t, settings } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const [mode, setMode] = useState<"timer" | "manual">("timer");
   // In Manual mode the bar's fields belong to the NEW entry, also while a timer runs.
   const live = adding ? null : presetTask ? tt.running.find((e) => e.taskId === presetTask.id) ?? null : tt.primaryRunning;

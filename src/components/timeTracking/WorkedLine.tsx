@@ -1,4 +1,4 @@
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
 import { clockTime, entrySeconds, formatDuration, type TimeEntry } from "../../utils/timeTracking.ts";
 import { entryWorkedSeconds, showsWorkedAndDelivered } from "../../utils/timeWorked.ts";
@@ -35,7 +35,8 @@ export function WorkedTotal({ projectSec, workedSec, className = "", compact, pl
 
 /** Muted line under a row's project time: "0:40 of your time". */
 export function OfYourTime({ entries }: { entries: readonly TimeEntry[] }) {
-  const { t, nowMs } = useTimeTracking();
+  const { t } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const project = entries.reduce((s, e) => s + entrySeconds(e, nowMs), 0);
   const worked = entries.reduce((s, e) => s + entryWorkedSeconds(e, nowMs), 0);
   const label = ofYourTimeLabel(t, project, worked);
@@ -44,7 +45,8 @@ export function OfYourTime({ entries }: { entries: readonly TimeEntry[] }) {
 
 /** Drawer line above the cost: "Your time: 0:40 of 2:00 · in parallel with B, C 09:00–11:00". */
 export function DrawerWorkedLine({ entry }: { entry: TimeEntry }) {
-  const { t, nowMs } = useTimeTracking();
+  const { t } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const { entries } = useTimeEntries({ from: entry.entryDate, to: entry.entryDate, userId: entry.userId });
   const project = entrySeconds(entry, nowMs);
   const worked = entryWorkedSeconds(entry, nowMs);

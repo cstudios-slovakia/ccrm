@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlarmClock, ArrowRight, Play } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { useRecentProjects } from "../../hooks/useRecentProjects";
 import { CycleRing } from "./CycleRing";
 import { ClockDigits } from "./ClockDigits";
@@ -21,7 +21,8 @@ import { claimLongRunningToast, longRunningStep, longWarnHours } from "../../uti
  * billable, description), so the running entry can be edited from any page.
  */
 export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
-  const { enabled, ready, primaryRunning: running, running: runningAll, paused, nowMs, t, start, stop, resume, resumeAll, settings, notify } = useTimeTracking();
+  const { enabled, ready, primaryRunning: running, running: runningAll, paused, t, start, stop, resume, resumeAll, settings, notify } = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const several = runningAll.length > 1;
   // Long-running reminder: the pill turns amber and a toast says so once per item and step.
   const warnHours = longWarnHours(settings.longEntryWarnHours);

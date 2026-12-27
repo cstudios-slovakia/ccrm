@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/record_versions.php';
 /**
  * ClickUp integration library (Settings -> Integrations -> ClickUp, project list mapping,
  * read-only task/subtask mirror, webhook handler, and cron fallback).
@@ -878,6 +879,7 @@ if (!function_exists('ccrm_migrate_clickup')) {
             }
 
             $pdo->commit();
+            if ($syncedIds || $pruned > 0) ccrm_bump_data_version($pdo);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

@@ -685,6 +685,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ccrm_bump_version($pdo, 'leads', $existingLeadId);
 
             $pdo->commit();
+            ccrm_bump_data_version($pdo);
 
             if ($idempotencyKey !== '') {
                 try {
@@ -786,6 +787,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $autoProjects = [];
 
         $pdo->commit();
+        ccrm_bump_data_version($pdo);
 
         if ($idempotencyKey !== '') {
             try {

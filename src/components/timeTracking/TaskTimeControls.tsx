@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { RunningClock } from "./StartTimeButton";
 import { elapsedSeconds } from "../../utils/timeTracking.ts";
 import { TimeApiError, timeErrorMessage, updateEntry } from "../../utils/timeTrackingApi.ts";
@@ -25,6 +25,7 @@ export function TaskTimeControls({
   onSaveProject?: (taskId: string, projectId: string) => void;
 }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const [note, setNote] = useState("");
   // "Running" means this task is in the running set (D5.4).
   const runningHereList = tt.running.filter((e) => e.taskId === task.id);
@@ -84,7 +85,7 @@ export function TaskTimeControls({
       <span className="grid min-w-0">
         <span className="type-label text-rose-800">
           {t("You are tracking this task", "Sledujete čas na tejto úlohe", "Ezen a feladaton követi az időt")} ·{" "}
-          <RunningClock entry={e} seconds={elapsedSeconds(e.startAt, tt.nowMs)} align="left" digitsClassName="font-semibold text-rose-800" data-testid="task-time-start-time" />
+          <RunningClock entry={e} seconds={elapsedSeconds(e.startAt, nowMs)} align="left" digitsClassName="font-semibold text-rose-800" data-testid="task-time-start-time" />
         </span>
         {e.title && e.title !== task.title && <span className="type-meta truncate text-rose-700">{e.title}</span>}
       </span>

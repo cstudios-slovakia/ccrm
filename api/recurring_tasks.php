@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/record_versions.php';
 
 /**
  * Recurring Tasks Generator for CCRM.
@@ -708,6 +709,7 @@ function ccrm_process_recurring_tasks(PDO $pdo, ?string $onlyTemplateId = null):
                 ]);
 
                 $pdo->commit();
+                ccrm_bump_data_version($pdo);
                 $summary['created']++;
 
                 // Trigger side effects outside the transaction

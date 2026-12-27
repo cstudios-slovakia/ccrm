@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Download, ListChecks, Play, Plus, Square, Wallet } from "lucide-react";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { requestEditTimeEntry, requestNewTimeEntry } from "./timeCreateBridge";
 import { clockTime, entrySeconds, formatDuration, todayIso } from "../../utils/timeTracking.ts";
 import { localeCodeFor } from "../../utils/localTime";
@@ -35,6 +35,7 @@ export function ProjectTimeTab({
   onPatch: (patch: Partial<Project>) => void;
 }) {
   const tt = useTimeTracking();
+  const { nowMs } = useTimeTrackingClock();
   const { entries: allEntries } = useTimeEntries({
     projectId: project.id,
     from: "2000-01-01",
@@ -49,14 +50,14 @@ export function ProjectTimeTab({
   const range = useMemo(() => projectPeriodRange(period, today, customFrom, customTo), [period, today, customFrom, customTo]);
   const entries = useMemo(() => (range.invalid ? [] : allEntries.filter((e) => e.entryDate >= range.from && e.entryDate <= range.to)), [allEntries, range]);
   // The clock only matters while a timer runs; otherwise the figures must not recompute every second.
-  const liveNow = entries.some((e) => e.running) ? tt.nowMs : 0;
+  const liveNow = entries.some((e) => e.running) ? nowMs : 0;
 
   /** Someone else's entry names its person; the viewer's own stay unlabelled. */
   const personOf = (userId: string) =>
     userId && userId !== tt.userId ? users.find((u) => u.id === userId)?.name || t("Unknown", "Neznámy", "Ismeretlen") : "";
   const totals = tt.totals.byProject[project.id];
   // The stored total leaves running entries out; add them so the budget agrees with the Tracked tile.
-  const runningSeconds = allEntries.reduce((sum, e) => sum + (e.running ? entrySeconds(e, tt.nowMs) : 0), 0);
+  const runningSeconds = allEntries.reduce((sum, e) => sum + (e.running ? entrySeconds(e, nowMs) : 0), 0);
   const allSeconds = (totals?.seconds ?? allEntries.reduce((sum, e) => sum + (e.durationSec ?? 0), 0)) + runningSeconds;
   const canCosts = tt.viewer.canCosts;
 

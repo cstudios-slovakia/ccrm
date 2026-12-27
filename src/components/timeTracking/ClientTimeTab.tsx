@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Building2, Clock, FolderKanban } from "lucide-react";
 import { StatGrid, StatTile, Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { formatMoney } from "../../utils/currency";
 import { localeCodeFor } from "../../utils/localTime";
 import { clockTime, entrySeconds, formatDuration, projectColor, totalCost } from "../../utils/timeTracking.ts";
@@ -29,7 +29,8 @@ interface Props {
  */
 export function ClientTimeTab({ clientIds, language, currency, users, projects, leads }: Props) {
   const tt = useTimeTracking();
-  const { t, viewer, nowMs } = tt;
+  const { t, viewer } = tt;
+  const { nowMs } = useTimeTrackingClock();
   const filterKey = useMemo(() => [...new Set(clientIds.filter(Boolean))].join(","), [clientIds]);
   const { entries, loading } = useTimeEntries(
     filterKey

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BellRing, Pause, Play, Square } from "lucide-react";
-import { useTimeTracking } from "../../hooks/useTimeTracking";
+import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { clockTime, formatCountdown } from "../../utils/timePresenceUi.ts";
 import { entityAccentStyle } from "../../utils/entityAccent";
 
@@ -12,7 +12,8 @@ const BTN = "inline-flex min-h-11 items-center justify-center gap-2 rounded-md p
  * automatic pause as "Paused at 09:50" with Resume / Stop (Esc closes that one).
  */
 export function PresenceDialog() {
-  const { t, enabled, presence, presenceView: v, running, paused, confirm, pauseAll, stopAll, resumeAll, stop } = useTimeTracking();
+  const { t, enabled, presence, running, paused, confirm, pauseAll, stopAll, resumeAll, stop } = useTimeTracking();
+  const { presenceView: v } = useTimeTrackingClock();
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
