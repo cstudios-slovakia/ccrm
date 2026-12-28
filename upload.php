@@ -5,6 +5,7 @@ require_once __DIR__ . '/api/read_scope.php';
 require_once __DIR__ . '/api/employee_files.php';
 require_once __DIR__ . '/api/agency_lib.php';
 require_once __DIR__ . '/api/documents_lib.php';
+require_once __DIR__ . '/api/lockdown_lib.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('POST, OPTIONS');
@@ -33,6 +34,7 @@ if (php_sapi_name() !== 'cli') {
         echo json_encode(['success' => false, 'error' => 'Database connection failed.']);
         exit;
     }
+    ccrm_assert_not_locked_down($pdo);
     $perms = ccrm_user_permissions($pdo, $sessionUser);
     $uploadOk = false;
     // Employee documents (contracts) are private: they need employees = edit AND the

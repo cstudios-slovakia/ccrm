@@ -5,6 +5,7 @@
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/read_scope.php';
+require_once __DIR__ . '/lockdown_lib.php';
 
 header('Content-Type: application/json');
 ccrm_send_cors('POST, OPTIONS');
@@ -74,6 +75,7 @@ $meetingExists = false;
 try {
     if (function_exists('get_db_connection')) {
         $db = get_db_connection();
+        ccrm_assert_not_locked_down($db);
         $stmt = $db->prepare("SELECT COUNT(*) FROM `meeting_notes` WHERE `id` = ?");
         $stmt->execute([$meetingId]);
         $meetingExists = (int)$stmt->fetchColumn() > 0;

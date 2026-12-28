@@ -8,6 +8,7 @@ require_once __DIR__ . '/brand.php';
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/passkeys_lib.php';
+require_once __DIR__ . '/lockdown_lib.php';
 
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use Webauthn\AuthenticatorAssertionResponse;
@@ -165,6 +166,20 @@ try {
                     exit;
                 }
 
+                // Emergency read-only lockdown: block non-admin passkey sign-in.
+                $lockdown = ccrm_is_locked_down($pdo);
+                if (!empty($lockdown['active']) && !ccrm_is_admin($userRow)) {
+                    $pdo->rollBack();
+                    http_response_code(503);
+                    echo json_encode([
+                        'success' => false,
+                        'code' => 'SYSTEM_LOCKDOWN',
+                        'message' => 'System is in emergency read-only lockdown.',
+                        'reason' => $lockdown['reason'],
+                    ]);
+                    exit;
+                }
+
                 $pdo->commit();
             } catch (\Throwable $e) {
                 if ($pdo->inTransaction()) {
@@ -179,7 +194,8 @@ try {
                 $pdo->prepare("DELETE FROM `login_attempts` WHERE `ip` = ?")->execute([$clientIp]);
             } catch (\Throwable $e) { /* ignore */ }
 
-            $profile = ccrm_establish_login_session($pdo, $userRow, $remember);
+            $profile = ccrm_establish_login_session($pdo, $userRow, $remember, 'passkey');
+            $_SESSION['ccrm_mfa_enroll_required'] = false;
             echo json_encode([
                 'success' => true,
                 'user' => $profile,
@@ -342,6 +358,7 @@ try {
             ccrm_audit_log($pdo, $sessionUser, 'passkey.register', $confirmedBy === 'session' ? $name . ' (confirmed by sign-in)' : $name);
             // The sign-in confirmation is single-use
             unset($_SESSION['ccrm_pw_auth_at']);
+            $_SESSION['ccrm_mfa_enroll_required'] = false;
 
             echo json_encode(['success' => true]);
             exit;

@@ -27,6 +27,7 @@
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/oauth_schema.php';
+require_once __DIR__ . '/ssrf_guard.php';
 
 if (!function_exists('ccrm_oauth_enabled')) {
 
@@ -311,22 +312,22 @@ if (!function_exists('ccrm_oauth_enabled')) {
             || (isset($p['port']) && (int)$p['port'] !== 443) || !function_exists('curl_init')) {
             return null;
         }
-        $host = strtolower(trim((string)$p['host'], '[]'));
-        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : ccrm_oauth_resolve($host);
-        if (!$ips) {
+        try {
+            $ssrf = ccrm_ssrf_validate_url($url, [
+                'allowedSchemes'  => ['https'],
+                'allowedPorts'    => [443],
+                'allowPrivateLan' => false,
+                'allowLoopback'   => false,
+                'resolver'        => 'ccrm_oauth_resolve',
+            ]);
+        } catch (\RuntimeException $e) {
             return null;
         }
-        foreach ($ips as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return null;
-            }
-        }
-        $pin = strpos($ips[0], ':') !== false ? '[' . $ips[0] . ']' : $ips[0];
 
         $body = '';
         $ch = curl_init($url);
         curl_setopt_array($ch, [
-            CURLOPT_RESOLVE => [$host . ':443:' . $pin],
+            CURLOPT_RESOLVE => $ssrf['curlResolve'],
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 5,

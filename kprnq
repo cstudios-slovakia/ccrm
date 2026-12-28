@@ -53,6 +53,18 @@ switch ($command) {
     case 'user:password':
         ccrm_user_password_cli(isset($args[2]) ? $args[2] : '');
         break;
+    case 'user:2fa-reset':
+        ccrm_user_2fa_reset_cli(isset($args[2]) ? $args[2] : '');
+        break;
+    case 'security:lockdown':
+        ccrm_security_lockdown_cli(array_slice($args, 2));
+        break;
+    case 'security:seal-files':
+        ccrm_security_seal_files_cli();
+        break;
+    case 'audit:verify':
+        ccrm_audit_verify_cli();
+        break;
     case 'backup':
         ccrm_backup_cli(array_slice($args, 2));
         break;
@@ -79,8 +91,13 @@ function ccrm_help() {
     echo "  php kprnq license check     - Forces an immediate re-check with the licence server\n";
     echo "  php kprnq user:password <email> - Sets a new password for a user and signs them out everywhere;\n";
     echo "                             asks for the password (hidden), or reads KPRNQ_NEW_PASSWORD from the environment\n";
+    echo "  php kprnq user:2fa-reset <email> - Disables TOTP 2FA and deletes recovery codes for a user\n";
+    echo "  php kprnq security:lockdown --on|--off [--reason=\"...\"] - Toggles emergency read-only lockdown\n";
+    echo "  php kprnq security:seal-files - Seals the current file integrity baseline\n";
+    echo "  php kprnq audit:verify      - Verifies the tamper-evident audit_log HMAC chain\n";
     echo "  php kprnq backup [--tier=daily|hourly] - Takes one database dump now (default tier: daily)\n";
     echo "  php kprnq backup status     - Shows the backup directory, the newest dump of each tier, its age and size\n";
+    echo "  php kprnq backup verify     - Runs the backup canary restore/integrity check\n";
     echo "  php kprnq backup sqlite [--out=path] [--no-redact] [--format=sqlite|sql] - Creates a pure-PHP consistent snapshot\n";
     echo "  php kprnq backup sync [--force] [--destination=<id>] - Runs scheduled off-site backup sync (scripts/backup/auto_backup.php)\n";
     echo "  php kprnq backup keygen     - Generates a P-256 keypair for KPRNQSEAL1 encrypted backups\n";
@@ -104,6 +121,29 @@ function ccrm_backup_cli(array $opts) {
     if ($sub === 'status') {
         ccrm_backup_print_status(ccrm_backup_dir());
         return;
+    }
+    if ($sub === 'verify') {
+        $canaryScript = __DIR__ . '/scripts/backup/backup_canary.php';
+        if (!is_file($canaryScript)) {
+            fwrite(STDERR, "Backup canary script not found (scripts/backup/backup_canary.php).\n");
+            exit(1);
+        }
+        $pdo = ccrm_cli_pdo();
+        if ($pdo === null) {
+            fwrite(STDERR, "ERROR: Could not connect to database.\n");
+            exit(1);
+        }
+        require_once $canaryScript;
+        if (!function_exists('ccrm_backup_run_canary')) {
+            fwrite(STDERR, "ERROR: ccrm_backup_run_canary() not defined.\n");
+            exit(1);
+        }
+        $res = ccrm_backup_run_canary($pdo);
+        $status = (string)($res['status'] ?? ($res['ok'] ? 'ok' : 'error'));
+        echo "Backup canary [{$status}]: " . (string)($res['detail'] ?? '') . "\n";
+        echo "  Tables: " . (int)($res['tableCount'] ?? 0) . ", Rows: " . (int)($res['rowCount'] ?? 0)
+            . ", Duration: " . (int)($res['durationMs'] ?? 0) . " ms\n";
+        exit(!empty($res['ok']) ? 0 : 1);
     }
     if ($sub === 'sqlite') {
         require_once __DIR__ . '/scripts/backup/sqlite_backup_lib.php';
@@ -317,6 +357,127 @@ function ccrm_backup_cli_crypto_opts(string $inPath, ?string $keyFile): array {
  * Warns (never fails, never blocks) when no database dump is recent. Called at the end of
  * `php kprnq update`.
  */
+function ccrm_security_api_dir(): string {
+    foreach ([__DIR__ . '/public/api', __DIR__ . '/api', __DIR__ . '/dist/api'] as $dir) {
+        if (is_file($dir . '/auth.php')) {
+            return $dir;
+        }
+    }
+    return __DIR__ . '/api';
+}
+
+function ccrm_security_lockdown_cli(array $opts): void {
+    $turnOn = in_array('--on', $opts, true);
+    $turnOff = in_array('--off', $opts, true);
+    if ($turnOn === $turnOff) {
+        fwrite(STDERR, "Usage: php kprnq security:lockdown --on|--off [--reason=\"...\"]\n");
+        exit(2);
+    }
+    $reason = '';
+    foreach ($opts as $o) {
+        if (strpos($o, '--reason=') === 0) {
+            $reason = substr($o, 9);
+        }
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        fwrite(STDERR, "ERROR: Could not connect to database.\n");
+        exit(1);
+    }
+    $apiDir = ccrm_security_api_dir();
+    require_once $apiDir . '/auth.php';
+    require_once $apiDir . '/security_schema.php';
+    require_once $apiDir . '/lockdown_lib.php';
+    ccrm_security_ensure_tables($pdo);
+    $state = ccrm_security_set_lockdown($pdo, $turnOn, ['id' => null, 'email' => 'cli'], $reason);
+    if (!empty($state['active'])) {
+        echo "Emergency read-only lockdown ENABLED";
+        if ($state['reason'] !== '') {
+            echo " (reason: {$state['reason']})";
+        }
+        echo ".\n";
+    } else {
+        echo "Emergency read-only lockdown DISABLED.\n";
+    }
+}
+
+function ccrm_user_2fa_reset_cli(string $email): void {
+    $email = trim($email);
+    if ($email === '') {
+        fwrite(STDERR, "Usage: php kprnq user:2fa-reset <email>\n");
+        exit(2);
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        fwrite(STDERR, "ERROR: Could not connect to database.\n");
+        exit(1);
+    }
+    $apiDir = ccrm_security_api_dir();
+    require_once $apiDir . '/auth.php';
+    require_once $apiDir . '/security_schema.php';
+    ccrm_security_ensure_tables($pdo);
+    $stmt = $pdo->prepare("SELECT `id`, `email` FROM `users` WHERE `email` = ? LIMIT 1");
+    $stmt->execute([$email]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$user) {
+        fwrite(STDERR, "ERROR: User not found: {$email}\n");
+        exit(1);
+    }
+    $pdo->prepare("DELETE FROM `user_totp` WHERE `user_id` = ?")->execute([$user['id']]);
+    $pdo->prepare("DELETE FROM `user_recovery_codes` WHERE `user_id` = ?")->execute([$user['id']]);
+    ccrm_audit_log($pdo, ['id' => null, 'email' => 'cli'], 'security.totp_disabled', 'CLI 2FA reset for ' . $user['email']);
+    echo "TOTP 2FA and recovery codes cleared for {$user['email']}.\n";
+}
+
+function ccrm_audit_verify_cli(): void {
+    $apiDir = ccrm_security_api_dir();
+    $chainLib = $apiDir . '/audit_chain_lib.php';
+    if (!is_file($chainLib)) {
+        fwrite(STDERR, "audit_chain_lib.php not found.\n");
+        exit(1);
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        fwrite(STDERR, "ERROR: Could not connect to database.\n");
+        exit(1);
+    }
+    require_once $apiDir . '/auth.php';
+    require_once $apiDir . '/security_schema.php';
+    require_once $chainLib;
+    ccrm_security_ensure_tables($pdo);
+    $res = ccrm_audit_verify_chain($pdo);
+    if (!empty($res['ok'])) {
+        echo "Audit chain OK: {$res['checkedCount']} chained row(s) verified";
+        if (!empty($res['legacyUnchainedCount'])) {
+            echo " ({$res['legacyUnchainedCount']} legacy unchained row(s))";
+        }
+        echo ".\n";
+        exit(0);
+    }
+    fwrite(STDERR, "Audit chain BROKEN at id=" . ($res['firstBrokenId'] ?? '?') . ": " . ($res['reason'] ?? 'mismatch') . "\n");
+    exit(1);
+}
+
+function ccrm_security_seal_files_cli(): void {
+    $apiDir = ccrm_security_api_dir();
+    $fimLib = $apiDir . '/file_integrity_lib.php';
+    if (!is_file($fimLib)) {
+        fwrite(STDERR, "file_integrity_lib.php not found.\n");
+        exit(1);
+    }
+    $pdo = ccrm_cli_pdo();
+    if ($pdo === null) {
+        fwrite(STDERR, "ERROR: Could not connect to database.\n");
+        exit(1);
+    }
+    require_once $apiDir . '/auth.php';
+    require_once $apiDir . '/security_schema.php';
+    require_once $fimLib;
+    ccrm_security_ensure_tables($pdo);
+    $res = ccrm_fim_seal_baseline($pdo, __DIR__);
+    echo "File integrity baseline sealed: {$res['sealedCount']} file(s) at {$res['sealedAt']}.\n";
+}
+
 function ccrm_backup_update_warning() {
     $lib = __DIR__ . '/scripts/backup/backup_lib.php';
     if (!is_file($lib)) {
@@ -1017,6 +1178,25 @@ function ccrm_update() {
     ccrm_update_git_housekeeping(__DIR__);
 
     ccrm_backup_update_warning();
+
+    // Auto-seal file integrity baseline after a successful update (fail-soft).
+    $fimLib = ccrm_security_api_dir() . '/file_integrity_lib.php';
+    if (is_file($fimLib)) {
+        try {
+            $fimPdo = ccrm_cli_pdo();
+            if ($fimPdo !== null) {
+                require_once ccrm_security_api_dir() . '/security_schema.php';
+                require_once $fimLib;
+                if (function_exists('ccrm_fim_seal_baseline')) {
+                    ccrm_security_ensure_tables($fimPdo);
+                    $sealed = ccrm_fim_seal_baseline($fimPdo, __DIR__);
+                    echo "File integrity baseline sealed ({$sealed['sealedCount']} file(s)).\n";
+                }
+            }
+        } catch (\Throwable $e) {
+            echo "WARNING: could not seal file integrity baseline: " . $e->getMessage() . "\n";
+        }
+    }
 
     $newVersion = ccrm_read_version($versionFile);
     if ($newVersion !== null && $oldVersion !== null && $oldVersion !== $newVersion) {

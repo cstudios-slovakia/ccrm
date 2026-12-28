@@ -63,6 +63,7 @@ import { LicenseSettings } from "./LicenseSettings";
 import { AuditLogSettings } from "./AuditLogSettings";
 import { DeleteAlarmSettings } from "./settings/DeleteAlarmSettings";
 import { BackupSettings } from "./settings/BackupSettings";
+import { SecuritySettings } from "./settings/SecuritySettings";
 import { DeletedRecordsSettings } from "./settings/DeletedRecordsSettings";
 import { linkedEmployeeOf } from "../utils/employeeLink";
 import { isAtSeatLimit } from "../utils/license";
@@ -4781,6 +4782,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         );
       case "system/backups":
         return <BackupSettings language={userLanguage} />;
+      case "system/security":
+        return <SecuritySettings language={userLanguage} />;
       case "system/license":
         return (
                   <LicenseSettings

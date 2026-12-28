@@ -7,16 +7,31 @@ export interface BackupBadgeTarget {
   message: string;
 }
 
+export interface SecurityBadgeAlert {
+  kind: "lockdown" | "file_integrity" | "audit_chain" | "canary";
+  severity: "error" | "stale";
+  message: string;
+  href: string;
+}
+
 export interface BackupHealthBadgeState {
   unhealthyCount: number;
   worstStatus: "ok" | "stale" | "error" | "none";
   targets: BackupBadgeTarget[];
+  securityAlerts: SecurityBadgeAlert[];
+  lockdownActive: boolean;
 }
 
 export const BACKUP_HEALTH_EVENT = "ccrm:backup-health-changed";
 
 const POLL_MS = 5 * 60 * 1000;
-const EMPTY: BackupHealthBadgeState = { unhealthyCount: 0, worstStatus: "none", targets: [] };
+const EMPTY: BackupHealthBadgeState = {
+  unhealthyCount: 0,
+  worstStatus: "none",
+  targets: [],
+  securityAlerts: [],
+  lockdownActive: false,
+};
 
 /**
  * Polls `/api/backups.php?action=badge` every 5 minutes for administrators only,
@@ -44,7 +59,11 @@ export function useBackupHealthBadge(isAdmin: boolean): BackupHealthBadgeState {
       const targets = Array.isArray(data.targets)
         ? data.targets.filter((x: unknown): x is BackupBadgeTarget => !!x && typeof x === "object")
         : [];
-      setState({ unhealthyCount, worstStatus, targets });
+      const securityAlerts = Array.isArray(data.securityAlerts)
+        ? data.securityAlerts.filter((x: unknown): x is SecurityBadgeAlert => !!x && typeof x === "object")
+        : [];
+      const lockdownActive = Boolean(data.lockdownActive);
+      setState({ unhealthyCount, worstStatus, targets, securityAlerts, lockdownActive });
     } catch {
       // Transient network error: keep previous state until next poll.
     }

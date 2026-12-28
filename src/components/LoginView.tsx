@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { PasswordInput } from "./PasswordInput";
 import { PasskeyLoginButton } from "./PasskeyLoginButton";
+import { TotpSettings } from "./security/TotpSettings";
 import type { UserProfile } from "../types";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -63,9 +64,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [lockdownMessage, setLockdownMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showResetInfo, setShowResetInfo] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+
+  // 2FA challenge & inline admin MFA enrollment states
+  const [twoFaEmail, setTwoFaEmail] = useState<string | null>(null);
+  const [twoFaCode, setTwoFaCode] = useState("");
+  const [twoFaMethods, setTwoFaMethods] = useState<string[]>([]);
+  const [pendingEnrollUser, setPendingEnrollUser] = useState<UserProfile | null>(null);
+  const [pendingEnrollMethod, setPendingEnrollMethod] = useState<LoginMethod>("password");
 
   // Time-of-day adaptive engine state
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
@@ -226,6 +235,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   // the browser; api/login.php checks the bcrypt hash and opens a session.
   const authenticate = async (loginEmail: string, loginPassword: string) => {
     setError(null);
+    setLockdownMessage(null);
     setIsLoading(true);
     // A pending autofill request would leave a stale challenge behind
     conditionalRef.current?.suspend();
@@ -237,7 +247,31 @@ export const LoginView: React.FC<LoginViewProps> = ({
         body: JSON.stringify({ email: loginEmail, password: loginPassword, remember: rememberMe })
       });
       const data = await res.json().catch(() => null);
+      if (res.status === 503 && data && data.code === "SYSTEM_LOCKDOWN") {
+        setLockdownMessage(
+          data.message ||
+            tr(
+              "The system is currently in emergency lockdown. Only administrators can sign in right now.",
+              "Systém je momentálne v núdzovom uzamknutí. Prihlásiť sa môžu len administrátori.",
+              "A rendszer jelenleg vészhelyzeti zárolás alatt áll. Most csak adminisztrátorok jelentkezhetnek be."
+            )
+        );
+        return;
+      }
+      if (data && data.requires2fa) {
+        setTwoFaEmail(String(data.email || loginEmail));
+        setTwoFaMethods(Array.isArray(data.methods) ? data.methods.map(String) : ["totp", "recovery"]);
+        setTwoFaCode("");
+        setError(null);
+        return;
+      }
       if (res.ok && data && data.success && data.user) {
+        if (data.mfaEnrollmentRequired) {
+          signedIn = true;
+          setPendingEnrollUser(data.user as UserProfile);
+          setPendingEnrollMethod("password");
+          return;
+        }
         signedIn = true;
         onLoginSuccess(data.user as UserProfile, "password");
         return;
@@ -266,6 +300,50 @@ export const LoginView: React.FC<LoginViewProps> = ({
     } finally {
       setIsLoading(false);
       if (!signedIn) conditionalRef.current?.start();
+    }
+  };
+
+  const verifyTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = twoFaCode.trim();
+    if (!code || isLoading) return;
+    setError(null);
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/totp.php?action=verify_login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.success && data.user) {
+        if (data.mfaEnrollmentRequired) {
+          setTwoFaEmail(null);
+          setPendingEnrollUser(data.user as UserProfile);
+          setPendingEnrollMethod("password");
+          return;
+        }
+        onLoginSuccess(data.user as UserProfile, "password");
+        return;
+      }
+      setError(
+        (data && data.message) ||
+          tr(
+            "Invalid verification or recovery code. Please try again.",
+            "Neplatný overovací alebo obnovovací kód. Skúste to znova.",
+            "Érvénytelen ellenőrző vagy helyreállító kód. Próbálja újra."
+          )
+      );
+    } catch {
+      setError(
+        tr(
+          "Could not reach the server. Check your connection and try again.",
+          "Server neodpovedá. Skontrolujte pripojenie a skúste to znova.",
+          "A kiszolgáló nem érhető el. Ellenőrizze a kapcsolatot, és próbálja újra."
+        )
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -385,6 +463,106 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
           )}
 
+          {/* System Lockdown Banner */}
+          {lockdownMessage && (
+            <div
+              role="alert"
+              data-testid="login-lockdown-banner"
+              className="flex items-start gap-2.5 p-3.5 mb-6 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-ui font-semibold leading-relaxed"
+            >
+              <AlertTriangle className="h-4.5 w-4.5 text-rose-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="type-overline text-rose-700">
+                  {tr("System Lockdown Active", "Núdzové uzamknutie systému", "Rendszerzárolás aktív")}
+                </p>
+                <p className="font-medium text-rose-800">{lockdownMessage}</p>
+              </div>
+            </div>
+          )}
+
+          {pendingEnrollUser ? (
+            <div className="space-y-4" data-testid="login-mfa-enrollment">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-ui font-semibold text-amber-900">
+                {tr(
+                  "Administrator accounts must enable two-factor authentication before entering the workspace.",
+                  "Administrátorské účty musia pred vstupom do systému zapnúť dvojfaktorové overenie.",
+                  "Az adminisztrátori fiókoknak a belépés előtt engedélyezniük kell a kétfaktoros hitelesítést."
+                )}
+              </div>
+              <TotpSettings
+                systemLanguage={systemLanguage}
+                autoStart
+                onEnrolled={() => onLoginSuccess(pendingEnrollUser, pendingEnrollMethod)}
+              />
+            </div>
+          ) : twoFaEmail ? (
+            <form onSubmit={verifyTwoFactor} className="space-y-4" data-testid="login-2fa-form">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-ui text-indigo-950 font-medium">
+                {tr(
+                  `Enter the 6-digit code from your authenticator app for ${twoFaEmail}`,
+                  `Zadajte 6-miestny kód z overovacej aplikácie pre ${twoFaEmail}`,
+                  `Adja meg a 6 jegyű kódot a hitelesítő alkalmazásból ehhez a fiókhoz: ${twoFaEmail}`
+                )}
+                {twoFaMethods.includes("recovery") && (
+                  <span className="block text-caption text-indigo-800 mt-1">
+                    {tr(
+                      "You can also enter an XXXX-XXXX recovery code.",
+                      "Môžete zadať aj obnovovací kód vo formáte XXXX-XXXX.",
+                      "Megadhat egy XXXX-XXXX formátumú helyreállító kódot is."
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="login-2fa-code" className="type-overline text-gray-600 block pl-0.5">
+                  {tr("Verification code", "Overovací kód", "Ellenőrző kód")}
+                </label>
+                <div className="relative">
+                  <Key className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <input
+                    id="login-2fa-code"
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="one-time-code"
+                    data-testid="login-2fa-input"
+                    value={twoFaCode}
+                    onChange={(e) => setTwoFaCode(e.target.value)}
+                    placeholder="123456"
+                    className="w-full pl-11 pr-4 py-2.5 rounded-md bg-white border border-gray-300 shadow-2xs font-mono text-ui font-bold tracking-widest text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                  />
+                </div>
+              </div>
+              {error && (
+                <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-ui font-semibold animate-shake">
+                  <AlertCircle className="h-4.5 w-4.5 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={isLoading || !twoFaCode.trim()}
+                data-testid="login-2fa-submit"
+                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 disabled:cursor-not-allowed text-white rounded-md text-ui font-semibold transition-all duration-150 flex items-center justify-center gap-2 shadow-2xs cursor-pointer"
+              >
+                {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4 stroke-[2.2]" />}
+                {tr("Verify & Sign In", "Overiť a prihlásiť", "Ellenőrzés és belépés")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTwoFaEmail(null);
+                  setTwoFaCode("");
+                  setError(null);
+                  conditionalRef.current?.start();
+                }}
+                className="w-full py-2 text-caption font-semibold text-gray-500 hover:text-gray-800 transition-colors cursor-pointer"
+              >
+                {tr("Back to sign in", "Späť na prihlásenie", "Vissza a bejelentkezéshez")}
+              </button>
+            </form>
+          ) : (
+          <>
           {/* Biometric / Passkey Login Button */}
           <PasskeyLoginButton
             systemLanguage={systemLanguage}
@@ -685,6 +863,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               )}
             </div>
+          )}
+          </>
           )}
 
         </div>

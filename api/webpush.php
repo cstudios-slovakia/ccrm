@@ -10,6 +10,7 @@
  */
 
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/ssrf_guard.php';
 
 if (!function_exists('ccrm_base64url_encode')) {
     function ccrm_base64url_encode(string $data): string {
@@ -108,8 +109,13 @@ if (!function_exists('ccrm_validate_push_endpoint')) {
             return 'Push endpoint must use the default https port.';
         }
         try {
-            ccrm_assert_public_host((string)$parts['host']);
-        } catch (\InvalidArgumentException $e) {
+            ccrm_ssrf_validate_url($endpoint, [
+                'allowedSchemes'  => ['https'],
+                'allowedPorts'    => [443],
+                'allowPrivateLan' => false,
+                'allowLoopback'   => false,
+            ]);
+        } catch (\RuntimeException $e) {
             return 'Push endpoint host is not allowed.';
         }
         return null;
@@ -295,6 +301,16 @@ if (!function_exists('ccrm_dispatch_webpush')) {
         if (ccrm_validate_push_endpoint($endpoint) !== null) {
             return ['success' => false, 'status' => 0, 'error' => 'Endpoint not allowed'];
         }
+        try {
+            $ssrf = ccrm_ssrf_validate_url($endpoint, [
+                'allowedSchemes'  => ['https'],
+                'allowedPorts'    => [443],
+                'allowPrivateLan' => false,
+                'allowLoopback'   => false,
+            ]);
+        } catch (\RuntimeException $e) {
+            return ['success' => false, 'status' => 0, 'error' => 'Endpoint not allowed'];
+        }
 
         $audience = $parts['scheme'] . '://' . $parts['host'] . (!empty($parts['port']) ? ':' . $parts['port'] : '');
         $subject = 'mailto:support@cstudios.sk';
@@ -334,6 +350,9 @@ if (!function_exists('ccrm_dispatch_webpush')) {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (!empty($ssrf['curlResolve'])) {
+            curl_setopt($ch, CURLOPT_RESOLVE, $ssrf['curlResolve']);
+        }
 
         $response = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

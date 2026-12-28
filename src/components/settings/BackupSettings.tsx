@@ -24,6 +24,7 @@ import { BACKUP_HEALTH_EVENT } from "../../hooks/useBackupHealthBadge";
 import { SaveStatus, SectionCard, SettingsGroup } from "./SectionCard";
 import { useAutosave } from "./useAutosave";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
+import { SudoModal } from "../security/SudoModal";
 import {
   BackupDestinationModal,
   buildSynologyPullScript,
@@ -186,6 +187,9 @@ const CopyBtn: React.FC<{ text: string; t: T }> = ({ text, t }) => {
 export const BackupSettings: React.FC<{ language: Language }> = ({ language }) => {
   const t: T = (en, sk, hu) => (language === "sk" ? sk : language === "hu" ? hu : en);
   const [confirm, confirmNode] = useConfirmDialog();
+  const [sudoOpen, setSudoOpen] = useState(false);
+  const [downloadingSqlite, setDownloadingSqlite] = useState(false);
+  const pendingSudoRef = React.useRef<(() => Promise<void>) | null>(null);
 
   const [data, setData] = useState<BackupStatusResponse | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -312,6 +316,45 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
     }
   };
 
+  const handleDownloadSqlite = async () => {
+    setDownloadingSqlite(true);
+    try {
+      const res = await fetch(`${ENDPOINT}?action=download_sqlite`, {
+        method: "GET",
+        credentials: "same-origin",
+      });
+      if (res.status === 403) {
+        const json = await res.json().catch(() => null);
+        if (json?.code === "SUDO_REQUIRED") {
+          pendingSudoRef.current = handleDownloadSqlite;
+          setSudoOpen(true);
+          return;
+        }
+        showToast(json?.error || json?.message || t("Download forbidden.", "Sťahovanie zamietnuté.", "A letöltés tiltott."), "error");
+        return;
+      }
+      if (!res.ok) {
+        showToast(t("Could not download snapshot.", "Nepodarilo sa stiahnuť zálohu.", "Nem sikerült letölteni a mentést."), "error");
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get("Content-Disposition") || "";
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = match ? match[1] : "koperniq-backup.sqlite.gz";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast(t("Network error while downloading.", "Chyba siete pri sťahovaní.", "Hálózati hiba letöltés közben."), "error");
+    } finally {
+      setDownloadingSqlite(false);
+    }
+  };
+
   const handleDeleteDest = async (dest: BackupDestinationDto) => {
     const ok = await confirm({
       title: t("Delete backup target?", "Odstrániť cieľ zálohy?", "Törli a mentési célpontot?"),
@@ -325,23 +368,34 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
       danger: true,
     });
     if (!ok) return;
-    setBusyDestId(dest.id);
-    try {
-      const res = await fetch(`${ENDPOINT}?action=delete_destination`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: dest.id }),
-      });
-      if (res.ok) {
-        await load();
-        notifyHealthChanged();
-      } else {
-        showToast(t("Could not delete target.", "Cieľ sa nepodarilo odstrániť.", "A célpontot nem sikerült törölni."), "error");
+    const execDelete = async () => {
+      setBusyDestId(dest.id);
+      try {
+        const res = await fetch(`${ENDPOINT}?action=delete_destination`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: dest.id }),
+        });
+        if (res.status === 403) {
+          const json = await res.json().catch(() => null);
+          if (json?.code === "SUDO_REQUIRED") {
+            pendingSudoRef.current = execDelete;
+            setSudoOpen(true);
+            return;
+          }
+        }
+        if (res.ok) {
+          await load();
+          notifyHealthChanged();
+        } else {
+          showToast(t("Could not delete target.", "Cieľ sa nepodarilo odstrániť.", "A célpontot nem sikerült törölni."), "error");
+        }
+      } finally {
+        setBusyDestId(null);
       }
-    } finally {
-      setBusyDestId(null);
-    }
+    };
+    await execDelete();
   };
 
   if (loadError) {
@@ -426,14 +480,16 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
               {runningAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
               {t("Back Up Now", "Zálohovať teraz", "Mentés most")}
             </button>
-            <a
-              href={`${ENDPOINT}?action=download_sqlite`}
+            <button
+              type="button"
+              onClick={() => void handleDownloadSqlite()}
+              disabled={downloadingSqlite}
               className={secondaryBtnCls}
               data-testid="backup-download-sqlite"
             >
-              <Download className="size-3.5" />
+              {downloadingSqlite ? <LoaderCircle className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
               {t("Download .sqlite.gz", "Stiahnuť .sqlite.gz", ".sqlite.gz letöltése")}
-            </a>
+            </button>
             <a
               href={`${ENDPOINT}?action=download_decryptor`}
               className={secondaryBtnCls}
@@ -836,6 +892,20 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
         }}
       />
       {confirmNode}
+      <SudoModal
+        open={sudoOpen}
+        language={language}
+        onClose={() => {
+          setSudoOpen(false);
+          pendingSudoRef.current = null;
+        }}
+        onVerified={() => {
+          setSudoOpen(false);
+          const fn = pendingSudoRef.current;
+          pendingSudoRef.current = null;
+          if (fn) void fn();
+        }}
+      />
     </div>
   );
 };

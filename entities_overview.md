@@ -26,6 +26,7 @@ in the audit.
 | `ai_custom_templates` | `id` | — | — |
 | `ai_usage` | `id` | — | — |
 | `audit_log` | `id` | `actor_id` | — |
+| `backup_canary_runs` | `id` | — | — |
 | `chat_history` | `id` | `user_id`, `agent_id` | — |
 | `client_adjustment_migration` | (composite) | `client_id` | — |
 | `client_categories` | `id` | `parent_id` | — |
@@ -43,6 +44,8 @@ in the audit.
 | `employee_vacations` | `id` | `employee_id`, `vacation_type_id` | `approved_by` (B) |
 | `employees` | `id` | `company_id`, `tax_id`, `vat_id`, `user_id`, `time_tracking_user_id`, `expense_category_id` | — |
 | `error_logs` | `id` | — | — |
+| `export_events` | `id` | `user_id` | — |
+| `file_integrity_baseline` | (composite) | — | — |
 | `filed_mail_bodies` | (composite) | `event_id` | — |
 | `financial_categories` | `id` | `parent_id` | — |
 | `financial_records` | `id` | `category_id`, `recurring_source_id`, `project_id`, `client_id` | `created_by` (B) |
@@ -102,6 +105,7 @@ in the audit.
 | `room_reservation_attendees` | (composite) | `reservation_id`, `user_id` | — |
 | `room_reservations` | `id` | `room_id`, `user_id`, `meeting_id`, `series_id`, `partner_id`, `remote_id` | `external_user_name` (D) |
 | `rooms` | `id` | — | `created_by` (ID) |
+| `security_policies` | `id` | — | — |
 | `suppliers` | `id` | `company_id`, `tax_id`, `vat_id` | — |
 | `support_contracts` | `id` | `client_id`, `project_id` | — |
 | `system_settings` | (composite) | — | — |
@@ -126,7 +130,10 @@ in the audit.
 | `timeline_events` | `id` | `lead_id`, `task_id` | `author` (B) |
 | `unified_entries` | `id` | — | — |
 | `user_passkeys` | `id` | `user_id`, `credential_id` | — |
+| `user_recovery_codes` | `id` | `user_id` | — |
 | `user_remember_tokens` | `id` | `user_id` | — |
+| `user_sessions` | `id` | `user_id` | — |
+| `user_totp` | `user_id` | `user_id` | — |
 | `users` | `id` | `recurring_source_id` | `role` (A) |
 | `warehouse_batches` | `id` | `item_id`, `warehouse_id` | — |
 | `warehouse_item_prices` | (composite) | `item_id`, `price_level_id` | — |
@@ -200,6 +207,18 @@ One row per browser that ticked "Remember me" on the login screen. The `CCRM_REM
 * `last_used_at` DATETIME [NULLable]
 * `user_agent` VARCHAR(255) [NULLable] (display / audit only)
 * Indexes: `selector` (unique), `user_id`, `expires_at`
+
+### Security Hardening Module (`user_totp`, `user_recovery_codes`, `user_sessions`, `security_policies`, `file_integrity_baseline`, `export_events`, `backup_canary_runs`)
+Defined in `public/api/security_schema.php`, merged into `ccrm_schema_statements()`, listed in `ccrm_schema_fingerprint()`, and healed outside transactions by `ccrm_security_heal_columns()`. Never written through `sync.php` and never bump `DATA_VERSION`.
+
+* `user_totp`: per-user RFC 6238 TOTP secret (`user_id` [PK], `secret_enc` TEXT encrypted `enc:v1:`, `is_enabled` TINYINT(1), `last_used_step` BIGINT [NULLable] replay guard, `enabled_at` DATETIME [NULLable], `updated_at` DATETIME).
+* `user_recovery_codes`: single-use recovery codes (`id` BIGINT UNSIGNED [PK, AUTO_INCREMENT], `user_id` VARCHAR(50), `code_hash` CHAR(64) SHA-256, `used_at` DATETIME [NULLable], `created_at` DATETIME). Index: `idx_urc_user` (`user_id`, `used_at`).
+* `user_sessions`: active server-tracked login sessions (`id` VARCHAR(64) [PK], `user_id` VARCHAR(50), `session_hash` CHAR(64) [UNIQUE], `ip` VARCHAR(45) [NULLable], `ua_hash` CHAR(64) [NULLable], `device_label` VARCHAR(120) [NULLable], `user_agent` VARCHAR(255) [NULLable], `auth_method` VARCHAR(32), `created_at` DATETIME, `last_seen_at` DATETIME, `revoked_at` DATETIME [NULLable], `revoked_by` VARCHAR(50) [NULLable]). Indexes: `uniq_us_hash`, `idx_us_user`, `idx_us_user_fp`.
+* `security_policies`: singleton policy/state row (`id` TINYINT [PK, always `1`], `require_admin_mfa` TINYINT(1), `lockdown_active` TINYINT(1), `lockdown_reason` VARCHAR(500) [NULLable], `lockdown_by_email` VARCHAR(191) [NULLable], `lockdown_at` DATETIME [NULLable], `ssrf_block_private` TINYINT(1), `export_alarm_enabled` TINYINT(1), `export_alarm_threshold` INT, `file_watchdog_enabled` TINYINT(1), `last_file_scan_at` DATETIME [NULLable], `last_file_scan_status` VARCHAR(24) [NULLable], `last_file_scan_detail` MEDIUMTEXT [NULLable], `last_audit_verify_at` DATETIME [NULLable], `last_audit_verify_status` VARCHAR(24) [NULLable], `updated_at` DATETIME [NULLable]).
+* `file_integrity_baseline`: sealed SHA-256 hashes of executable app files (`rel_path` VARCHAR(512) [PK], `sha256` CHAR(64), `size_bytes` BIGINT, `sealed_at` DATETIME).
+* `export_events`: recent data export ledger for exfiltration detection (`id` BIGINT UNSIGNED [PK, AUTO_INCREMENT], `user_id` VARCHAR(50) [NULLable], `user_email` VARCHAR(191) [NULLable], `surface` VARCHAR(64), `item_count` INT, `ip` VARCHAR(45) [NULLable], `created_at` DATETIME). Indexes: `idx_ee_user_time`, `idx_ee_time`.
+* `backup_canary_runs`: automated backup restore/integrity canary history (`id` BIGINT UNSIGNED [PK, AUTO_INCREMENT], `status` VARCHAR(24), `snapshot_path` VARCHAR(512) [NULLable], `table_count` INT, `row_count` BIGINT, `critical_counts_json` MEDIUMTEXT [NULLable], `detail` TEXT [NULLable], `duration_ms` INT, `checked_at` DATETIME). Index: `idx_bcr_checked`.
+* `login_attempts` gains index `idx_email_time` (`email`, `created_at`) for per-email brute-force throttling.
 
 ### OAuth sign-in for the MCP gateway (`oauth_clients`, `oauth_codes`, `oauth_grants`, `oauth_tokens`)
 An AI app given only the MCP URL signs the user in with OAuth 2.1 instead of a personal key (`mcp_keys` keeps working beside it). Defined once in `api/oauth_schema.php`: merged into `ccrm_schema_statements()` (and listed in `ccrm_schema_fingerprint()`), and created lazily by `ccrm_oauth_ensure_tables()` for the OAuth endpoints, which do not load `schema.php`. Logic: `api/oauth_lib.php`. Every secret is stored only as its SHA-256. All dates are database-clock values. `sync.php` never writes these tables.
@@ -714,6 +733,9 @@ Security and privilege tracking log.
 * `actor_email` VARCHAR(255)
 * `action` VARCHAR(100)
 * `detail` TEXT
+* `ip` VARCHAR(45) [NULLable]
+* `prev_hash` VARCHAR(64) [NULLable] (previous chained row's HMAC, or `GENESIS`; healed by `ccrm_security_heal_columns()`)
+* `entry_hash` VARCHAR(64) [NULLable] (HMAC-SHA256 of `prev_hash` and row fields using `ccrm_secret_key()`; healed by `ccrm_security_heal_columns()`)
 * `created_at` TIMESTAMP
 
 ### `deleted_records`

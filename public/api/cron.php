@@ -345,3 +345,64 @@ try {
 } catch (Throwable $e) {
     if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
 }
+
+// 6. Post-response security watchdogs (fail-soft, NEVER bumps DATA_VERSION):
+//    - 15-minute File-Integrity Monitoring (FIM) scan
+//    - 7-day Backup Canary self-test
+try {
+    $nowUtcTs = time();
+    $parseUtc = static function (?string $dt): ?int {
+        if ($dt === null || trim($dt) === '') return null;
+        try {
+            return (new DateTimeImmutable(trim($dt), new DateTimeZone('UTC')))->getTimestamp();
+        } catch (Throwable $e) {
+            return null;
+        }
+    };
+
+    // 15-min FIM scan
+    $fimEnabled = true;
+    $lastFimTs = null;
+    try {
+        $fStmt = $pdo->query("SELECT `file_watchdog_enabled`, `last_file_scan_at` FROM `security_policies` WHERE `id` = 1 LIMIT 1");
+        $fRow = $fStmt ? $fStmt->fetch(PDO::FETCH_ASSOC) : false;
+        if (is_array($fRow)) {
+            $fimEnabled = !isset($fRow['file_watchdog_enabled']) || !empty($fRow['file_watchdog_enabled']);
+            $lastFimTs = $parseUtc($fRow['last_file_scan_at'] ?? null);
+        }
+    } catch (Throwable $e) {}
+
+    if ($fimEnabled && ($lastFimTs === null || ($nowUtcTs - $lastFimTs) >= 900)) {
+        $fimLib = __DIR__ . '/file_integrity_lib.php';
+        if (is_file($fimLib)) {
+            require_once $fimLib;
+            if (function_exists('ccrm_fim_scan')) {
+                ccrm_fim_scan($pdo, null, true);
+            }
+        }
+    }
+
+    // 7-day Backup Canary self-test
+    $lastCanaryTs = null;
+    try {
+        $cStmt = $pdo->query("SELECT `checked_at` FROM `backup_canary_runs` ORDER BY `id` DESC LIMIT 1");
+        $cVal = $cStmt ? $cStmt->fetchColumn() : false;
+        if (is_string($cVal) && $cVal !== '') {
+            $lastCanaryTs = $parseUtc($cVal);
+        }
+    } catch (Throwable $e) {}
+
+    if ($lastCanaryTs === null || ($nowUtcTs - $lastCanaryTs) >= 604800) {
+        $canaryScript = is_dir(dirname(__DIR__) . '/scripts/backup')
+            ? dirname(__DIR__) . '/scripts/backup/backup_canary.php'
+            : dirname(__DIR__, 2) . '/scripts/backup/backup_canary.php';
+        if (is_file($canaryScript)) {
+            require_once $canaryScript;
+            if (function_exists('ccrm_backup_run_canary')) {
+                ccrm_backup_run_canary($pdo);
+            }
+        }
+    }
+} catch (Throwable $e) {
+    if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
+}

@@ -28,6 +28,7 @@ require_once __DIR__ . '/api/settings_write_guard.php';
 require_once __DIR__ . '/api/record_delete_lib.php'; require_once __DIR__ . '/api/task_people.php'; // people on a task by users.id
 require_once __DIR__ . '/api/lead_save_guards.php';
 require_once __DIR__ . '/api/lead_quiet_lib.php';
+require_once __DIR__ . '/api/lockdown_lib.php';
 require_once __DIR__ . '/api/project_scope.php';
 require_once __DIR__ . '/api/github_pushes.php';
 require_once __DIR__ . '/api/clickup_lib.php';
@@ -2795,6 +2796,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }
+    ccrm_assert_not_locked_down($pdo);
     // The `createdBy` fallback for stock movements, financial records and
     // documents. It used to be read here without ever being set in this branch
     // (only GET defines it), so those rows were stored with no author.

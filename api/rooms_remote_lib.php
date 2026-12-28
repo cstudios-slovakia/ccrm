@@ -14,6 +14,7 @@
 
 require_once __DIR__ . '/rooms_lib.php';
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/ssrf_guard.php';
 
 if (!defined('CCRM_ROOMS_REMOTE_TTL')) define('CCRM_ROOMS_REMOTE_TTL', 20);
 
@@ -53,13 +54,21 @@ if (!function_exists('ccrm_rooms_remote_parse_url')) {
     /** The address to connect to (pinned), '' for a development host, or an error code. */
     function ccrm_rooms_remote_pin(array $parsed): array {
         if (!empty($parsed['dev'])) return ['ok' => true, 'ip' => ''];
-        $host = trim((string)$parsed['host'], '[]');
-        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
-        if (!$ips) return ['ok' => false, 'code' => 'remote_unavailable'];
-        foreach ($ips as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE)) return ['ok' => false, 'code' => 'invalid_url'];
+        $url = (string)($parsed['url'] ?? ($parsed['endpoint'] ?? ''));
+        try {
+            $ssrf = ccrm_ssrf_validate_url($url, [
+                'allowedSchemes'  => ['https', 'http'],
+                'allowPrivateLan' => false,
+                'allowLoopback'   => false,
+            ]);
+            return ['ok' => true, 'ip' => $ssrf['ips'][0]];
+        } catch (\RuntimeException $e) {
+            $msg = $e->getMessage();
+            if (stripos($msg, 'Unable to resolve host') !== false) {
+                return ['ok' => false, 'code' => 'remote_unavailable'];
+            }
+            return ['ok' => false, 'code' => 'invalid_url'];
         }
-        return ['ok' => true, 'ip' => $ips[0]];
     }
 
     /** Stable id of this instance (the licence instance id when there is one). */

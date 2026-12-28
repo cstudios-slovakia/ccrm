@@ -35,6 +35,7 @@ require_once __DIR__ . '/integration_directory.php';
 require_once __DIR__ . '/integration_tasks.php';
 require_once __DIR__ . '/integration_whatsapp.php';
 require_once __DIR__ . '/integration_ai.php';
+require_once __DIR__ . '/lockdown_lib.php';
 
 /**
  * Documented routes: [method, path pattern, handler, scope]. Scope null = any valid token, an array =
@@ -122,6 +123,10 @@ try {
             ccrm_int_fail(405, 'method_not_allowed', 'Method not allowed.', [], ['Allow' => implode(', ', array_unique($allowed))]);
         }
         ccrm_int_fail(404, 'route_not_found', 'No such API route.');
+    }
+
+    if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+        ccrm_assert_not_locked_down($pdo);
     }
 
     [$ccrmIntStatus, $ccrmIntBody] = $route[2]($pdo, $client, [

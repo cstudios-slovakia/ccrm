@@ -455,6 +455,20 @@ $reply = mcp_proto_handle($rpc, [
         . ' (' . mcp_tool_refusal_reason($tool, $sessionUser['role'] ?? null) . ').',
     'call' => function (string $toolName, array $toolArgs) use ($pdo, $sessionUser): array {
         try {
+            // Emergency read-only lockdown blocks non-read MCP tools.
+            $lockdownLib = __DIR__ . '/lockdown_lib.php';
+            if (is_file($lockdownLib)) {
+                require_once $lockdownLib;
+                if (function_exists('ccrm_is_locked_down')) {
+                    $ld = ccrm_is_locked_down($pdo);
+                    if (!empty($ld['active']) && !preg_match('/^(get_|list_|search_|preview_|calculate_|validate_|lookup_)/', $toolName)) {
+                        return [
+                            'text' => 'System is in emergency read-only lockdown: mutating tool ' . $toolName . ' is blocked.',
+                            'isError' => true,
+                        ];
+                    }
+                }
+            }
             $toolResult = mcp_execute_tool($pdo, $sessionUser, $toolName, $toolArgs);
             $toolPerm = mcp_tool_permissions()[$toolName] ?? [];
             if (!empty($toolPerm['edit']) || !empty($toolPerm['any_edit']) || !empty($toolPerm['delete'])) {

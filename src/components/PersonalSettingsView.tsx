@@ -4,6 +4,8 @@ import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { User, Mail, Settings, Save, RefreshCw, CheckCircle2, AlertCircle, AlertOctagon, Bot, Bell } from "lucide-react";
 import { PasswordInput } from "./PasswordInput";
 import { PasskeySettings } from "./PasskeySettings";
+import { TotpSettings } from "./security/TotpSettings";
+import { ActiveSessionsCard } from "./security/ActiveSessionsCard";
 import { McpAssistantSettings } from "./McpAssistantSettings";
 import { NotificationPreferencesPanel } from "./notifications/NotificationPreferencesPanel";
 import type { UserProfile } from "../types";
@@ -497,6 +499,8 @@ export const PersonalSettingsView: React.FC<PersonalSettingsViewProps> = ({
               </div>
 
               <PasskeySettings systemLanguage={activeLang} />
+              <TotpSettings systemLanguage={activeLang} />
+              <ActiveSessionsCard systemLanguage={activeLang} />
 
               <div className="space-y-1.5">
                 <label className="type-overline text-gray-600">{t("Display Language", "Jazyk rozhrania", "Megjelenítési nyelv")}</label>

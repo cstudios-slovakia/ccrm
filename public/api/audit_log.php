@@ -76,6 +76,7 @@ try {
         header('Content-Disposition: attachment; filename="audit-log-' . date('Y-m-d') . '.csv"');
         $out = fopen('php://output', 'w');
         fputcsv($out, ['id', 'created_at', 'actor_id', 'actor_email', 'action', 'detail', 'ip']);
+        $exportedCount = 0;
         while ($row = $stmt->fetch(PDO::FETCH_NUM)) {
             // Neutralise spreadsheet formula injection in the free-text columns.
             foreach ($row as $i => $cell) {
@@ -84,8 +85,15 @@ try {
                 }
             }
             fputcsv($out, $row);
+            $exportedCount++;
         }
         fclose($out);
+        if (is_file(__DIR__ . '/exfiltration_alarm.php')) {
+            require_once __DIR__ . '/exfiltration_alarm.php';
+            if (function_exists('ccrm_record_export_event')) {
+                ccrm_record_export_event($pdo, $user, 'audit_log_csv', $exportedCount);
+            }
+        }
         exit;
     }
 

@@ -17,6 +17,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/record_delete_app_lib.php';
+require_once __DIR__ . '/lockdown_lib.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -62,6 +63,8 @@ try {
     echo json_encode(['success' => false, 'message' => 'Database connection failed.']);
     exit;
 }
+
+ccrm_assert_not_locked_down($pdo);
 
 try {
     $out = ccrm_app_delete_items($pdo, $sessionUser, $items);

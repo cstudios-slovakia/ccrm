@@ -1085,22 +1085,43 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         )}
 
-                        {/* Admin Backup Health Alert Badge */}
-                        {isAdminUser && backupHealth.unhealthyCount > 0 && (
+                        {/* Admin Lockdown / Security & Backup Health Alert Badge */}
+                        {isAdminUser && backupHealth.lockdownActive && (
                             <a
-                                href="#settings/system/backups"
-                                data-testid="header-backup-alert-badge"
-                                className={`hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-caption font-bold no-underline shadow-2xs transition-colors shrink-0 ${
-                                    backupHealth.worstStatus === "error"
-                                        ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                                        : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                                }`}
-                                title={backupHealth.targets.map((x) => `${x.name}: ${x.message}`).join("\n") || t("Backup attention needed", "Záloha vyžaduje pozornosť", "A mentés figyelmet igényel")}
+                                href="#settings/system/security"
+                                data-testid="header-lockdown-banner"
+                                className="hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-600 bg-rose-600 hover:bg-rose-700 px-2.5 text-caption font-bold text-white no-underline shadow-2xs transition-colors shrink-0"
+                                title={backupHealth.securityAlerts.map((x) => x.message).join("\n") || t("System lockdown active", "Uzamknutie systému aktívne", "Rendszerzárolás aktív")}
                             >
+                                <span className="h-2 w-2 rounded-full bg-white animate-pulse shrink-0" />
                                 <ShieldAlert className="h-4 w-4 shrink-0" />
-                                <span className="tabular-nums">{backupHealth.unhealthyCount}</span>
+                                <span className="hidden md:inline">{t("LOCKDOWN", "UZAMKNUTÉ", "ZÁROLVA")}</span>
                             </a>
                         )}
+                        {isAdminUser && !backupHealth.lockdownActive && (backupHealth.securityAlerts.length > 0 || backupHealth.unhealthyCount > 0) && (() => {
+                            const hasSecurity = backupHealth.securityAlerts.length > 0;
+                            const totalCount = backupHealth.securityAlerts.length + backupHealth.unhealthyCount;
+                            const isError = backupHealth.worstStatus === "error" || backupHealth.securityAlerts.some((x) => x.severity === "error");
+                            const titleLines = [
+                                ...backupHealth.securityAlerts.map((x) => x.message),
+                                ...backupHealth.targets.map((x) => `${x.name}: ${x.message}`),
+                            ].filter(Boolean);
+                            return (
+                                <a
+                                    href={hasSecurity ? "#settings/system/security" : "#settings/system/backups"}
+                                    data-testid="header-backup-alert-badge"
+                                    className={`hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-caption font-bold no-underline shadow-2xs transition-colors shrink-0 ${
+                                        isError
+                                            ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                            : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                    }`}
+                                    title={titleLines.join("\n") || t("Attention needed", "Vyžaduje pozornosť", "Figyelmet igényel")}
+                                >
+                                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                                    <span className="tabular-nums">{totalCount}</span>
+                                </a>
+                            );
+                        })()}
 
                         {/* Desktop Notifications Sidebar Toggle Button */}
                         {onToggleNotificationSidebar && (

@@ -20,6 +20,8 @@ error_reporting(E_ALL);
 require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/lead_attributes.php';
 require_once __DIR__ . '/settings_json.php';
+require_once __DIR__ . '/sudo_lib.php';
+require_once __DIR__ . '/auth_sessions_lib.php';
 
 if (!function_exists('ccrm_send_cors')) {
 
@@ -394,16 +396,17 @@ if (!function_exists('ccrm_send_cors')) {
     }
 
     /**
+    /**
      * Put a users row into the PHP session: the part every way of signing in
-     * shares (password, passkey, password reset, remember-me restore).
+     * shares (password, passkey, totp, recovery, password reset, remember-me restore).
      */
-    function ccrm_begin_session(\PDO $pdo, array $row): void {
+    function ccrm_begin_session(\PDO $pdo, array $row, string $authMethod = 'password'): void {
         ccrm_start_session();
         session_regenerate_id(true);
         // Only a password sign-in earns the "recently confirmed by password" marker,
         // and login.php sets it after this call. Clearing it here keeps a passkey or
         // password-reset sign-in from inheriting one left over from an earlier login.
-        unset($_SESSION['ccrm_pw_auth_at']);
+        unset($_SESSION['ccrm_pw_auth_at'], $_SESSION['ccrm_sid_row'], $_SESSION['ccrm_mfa_enroll_required']);
         $_SESSION['ccrm_uid']   = $row['id'];
         $_SESSION['ccrm_role']  = $row['role'];
         $_SESSION['ccrm_email'] = $row['email'];
@@ -418,16 +421,35 @@ if (!function_exists('ccrm_send_cors')) {
             $_SESSION['ccrm_issued_at'] = null;
         }
         $_SESSION['ccrm_checked_at'] = time();
+
+        // Track active session row (fail-soft if user_sessions table does not exist yet).
+        ccrm_auth_record_session($pdo, $row, $authMethod);
     }
 
     /** Open the authenticated session for a users row and return the profile array login.php answers with. */
-    function ccrm_establish_login_session(\PDO $pdo, array $row, bool $remember): array {
+    function ccrm_establish_login_session(\PDO $pdo, array $row, bool $remember, string $authMethod = 'password'): array {
         // The first administrator sign-in on a fresh install may record the address
         // mailed links should use. It never replaces one already stored, and a
         // CCRM_APP_URL pin is left untouched (see ccrm_remember_app_url).
         ccrm_remember_app_url($pdo, $row);
 
-        ccrm_begin_session($pdo, $row);
+        // Detect new device/IP for Admins before inserting the new user_sessions row.
+        $loginIp = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $loginUa = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+        $loginUaClip = function_exists('mb_substr') ? mb_substr($loginUa, 0, 255) : substr($loginUa, 0, 255);
+        $loginUaHash = hash('sha256', $loginUaClip);
+        $isNewAdminDevice = ccrm_is_admin($row) && ccrm_auth_is_new_admin_device($pdo, $row, $loginIp, $loginUaHash);
+
+        ccrm_begin_session($pdo, $row, $authMethod);
+
+        // Fresh login earns a 10-minute Sudo window for immediate security setup.
+        ccrm_sudo_grant(600);
+
+        if ($isNewAdminDevice) {
+            $deviceLabel = ccrm_parse_device_label($loginUaClip);
+            $detail = trim($deviceLabel . ($loginIp !== '' ? ' (' . $loginIp . ')' : ''));
+            ccrm_audit_log($pdo, ['id' => $row['id'], 'email' => $row['email']], 'auth.new_device', $detail);
+        }
 
         // "Remember me" is a persistent token that re-creates the session after the
         // browser was closed. Logging in without it forgets any token this browser held.
@@ -580,6 +602,28 @@ if (!function_exists('ccrm_send_cors')) {
                             session_write_close();
                         }
                         return null;
+                    }
+
+                    // Check explicit revocation on user_sessions and refresh last_seen_at (fail-soft).
+                    $sidRow = (string)($_SESSION['ccrm_sid_row'] ?? '');
+                    if ($sidRow !== '') {
+                        try {
+                            $sStmt = $pdo->prepare("SELECT `revoked_at` FROM `user_sessions` WHERE `id` = ? LIMIT 1");
+                            $sStmt->execute([$sidRow]);
+                            $sRow = $sStmt->fetch(\PDO::FETCH_ASSOC);
+                            if ($sRow && $sRow['revoked_at'] !== null) {
+                                ccrm_destroy_session($pdo);
+                                if (!$keepSessionOpen && session_status() === PHP_SESSION_ACTIVE) {
+                                    session_write_close();
+                                }
+                                return null;
+                            }
+                            if ($sRow) {
+                                $pdo->prepare("UPDATE `user_sessions` SET `last_seen_at` = NOW() WHERE `id` = ?")->execute([$sidRow]);
+                            }
+                        } catch (\Throwable $e) {
+                            // Table missing or transient error: fail open.
+                        }
                     }
 
                     $_SESSION['ccrm_role']  = $row['role'];
@@ -2044,77 +2088,37 @@ HTACCESS;
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
                 );
             }
-            $stmt = $pdo->prepare(
-                "INSERT INTO `audit_log` (`actor_id`, `actor_email`, `action`, `detail`, `ip`)
-                 VALUES (?, ?, ?, ?, ?)"
-            );
-            $stmt->execute([
-                $actor['id'] ?? null,
-                $actor['email'] ?? null,
-                $action,
-                $detail,
-                $_SERVER['REMOTE_ADDR'] ?? null,
-            ]);
+            $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+            $inserted = false;
+            $chainLib = __DIR__ . '/audit_chain_lib.php';
+            if (is_file($chainLib)) {
+                try {
+                    require_once $chainLib;
+                    if (function_exists('ccrm_audit_insert_chained')) {
+                        ccrm_audit_insert_chained($pdo, $actor, $action, $detail, $ip);
+                        $inserted = true;
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[ccrm audit_log chain fallback] ' . $e->getMessage());
+                }
+            }
+            if (!$inserted) {
+                $stmt = $pdo->prepare(
+                    "INSERT INTO `audit_log` (`actor_id`, `actor_email`, `action`, `detail`, `ip`)
+                     VALUES (?, ?, ?, ?, ?)"
+                );
+                $stmt->execute([
+                    $actor['id'] ?? null,
+                    $actor['email'] ?? null,
+                    $action,
+                    $detail,
+                    $ip,
+                ]);
+            }
             ccrm_queue_security_alert($pdo, $action, $actor, $detail);
         } catch (\Throwable $e) {
             error_log('[ccrm audit_log] ' . $e->getMessage());
         }
-    }
-
-    /**
-     * Audit actions that tell the administrators as they happen, not only when
-     * somebody opens the audit log. Value = push notification title.
-     */
-    function ccrm_security_alert_actions(): array {
-        return [
-            'auth.lockout'     => 'Login lockout',
-            'user.role_change' => 'User role changed',
-            'user.delete'      => 'User removed',
-            'generate_mcp_key' => 'MCP API key created',
-            'integration.token_issue' => 'Integration API token created',
-            'api_key.reset'    => 'Lead intake API key reset',
-            'error_logs.clear' => 'Error logs cleared',
-        ];
-    }
-
-    /**
-     * Web Push to every administrator for a security-relevant audit event.
-     *
-     * Runs after the response is sent: the push goes out over the network and
-     * several callers hold an open database transaction. A burst of lockouts
-     * (a brute-force run) sends one alert per ten minutes, not one per attempt.
-     */
-    function ccrm_queue_security_alert(\PDO $pdo, string $action, ?array $actor, ?string $detail): void {
-        $titles = ccrm_security_alert_actions();
-        if (!isset($titles[$action])) return;
-
-        $who = (string)($actor['email'] ?? '');
-        $body = trim(($who !== '' ? $who . ': ' : '') . (string)$detail);
-        $body = mb_substr($body !== '' ? $body : $action, 0, 140);
-
-        register_shutdown_function(static function () use ($pdo, $action, $titles, $body): void {
-            try {
-                if (function_exists('fastcgi_finish_request')) {
-                    @fastcgi_finish_request();
-                }
-                if ($action === 'auth.lockout') {
-                    $recent = $pdo->prepare(
-                        "SELECT COUNT(*) FROM `audit_log` WHERE `action` = ? AND `created_at` > (NOW() - INTERVAL 10 MINUTE)"
-                    );
-                    $recent->execute([$action]);
-                    if ((int)$recent->fetchColumn() > 1) return;
-                }
-                require_once __DIR__ . '/webpush.php';
-                $admins = $pdo->query(
-                    "SELECT `email` FROM `users` WHERE LOWER(TRIM(`role`)) = 'admin' AND `email` <> ''"
-                )->fetchAll(\PDO::FETCH_COLUMN);
-                foreach ($admins as $email) {
-                    ccrm_send_push_notification($pdo, (string)$email, '🔐 ' . $titles[$action], $body, '/#settings/audit');
-                }
-            } catch (\Throwable $e) {
-                error_log('[ccrm security alert] ' . $e->getMessage());
-            }
-        });
     }
 
     /** System-level integration secrets (system_settings.INTEGRATIONS_CONFIG). */

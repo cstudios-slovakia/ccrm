@@ -5,7 +5,7 @@ import {
   Webhook, CircleDot, Sparkles, ListChecks, ListTodo, Percent, BadgePercent, CreditCard,
   LayoutTemplate, BadgeCheck, PackageCheck, Truck, BookOpen, FolderTree, Inbox, Send,
   MailCheck, Key, Bot, Megaphone, Share2, KeyRound, Database, Bug, TriangleAlert, FileText, Timer, MessageCircle, UserCheck, GitBranch,
-  SlidersHorizontal, DoorOpen, CalendarClock, ArchiveRestore, HardDriveDownload,
+  SlidersHorizontal, DoorOpen, CalendarClock, ArchiveRestore, HardDriveDownload, ShieldAlert,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -237,6 +237,7 @@ export const SETTINGS_CATEGORIES: SettingsCategoryDef[] = [
       S("server", Database, "general_config"),
       S("backups", HardDriveDownload, "general_config", { adminOnly: true }),
       S("errors", Bug, "general_config"),
+      S("security", ShieldAlert, "general_config", { adminOnly: true }),
       S("reset", TriangleAlert, "system_reset"),
     ],
     related: [rel("access/audit", "audit_log"), rel("company/regional", "language_currency")],

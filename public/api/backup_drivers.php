@@ -14,6 +14,8 @@
  * Pure library: no side effects on include.
  */
 
+require_once __DIR__ . '/ssrf_guard.php';
+
 if (!function_exists('ccrm_backup_scripts_dir')) {
     function ccrm_backup_scripts_dir(): string {
         $a = dirname(__DIR__) . '/scripts/backup';
@@ -241,8 +243,20 @@ if (!function_exists('ccrm_backup_is_localhost')) {
     }
 }
 
+if (!function_exists('ccrm_backup_allow_private_lan')) {
+    function ccrm_backup_allow_private_lan(array $cfg): bool {
+        if (!empty($cfg['allowPrivateLan'])) {
+            return true;
+        }
+        if (array_key_exists('ssrf_block_private', $cfg) && empty($cfg['ssrf_block_private'])) {
+            return true;
+        }
+        return false;
+    }
+}
+
 if (!function_exists('ccrm_backup_validate_http_url')) {
-    function ccrm_backup_validate_http_url(string $url, bool $allowInsecureHttp, string $label = 'URL'): string {
+    function ccrm_backup_validate_http_url(string $url, bool $allowInsecureHttp, string $label = 'URL', bool $allowPrivateLan = false): string {
         $url = trim($url);
         if ($url === '') {
             throw new \RuntimeException($label . ' is required.');
@@ -255,9 +269,16 @@ if (!function_exists('ccrm_backup_validate_http_url')) {
         if ($scheme !== 'https' && $scheme !== 'http') {
             throw new \RuntimeException($label . ' must use https:// (or http:// only when allowed).');
         }
-        if ($scheme === 'http' && !$allowInsecureHttp && !ccrm_backup_is_localhost((string)$parts['host'])) {
+        $host = (string)$parts['host'];
+        $allowLoopback = ccrm_backup_is_localhost($host);
+        if ($scheme === 'http' && !$allowInsecureHttp && !$allowLoopback) {
             throw new \RuntimeException($label . ' must use HTTPS (plain HTTP is blocked unless targeting localhost or allowInsecureHttp is enabled).');
         }
+        ccrm_ssrf_validate_url($url, [
+            'allowedSchemes'  => ['https', 'http'],
+            'allowPrivateLan' => $allowPrivateLan,
+            'allowLoopback'   => $allowLoopback,
+        ]);
         return rtrim($url, '/');
     }
 }
@@ -272,6 +293,16 @@ if (!function_exists('ccrm_backup_curl_exec_request')) {
         if (!function_exists('curl_init')) {
             throw new \RuntimeException('PHP cURL extension is required for remote backup drivers.');
         }
+        $parts = @parse_url($url);
+        $host = is_array($parts) ? (string)($parts['host'] ?? '') : '';
+        $allowLoopback = ccrm_backup_is_localhost($host);
+        $allowPrivateLan = !empty($opts['allowPrivateLan']);
+        $ssrf = ccrm_ssrf_validate_url($url, [
+            'allowedSchemes'  => ['https', 'http'],
+            'allowPrivateLan' => $allowPrivateLan,
+            'allowLoopback'   => $allowLoopback,
+        ]);
+
         $responseHeaders = [];
         $verifySsl = ($opts['verifySsl'] ?? true) !== false;
         $connectTimeout = (int)($opts['connectTimeout'] ?? 15);
@@ -295,6 +326,9 @@ if (!function_exists('ccrm_backup_curl_exec_request')) {
                 return strlen($line);
             },
         ];
+        if (!empty($ssrf['curlResolve']) && (!$allowLoopback || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP))) {
+            $curlOpts[CURLOPT_RESOLVE] = $ssrf['curlResolve'];
+        }
 
         if (!empty($opts['userpwd'])) {
             $curlOpts[CURLOPT_USERPWD] = (string)$opts['userpwd'];
@@ -369,16 +403,18 @@ if (!function_exists('ccrm_backup_parse_xml_safe')) {
 if (!function_exists('ccrm_backup_webdav_base')) {
     function ccrm_backup_webdav_base(array $cfg): array {
         $allowHttp = !empty($cfg['allowInsecureHttp']);
-        $url = ccrm_backup_validate_http_url((string)($cfg['url'] ?? ''), $allowHttp, 'WebDAV URL');
+        $allowPrivateLan = ccrm_backup_allow_private_lan($cfg);
+        $url = ccrm_backup_validate_http_url((string)($cfg['url'] ?? ''), $allowHttp, 'WebDAV URL', $allowPrivateLan);
         $verifySsl = ($cfg['verifySsl'] ?? true) !== false;
         $user = (string)($cfg['username'] ?? '');
         $pass = (string)($cfg['password'] ?? '');
         $remotePath = ccrm_backup_normalize_rel_path((string)($cfg['remotePath'] ?? ''), true);
         return [
-            'url'        => $url,
-            'remotePath' => $remotePath,
-            'verifySsl'  => $verifySsl,
-            'userpwd'    => ($user !== '' || $pass !== '') ? ($user . ':' . $pass) : '',
+            'url'             => $url,
+            'remotePath'      => $remotePath,
+            'verifySsl'       => $verifySsl,
+            'allowPrivateLan' => $allowPrivateLan,
+            'userpwd'         => ($user !== '' || $pass !== '') ? ($user . ':' . $pass) : '',
         ];
     }
 }
@@ -397,9 +433,10 @@ if (!function_exists('ccrm_backup_webdav_mkcol_chain')) {
             $acc = $acc === '' ? $seg : ($acc . '/' . $seg);
             $url = $conn['url'] . '/' . ccrm_backup_encode_path_segments($acc) . '/';
             $res = ccrm_backup_curl_exec_request('MKCOL', $url, [], null, [
-                'verifySsl' => $conn['verifySsl'],
-                'userpwd'   => $conn['userpwd'],
-                'timeout'   => 30,
+                'verifySsl'       => $conn['verifySsl'],
+                'allowPrivateLan' => $conn['allowPrivateLan'],
+                'userpwd'         => $conn['userpwd'],
+                'timeout'         => 30,
             ]);
             // 201 Created, 301 Moved, 405 Method Not Allowed (already exists), 409 Conflict (Wait: treat 409 on leaf as error only if parent failed)
             if ($res['status'] === 0) {
@@ -424,9 +461,10 @@ if (!function_exists('ccrm_backup_driver_webdav_test')) {
         }
         $target = $conn['url'] . ($conn['remotePath'] !== '' ? '/' . ccrm_backup_encode_path_segments($conn['remotePath']) : '') . '/';
         $res = ccrm_backup_curl_exec_request('PROPFIND', $target, ['Depth: 0'], null, [
-            'verifySsl' => $conn['verifySsl'],
-            'userpwd'   => $conn['userpwd'],
-            'timeout'   => 20,
+            'verifySsl'       => $conn['verifySsl'],
+            'allowPrivateLan' => $conn['allowPrivateLan'],
+            'userpwd'         => $conn['userpwd'],
+            'timeout'         => 20,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('WebDAV connection failed: ' . $res['error']);
@@ -460,11 +498,12 @@ if (!function_exists('ccrm_backup_driver_webdav_upload')) {
         $url = $conn['url'] . '/' . ccrm_backup_encode_path_segments($fullRel);
         $size = (int)filesize($localPath);
         $res = ccrm_backup_curl_exec_request('PUT', $url, ['Content-Type: application/octet-stream'], null, [
-            'verifySsl' => $conn['verifySsl'],
-            'userpwd'   => $conn['userpwd'],
-            'inFile'    => $localPath,
-            'inSize'    => $size,
-            'timeout'   => 600,
+            'verifySsl'       => $conn['verifySsl'],
+            'allowPrivateLan' => $conn['allowPrivateLan'],
+            'userpwd'         => $conn['userpwd'],
+            'inFile'          => $localPath,
+            'inSize'          => $size,
+            'timeout'         => 600,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('WebDAV PUT failed: ' . $res['error']);
@@ -483,9 +522,10 @@ if (!function_exists('ccrm_backup_driver_webdav_list')) {
         $dir = trim($conn['remotePath'] . ($sub !== '' ? '/' . $sub : ''), '/');
         $url = $conn['url'] . ($dir !== '' ? '/' . ccrm_backup_encode_path_segments($dir) : '') . '/';
         $res = ccrm_backup_curl_exec_request('PROPFIND', $url, ['Depth: 1', 'Content-Type: application/xml'], null, [
-            'verifySsl' => $conn['verifySsl'],
-            'userpwd'   => $conn['userpwd'],
-            'timeout'   => 60,
+            'verifySsl'       => $conn['verifySsl'],
+            'allowPrivateLan' => $conn['allowPrivateLan'],
+            'userpwd'         => $conn['userpwd'],
+            'timeout'         => 60,
         ]);
         if ($res['status'] !== 207 && ($res['status'] < 200 || $res['status'] >= 300)) {
             if ($res['status'] === 404) {
@@ -530,9 +570,10 @@ if (!function_exists('ccrm_backup_driver_webdav_delete')) {
         $fullRel = $conn['remotePath'] !== '' ? ($conn['remotePath'] . '/' . $rel) : $rel;
         $url = $conn['url'] . '/' . ccrm_backup_encode_path_segments($fullRel);
         $res = ccrm_backup_curl_exec_request('DELETE', $url, [], null, [
-            'verifySsl' => $conn['verifySsl'],
-            'userpwd'   => $conn['userpwd'],
-            'timeout'   => 60,
+            'verifySsl'       => $conn['verifySsl'],
+            'allowPrivateLan' => $conn['allowPrivateLan'],
+            'userpwd'         => $conn['userpwd'],
+            'timeout'         => 60,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('WebDAV DELETE failed: ' . $res['error']);
@@ -624,6 +665,11 @@ if (!function_exists('ccrm_backup_sftp_prepare')) {
         }
 
         $baseUrl = $protocol . '://' . $host . ':' . $port;
+        ccrm_ssrf_validate_url($baseUrl, [
+            'allowedSchemes'  => ['sftp', 'ftps'],
+            'allowPrivateLan' => ccrm_backup_allow_private_lan($cfg),
+            'allowLoopback'   => ccrm_backup_is_localhost($host),
+        ]);
         return [
             'protocol'    => $protocol,
             'baseUrl'     => $baseUrl,
@@ -790,11 +836,12 @@ if (!function_exists('ccrm_backup_s3_config')) {
         if ($endpointRaw === '') {
             $endpointRaw = 'https://s3.' . $region . '.amazonaws.com';
         }
-        $endpoint = ccrm_backup_validate_http_url($endpointRaw, !empty($cfg['allowInsecureHttp']), 'S3 endpoint');
+        $allowPrivateLan = ccrm_backup_allow_private_lan($cfg);
+        $endpoint = ccrm_backup_validate_http_url($endpointRaw, !empty($cfg['allowInsecureHttp']), 'S3 endpoint', $allowPrivateLan);
         $prefix = ccrm_backup_normalize_rel_path((string)($cfg['prefix'] ?? ''), true);
         $urlStyle = strtolower((string)($cfg['urlStyle'] ?? 'path')) === 'virtual' ? 'virtual' : 'path';
         $verifySsl = ($cfg['verifySsl'] ?? true) !== false;
-        return compact('bucket', 'region', 'accessKey', 'secretKey', 'endpoint', 'prefix', 'urlStyle', 'verifySsl');
+        return compact('bucket', 'region', 'accessKey', 'secretKey', 'endpoint', 'prefix', 'urlStyle', 'verifySsl', 'allowPrivateLan');
     }
 }
 
@@ -917,8 +964,9 @@ if (!function_exists('ccrm_backup_driver_s3_test')) {
         $target = ccrm_backup_s3_build_url_and_host($s3, '', $query);
         $headers = ccrm_backup_s3_sign_headers($s3, 'GET', $target['canonicalUri'], $target['host'], $query, hash('sha256', ''));
         $res = ccrm_backup_curl_exec_request('GET', $target['url'], $headers, null, [
-            'verifySsl' => $s3['verifySsl'],
-            'timeout'   => 25,
+            'verifySsl'       => $s3['verifySsl'],
+            'allowPrivateLan' => $s3['allowPrivateLan'],
+            'timeout'         => 25,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('S3 connection failed: ' . $res['error']);
@@ -959,10 +1007,11 @@ if (!function_exists('ccrm_backup_driver_s3_upload')) {
             ['content-type' => 'application/octet-stream']
         );
         $res = ccrm_backup_curl_exec_request('PUT', $target['url'], $headers, null, [
-            'verifySsl' => $s3['verifySsl'],
-            'inFile'    => $localPath,
-            'inSize'    => $size,
-            'timeout'   => 600,
+            'verifySsl'       => $s3['verifySsl'],
+            'allowPrivateLan' => $s3['allowPrivateLan'],
+            'inFile'          => $localPath,
+            'inSize'          => $size,
+            'timeout'         => 600,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('S3 PUT failed: ' . $res['error']);
@@ -994,8 +1043,9 @@ if (!function_exists('ccrm_backup_driver_s3_list')) {
             $target = ccrm_backup_s3_build_url_and_host($s3, '', $query);
             $headers = ccrm_backup_s3_sign_headers($s3, 'GET', $target['canonicalUri'], $target['host'], $query, hash('sha256', ''));
             $res = ccrm_backup_curl_exec_request('GET', $target['url'], $headers, null, [
-                'verifySsl' => $s3['verifySsl'],
-                'timeout'   => 60,
+                'verifySsl'       => $s3['verifySsl'],
+                'allowPrivateLan' => $s3['allowPrivateLan'],
+                'timeout'         => 60,
             ]);
             if ($res['status'] < 200 || $res['status'] >= 300) {
                 throw new \RuntimeException('S3 ListObjectsV2 failed (HTTP ' . $res['status'] . ').');
@@ -1036,8 +1086,9 @@ if (!function_exists('ccrm_backup_driver_s3_delete')) {
         $target = ccrm_backup_s3_build_url_and_host($s3, $key, []);
         $headers = ccrm_backup_s3_sign_headers($s3, 'DELETE', $target['canonicalUri'], $target['host'], [], hash('sha256', ''));
         $res = ccrm_backup_curl_exec_request('DELETE', $target['url'], $headers, null, [
-            'verifySsl' => $s3['verifySsl'],
-            'timeout'   => 60,
+            'verifySsl'       => $s3['verifySsl'],
+            'allowPrivateLan' => $s3['allowPrivateLan'],
+            'timeout'         => 60,
         ]);
         if ($res['status'] === 0) {
             throw new \RuntimeException('S3 DELETE failed: ' . $res['error']);
@@ -1866,10 +1917,19 @@ if (!function_exists('ccrm_backup_driver_pull_token_test')) {
 
 // ── Unified Dispatchers ──────────────────────────────────────────────────────
 
+if (!function_exists('ccrm_backup_inject_ssrf_policy')) {
+    function ccrm_backup_inject_ssrf_policy(array $cfg, ?\PDO $pdo): array {
+        if ($pdo !== null && !array_key_exists('ssrf_block_private', $cfg)) {
+            $cfg['ssrf_block_private'] = ccrm_ssrf_should_block_private($pdo) ? 1 : 0;
+        }
+        return $cfg;
+    }
+}
+
 if (!function_exists('ccrm_backup_driver_test')) {
     function ccrm_backup_driver_test(array $dest, ?\PDO $pdo = null): array {
         $driver = strtolower(trim((string)($dest['driver'] ?? '')));
-        $cfg = ccrm_backup_decode_dest_config($dest, true);
+        $cfg = ccrm_backup_inject_ssrf_policy(ccrm_backup_decode_dest_config($dest, true), $pdo);
         switch ($driver) {
             case 'webdav':     return ccrm_backup_driver_webdav_test($cfg);
             case 'sftp':       return ccrm_backup_driver_sftp_test($cfg);
@@ -1888,7 +1948,7 @@ if (!function_exists('ccrm_backup_driver_test')) {
 if (!function_exists('ccrm_backup_driver_upload')) {
     function ccrm_backup_driver_upload(array $dest, string $localPath, string $remoteName, ?\PDO $pdo = null): array {
         $driver = strtolower(trim((string)($dest['driver'] ?? '')));
-        $cfg = ccrm_backup_decode_dest_config($dest, true);
+        $cfg = ccrm_backup_inject_ssrf_policy(ccrm_backup_decode_dest_config($dest, true), $pdo);
         switch ($driver) {
             case 'webdav':     return ccrm_backup_driver_webdav_upload($cfg, $localPath, $remoteName);
             case 'sftp':       return ccrm_backup_driver_sftp_upload($cfg, $localPath, $remoteName);
@@ -1907,7 +1967,7 @@ if (!function_exists('ccrm_backup_driver_upload')) {
 if (!function_exists('ccrm_backup_driver_list')) {
     function ccrm_backup_driver_list(array $dest, string $prefix = '', ?\PDO $pdo = null): array {
         $driver = strtolower(trim((string)($dest['driver'] ?? '')));
-        $cfg = ccrm_backup_decode_dest_config($dest, true);
+        $cfg = ccrm_backup_inject_ssrf_policy(ccrm_backup_decode_dest_config($dest, true), $pdo);
         switch ($driver) {
             case 'webdav':     return ccrm_backup_driver_webdav_list($cfg, $prefix);
             case 'sftp':       return ccrm_backup_driver_sftp_list($cfg, $prefix);
@@ -1937,7 +1997,7 @@ if (!function_exists('ccrm_backup_driver_delete')) {
             throw new \RuntimeException('Refusing to delete attachment under files/ during snapshot retention.');
         }
         $driver = strtolower(trim((string)($dest['driver'] ?? '')));
-        $cfg = ccrm_backup_decode_dest_config($dest, true);
+        $cfg = ccrm_backup_inject_ssrf_policy(ccrm_backup_decode_dest_config($dest, true), $pdo);
         switch ($driver) {
             case 'webdav':     return ccrm_backup_driver_webdav_delete($cfg, $rel);
             case 'sftp':       return ccrm_backup_driver_sftp_delete($cfg, $rel);

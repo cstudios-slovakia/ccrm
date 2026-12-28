@@ -26,6 +26,13 @@ require_once __DIR__ . '/backups_schema.php';
 require_once __DIR__ . '/backup_drivers.php';
 require_once __DIR__ . '/backup_pull.php';
 
+if (is_file(__DIR__ . '/sudo_lib.php')) {
+    require_once __DIR__ . '/sudo_lib.php';
+}
+if (is_file(__DIR__ . '/exfiltration_alarm.php')) {
+    require_once __DIR__ . '/exfiltration_alarm.php';
+}
+
 ccrm_send_cors('GET, POST, OPTIONS');
 header('Cache-Control: no-store');
 
@@ -119,6 +126,78 @@ function ccrm_backups_compute_badge(array $destRows, int $nowTs): array {
     ];
 }
 
+function ccrm_backups_compute_security_alerts(\PDO $pdo, bool $isAdmin): array {
+    $alerts = [];
+    $lockdownActive = false;
+
+    try {
+        $stmt = $pdo->query(
+            "SELECT `lockdown_active`, `lockdown_reason`, `last_file_scan_status`, `last_audit_verify_status`
+               FROM `security_policies` WHERE `id` = 1 LIMIT 1"
+        );
+        $row = $stmt ? $stmt->fetch(\PDO::FETCH_ASSOC) : false;
+        if (is_array($row)) {
+            if (!empty($row['lockdown_active'])) {
+                $lockdownActive = true;
+                $reason = trim((string)($row['lockdown_reason'] ?? ''));
+                $alerts[] = [
+                    'kind'     => 'lockdown',
+                    'severity' => 'error',
+                    'message'  => $reason !== ''
+                        ? ('Emergency lockdown active: ' . $reason)
+                        : 'Emergency read-only lockdown is active.',
+                    'href'     => '#settings/system/security',
+                ];
+            }
+            if ($isAdmin) {
+                if (($row['last_file_scan_status'] ?? '') === 'mismatch') {
+                    $alerts[] = [
+                        'kind'     => 'file_integrity',
+                        'severity' => 'error',
+                        'message'  => 'File integrity mismatch detected.',
+                        'href'     => '#settings/system/security',
+                    ];
+                }
+                if (($row['last_audit_verify_status'] ?? '') === 'broken') {
+                    $alerts[] = [
+                        'kind'     => 'audit_chain',
+                        'severity' => 'error',
+                        'message'  => 'Audit log hash chain verification failed.',
+                        'href'     => '#settings/system/security',
+                    ];
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        // Fail-soft when security_policies is not yet created.
+    }
+
+    if ($isAdmin) {
+        try {
+            $cStmt = $pdo->query("SELECT `status`, `detail` FROM `backup_canary_runs` ORDER BY `id` DESC LIMIT 1");
+            $cRow = $cStmt ? $cStmt->fetch(\PDO::FETCH_ASSOC) : false;
+            if (is_array($cRow)) {
+                $cStatus = (string)($cRow['status'] ?? '');
+                if ($cStatus === 'error' || $cStatus === 'warning') {
+                    $alerts[] = [
+                        'kind'     => 'canary',
+                        'severity' => $cStatus === 'error' ? 'error' : 'stale',
+                        'message'  => trim((string)($cRow['detail'] ?? '')) ?: 'Backup canary self-test reported issues.',
+                        'href'     => '#settings/system/security',
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Fail-soft when backup_canary_runs is not yet created.
+        }
+    }
+
+    return [
+        'securityAlerts' => $alerts,
+        'lockdownActive' => $lockdownActive,
+    ];
+}
+
 $configFile = dirname(__DIR__) . '/config.php';
 if (!file_exists($configFile)) {
     ccrm_backups_json(['success' => false, 'error' => (KOPERNIQ_PRODUCT_NAME . ' is not installed yet.')], 503);
@@ -136,12 +215,19 @@ $isAdmin = ccrm_is_admin($user);
 
 // Non-admins get HTTP 200 empty badge (never 403!).
 if ($method === 'GET' && $action === 'badge' && !$isAdmin) {
+    $sec = ['securityAlerts' => [], 'lockdownActive' => false];
+    try {
+        $sec = ccrm_backups_compute_security_alerts(get_db_connection(), false);
+    } catch (\Throwable $e) {
+    }
     ccrm_backups_json([
         'success'        => true,
         'isAdmin'        => false,
         'unhealthyCount' => 0,
         'worstStatus'    => 'none',
         'targets'        => [],
+        'securityAlerts' => $sec['securityAlerts'],
+        'lockdownActive' => $sec['lockdownActive'],
     ]);
 }
 
@@ -172,10 +258,11 @@ if ($method === 'GET') {
         $stmt = $pdo->query("SELECT * FROM `backup_destinations`");
         $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
         $badge = ccrm_backups_compute_badge($rows, $nowTs);
+        $sec = ccrm_backups_compute_security_alerts($pdo, true);
         ccrm_backups_json([
             'success' => true,
             'isAdmin' => true,
-        ] + $badge);
+        ] + $badge + $sec);
     }
 
     if ($action === 'status') {
@@ -303,6 +390,9 @@ if ($method === 'GET') {
     }
 
     if ($action === 'download_sqlite') {
+        if (function_exists('ccrm_require_sudo')) {
+            ccrm_require_sudo($pdo, $user);
+        }
         $lib = ccrm_backup_scripts_dir() . '/sqlite_backup_lib.php';
         if (!is_file($lib)) {
             ccrm_backups_json(['success' => false, 'error' => 'SQLite snapshot engine is not available.'], 500);
@@ -328,6 +418,9 @@ if ($method === 'GET') {
                 'sourceHost'    => $host,
             ]);
             ccrm_audit_log($pdo, $user, 'backup.download_sqlite', 'Downloaded verified SQLite snapshot ' . $filename . ' (' . ($snap['rowCount'] ?? 0) . ' rows)');
+            if (function_exists('ccrm_record_export_event')) {
+                ccrm_record_export_event($pdo, $user, 'backup_download_sqlite', max(1, (int)($snap['rowCount'] ?? 1)));
+            }
 
             header('Content-Type: application/gzip');
             header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -477,6 +570,9 @@ try {
     }
 
     if ($action === 'delete_destination') {
+        if (function_exists('ccrm_require_sudo')) {
+            ccrm_require_sudo($pdo, $user);
+        }
         $id = trim((string)($input['id'] ?? ''));
         if ($id === '') {
             ccrm_backups_json(['success' => false, 'error' => 'Destination id is required.'], 400);
@@ -567,6 +663,9 @@ try {
     }
 
     if ($action === 'rotate_pull_token') {
+        if (function_exists('ccrm_require_sudo')) {
+            ccrm_require_sudo($pdo, $user);
+        }
         $id = trim((string)($input['id'] ?? ''));
         if ($id === '') {
             ccrm_backups_json(['success' => false, 'error' => 'Destination id is required.'], 400);
