@@ -143,6 +143,50 @@ function get_excerpt($text, $query, $maxLen = 80) {
     return trim($excerpt);
 }
 
+// Build a SQL LIKE pre-filter across columns using both raw and accent-stripped tokens
+// so MySQL narrows large tables before PHP fuzzy scoring runs.
+function ccrm_search_like_filter(array $columns, string $query): array {
+    $escapeLike = static function (string $s): string {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $s);
+    };
+    $terms = [];
+    $raw = trim($query);
+    if ($raw !== '') {
+        $terms[] = $raw;
+        $ascii = remove_accents($raw);
+        if (mb_strtolower($ascii) !== mb_strtolower($raw)) {
+            $terms[] = $ascii;
+        }
+        $words = preg_split('/\s+/u', $raw, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($words as $w) {
+            if (mb_strlen($w) >= 2) {
+                $terms[] = $w;
+                $wa = remove_accents($w);
+                if (mb_strtolower($wa) !== mb_strtolower($w)) {
+                    $terms[] = $wa;
+                }
+            }
+        }
+    }
+    $terms = array_values(array_unique($terms));
+    $terms = array_slice($terms, 0, 6);
+    if (!$terms || !$columns) {
+        return ['', []];
+    }
+    $orParts = [];
+    $params = [];
+    foreach ($terms as $term) {
+        $pattern = '%' . $escapeLike($term) . '%';
+        $colParts = [];
+        foreach ($columns as $col) {
+            $colParts[] = "{$col} LIKE ? ESCAPE '\\\\'";
+            $params[] = $pattern;
+        }
+        $orParts[] = '(' . implode(' OR ', $colParts) . ')';
+    }
+    return ['(' . implode(' OR ', $orParts) . ')', $params];
+}
+
 // Each source is searched only when the caller may read that module (the command-line
 // run has no user and searches everything), and a lead or client only if it is one the
 // caller would be sent.
@@ -158,7 +202,12 @@ $searchErrors = [];
 
 // 1. LEADS & CLIENTS
 if ($allow('leads') || $allow('clients')) try {
-    $stmt = $pdo->query("SELECT `id`, `name`, `status`, `city`, `client_type`, `value`, `email`, `phone`, `contact_person`, `ai_summary`, `adjustment` FROM `leads` WHERE `archived` = 0");
+    [$likeSql, $likeParams] = ccrm_search_like_filter(['`name`', '`city`', '`email`', '`contact_person`', '`phone`'], $query);
+    $leadSql = "SELECT `id`, `name`, `status`, `city`, `client_type`, `value`, `email`, `phone`, `contact_person`, `ai_summary`, `adjustment` FROM `leads` WHERE `archived` = 0"
+        . ($likeSql !== '' ? " AND {$likeSql}" : '')
+        . " LIMIT 200";
+    $stmt = $pdo->prepare($leadSql);
+    $stmt->execute($likeParams);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         if ($scope !== null && !ccrm_lead_row_visible($row, $scope)) {
             continue;
@@ -215,12 +264,16 @@ if ($allow('leads') || $allow('clients')) try {
 
 // 2. EMAILS
 if ($allow('email')) try {
-    $stmt = $pdo->query("
+    [$likeSql, $likeParams] = ccrm_search_like_filter(['te.`title`', 'te.`content`', 'l.`name`'], $query);
+    $emailSql = "
         SELECT te.`id`, te.`lead_id`, te.`title`, te.`content`, te.`timestamp`, l.`name` as `lead_name`, l.`adjustment` as `lead_adjustment`
         FROM `timeline_events` te
         LEFT JOIN `leads` l ON te.`lead_id` = l.`id`
-        WHERE te.`type` = 'email' AND (l.`id` IS NULL OR l.`archived` = 0)
-    ");
+        WHERE te.`type` = 'email' AND (l.`id` IS NULL OR l.`archived` = 0)"
+        . ($likeSql !== '' ? " AND {$likeSql}" : '')
+        . " ORDER BY te.`timestamp` DESC LIMIT 200";
+    $stmt = $pdo->prepare($emailSql);
+    $stmt->execute($likeParams);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         // A mail on a lead or client the caller may not open stays out of their results.
         if ($scope !== null && $row['lead_name'] !== null
@@ -284,11 +337,15 @@ function get_meeting_notes_plain_text($notes) {
 }
 
 if ($allow('meetings')) try {
-    $stmt = $pdo->query("
+    [$likeSql, $likeParams] = ccrm_search_like_filter(['`title`', '`notes`', '`lead_name`', '`ai_summary_json`'], $query);
+    $meetSql = "
         SELECT `id`, `title`, `date`, `notes`, `lead_name`, `ai_summary_json`
         FROM `meeting_notes`
-        WHERE (`archived` = 0 OR `archived` IS NULL)
-    ");
+        WHERE (`archived` = 0 OR `archived` IS NULL)"
+        . ($likeSql !== '' ? " AND {$likeSql}" : '')
+        . " ORDER BY `date` DESC LIMIT 200";
+    $stmt = $pdo->prepare($meetSql);
+    $stmt->execute($likeParams);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $aiSummaryText = '';
         if (!empty($row['ai_summary_json'])) {
@@ -347,11 +404,15 @@ if ($allow('unified_entries')) try {
         
         $chkTable = $pdo->query("SHOW TABLES LIKE '{$tableName}'")->rowCount() > 0;
         if ($chkTable) {
-            $stmt = $pdo->query("
+            [$likeSql, $likeParams] = ccrm_search_like_filter(['ue.`title`', 'ue.`file_name`', 'l.`name`'], $query);
+            $ueSql = "
                 SELECT ue.`id`, ue.`title`, ue.`is_folder`, ue.`file_name`, l.`name` as `client_name`
                 FROM `{$tableName}` ue
-                LEFT JOIN `leads` l ON ue.`client_id` = l.`id`
-            ");
+                LEFT JOIN `leads` l ON ue.`client_id` = l.`id`"
+                . ($likeSql !== '' ? " WHERE {$likeSql}" : '')
+                . " LIMIT 200";
+            $stmt = $pdo->prepare($ueSql);
+            $stmt->execute($likeParams);
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $fieldsToMatch = [
                     $row['title'] ?? '',
@@ -402,11 +463,18 @@ if ($allow('unified_entries')) try {
 
 // 5. WAREHOUSE PRODUCTS & INVENTORY
 if ($allow('warehouse')) try {
-    $stmt = $pdo->query("
+    [$likeSql, $likeParams] = ccrm_search_like_filter([
+        'wi.`name`', 'wi.`sku`', 'wi.`barcode`', 'wi.`category`',
+        'wi.`default_location`', 'wi.`description`', 'wi.`alt_codes_json`', 'wi.`external_id`'
+    ], $query);
+    $whSql = "
         SELECT wi.`id`, wi.`name`, wi.`sku`, wi.`barcode`, wi.`category`, wi.`unit`, wi.`default_sell_price`, wi.`default_location`, wi.`description`,
                wi.`alt_codes_json`, wi.`external_id`
-        FROM `warehouse_items` wi
-    ");
+        FROM `warehouse_items` wi"
+        . ($likeSql !== '' ? " WHERE {$likeSql}" : '')
+        . " LIMIT 200";
+    $stmt = $pdo->prepare($whSql);
+    $stmt->execute($likeParams);
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $rawCat = $row['category'] ?? '';
         $cats = [];
@@ -445,29 +513,24 @@ if ($allow('warehouse')) try {
         }
         
         if ($maxScore >= 15) {
-            $onHand = 0;
-            try {
-                $stQuery = $pdo->prepare("SELECT SUM(`quantity`) as `total_qty` FROM `warehouse_stock` WHERE `item_id` = ?");
-                $stQuery->execute([$row['id']]);
-                $onHand = (float)$stQuery->fetchColumn();
-            } catch (\Exception $e) {}
-
-            $subtitle = "Warehouse Product" . 
-                        ($row['sku'] ? " | SKU: " . $row['sku'] : "") . 
-                        ($catStr ? " | " . $catStr : "") . 
-                        " | Stock: " . $onHand . " " . ($row['unit'] ?: 'ks') . 
-                        " | €" . number_format($row['default_sell_price'] ?? 0, 2);
-
             $excerptText = ($row['description'] ? $row['description'] : "Product: " . $row['name']) . 
                           ($row['default_location'] ? " | Location: " . $row['default_location'] : "");
 
+            // Defer warehouse_stock lookup until after slicing the top 15 results.
             $candidates[] = [
                 'score' => $maxScore,
+                'productMeta' => [
+                    'itemId' => (string)$row['id'],
+                    'sku' => (string)($row['sku'] ?? ''),
+                    'catStr' => (string)$catStr,
+                    'unit' => (string)($row['unit'] ?: 'ks'),
+                    'price' => (float)($row['default_sell_price'] ?? 0),
+                ],
                 'item' => [
                     'id' => 'product-' . $row['id'],
                     'type' => 'product',
                     'title' => $row['name'],
-                    'subtitle' => $subtitle,
+                    'subtitle' => '',
                     'excerpt' => get_excerpt($excerptText, $query),
                     'url' => '#warehouse/' . $row['id']
                 ]
@@ -485,7 +548,20 @@ try {
         $hasAgencyTbl = $pdo->query("SHOW TABLES LIKE 'agency_workers'")->rowCount() > 0;
         if ($hasAgencyTbl) {
             $canPersonal = $allow('agency.personal');
-            $stmt = $pdo->query("SELECT id, worker_code, full_name, preferred_name, email, phone, worker_status, nationality, profile_json, skills_json, notes FROM agency_workers WHERE worker_status != 'archived'");
+            $agCols = ['`full_name`', '`worker_code`', '`preferred_name`', '`email`', '`phone`', '`skills_json`', '`notes`'];
+            if ($canPersonal) {
+                $agCols[] = '`nationality`';
+                $agCols[] = '`profile_json`';
+            }
+            [$likeSql, $likeParams] = ccrm_search_like_filter($agCols, $query);
+            $selectCols = $canPersonal
+                ? "id, worker_code, full_name, preferred_name, email, phone, worker_status, nationality, profile_json, skills_json, notes"
+                : "id, worker_code, full_name, preferred_name, email, phone, worker_status, skills_json, notes";
+            $agSql = "SELECT {$selectCols} FROM agency_workers WHERE worker_status != 'archived'"
+                . ($likeSql !== '' ? " AND {$likeSql}" : '')
+                . " LIMIT 200";
+            $stmt = $pdo->prepare($agSql);
+            $stmt->execute($likeParams);
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $scoreName = get_fuzzy_score($query, $row['full_name'] ?? '') * 1.4;
                 $scoreCode = get_fuzzy_score($query, $row['worker_code'] ?? '') * 1.3;
@@ -539,13 +615,41 @@ usort($candidates, function($a, $b) {
 });
 
 // Limit output to top 15 results
+$topCandidates = array_slice($candidates, 0, 15);
+
+// Batch warehouse_stock lookup only for the product hits that survived top-15 slicing.
+$topProductIds = [];
+foreach ($topCandidates as $c) {
+    if (!empty($c['productMeta']['itemId'])) {
+        $topProductIds[$c['productMeta']['itemId']] = true;
+    }
+}
+$stockByItemId = [];
+if ($topProductIds) {
+    try {
+        $idList = array_keys($topProductIds);
+        $ph = implode(',', array_fill(0, count($idList), '?'));
+        $stQuery = $pdo->prepare("SELECT `item_id`, SUM(`quantity`) as `total_qty` FROM `warehouse_stock` WHERE `item_id` IN ({$ph}) GROUP BY `item_id`");
+        $stQuery->execute($idList);
+        foreach ($stQuery->fetchAll(PDO::FETCH_ASSOC) as $sr) {
+            $stockByItemId[(string)$sr['item_id']] = (float)$sr['total_qty'];
+        }
+    } catch (\Exception $e) {}
+}
+
 $finalResults = [];
-$limit = 15;
-$count = 0;
-foreach ($candidates as $c) {
-    $finalResults[] = $c['item'];
-    $count++;
-    if ($count >= $limit) break;
+foreach ($topCandidates as $c) {
+    $item = $c['item'];
+    if (!empty($c['productMeta'])) {
+        $pm = $c['productMeta'];
+        $onHand = $stockByItemId[$pm['itemId']] ?? 0;
+        $item['subtitle'] = "Warehouse Product" .
+            ($pm['sku'] !== '' ? " | SKU: " . $pm['sku'] : "") .
+            ($pm['catStr'] !== '' ? " | " . $pm['catStr'] : "") .
+            " | Stock: " . $onHand . " " . $pm['unit'] .
+            " | €" . number_format($pm['price'], 2);
+    }
+    $finalResults[] = $item;
 }
 
 // The response body stays a bare array (the client indexes it directly), so a

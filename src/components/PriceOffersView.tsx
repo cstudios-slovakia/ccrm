@@ -3,6 +3,7 @@ import { SectionIcon } from "./icons/SectionIcon";
 import { ListIcon } from "./ui/ListIcon";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import {
   Search, Eye, Trash2, Pencil, Copy,
   AlertCircle, Layers, TrendingUp, Award, Lock, Settings
@@ -198,6 +199,11 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
   const sort = useMemo(() => normalizeOfferSort(storedSort), [storedSort]);
   const allColumns = useMemo(() => resolveOfferColumns(storedColumns), [storedColumns]);
   const columns = useMemo(() => allColumns.filter(c => c.visible), [allColumns]);
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const l of leads) map.set(l.id, l);
+    return map;
+  }, [leads]);
 
   // -------------------------------------------------------------- editor state
   const [editorSession, setEditorSession] = useState<EditorSession | null>(null);
@@ -262,6 +268,11 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
       })),
     [filteredOffers, sort, statusRank, offerStatuses.length, offerCategories]
   );
+  const offersSlice = useProgressiveSlice(sortedOffers, {
+    initial: 80,
+    step: 80,
+    resetKey: `${searchQuery}|${sort.key}|${sort.direction}|${facets.selection.mode.join(",")}|${facets.selection.status.join(",")}|${facets.selection.category.join(",")}`,
+  });
 
   const metrics = useMemo(() => {
     const offers = invoicesOffers;
@@ -336,7 +347,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
           </td>
         );
       case "client": {
-        const matchedLead = offer.leadId ? leads.find(l => l.id === offer.leadId) : undefined;
+        const matchedLead = offer.leadId ? leadsById.get(offer.leadId) : undefined;
         const isClient = matchedLead ? isClientRecord(matchedLead) : true;
         return (
           <td key={key} className="p-4 align-top">
@@ -955,7 +966,8 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
             </thead>
             <tbody className="divide-y divide-gray-200">
               {sortedOffers.length > 0 ? (
-                sortedOffers.map(offer => (
+                <>
+                {offersSlice.visibleItems.map(offer => (
                   <tr
                     key={offer.id}
                     onClick={e => {
@@ -964,7 +976,7 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                       if (canEdit) handleEditOffer(offer);
                       else setPreviewOffer(offer);
                     }}
-                    className="group hover:bg-entity-subtle/40 transition-colors cursor-pointer"
+                    className="perf-cv-row group hover:bg-entity-subtle/40 transition-colors cursor-pointer"
                   >
                     {columns.map(col => renderCell(offer, col.key))}
                     <td className="p-4 align-top text-right sticky right-0 z-10 bg-white shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200 transition-colors group-hover:bg-[linear-gradient(color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent),color-mix(in_oklab,var(--color-entity-subtle)_40%,transparent))]">
@@ -1009,7 +1021,25 @@ export const PriceOffersView: React.FC<PriceOffersViewProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
+                ))}
+                {offersSlice.hasMore && (
+                  <tr ref={offersSlice.sentinelRef}>
+                    <td colSpan={columns.length + 1} className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={offersSlice.showMore}
+                        className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                      >
+                        {t(
+                          `Show more (${offersSlice.totalCount - offersSlice.visibleCount})`,
+                          `Zobraziť ďalšie (${offersSlice.totalCount - offersSlice.visibleCount})`,
+                          `Több mutatása (${offersSlice.totalCount - offersSlice.visibleCount})`,
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                )}
+                </>
               ) : (
                 <tr>
                   <td colSpan={columns.length + 1} className="p-12 text-center">

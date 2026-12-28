@@ -87,12 +87,44 @@ try {
             }
 
             $workers = [];
-            foreach ($pdo->query("SELECT * FROM `agency_workers` ORDER BY `updated_at` DESC, `full_name` ASC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $workerIds = [];
+            foreach ($pdo->query(
+                "SELECT `id`, `worker_code`, `full_name`, `preferred_name`, `email`, `phone`, `stage_id`, `worker_status`,
+                        `nationality`, `date_of_birth`, `profile_json`, `skills_json`, `default_pay_rate`, `default_bill_rate`,
+                        `currency`, `assigned_recruiter`, `created_by`, `created_at`, `updated_at`
+                   FROM `agency_workers`
+                  ORDER BY `updated_at` DESC, `full_name` ASC
+                  LIMIT 1000"
+            )->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $workerIds[] = (string)$r['id'];
+                // Trim heavy profile_json LONGTEXT on bootstrap to only the fields list views read
+                // (stayWork company/employer/jobTitle + passport.number for AgencyWorkerSelect when permitted);
+                // full profile & notes are fetched via action=worker_detail.
+                $rawProfile = json_decode((string)($r['profile_json'] ?? '{}'), true);
+                $slimProfile = [];
+                if (is_array($rawProfile)) {
+                    if (is_array($rawProfile['stayWork'] ?? null)) {
+                        $sw = [];
+                        foreach (['targetCompanyClientId', 'employerName', 'jobTitle'] as $swKey) {
+                            if (isset($rawProfile['stayWork'][$swKey])) {
+                                $sw[$swKey] = $rawProfile['stayWork'][$swKey];
+                            }
+                        }
+                        if ($sw) {
+                            $slimProfile['stayWork'] = $sw;
+                        }
+                    }
+                    if ($canPersonal && is_array($rawProfile['passport'] ?? null) && isset($rawProfile['passport']['number'])) {
+                        $slimProfile['passport'] = ['number' => $rawProfile['passport']['number']];
+                    }
+                }
+                $r['profile_json'] = $slimProfile;
+                $r['notes'] = '';
                 $workers[] = ccrm_agency_project_worker($r, $scope, $settings);
             }
 
             $workplaces = [];
-            foreach ($pdo->query("SELECT * FROM `agency_workplaces` ORDER BY `name` ASC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            foreach ($pdo->query("SELECT `id`, `company_client_id`, `name`, `address`, `contact_lead_id`, `default_shift_code`, `notes`, `active` FROM `agency_workplaces` ORDER BY `name` ASC LIMIT 500")->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $workplaces[] = [
                     'id' => (string)$r['id'],
                     'companyClientId' => (string)$r['company_client_id'],
@@ -106,12 +138,20 @@ try {
             }
 
             $placements = [];
-            foreach ($pdo->query("SELECT * FROM `agency_placements` ORDER BY `start_date` DESC, `created_at` DESC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            foreach ($pdo->query("SELECT * FROM `agency_placements` ORDER BY `start_date` DESC, `created_at` DESC LIMIT 2000")->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $placements[] = ccrm_agency_project_placement($r, $scope);
             }
 
             $checklists = [];
-            foreach ($pdo->query("SELECT * FROM `agency_worker_checklists` ORDER BY `sort_order` ASC, `id` ASC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if (!empty($workerIds)) {
+                $wPh = implode(',', array_fill(0, count($workerIds), '?'));
+                $chkAllStmt = $pdo->prepare("SELECT * FROM `agency_worker_checklists` WHERE `worker_id` IN ({$wPh}) ORDER BY `sort_order` ASC, `id` ASC LIMIT 10000");
+                $chkAllStmt->execute($workerIds);
+                $chkRows = $chkAllStmt->fetchAll(PDO::FETCH_ASSOC);
+            } else {
+                $chkRows = [];
+            }
+            foreach ($chkRows as $r) {
                 $stVal = (string)($r['status'] ?? 'missing');
                 if ($stVal === 'pending') $stVal = 'missing';
                 $checklists[] = [
@@ -129,7 +169,7 @@ try {
 
             $shiftFrom = trim((string)($_GET['from'] ?? date('Y-m-01', strtotime('-1 month'))));
             $shiftTo = trim((string)($_GET['to'] ?? date('Y-m-t', strtotime('+1 month'))));
-            $shStmt = $pdo->prepare("SELECT * FROM `agency_shifts` WHERE `work_date` BETWEEN ? AND ? ORDER BY `work_date` ASC, `id` ASC");
+            $shStmt = $pdo->prepare("SELECT * FROM `agency_shifts` WHERE `work_date` BETWEEN ? AND ? ORDER BY `work_date` ASC, `id` ASC LIMIT 10000");
             $shStmt->execute([$shiftFrom, $shiftTo]);
             $shifts = [];
             foreach ($shStmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -154,7 +194,7 @@ try {
 
             $payments = [];
             if ($canPayments) {
-                foreach ($pdo->query("SELECT * FROM `agency_payments` ORDER BY `period_ym` DESC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                foreach ($pdo->query("SELECT * FROM `agency_payments` ORDER BY `period_ym` DESC LIMIT 2000")->fetchAll(PDO::FETCH_ASSOC) as $r) {
                     $payments[] = ccrm_agency_project_payment($r);
                 }
             }

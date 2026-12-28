@@ -126,8 +126,8 @@ $mapEvent = static function (array $r): array {
 };
 
 if ($method === 'GET') {
-    $from = $validDate($_GET['from'] ?? null);
-    $to = $validDate($_GET['to'] ?? null);
+    $from = $validDate($_GET['from'] ?? null) ?? gmdate('Y-m-d', strtotime('-180 days'));
+    $to = $validDate($_GET['to'] ?? null) ?? gmdate('Y-m-d', strtotime('+365 days'));
     $calendarId = isset($_GET['calendarId']) ? trim((string)$_GET['calendarId']) : '';
 
     try {
@@ -135,7 +135,8 @@ if ($method === 'GET') {
             "SELECT `id`, `name`, `color`, `description`, `created_by`, `created_at`, `updated_at`
                FROM `custom_calendars`
               WHERE `deleted_at` IS NULL
-              ORDER BY `created_at` ASC, `name` ASC"
+              ORDER BY `created_at` ASC, `name` ASC
+              LIMIT 200"
         );
         $calendars = array_map($mapCalendar, $calStmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 
@@ -145,17 +146,16 @@ if ($method === 'GET') {
             $where[] = '`calendar_id` = ?';
             $params[] = $calendarId;
         }
-        if ($from !== null && $to !== null) {
-            $where[] = '`start_date` <= ? AND `end_date` >= ?';
-            $params[] = $to;
-            $params[] = $from;
-        }
+        $where[] = '`start_date` <= ? AND `end_date` >= ?';
+        $params[] = $to;
+        $params[] = $from;
         $evtSql = "SELECT `id`, `calendar_id`, `title`, `start_date`, `end_date`, `start_time`, `end_time`,
                           `notes`, `color`, `owner`, `related_lead_id`, `related_project_id`, `created_by`,
                           `created_at`, `updated_at`
                      FROM `custom_calendar_events`
                     WHERE " . implode(' AND ', $where) . "
-                    ORDER BY `start_date` ASC, COALESCE(`start_time`, '00:00') ASC, `created_at` ASC";
+                    ORDER BY `start_date` ASC, COALESCE(`start_time`, '00:00') ASC, `created_at` ASC
+                    LIMIT 2000";
         $evtStmt = $pdo->prepare($evtSql);
         $evtStmt->execute($params);
         $events = array_map($mapEvent, $evtStmt->fetchAll(PDO::FETCH_ASSOC) ?: []);

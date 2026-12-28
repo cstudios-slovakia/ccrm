@@ -5,6 +5,7 @@ import { EmailTicketLinker } from "./EmailTicketLinker";
 import React from "react";
 import type { Lead, Ticket, TicketStatusDef } from "../../types";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
+import { useProgressiveSlice } from "../../hooks/useProgressiveSlice";
 
 interface EmailMailLayoutProps {
   mailboxNeedsReconnect: boolean;
@@ -83,6 +84,17 @@ export const EmailMailLayout: React.FC<EmailMailLayoutProps> = ({
   emails, renderPartyMeta, setSeenFlag, activeFolder, tickets = [], ticketStatuses, getLinkedTickets,
   onLinkEmailToTicket, onUnlinkEmailFromTicket,
 }) => {
+  const threadsSlice = useProgressiveSlice(visibleThreads, {
+    initial: 80,
+    step: 80,
+    resetKey: `${activeFolder}|${filter}|${searchQuery}|${isThreadedMode}`,
+  });
+  const emailsSlice = useProgressiveSlice(visibleIndividualEmails, {
+    initial: 80,
+    step: 80,
+    resetKey: `${activeFolder}|${filter}|${searchQuery}|${isThreadedMode}`,
+  });
+  const listSlice = isThreadedMode ? threadsSlice : emailsSlice;
   return (
         <div
           data-testid="communication-email-layout"
@@ -197,36 +209,74 @@ export const EmailMailLayout: React.FC<EmailMailLayoutProps> = ({
                   : t("No conversations found.", "Nenašli sa žiadne konverzácie.", "Nincs találat a beszélgetésekre.")}
             </div>
           ) : isThreadedMode ? (
-            visibleThreads.map(thread =>
-              renderListRow({
-                key: thread.id,
-                email: thread.latestEmail,
-                threadEmails: thread.emails,
-                subject: thread.subject,
-                unread: !thread.seen,
-                selected: selectedThreadId === thread.id,
-                count: thread.emails.length,
-                digestKey: `thread-${thread.id}`,
-                onOpen: () => {
-                  setSelectedThreadId(thread.id);
-                  setExpandedEmailUids({ [thread.latestEmail.uid]: true });
-                  // Load details for latest message
-                  toggleEmailExpand(thread.latestEmail);
-                },
-              })
-            )
+            <>
+              {threadsSlice.visibleItems.map(thread => (
+                <div key={thread.id} className="perf-cv-row">
+                  {renderListRow({
+                    key: thread.id,
+                    email: thread.latestEmail,
+                    threadEmails: thread.emails,
+                    subject: thread.subject,
+                    unread: !thread.seen,
+                    selected: selectedThreadId === thread.id,
+                    count: thread.emails.length,
+                    digestKey: `thread-${thread.id}`,
+                    onOpen: () => {
+                      setSelectedThreadId(thread.id);
+                      setExpandedEmailUids({ [thread.latestEmail.uid]: true });
+                      // Load details for latest message
+                      toggleEmailExpand(thread.latestEmail);
+                    },
+                  })}
+                </div>
+              ))}
+              {listSlice.hasMore && (
+                <div ref={listSlice.sentinelRef} className="py-3 text-center">
+                  <button
+                    type="button"
+                    onClick={listSlice.showMore}
+                    className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                  >
+                    {t(
+                      `Show more (${listSlice.totalCount - listSlice.visibleCount})`,
+                      `Zobraziť ďalšie (${listSlice.totalCount - listSlice.visibleCount})`,
+                      `Több mutatása (${listSlice.totalCount - listSlice.visibleCount})`,
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
-            visibleIndividualEmails.map(email =>
-              renderListRow({
-                key: String(email.uid),
-                email,
-                subject: email.subject,
-                unread: !email.seen,
-                selected: selectedEmail?.uid === email.uid,
-                digestKey: email.uid,
-                onOpen: () => expandThreadMessage(email),
-              })
-            )
+            <>
+              {emailsSlice.visibleItems.map(email => (
+                <div key={String(email.uid)} className="perf-cv-row">
+                  {renderListRow({
+                    key: String(email.uid),
+                    email,
+                    subject: email.subject,
+                    unread: !email.seen,
+                    selected: selectedEmail?.uid === email.uid,
+                    digestKey: email.uid,
+                    onOpen: () => expandThreadMessage(email),
+                  })}
+                </div>
+              ))}
+              {listSlice.hasMore && (
+                <div ref={listSlice.sentinelRef} className="py-3 text-center">
+                  <button
+                    type="button"
+                    onClick={listSlice.showMore}
+                    className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                  >
+                    {t(
+                      `Show more (${listSlice.totalCount - listSlice.visibleCount})`,
+                      `Zobraziť ďalšie (${listSlice.totalCount - listSlice.visibleCount})`,
+                      `Több mutatása (${listSlice.totalCount - listSlice.visibleCount})`,
+                    )}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -319,7 +369,7 @@ export const EmailMailLayout: React.FC<EmailMailLayoutProps> = ({
                     return (
                       <div
                         key={email.uid}
-                        className={`border rounded-lg overflow-hidden transition-all duration-200 text-left ${
+                        className={`perf-cv-row border rounded-lg overflow-hidden transition-all duration-200 text-left ${
                           isExpanded ? "border-gray-200 shadow-sm" : "border-gray-100 hover:border-gray-200 bg-white"
                         }`}
                       >

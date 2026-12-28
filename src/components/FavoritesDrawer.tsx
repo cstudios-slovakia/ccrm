@@ -13,7 +13,7 @@ import {
   LayoutGrid,
   List,
 } from "lucide-react";
-import * as Icons from "lucide-react";
+import { getNavIcon } from "../utils/navIcons";
 import type { FavoriteEntityType } from "../types";
 import {
   useFavorites,
@@ -430,8 +430,7 @@ export const FavoritesDrawer: React.FC<FavoritesDrawerProps> = ({
                 const entityColor = item.color || DEFAULT_ENTITY_COLORS[item.type] || "#4f46e5";
                 const entityRefKey = item.type === "entry" ? "unified_entry" : item.type;
                 const DefaultIcon = getEntityDefaultIcon(item.type);
-                const CustomIcon = item.icon ? (Icons as any)[item.icon] : null;
-                const IconComponent = CustomIcon || DefaultIcon;
+                const IconComponent = item.icon ? getNavIcon(item.icon, DefaultIcon) : DefaultIcon;
                 const open = () => handleCardClick(item.url);
                 const onKeyDown = (e: React.KeyboardEvent) => {
                   if (e.target !== e.currentTarget) return;

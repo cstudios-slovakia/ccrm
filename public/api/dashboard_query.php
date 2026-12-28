@@ -313,12 +313,21 @@ try {
                 exit;
             }
 
-            $stmt = $pdo->prepare($sql);
+            $execSql = rtrim($sql);
+            if (!preg_match('/\blimit\s+\d+(?:\s*,\s*\d+|\s+offset\s+\d+)?\s*$/i', $execSql)) {
+                $execSql .= ' LIMIT 1000';
+            }
+            $stmt = $pdo->prepare($execSql);
             $stmt->execute(is_array($params) ? $params : []);
+            // Cap fetched rows as well in case an inner clause bypassed the trailing LIMIT check.
+            $rows = [];
+            while (count($rows) < 1000 && ($row = $stmt->fetch(PDO::FETCH_ASSOC)) !== false) {
+                $rows[] = $row;
+            }
             // Redact secret columns from whatever came back. The filter above works
             // on the query text and can always be worded around; this works on the
             // result and cannot.
-            $result = ccrm_redact_result_rows($stmt->fetchAll(PDO::FETCH_ASSOC));
+            $result = ccrm_redact_result_rows($rows);
             break;
 
         case 'leads_count':
@@ -344,7 +353,7 @@ try {
                 ? array_values(array_filter(array_map(fn($s) => trim((string)$s), $wanted), fn($s) => $s !== ''))
                 : [];
 
-            $stmt = $pdo->query("SELECT `status`, COUNT(*) as `count`, SUM(`value`) as `total_value` FROM `leads`{$leadScopeWhere} GROUP BY `status` ORDER BY `count` DESC");
+            $stmt = $pdo->query("SELECT `status`, COUNT(*) as `count`, SUM(`value`) as `total_value` FROM `leads`{$leadScopeWhere} GROUP BY `status` ORDER BY `count` DESC LIMIT 200");
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             if (empty($wanted)) {
@@ -365,7 +374,7 @@ try {
             break;
 
         case 'leads_by_source':
-            $stmt = $pdo->query("SELECT `source`, COUNT(*) as `count`, SUM(`value`) as `total_value` FROM `leads`{$leadScopeWhere} GROUP BY `source` ORDER BY `count` DESC");
+            $stmt = $pdo->query("SELECT `source`, COUNT(*) as `count`, SUM(`value`) as `total_value` FROM `leads`{$leadScopeWhere} GROUP BY `source` ORDER BY `count` DESC LIMIT 200");
             $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
             break;
 
@@ -428,7 +437,7 @@ try {
             }
             $where = $whereParts ? ' WHERE ' . implode(' AND ', $whereParts) : '';
             $realWhere = ($where ? $where . ' AND ' : ' WHERE ') . ccrm_sql_real_tasks('t');
-            $stmt = $pdo->prepare("SELECT `status`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via $where ccrm_sql_real_tasks */{$realWhere} GROUP BY `status` ORDER BY `count` DESC");
+            $stmt = $pdo->prepare("SELECT `status`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via $where ccrm_sql_real_tasks */{$realWhere} GROUP BY `status` ORDER BY `count` DESC LIMIT 200");
             $stmt->execute($bind);
             $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
             break;
@@ -438,7 +447,7 @@ try {
             if (ccrm_task_people_ready($pdo)) {
                 // One group per person: by user id, so a renamed user is not split in two
                 // (rows from before the ids resolve their stored name), shown by current name.
-                $stmt = $pdo->prepare("SELECT `owner`, `owner_id`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner`, `owner_id`");
+                $stmt = $pdo->prepare("SELECT `owner`, `owner_id`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner`, `owner_id` LIMIT 500");
                 $stmt->execute($taskScopeBind);
                 $groups = [];
                 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -452,7 +461,7 @@ try {
                 $result = array_values($groups);
                 usort($result, static fn($a, $b) => $b['count'] <=> $a['count']);
             } else {
-                $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC");
+                $stmt = $pdo->prepare("SELECT `owner`, COUNT(*) as `count` FROM `tasks` `t` /* recurring-template: filtered via ownerWhere (ccrm_sql_real_tasks) */{$ownerWhere} GROUP BY `owner` ORDER BY `count` DESC LIMIT 500");
                 $stmt->execute($taskScopeBind);
                 $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
             }

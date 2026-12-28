@@ -86,39 +86,27 @@ $validDate = static function (?string $d): ?string {
 };
 
 if ($method === 'GET') {
-    $from = $validDate($_GET['from'] ?? null);
-    $to = $validDate($_GET['to'] ?? null);
+    $from = $validDate($_GET['from'] ?? null) ?? gmdate('Y-m-d', strtotime('-90 days'));
+    $to = $validDate($_GET['to'] ?? null) ?? gmdate('Y-m-d', strtotime('+90 days'));
 
     try {
-        if ($from !== null && $to !== null) {
-            $cardStmt = $pdo->prepare(
-                "SELECT `id`, `date`, `content`, `position`, `completed`, `color`, `refs_json`, `created_by`, `created_at`, `updated_at`
-                 FROM `weekly_plan_cards`
-                 WHERE `deleted_at` IS NULL AND `date` BETWEEN ? AND ?
-                 ORDER BY `date` ASC, `position` ASC, `created_at` ASC"
-            );
-            $cardStmt->execute([$from, $to]);
+        $cardStmt = $pdo->prepare(
+            "SELECT `id`, `date`, `content`, `position`, `completed`, `color`, `refs_json`, `created_by`, `created_at`, `updated_at`
+             FROM `weekly_plan_cards`
+             WHERE `deleted_at` IS NULL AND `date` BETWEEN ? AND ?
+             ORDER BY `date` ASC, `position` ASC, `created_at` ASC
+             LIMIT 2000"
+        );
+        $cardStmt->execute([$from, $to]);
 
-            $noteStmt = $pdo->prepare(
-                "SELECT `date`, `note`, `updated_by`, `updated_at`
-                 FROM `weekly_plan_day_notes`
-                 WHERE `date` BETWEEN ? AND ?
-                 ORDER BY `date` ASC"
-            );
-            $noteStmt->execute([$from, $to]);
-        } else {
-            $cardStmt = $pdo->query(
-                "SELECT `id`, `date`, `content`, `position`, `completed`, `color`, `refs_json`, `created_by`, `created_at`, `updated_at`
-                 FROM `weekly_plan_cards`
-                 WHERE `deleted_at` IS NULL
-                 ORDER BY `date` ASC, `position` ASC, `created_at` ASC"
-            );
-            $noteStmt = $pdo->query(
-                "SELECT `date`, `note`, `updated_by`, `updated_at`
-                 FROM `weekly_plan_day_notes`
-                 ORDER BY `date` ASC"
-            );
-        }
+        $noteStmt = $pdo->prepare(
+            "SELECT `date`, `note`, `updated_by`, `updated_at`
+             FROM `weekly_plan_day_notes`
+             WHERE `date` BETWEEN ? AND ?
+             ORDER BY `date` ASC
+             LIMIT 730"
+        );
+        $noteStmt->execute([$from, $to]);
 
         $cards = [];
         foreach ($cardStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import {
   Package,
   Boxes,
@@ -191,10 +192,6 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useListFilter<string>("warehouse.category", "all");
   const [stockStatusFilter, setStockStatusFilter] = useListFilter<"all" | "in_stock" | "low_stock" | "out_of_stock">("warehouse.stockStatus", "all");
   const [movementTypeFilter, setMovementTypeFilter] = useListFilter<string>("warehouse.movementType", "all");
-  // The catalogue used to mount every product. A few thousand rows froze the tab.
-  // The first page is drawn; Show more reveals the rest. Nothing is omitted from search.
-  const WAREHOUSE_PAGE_SIZE = 80;
-  const [warehouseVisibleCount, setWarehouseVisibleCount] = useState(WAREHOUSE_PAGE_SIZE);
 
   // Modals & Navigation state
   const [selectedProductDetailId, setSelectedProductDetailId] = useState<string | "new" | null>(null);
@@ -559,6 +556,30 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
     return map;
   }, [warehouseStock]);
 
+  const warehouseItemsById = useMemo(() => new Map(warehouseItems.map(i => [i.id, i])), [warehouseItems]);
+  const warehousesById = useMemo(() => new Map(warehouses.map(w => [w.id, w])), [warehouses]);
+  const suppliersById = useMemo(() => new Map(suppliers.map(s => [s.id, s])), [suppliers]);
+  const leadsById = useMemo(() => new Map(leads.map(l => [l.id, l])), [leads]);
+  const warehouseItemOptions = useMemo(
+    () => warehouseItems.map(it => ({ value: it.id, label: `${it.name} (${it.sku})` })),
+    [warehouseItems],
+  );
+  const warehouseItemUnitOptions = useMemo(
+    () => warehouseItems.map(it => ({ value: it.id, label: `${it.name} (${it.sku}) - ${it.unit}` })),
+    [warehouseItems],
+  );
+  const batchesByItemWarehouse = useMemo(() => {
+    const map = new Map<string, typeof warehouseBatches>();
+    for (const b of warehouseBatches) {
+      if (b.currentQuantity <= 0) continue;
+      const key = `${b.itemId}:${b.warehouseId}`;
+      const list = map.get(key);
+      if (list) list.push(b);
+      else map.set(key, [b]);
+    }
+    return map;
+  }, [warehouseBatches]);
+
   // Aggregate quantities helper per item (optionally filtered by warehouse)
   const getStockInfoForItem = (itemId: string, warehouseId?: string) => {
     let onHand = 0;
@@ -661,11 +682,11 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
     });
   }, [warehouseItems, stockByItemId, selectedWarehouseId, stockStatusFilter, selectedCategory, searchQuery]);
 
-  useEffect(() => {
-    setWarehouseVisibleCount(WAREHOUSE_PAGE_SIZE);
-  }, [searchQuery, selectedCategory, stockStatusFilter, selectedWarehouseId]);
-
-  const visibleWarehouseItems = filteredItems.slice(0, warehouseVisibleCount);
+  const itemsSlice = useProgressiveSlice(filteredItems, {
+    initial: 80,
+    step: 80,
+    resetKey: `${searchQuery}|${selectedCategory}|${stockStatusFilter}|${selectedWarehouseId}`,
+  });
 
   // Filtered Movements
   const filteredMovements = useMemo(() => {
@@ -687,14 +708,20 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
     });
   }, [warehouseMovements, selectedWarehouseId, movementTypeFilter, searchQuery]);
 
+  const movementsSlice = useProgressiveSlice(filteredMovements, {
+    initial: 80,
+    step: 80,
+    resetKey: `${searchQuery}|${movementTypeFilter}|${selectedWarehouseId}`,
+  });
+
   // Batches with calculated status
   const batchesWithStatus = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     return warehouseBatches.map(batch => {
-      const item = warehouseItems.find(i => i.id === batch.itemId);
-      const wh = warehouses.find(w => w.id === batch.warehouseId);
+      const item = warehouseItemsById.get(batch.itemId);
+      const wh = warehousesById.get(batch.warehouseId);
       const expDate = new Date(batch.expirationDate);
       const diffTime = expDate.getTime() - today.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
@@ -716,7 +743,13 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
         status
       };
     }).sort((a, b) => new Date(a.expirationDate).getTime() - new Date(b.expirationDate).getTime());
-  }, [warehouseBatches, warehouseItems, warehouses]);
+  }, [warehouseBatches, warehouseItemsById, warehousesById]);
+
+  const batchesSlice = useProgressiveSlice(batchesWithStatus, {
+    initial: 80,
+    step: 80,
+    resetKey: `${selectedWarehouseId}`,
+  });
 
   // ------------------------------------------------------- company registry
   // The supplier form searches the same registers as the client forms: type a
@@ -2528,10 +2561,10 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       </tr>
                     ) : (
                       issueItems.map((row, idx) => {
-                        const selItem = warehouseItems.find(i => i.id === row.itemId);
+                        const selItem = warehouseItemsById.get(row.itemId);
                         const stock = getStockInfoForItem(row.itemId, issueWarehouseId);
                         const isStockExceeded = (Number(row.quantity) || 0) > stock.available;
-                        const itemBatches = warehouseBatches.filter(b => b.itemId === row.itemId && b.warehouseId === issueWarehouseId && b.currentQuantity > 0);
+                        const itemBatches = batchesByItemWarehouse.get(`${row.itemId}:${issueWarehouseId}`) || [];
                         const lineTotal = (Number(row.quantity) || 0) * (Number(row.unitSellPrice) || 0);
 
                         return (
@@ -2547,10 +2580,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                                 <CustomSelect
                                   value={row.itemId}
                                   onChange={(val) => handleUpdateIssueRow(row.id, { itemId: val })}
-                                  options={warehouseItems.map(it => ({
-                                    value: it.id,
-                                    label: `${it.name} (${it.sku}) - ${it.unit}`,
-                                  }))}
+                                  options={warehouseItemUnitOptions}
                                   size="sm"
                                   className="w-full text-ui font-bold"
                                 />
@@ -4247,12 +4277,12 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                         <tbody className="divide-y divide-gray-100 font-medium">
                           {itemMovements.map(mov => {
                             const mvItem = mov.items?.find(it => it.itemId === currentItem?.id);
-                            const wh = warehouses.find(w => w.id === mov.warehouseId);
-                            const supplier = suppliers.find(s => s.id === mov.supplierId);
-                            const lead = leads.find(l => l.id === mov.leadId);
+                            const wh = warehousesById.get(mov.warehouseId);
+                            const supplier = mov.supplierId ? suppliersById.get(mov.supplierId) : undefined;
+                            const lead = mov.leadId ? leadsById.get(mov.leadId) : undefined;
 
                             return (
-                              <tr key={mov.id} className="hover:bg-gray-50/60 transition">
+                              <tr key={mov.id} className="perf-cv-row hover:bg-gray-50/60 transition">
                                 <td className="py-3 px-3.5 font-mono text-gray-500 text-caption">
                                   {formatTimestampLocalized(mov.issuedAt ? mov.issuedAt.slice(0, 16) : mov.createdAt?.slice(0, 16), systemLanguage)}
                                 </td>
@@ -5135,7 +5165,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    visibleWarehouseItems.map(item => {
+                    itemsSlice.visibleItems.map(item => {
                       const stock = getStockInfoForItem(item.id, selectedWarehouseId);
                       const isLow = stock.onHand > 0 && stock.onHand <= item.minStock;
                       const isOut = stock.onHand === 0;
@@ -5147,7 +5177,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                         <tr 
                           key={item.id} 
                           onClick={() => handleOpenEditItem(item)}
-                          className="hover:bg-gray-50/80 transition group cursor-pointer"
+                          className="perf-cv-row hover:bg-gray-50/80 transition group cursor-pointer"
                         >
                           {/* Product Info */}
                           <td className="py-3 px-4">
@@ -5322,18 +5352,18 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                       );
                     })
                   )}
-                  {filteredItems.length > visibleWarehouseItems.length && (
-                    <tr>
+                  {itemsSlice.hasMore && (
+                    <tr ref={itemsSlice.sentinelRef}>
                       <td colSpan={9} className="py-3 px-6 text-center">
                         <button
                           type="button"
-                          onClick={() => setWarehouseVisibleCount((count) => count + WAREHOUSE_PAGE_SIZE)}
+                          onClick={itemsSlice.showMore}
                           className="px-4 py-1.5 rounded-md type-overline border border-gray-200 bg-gray-50 text-gray-600 transition-all hover:scale-[1.02] active:scale-[0.98]"
                         >
                           {t(
-                            `Show more (${visibleWarehouseItems.length} of ${filteredItems.length})`,
-                            `Zobraziť ďalšie (${visibleWarehouseItems.length} z ${filteredItems.length})`,
-                            `Továbbiak (${visibleWarehouseItems.length} / ${filteredItems.length})`,
+                            `Show more (${itemsSlice.visibleCount} of ${itemsSlice.totalCount})`,
+                            `Zobraziť ďalšie (${itemsSlice.visibleCount} z ${itemsSlice.totalCount})`,
+                            `Továbbiak (${itemsSlice.visibleCount} / ${itemsSlice.totalCount})`,
                           )}
                         </button>
                       </td>
@@ -5409,15 +5439,16 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                 <p className="font-semibold">{t("No movement documents found.", "Nenašli sa žiadne pohybové doklady.", "Nem találhatók bizonylatok.")}</p>
               </div>
             ) : (
-              filteredMovements.map(mov => {
+              <>
+              {movementsSlice.visibleItems.map(mov => {
                 const isExpanded = expandedMovementId === mov.id;
-                const supplier = suppliers.find(s => s.id === mov.supplierId);
-                const lead = leads.find(l => l.id === mov.leadId);
-                const wh = warehouses.find(w => w.id === mov.warehouseId);
-                const targetWh = warehouses.find(w => w.id === mov.targetWarehouseId);
+                const supplier = mov.supplierId ? suppliersById.get(mov.supplierId) : undefined;
+                const lead = mov.leadId ? leadsById.get(mov.leadId) : undefined;
+                const wh = warehousesById.get(mov.warehouseId);
+                const targetWh = mov.targetWarehouseId ? warehousesById.get(mov.targetWarehouseId) : undefined;
 
                 return (
-                  <div key={mov.id} className="transition">
+                  <div key={mov.id} className="perf-cv-row transition">
                     <div
                       onClick={() => setExpandedMovementId(isExpanded ? null : mov.id)}
                       className="p-4 flex flex-col ws-md:flex-row ws-md:items-center justify-between gap-4 cursor-pointer hover:bg-gray-50/70"
@@ -5520,7 +5551,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                             </thead>
                             <tbody className="divide-y divide-gray-200/60">
                               {mov.items.map(it => {
-                                const prod = warehouseItems.find(p => p.id === it.itemId);
+                                const prod = warehouseItemsById.get(it.itemId);
                                 return (
                                   <tr key={it.id}>
                                     <td className="py-2 px-2 font-semibold text-gray-800">
@@ -5549,7 +5580,23 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                     )}
                   </div>
                 );
-              })
+              })}
+              {movementsSlice.hasMore && (
+                <div ref={movementsSlice.sentinelRef} className="py-3 text-center">
+                  <button
+                    type="button"
+                    onClick={movementsSlice.showMore}
+                    className="px-4 py-1.5 rounded-md type-overline border border-gray-200 bg-gray-50 text-gray-600 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                  >
+                    {t(
+                      `Show more (${movementsSlice.visibleCount} of ${movementsSlice.totalCount})`,
+                      `Zobraziť ďalšie (${movementsSlice.visibleCount} z ${movementsSlice.totalCount})`,
+                      `Továbbiak (${movementsSlice.visibleCount} / ${movementsSlice.totalCount})`,
+                    )}
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </div>
         </div>
@@ -5936,8 +5983,9 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  batchesWithStatus.map(batch => (
-                    <tr key={batch.id} className="hover:bg-gray-50/80 transition">
+                  <>
+                  {batchesSlice.visibleItems.map(batch => (
+                    <tr key={batch.id} className="perf-cv-row hover:bg-gray-50/80 transition">
                       <td className="py-3 px-4">
                         {batch.status === "expired" ? (
                           <span className="px-2.5 py-0.5 rounded-md text-micro font-bold bg-rose-100 text-rose-800 border border-rose-200 flex items-center gap-1 w-fit">
@@ -5978,7 +6026,25 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                         {formatCurrency(batch.purchasePrice, systemLanguage, systemCurrency)}
                       </td>
                     </tr>
-                  ))
+                  ))}
+                  {batchesSlice.hasMore && (
+                    <tr ref={batchesSlice.sentinelRef}>
+                      <td colSpan={7} className="py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={batchesSlice.showMore}
+                          className="px-4 py-1.5 rounded-md type-overline border border-gray-200 bg-gray-50 text-gray-600 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                        >
+                          {t(
+                            `Show more (${batchesSlice.visibleCount} of ${batchesSlice.totalCount})`,
+                            `Zobraziť ďalšie (${batchesSlice.visibleCount} z ${batchesSlice.totalCount})`,
+                            `Továbbiak (${batchesSlice.visibleCount} / ${batchesSlice.totalCount})`,
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                  </>
                 )}
               </tbody>
             </table>
@@ -6099,7 +6165,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                   {receiptItems.map((row, idx) => {
-                    const selItem = warehouseItems.find(i => i.id === row.itemId);
+                    const selItem = warehouseItemsById.get(row.itemId);
                     return (
                       <div key={idx} className="p-3 bg-gray-50 rounded-md border border-gray-200 space-y-2">
                         <div className="grid grid-cols-1 ws-sm:grid-cols-4 gap-2">
@@ -6107,16 +6173,13 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                             <CustomSelect
                               value={row.itemId}
                               onChange={(val) => {
-                                const it = warehouseItems.find(i => i.id === val);
+                                const it = warehouseItemsById.get(val);
                                 const updated = [...receiptItems];
                                 updated[idx].itemId = val;
                                 updated[idx].unitPurchasePrice = it?.avgPurchasePrice || 0;
                                 setReceiptItems(updated);
                               }}
-                              options={warehouseItems.map(it => ({
-                                value: it.id,
-                                label: `${it.name} (${it.sku})`,
-                              }))}
+                              options={warehouseItemOptions}
                               size="sm"
                               className="w-full text-ui font-semibold rounded-lg"
                             />
@@ -6328,7 +6391,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
 
                 <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                   {transferItems.map((row, idx) => {
-                    const selItem = warehouseItems.find(i => i.id === row.itemId);
+                    const selItem = warehouseItemsById.get(row.itemId);
                     const stock = getStockInfoForItem(row.itemId, transferSourceWh);
 
                     return (
@@ -6341,10 +6404,7 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                               updated[idx].itemId = val;
                               setTransferItems(updated);
                             }}
-                            options={warehouseItems.map(it => ({
-                              value: it.id,
-                              label: `${it.name} (${it.sku})`,
-                            }))}
+                            options={warehouseItemOptions}
                             size="sm"
                             className="w-full text-ui font-semibold rounded-lg"
                           />

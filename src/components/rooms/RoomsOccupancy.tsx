@@ -115,10 +115,12 @@ const STORE_KEY = "koperniq.roomsChip.roomId";
 export const RoomsHeaderWidget: React.FC<{
   lang: Language;
   onBook: (initial?: ReservationDialogInitial) => void;
-}> = ({ lang, onBook }) => {
+  today?: ReturnType<typeof useRoomsToday>;
+}> = ({ lang, onBook, today }) => {
   const t = useMemo(() => roomsT(lang), [lang]);
   const phone = usePhone();
-  const { data, statuses, now, loading, error, reload } = useRoomsToday(true);
+  const ownToday = useRoomsToday(!today);
+  const { data, statuses, now, loading, error, reload } = today ?? ownToday;
   const [open, setOpen] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(() => {
     try {
@@ -412,9 +414,11 @@ export const RoomsMenuGroup: React.FC<{
   labelClass: string;
   onBook: () => void;
   onDone: () => void;
-}> = ({ lang, itemClass, labelClass, onBook, onDone }) => {
+  today?: ReturnType<typeof useRoomsToday>;
+}> = ({ lang, itemClass, labelClass, onBook, onDone, today }) => {
   const t = useMemo(() => roomsT(lang), [lang]);
-  const { data, statuses } = useRoomsToday(true);
+  const ownToday = useRoomsToday(!today);
+  const { data, statuses } = today ?? ownToday;
   if (data && (!data.moduleEnabled || !data.caps.view)) return null;
   const free = countFree(statuses.map((s) => s.now));
   return (
@@ -443,9 +447,15 @@ export const RoomsMenuGroup: React.FC<{
 };
 
 /** The rooms card of the phone "quick options" sheet. */
-export const RoomsMobileCard: React.FC<{ lang: Language; onBook: () => void; onDone: () => void }> = ({ lang, onBook, onDone }) => {
+export const RoomsMobileCard: React.FC<{
+  lang: Language;
+  onBook: () => void;
+  onDone: () => void;
+  today?: ReturnType<typeof useRoomsToday>;
+}> = ({ lang, onBook, onDone, today }) => {
   const t = useMemo(() => roomsT(lang), [lang]);
-  const { data, statuses } = useRoomsToday(true);
+  const ownToday = useRoomsToday(!today);
+  const { data, statuses } = today ?? ownToday;
   if (data && (!data.moduleEnabled || !data.caps.view)) return null;
   const free = countFree(statuses.map((s) => s.now));
   return (

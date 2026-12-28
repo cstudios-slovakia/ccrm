@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import * as Icons from "lucide-react";
 import { 
   Folder, FolderPlus, Plus, ChevronRight, Calendar, 
@@ -19,6 +19,7 @@ import { unifiedEntryKey } from "../utils/pendingDeletions";
 import { singleMessage } from "../utils/undoMessages";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import { skAccusative, skAdj, skGenitive } from "../utils/skNoun";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
@@ -87,14 +88,35 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
   } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
 
+  const leadsById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const l of leads) map.set(l.id, l);
+    return map;
+  }, [leads]);
+  const rowsById = useMemo(() => {
+    const map = new Map<string, UnifiedEntryRow>();
+    for (const r of rows) map.set(r.id, r);
+    return map;
+  }, [rows]);
+  const childrenByParentId = useMemo(() => {
+    const map = new Map<string, UnifiedEntryRow[]>();
+    for (const r of rows) {
+      if (!r.parentId) continue;
+      const list = map.get(r.parentId);
+      if (list) list.push(r);
+      else map.set(r.parentId, [r]);
+    }
+    return map;
+  }, [rows]);
+
   const currentFolderId = (subPath && subPath.startsWith("folder-"))
     ? subPath
     : (subPath && subPath.startsWith("entry-"))
-      ? (rows.find(r => r.id === subPath)?.parentId || null)
+      ? (rowsById.get(subPath)?.parentId || null)
       : null;
 
   const isEditingEntryView = subPath?.startsWith("entry-") || false;
-  const editingEntryRow = isEditingEntryView ? (rows.find(r => r.id === subPath) || null) : null;
+  const editingEntryRow = isEditingEntryView ? (rowsById.get(subPath!) || null) : null;
 
   // Seeded from the entry being edited, and again only when THAT entry's stored
   // copy changes. Keyed on the whole registry and every lead, it re-seeded on
@@ -145,8 +167,8 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
     const path: typeof crumbs = [];
     
     while (currentId) {
-      const folder = rows.find(r => r.id === currentId && r.isFolder);
-      if (folder) {
+      const folder = rowsById.get(currentId);
+      if (folder && folder.isFolder) {
         path.unshift({ id: folder.id, name: folder.title || t("Unnamed " + folderSingularEn, skAdj(folderSingularSk, "Nepomenovaný", "Nepomenovaná", "Nepomenované") + " " + folderSingularSk.toLowerCase(), "Névtelen " + folderSingularHu) });
         currentId = folder.parentId;
       } else {
@@ -156,7 +178,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
     return [...crumbs, ...path];
   };
 
-  const currentFolderRows = rows.filter(row => {
+  const currentFolderRows = useMemo(() => rows.filter(row => {
     // If searching, show all items matching query
     if (searchQuery.trim()) {
       const q = foldSearch(searchQuery);
@@ -165,6 +187,11 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
       return titleMatch || fileMatch;
     }
     return row.parentId === currentFolderId;
+  }), [rows, searchQuery, currentFolderId]);
+  const rowsSlice = useProgressiveSlice(currentFolderRows, {
+    initial: 80,
+    step: 80,
+    resetKey: `${registry.id}|${currentFolderId || ""}|${searchQuery}`,
   });
 
   const getFoldersListExcept = (excludeId: string) => {
@@ -369,7 +396,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
   };
 
   const renderClientSelector = () => {
-    const linkedClient = formClientId ? leads.find(l => l.id === formClientId) : null;
+    const linkedClient = formClientId ? leadsById.get(formClientId) ?? null : null;
 
     return (
       <div className="flex flex-col gap-1.5 relative">
@@ -425,7 +452,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
   };
 
   const renderLeadSelector = () => {
-    const linkedLead = formLeadId ? leads.find(l => l.id === formLeadId) : null;
+    const linkedLead = formLeadId ? leadsById.get(formLeadId) ?? null : null;
 
     return (
       <div className="flex flex-col gap-1.5 relative">
@@ -575,7 +602,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
 
     const checkItem = (item: UnifiedEntryRow) => {
       if (item.isFolder) {
-        const children = rows.filter(r => r.parentId === item.id);
+        const children = childrenByParentId.get(item.id) || [];
         children.forEach(checkItem);
       } else {
         if (item.dueDate) {
@@ -593,7 +620,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
       }
     };
 
-    const children = rows.filter(r => r.parentId === folderId);
+    const children = childrenByParentId.get(folderId) || [];
     children.forEach(checkItem);
 
     return { ok, warning, due };
@@ -991,7 +1018,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-ui font-semibold text-gray-700">
-                {currentFolderRows.map((row) => {
+                {rowsSlice.visibleItems.map((row) => {
                   const rowModules = row.isFolder ? (registry.folderModules || ["title"]) : registry.modules;
                   
                   // Render summaries if folder and active in settings (OK, Warning, Due in green, yellow, red)
@@ -1021,12 +1048,12 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                     dueDateClass = "text-orange-500 font-bold";
                   }
 
-                  const linkedClient = row.clientId ? leads.find(l => l.id === row.clientId) : null;
+                  const linkedClient = row.clientId ? leadsById.get(row.clientId) ?? null : null;
 
                   return (
                     <tr 
                       key={row.id} 
-                      className={`hover:bg-gray-50/50 transition-colors group cursor-pointer ${
+                      className={`perf-cv-row hover:bg-gray-50/50 transition-colors group cursor-pointer ${
                         dragOverFolderId === row.id ? "bg-indigo-50/80 border-y border-indigo-300" : ""
                       }`}
                       draggable={canEdit}
@@ -1054,7 +1081,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                         if (draggedId && draggedId !== row.id) {
                           // Prevent dragging a folder inside itself
                           const isAncestor = (ancestorId: string, childId: string): boolean => {
-                            const child = rows.find(r => r.id === childId);
+                            const child = rowsById.get(childId);
                             if (!child || !child.parentId) return false;
                             if (child.parentId === ancestorId) return true;
                             return isAncestor(ancestorId, child.parentId);
@@ -1206,7 +1233,7 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
 
                       {/* Lead */}
                       {isLeadActive && (() => {
-                        const linkedLead = row.leadId ? leads.find(l => l.id === row.leadId) : null;
+                        const linkedLead = row.leadId ? leadsById.get(row.leadId) ?? null : null;
                         return (
                           <td className="py-3 px-4 text-gray-500">
                             {rowModules.includes("lead") && linkedLead ? (
@@ -1274,6 +1301,34 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
                       </td>
                     </tr>
                   )})}
+                {rowsSlice.hasMore && (
+                  <tr ref={rowsSlice.sentinelRef}>
+                    <td
+                      colSpan={
+                        2 +
+                        Number(isDueDateActive) +
+                        Number(isFileActive) +
+                        Number(isNumberActive) +
+                        Number(isMoneyActive) +
+                        Number(isClientActive) +
+                        Number(isLeadActive)
+                      }
+                      className="py-3 text-center"
+                    >
+                      <button
+                        type="button"
+                        onClick={rowsSlice.showMore}
+                        className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                      >
+                        {t(
+                          `Show more (${rowsSlice.totalCount - rowsSlice.visibleCount})`,
+                          `Zobraziť ďalšie (${rowsSlice.totalCount - rowsSlice.visibleCount})`,
+                          `Több mutatása (${rowsSlice.totalCount - rowsSlice.visibleCount})`,
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

@@ -7,9 +7,9 @@ import { usePoll } from "./usePoll.ts";
 export const UNREAD_POLL_MS = 10_000;
 
 /**
- * The unread counts behind the sidebar badge. Unlike the other polls it does not pause while the module
- * is hidden: the badge is the point of showing it elsewhere. `onChats` hears the number of chats with
- * something unread, which is what WhatsApp shows on its own icon.
+ * The unread counts behind the sidebar badge. Pauses while the tab is hidden
+ * and refreshes immediately on `visibilitychange`. `onChats` hears the number of
+ * chats with something unread, which is what WhatsApp shows on its own icon.
  */
 export function useUnread(client: WaaiClient | null, onChats: (chats: number) => void): UnreadResponse | null {
   const [unread, setUnread] = useState<UnreadResponse | null>(null);
@@ -25,7 +25,7 @@ export function useUnread(client: WaaiClient | null, onChats: (chats: number) =>
       }
     },
     UNREAD_POLL_MS,
-    { enabled: client !== null, pauseWhenHidden: false },
+    { enabled: client !== null, pauseWhenHidden: true },
   );
   return unread;
 }

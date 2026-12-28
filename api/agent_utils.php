@@ -160,11 +160,31 @@ function get_sanitization_maps($pdo) {
 
 function sanitize_text($text, $to_placeholder) {
     if (empty($text)) return $text;
-    uksort($to_placeholder, function($a, $b) {
-        return strlen($b) - strlen($a);
-    });
-    foreach ($to_placeholder as $real => $placeholder) {
-        $text = str_ireplace($real, $placeholder, $text);
+    if (!empty($to_placeholder)) {
+        uksort($to_placeholder, function($a, $b) {
+            return strlen($b) - strlen($a);
+        });
+        $lowerMap = [];
+        foreach ($to_placeholder as $real => $placeholder) {
+            $lowerMap[mb_strtolower((string)$real, 'UTF-8')] = $placeholder;
+        }
+        // Replace in chunked regex alternations (longest keys first) instead of one
+        // str_ireplace() full-text scan per client/email/phone.
+        foreach (array_chunk(array_keys($to_placeholder), 200) as $chunk) {
+            $escaped = array_map(static fn($k) => preg_quote((string)$k, '/'), $chunk);
+            $pattern = '/(' . implode('|', $escaped) . ')/iu';
+            $replaced = preg_replace_callback($pattern, static function ($m) use ($lowerMap) {
+                $key = mb_strtolower($m[0], 'UTF-8');
+                return $lowerMap[$key] ?? $m[0];
+            }, $text);
+            if ($replaced !== null && preg_last_error() === PREG_NO_ERROR) {
+                $text = $replaced;
+            } else {
+                foreach ($chunk as $real) {
+                    $text = str_ireplace($real, $to_placeholder[$real], $text);
+                }
+            }
+        }
     }
     $text = preg_replace('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', '[EMAIL_GENERIC]', $text);
     $text = preg_replace('/(\+?[0-9]{1,3}[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?[0-9]{3}[-.\s]?[0-9]{4}/', '[PHONE_GENERIC]', $text);
@@ -176,27 +196,19 @@ function restore_text($text, $to_real) {
 
     // 1. Handle placeholders that were directly followed by link destination '(#',
     // e.g. [CLIENT_NAME_1](#client-...) -> [Real Name](#client-...
-    foreach ($to_real as $placeholder => $real) {
-        $text = str_replace($placeholder . '(#', '[' . $real . '](#', $text);
-    }
-
+    $linkReplacements = [];
     $all_replacements = [];
     foreach ($to_real as $placeholder => $real) {
+        $linkReplacements[$placeholder . '(#'] = '[' . $real . '](#';
         $all_replacements[$placeholder] = $real;
         $bare = trim($placeholder, '[]');
         if (!empty($bare) && $bare !== $placeholder) {
             $all_replacements[$bare] = $real;
         }
     }
-
-    uksort($all_replacements, function($a, $b) {
-        return strlen($b) - strlen($a);
-    });
-
-    foreach ($all_replacements as $ph => $real) {
-        $text = str_replace($ph, $real, $text);
-    }
-    return $text;
+    $text = strtr($text, $linkReplacements);
+    // strtr() performs longest-match single-pass replacement natively in C.
+    return strtr($text, $all_replacements);
 }
 
 /**
@@ -462,8 +474,30 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 'is_match' => true
             ];
 
+            $leadIds = array_values(array_unique(array_column($leads_all, 'id')));
+            $categoriesByLead = [];
+            $eventsByLead = [];
+            if (!empty($leadIds)) {
+                $leadPh = implode(',', array_fill(0, count($leadIds), '?'));
+                $catStmt = $pdo->prepare("SELECT `lead_id`, `category_name` FROM `lead_categories` WHERE `lead_id` IN ({$leadPh})");
+                $catStmt->execute($leadIds);
+                foreach ($catStmt->fetchAll(PDO::FETCH_ASSOC) as $catRow) {
+                    $categoriesByLead[(string)$catRow['lead_id']][] = $catRow['category_name'];
+                }
+
+                $evWhere = "WHERE `lead_id` IN ({$leadPh})" . ($allow('email') ? '' : " AND `type` <> 'email'");
+                $evStmt = $pdo->prepare("SELECT `lead_id`, `type`, `title`, `content`, `amount`, `file_name` FROM `timeline_events` {$evWhere} ORDER BY `timestamp` DESC LIMIT 1500");
+                $evStmt->execute($leadIds);
+                foreach ($evStmt->fetchAll(PDO::FETCH_ASSOC) as $evRow) {
+                    $lid = (string)$evRow['lead_id'];
+                    if (count($eventsByLead[$lid] ?? []) < 10) {
+                        $eventsByLead[$lid][] = $evRow;
+                    }
+                }
+            }
+
             foreach ($leads_all as $l) {
-                $lead_id = $l['id'];
+                $lead_id = (string)$l['id'];
                 $score = 0;
 
                 // When user query is empty, prioritize accounts with rich analysis, won/accepted status, or key value
@@ -495,18 +529,14 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     $score += 60;
                 }
 
-                $cat_stmt = $pdo->prepare("SELECT `category_name` FROM `lead_categories` WHERE `lead_id` = ?");
-                $cat_stmt->execute([$lead_id]);
-                $categories = $cat_stmt->fetchAll(PDO::FETCH_COLUMN);
+                $categories = $categoriesByLead[$lead_id] ?? [];
                 foreach ($categories as $cat) {
                     $catClean = $remove_accents(mb_strtolower($cat));
                     if (mb_strpos($normalized_query_clean, $catClean) !== false) $score += 40;
                     $score += $calc_token_score($cat, $meaningful_tokens_clean);
                 }
 
-                $events_stmt = $pdo->prepare("SELECT `type`, `title`, `content`, `amount`, `file_name` FROM `timeline_events` WHERE `lead_id` = ?" . ($allow('email') ? '' : " AND `type` <> 'email'") . " ORDER BY `timestamp` DESC LIMIT 10");
-                $events_stmt->execute([$lead_id]);
-                $events = $events_stmt->fetchAll(PDO::FETCH_ASSOC);
+                $events = $eventsByLead[$lead_id] ?? [];
                 foreach ($events as $ev) {
                     $evTitleClean = $remove_accents(mb_strtolower($ev['title'] ?? ''));
                     if (mb_strpos($normalized_query_clean, $evTitleClean) !== false) $score += 40;
@@ -608,6 +638,18 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     'is_match' => true
                 ];
 
+                // Batch project managers in a single IN(...) query.
+                $projIds = array_values(array_unique(array_column($projectsAll, 'id')));
+                $managersByProj = [];
+                if (!empty($projIds)) {
+                    $projPh = implode(',', array_fill(0, count($projIds), '?'));
+                    $mgrStmt = $pdo->prepare("SELECT pm.`project_id`, COALESCE(u.`name`, pm.`user_id`) AS `manager_name` FROM `project_managers` pm LEFT JOIN `users` u ON pm.`user_id` = u.`id` WHERE pm.`project_id` IN ({$projPh})");
+                    $mgrStmt->execute($projIds);
+                    foreach ($mgrStmt->fetchAll(PDO::FETCH_ASSOC) as $mr) {
+                        $managersByProj[(string)$mr['project_id']][] = $mr['manager_name'];
+                    }
+                }
+
                 foreach ($projectsAll as $pr) {
                     $score = $isProjectQuery ? 120 : 0;
                     if (empty($normalized_query_clean)) {
@@ -644,9 +686,7 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     // Managers
                     // `user_id` holds whatever the client sent: a user's NAME from the
                     // Projects UI (and the demo seed), an id from realtime_session.php.
-                    $mgrStmt = $pdo->prepare("SELECT COALESCE(u.`name`, pm.`user_id`) FROM `project_managers` pm LEFT JOIN `users` u ON pm.`user_id` = u.`id` WHERE pm.`project_id` = ?");
-                    $mgrStmt->execute([$pr['id']]);
-                    $managers = $mgrStmt->fetchAll(PDO::FETCH_COLUMN);
+                    $managers = $managersByProj[(string)$pr['id']] ?? [];
 
                     $block = "Project Record:\n";
                     $block .= "- Project Name: " . ($pr['name'] ?: 'Untitled Project') . "\n";
@@ -674,10 +714,10 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
     // =========================================================================
     if ($allow('tasks') && $allow('tasks.view_all')) try {
         $tasks_stmt = $pdo->query("
-            SELECT t.`id`, t.`title`, t.`description`, t.`status`, t.`priority`, t.`due_date`, t.`assigned_to`, l.`name` as `lead_name`, p.`name` as `project_name`
+            SELECT t.`id`, t.`title`, t.`description`, t.`status`, t.`priority`, t.`deadline`, t.`owner`, l.`name` as `lead_name`, p.`name` as `project_name`
             FROM `tasks` t
-            LEFT JOIN `leads` l ON t.`lead_id` = l.`id`
-            LEFT JOIN `projects` p ON t.`project_id` = p.`id`
+            LEFT JOIN `leads` l ON t.`related_lead_id` = l.`id`
+            LEFT JOIN `projects` p ON t.`related_project_id` = p.`id`
             WHERE (t.`archived` = 0 OR t.`archived` IS NULL) AND " . ccrm_sql_real_tasks('t') . "
             ORDER BY t.`created_at` DESC
             LIMIT 70
@@ -692,7 +732,7 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 $st = $tsk['status'] ?? 'todo';
                 if ($st !== 'done' && $st !== 'completed') {
                     $openTasks++;
-                    if (!empty($tsk['due_date']) && strtotime($tsk['due_date']) < strtotime($todayDate)) {
+                    if (!empty($tsk['deadline']) && strtotime($tsk['deadline']) < strtotime($todayDate)) {
                         $overdueTasks++;
                     }
                 }
@@ -705,8 +745,8 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 $st = $tsk['status'] ?? 'todo';
                 if ($st !== 'done' && $st !== 'completed') {
                     $taskSummary .= "  * " . $tsk['title'] . " [" . strtoupper($st) . "]";
-                    if (!empty($tsk['assigned_to'])) $taskSummary .= " (Assignee: " . $tsk['assigned_to'] . ")";
-                    if (!empty($tsk['due_date'])) $taskSummary .= " (Due: " . substr($tsk['due_date'], 0, 10) . ")";
+                    if (!empty($tsk['owner'])) $taskSummary .= " (Assignee: " . $tsk['owner'] . ")";
+                    if (!empty($tsk['deadline'])) $taskSummary .= " (Due: " . substr($tsk['deadline'], 0, 10) . ")";
                     if (!empty($tsk['lead_name'])) $taskSummary .= " (Client: " . $tsk['lead_name'] . ")";
                     $taskSummary .= "\n";
                 }
@@ -737,9 +777,9 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 $score += $calc_token_score($tsk['project_name'] ?? '', $meaningful_tokens_clean);
                 $score += $calc_token_score($tsk['description'] ?? '', $meaningful_tokens_clean);
 
-                $tDueStr = !empty($tsk['due_date']) ? substr($tsk['due_date'], 0, 10) : 'None';
+                $tDueStr = !empty($tsk['deadline']) ? substr($tsk['deadline'], 0, 10) : 'None';
                 $tStatusStr = "";
-                if (!empty($tsk['due_date'])) {
+                if (!empty($tsk['deadline'])) {
                     $tDiff = (int)round((strtotime($tDueStr) - strtotime($todayDate)) / 86400);
                     $tStatusStr = ($tDiff < 0) ? " [PO TERMÍNE / OVERDUE by " . abs($tDiff) . " days]" : " [PLATNÝ / " . $tDiff . " days remaining]";
                     if ($isDeadlineQuery) $score += 60;
@@ -748,8 +788,8 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 $block = "Task / Action Item:\n";
                 $block .= "- Title: " . $tsk['title'] . "\n";
                 $block .= "- Status: " . strtoupper($tsk['status']) . " | Priority: " . ($tsk['priority'] ?: 'Normal') . "\n";
-                if (!empty($tsk['assigned_to'])) $block .= "- Assignee: " . $tsk['assigned_to'] . "\n";
-                if (!empty($tsk['due_date'])) $block .= "- Due Date: " . $tDueStr . $tStatusStr . "\n";
+                if (!empty($tsk['owner'])) $block .= "- Assignee: " . $tsk['owner'] . "\n";
+                if (!empty($tsk['deadline'])) $block .= "- Due Date: " . $tDueStr . $tStatusStr . "\n";
                 if (!empty($tsk['lead_name'])) $block .= "- Associated Client: " . $tsk['lead_name'] . "\n";
                 if (!empty($tsk['project_name'])) $block .= "- Linked Project: " . $tsk['project_name'] . "\n";
                 if (!empty($tsk['description'])) $block .= "- Description: " . mb_substr(strip_tags($tsk['description']), 0, 180) . "\n";
@@ -811,6 +851,21 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     'is_match' => true
                 ];
 
+                // Batch invoice line items in a single IN(...) query.
+                $invIds = array_values(array_unique(array_column($invoicesAll, 'id')));
+                $itemsByInv = [];
+                if (!empty($invIds)) {
+                    $invPh = implode(',', array_fill(0, count($invIds), '?'));
+                    $itemsStmt = $pdo->prepare("SELECT `invoice_offer_id`, `name`, `quantity`, `unit`, `unit_price`, `total_price` FROM `invoice_offer_items` WHERE `invoice_offer_id` IN ({$invPh}) LIMIT 500");
+                    $itemsStmt->execute($invIds);
+                    foreach ($itemsStmt->fetchAll(PDO::FETCH_ASSOC) as $liRow) {
+                        $iid = (string)$liRow['invoice_offer_id'];
+                        if (count($itemsByInv[$iid] ?? []) < 5) {
+                            $itemsByInv[$iid][] = $liRow;
+                        }
+                    }
+                }
+
                 foreach ($invoicesAll as $inv) {
                     $score = $isInvoiceQuery ? 130 : 0;
                     if (empty($normalized_query_clean)) {
@@ -827,10 +882,7 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     $score += $calc_token_score($inv['client_name'] ?? '', $meaningful_tokens_clean);
                     $score += $calc_token_score($inv['title'] ?? '', $meaningful_tokens_clean);
 
-                    // Line items
-                    $itemsStmt = $pdo->prepare("SELECT `name`, `quantity`, `unit`, `unit_price`, `total_price` FROM `invoice_offer_items` WHERE `invoice_offer_id` = ? LIMIT 5");
-                    $itemsStmt->execute([$inv['id']]);
-                    $lineItems = $itemsStmt->fetchAll(PDO::FETCH_ASSOC);
+                    $lineItems = $itemsByInv[(string)$inv['id']] ?? [];
 
                     $block = "Invoice / Offer Document (" . strtoupper($inv['type']) . " - " . strtoupper($inv['status']) . "):\n";
                     $block .= "- Document Number: " . $inv['document_number'] . " (" . strtoupper($inv['type']) . ")\n";
@@ -1020,13 +1072,25 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                 $totalStockValuation = 0;
                 $lowStockAlerts = 0;
 
-                foreach ($products_all as $p) {
-                    $onHand = 0;
+                // Batch warehouse_stock aggregation in a single IN(...) query instead of 2 queries per item.
+                $stockByItem = [];
+                $itemIds = array_values(array_unique(array_column($products_all, 'id')));
+                if (!empty($itemIds)) {
                     try {
-                        $stQuery = $pdo->prepare("SELECT SUM(`quantity`) FROM `warehouse_stock` WHERE `item_id` = ?");
-                        $stQuery->execute([$p['id']]);
-                        $onHand = (float)($stQuery->fetchColumn() ?: 0);
+                        $itemPh = implode(',', array_fill(0, count($itemIds), '?'));
+                        $stQuery = $pdo->prepare("SELECT `item_id`, SUM(`quantity`) as `total_qty`, SUM(`reserved_quantity`) as `total_res` FROM `warehouse_stock` WHERE `item_id` IN ({$itemPh}) GROUP BY `item_id`");
+                        $stQuery->execute($itemIds);
+                        foreach ($stQuery->fetchAll(PDO::FETCH_ASSOC) as $stRow) {
+                            $stockByItem[(string)$stRow['item_id']] = [
+                                'qty' => (float)($stRow['total_qty'] ?? 0),
+                                'res' => (float)($stRow['total_res'] ?? 0),
+                            ];
+                        }
                     } catch (\Exception $e) {}
+                }
+
+                foreach ($products_all as $p) {
+                    $onHand = $stockByItem[(string)$p['id']]['qty'] ?? 0;
                     $totalStockValuation += $onHand * (float)($p['avg_purchase_price'] ?? 0);
                     if ($onHand < (float)($p['min_stock'] ?? 0)) $lowStockAlerts++;
                 }
@@ -1055,15 +1119,8 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
                     $score += $calc_token_score($p['sku'] ?? '', $meaningful_tokens_clean);
                     $score += $calc_token_score($p['category'] ?? '', $meaningful_tokens_clean);
 
-                    $onHand = 0;
-                    $reserved = 0;
-                    try {
-                        $stQuery = $pdo->prepare("SELECT SUM(`quantity`) as `total_qty`, SUM(`reserved_quantity`) as `total_res` FROM `warehouse_stock` WHERE `item_id` = ?");
-                        $stQuery->execute([$p['id']]);
-                        $stRow = $stQuery->fetch(PDO::FETCH_ASSOC);
-                        $onHand = (float)($stRow['total_qty'] ?? 0);
-                        $reserved = (float)($stRow['total_res'] ?? 0);
-                    } catch (\Exception $e) {}
+                    $onHand = $stockByItem[(string)$p['id']]['qty'] ?? 0;
+                    $reserved = $stockByItem[(string)$p['id']]['res'] ?? 0;
                     $avail = max(0, $onHand - $reserved);
 
                     $block = "Warehouse Item Profile:\n";

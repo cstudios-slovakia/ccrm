@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $agents = [];
         if ($chatDb) {
             try {
-                $aStmt = $chatDb->query("SELECT `id`, `name`, `position`, `color`, `voice`, `skill_content`, `is_autonomous` FROM `rag_agents` ORDER BY `id` ASC");
+                $aStmt = $chatDb->query("SELECT `id`, `name`, `position`, `color`, `voice`, `skill_content`, `is_autonomous` FROM `rag_agents` ORDER BY `id` ASC LIMIT 100");
                 $agents = $aStmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Exception $e) {
                 // Table might not exist or connection failed
@@ -77,7 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }
 
     if ($action === 'get_decisions') {
-        $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 20;
+        $limit = isset($_GET['limit']) ? max(1, min(100, (int)$_GET['limit'])) : 20;
         $decisions = get_episodic_decisions($pdo, $chatDb, $userId, $limit);
         echo json_encode([
             'success' => true,
@@ -86,15 +86,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         exit;
     }
 
-    // Default: chat history
+    // Default: chat history (newest messages, returned chronologically)
     $agentId = $_GET['agent_id'] ?? 'orchestrator';
+    $historyLimit = isset($_GET['limit']) ? max(1, min(500, (int)$_GET['limit'])) : 100;
     $messages = [];
     
     if ($chatDb) {
         try {
-            $hStmt = $chatDb->prepare("SELECT `sender`, `message_text` as `text`, `created_at` as `timestamp` FROM `chat_history` WHERE (`user_id` = ? OR `user_id` = 'default_user') AND `agent_id` = ? ORDER BY `id` ASC");
-            $hStmt->execute([$userId, $agentId]);
-            $messages = $hStmt->fetchAll(PDO::FETCH_ASSOC);
+            $hStmt = $chatDb->prepare("SELECT `sender`, `message_text` as `text`, `created_at` as `timestamp` FROM `chat_history` WHERE (`user_id` = ? OR `user_id` = 'default_user') AND `agent_id` = ? ORDER BY `id` DESC LIMIT ?");
+            $hStmt->bindValue(1, $userId, PDO::PARAM_STR);
+            $hStmt->bindValue(2, $agentId, PDO::PARAM_STR);
+            $hStmt->bindValue(3, $historyLimit, PDO::PARAM_INT);
+            $hStmt->execute();
+            $messages = array_reverse($hStmt->fetchAll(PDO::FETCH_ASSOC));
         } catch (\Exception $e) {
             // Read query failed
         }
@@ -125,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // 3.0. Episodic Decisions Actions
     if ($action === 'get_decisions') {
-        $limit = isset($payload['limit']) ? (int)$payload['limit'] : 20;
+        $limit = isset($payload['limit']) ? max(1, min(100, (int)$payload['limit'])) : 20;
         $decisions = get_episodic_decisions($pdo, $chatDb, $userId, $limit);
         echo json_encode(['success' => true, 'decisions' => $decisions]);
         exit;

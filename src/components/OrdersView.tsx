@@ -5,6 +5,7 @@ import { applyOrderFulfillment, buildOrderFulfillmentMovement, planOrderFulfillm
 import type { PriceLevel } from "../utils/priceLevels";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import {
   Search,
   Plus,
@@ -145,6 +146,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [tableWrapRef, tableWrapEl] = useStickyTableHead();
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedTrackingId, setCopiedTrackingId] = useState<string | null>(null);
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const l of leads) map.set(l.id, l);
+    return map;
+  }, [leads]);
 
   // Active editing or creating order (separate full-page view)
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
@@ -339,7 +345,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     );
 
     // Resolve attached client
-    let targetLead = order.clientId ? leads.find(l => l.id === order.clientId) : null;
+    let targetLead = order.clientId ? leadsById.get(order.clientId) ?? null : null;
     if (!targetLead && order.billing?.ico) {
       targetLead = leads.find(l => l.companyId && l.companyId === order.billing?.ico) || null;
     }
@@ -499,6 +505,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   // Status, customer, payment and project: multi-select and faceted (see orders/useOrderFacets.ts).
   const facets = useOrderFacets({ orders, orderStatuses, projects, searchQuery, t, productName: PRODUCT_NAME });
   const filteredOrders = facets.filteredOrders;
+  const ordersSlice = useProgressiveSlice(filteredOrders, {
+    initial: 80,
+    step: 80,
+    resetKey: `${searchQuery}|${facets.selection.status.join(",")}|${facets.selection.customerType.join(",")}|${facets.selection.payment.join(",")}|${facets.selection.project.join(",")}`,
+  });
 
   // Key metrics
   const stats = useMemo(() => {
@@ -808,10 +819,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </thead>
             <tbody className="divide-y divide-gray-200">
               {filteredOrders.length > 0 ? (
-                filteredOrders.map(order => {
+                <>
+                {ordersSlice.visibleItems.map(order => {
                   const statusColor = orderStatusColor(order.status, orderStatuses);
                   const statusName = orderStatusLabel(order.status, t, orderStatuses);
-                  const clientMatch = order.clientId ? leads.find(l => l.id === order.clientId) : null;
+                  const clientMatch = order.clientId ? leadsById.get(order.clientId) ?? null : null;
                   const customerDisplayName = order.customerType === "client"
                     ? (clientMatch?.name || order.billing?.name || t("Registered Client", "Registrovaný klient", "Regisztrált ügyfél"))
                     : (order.guest?.name || order.guest?.company || order.billing?.name || t("Guest Customer", "Hosť", "Vendég vásárló"));
@@ -822,7 +834,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   const totalItemsCount = (order.items || []).reduce((acc, it) => acc + (it.quantity || 1), 0);
 
                   return (
-                    <tr key={order.id} className="hover:bg-entity-subtle/40 transition-colors">
+                    <tr key={order.id} className="perf-cv-row hover:bg-entity-subtle/40 transition-colors">
                       {/* 1. Order no. & date */}
                       <td className="p-4 align-top whitespace-nowrap">
                         <div className="flex items-center gap-2">
@@ -1055,7 +1067,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </td>
                     </tr>
                   );
-                })
+                })}
+                {ordersSlice.hasMore && (
+                  <tr ref={ordersSlice.sentinelRef}>
+                    <td colSpan={8} className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={ordersSlice.showMore}
+                        className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                      >
+                        {t(
+                          `Show more (${ordersSlice.totalCount - ordersSlice.visibleCount})`,
+                          `Zobraziť ďalšie (${ordersSlice.totalCount - ordersSlice.visibleCount})`,
+                          `Több mutatása (${ordersSlice.totalCount - ordersSlice.visibleCount})`,
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                )}
+                </>
               ) : (
                 <tr>
                   <td colSpan={8} className="p-12 text-center">

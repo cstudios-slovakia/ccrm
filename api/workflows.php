@@ -69,8 +69,19 @@ function generate_uuid() {
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if ($action === 'list') {
         try {
-            // Get workflows
-            $stmt = $pdo->query("SELECT * FROM `workflows` ORDER BY `created_at` DESC");
+            $summaryOnly = (
+                (isset($_GET['summary']) && ($_GET['summary'] === '1' || $_GET['summary'] === 'true'))
+                || (isset($_GET['lite']) && ($_GET['lite'] === '1' || $_GET['lite'] === 'true'))
+                || (isset($_GET['fields']) && $_GET['fields'] === 'summary')
+            );
+            // Existing AutomationView.tsx still passes list rows directly into handleEditWorkflow()
+            // without fetching action=get, so keep decoded nodes/edges on default list requests;
+            // always drop the duplicate raw *_json strings (unused anywhere in src/) and allow
+            // ?summary=1 / ?lite=1 to skip nodes_json & edges_json completely.
+            $cols = $summaryOnly
+                ? "`id`, `name`, `description`, `is_active`, `trigger_type`, `trigger_config_json`, `created_at`, `updated_at`"
+                : "`id`, `name`, `description`, `is_active`, `trigger_type`, `trigger_config_json`, `nodes_json`, `edges_json`, `created_at`, `updated_at`";
+            $stmt = $pdo->query("SELECT {$cols} FROM `workflows` ORDER BY `created_at` DESC LIMIT 200");
             $workflows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             // Get statistics from logs
@@ -83,6 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     MAX(`created_at`) as last_run
                 FROM `workflow_logs`
                 GROUP BY `workflow_id`
+                LIMIT 200
             ");
             $stats = [];
             while ($row = $statsStmt->fetch(PDO::FETCH_ASSOC)) {
@@ -103,11 +115,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     'failed_runs' => 0,
                     'last_run' => null
                 ];
-                // Decode JSON fields for safety / ease
+                // Decode JSON fields and drop raw duplicate *_json strings.
                 $wf['trigger_config'] = json_decode($wf['trigger_config_json'] ?? '{}', true);
-                $wf['nodes'] = json_decode($wf['nodes_json'] ?? '[]', true);
-                $wf['edges'] = json_decode($wf['edges_json'] ?? '[]', true);
+                unset($wf['trigger_config_json']);
+                if (!$summaryOnly) {
+                    $wf['nodes'] = json_decode($wf['nodes_json'] ?? '[]', true);
+                    $wf['edges'] = json_decode($wf['edges_json'] ?? '[]', true);
+                    unset($wf['nodes_json'], $wf['edges_json']);
+                }
             }
+            unset($wf);
 
             echo json_encode(['success' => true, 'workflows' => $workflows]);
         } catch (\Throwable $e) {
@@ -140,6 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $wf['trigger_config'] = json_decode($wf['trigger_config_json'] ?? '{}', true);
             $wf['nodes'] = json_decode($wf['nodes_json'] ?? '[]', true);
             $wf['edges'] = json_decode($wf['edges_json'] ?? '[]', true);
+            unset($wf['trigger_config_json'], $wf['nodes_json'], $wf['edges_json']);
 
             echo json_encode(['success' => true, 'workflow' => $wf]);
         } catch (\Throwable $e) {
@@ -159,13 +177,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT * FROM `workflow_logs` WHERE `workflow_id` = ? ORDER BY `created_at` DESC LIMIT 100");
-            $stmt->execute([$id]);
+            $limit = isset($_GET['limit']) ? max(1, min(200, (int)$_GET['limit'])) : 100;
+            $stmt = $pdo->prepare("SELECT `id`, `workflow_id`, `queue_id`, `status`, `execution_time_ms`, `trigger_event`, `execution_log_json`, `created_at` FROM `workflow_logs` WHERE `workflow_id` = ? ORDER BY `created_at` DESC LIMIT ?");
+            $stmt->bindValue(1, $id, PDO::PARAM_STR);
+            $stmt->bindValue(2, $limit, PDO::PARAM_INT);
+            $stmt->execute();
             $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
             foreach ($logs as &$log) {
                 $log['execution_log'] = json_decode($log['execution_log_json'] ?? '[]', true);
+                unset($log['execution_log_json']);
             }
+            unset($log);
 
             echo json_encode(['success' => true, 'logs' => $logs]);
         } catch (\Throwable $e) {

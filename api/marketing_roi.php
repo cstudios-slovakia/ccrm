@@ -100,11 +100,13 @@ function ccrm_mroi_iso(?string $utc): ?string {
 }
 
 /** Every campaign that delivered at least one e-mail, with the recipients it reached. */
-function ccrm_marketing_roi_newsletter(\PDO $pdo): array {
+function ccrm_marketing_roi_newsletter(\PDO $pdo, ?string $fromDate = null, ?string $toDate = null): array {
     try {
         $campaigns = $pdo->query(
             "SELECT `id`, `name`, `started_at`, `finished_at` FROM `newsletter_campaigns`
-              WHERE `deleted_at` IS NULL AND `status` IN ('sending', 'paused', 'sent', 'cancelled')"
+              WHERE `deleted_at` IS NULL AND `status` IN ('sending', 'paused', 'sent', 'cancelled')
+              ORDER BY COALESCE(`started_at`, `created_at`) DESC
+              LIMIT 500"
         )->fetchAll(\PDO::FETCH_ASSOC);
     } catch (\Throwable $e) {
         return [];
@@ -121,11 +123,33 @@ function ccrm_marketing_roi_newsletter(\PDO $pdo): array {
             'recipients' => [],
         ];
     }
-    $stmt = $pdo->query(
+    $campaignIds = array_keys($byId);
+    $ph = implode(',', array_fill(0, count($campaignIds), '?'));
+    $where = [
+        "`status` = 'sent'",
+        "`sent_at` IS NOT NULL",
+        "`campaign_id` IN ({$ph})",
+    ];
+    $params = $campaignIds;
+    if ($fromDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fromDate)) {
+        $where[] = "`sent_at` >= ?";
+        $params[] = $fromDate . ' 00:00:00';
+    }
+    if ($toDate !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $toDate)) {
+        $where[] = "`sent_at` <= ?";
+        $params[] = $toDate . ' 23:59:59';
+    }
+    // Cap recipient rows returned in one payload while keeping the newest deliveries first,
+    // then restore chronological order for campaign sentAt / attribution parity.
+    $stmt = $pdo->prepare(
         "SELECT `campaign_id`, `lead_id`, `email`, `sent_at` FROM `newsletter_recipients`
-          WHERE `status` = 'sent' AND `sent_at` IS NOT NULL ORDER BY `sent_at`"
+          WHERE " . implode(' AND ', $where) . "
+          ORDER BY `sent_at` DESC
+          LIMIT 25000"
     );
-    while ($r = $stmt->fetch(\PDO::FETCH_ASSOC)) {
+    $stmt->execute($params);
+    $rows = array_reverse($stmt->fetchAll(\PDO::FETCH_ASSOC));
+    foreach ($rows as $r) {
         $cid = (string)$r['campaign_id'];
         if (!isset($byId[$cid])) {
             continue;
@@ -171,9 +195,11 @@ try {
         if (!ccrm_can($scope, 'overview') && !ccrm_can($scope, 'general_config')) {
             ccrm_mroi_respond(['code' => 'forbidden'], 403);
         }
+        $fromDate = isset($body['from']) && is_string($body['from']) ? trim($body['from']) : null;
+        $toDate = isset($body['to']) && is_string($body['to']) ? trim($body['to']) : null;
         ccrm_mroi_respond([
             'config' => ccrm_marketing_roi_load($pdo),
-            'newsletter' => ccrm_can($scope, 'newsletter') ? ccrm_marketing_roi_newsletter($pdo) : null,
+            'newsletter' => ccrm_can($scope, 'newsletter') ? ccrm_marketing_roi_newsletter($pdo, $fromDate, $toDate) : null,
         ]);
     }
     if ($action === 'save') {

@@ -31,6 +31,7 @@ import {
   isWeekend,
   type HolidayDay,
 } from "../../utils/holidays";
+import { useProgressiveSlice } from "../../hooks/useProgressiveSlice";
 
 interface AgencyScheduleViewProps {
   bootstrap: AgencyBootstrapPayload;
@@ -187,6 +188,31 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
     return map;
   }, [bootstrap.placements]);
 
+  const shiftsByWorkerInPeriod = useMemo(() => {
+    const map = new Map<string, AgencyShift[]>();
+    for (const sh of bootstrap.shifts) {
+      if (!sh.workDate.startsWith(periodYm)) continue;
+      const list = map.get(sh.workerId);
+      if (list) list.push(sh);
+      else map.set(sh.workerId, [sh]);
+    }
+    return map;
+  }, [bootstrap.shifts, periodYm]);
+
+  const placementById = useMemo(() => {
+    const map = new Map<string, AgencyPlacement>();
+    for (const pl of bootstrap.placements) map.set(pl.id, pl);
+    return map;
+  }, [bootstrap.placements]);
+
+  const shiftByWorkerDate = useMemo(() => {
+    const map = new Map<string, AgencyShift>();
+    for (const list of shiftsByWorkerInPeriod.values()) {
+      for (const sh of list) map.set(`${sh.workerId}:${sh.workDate}`, sh);
+    }
+    return map;
+  }, [shiftsByWorkerInPeriod]);
+
   const visibleWorkers = useMemo(() => {
     if (singleWorkerId) {
       return bootstrap.workers.filter((w) => w.id === singleWorkerId);
@@ -194,49 +220,34 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
     return bootstrap.workers.filter((w) => {
       if (w.workerStatus === "archived") return false;
       const pl = activePlacementByWorker.get(w.id);
-      const hasShiftInMonth = bootstrap.shifts.some(
-        (s) => s.workerId === w.id && s.workDate.startsWith(periodYm)
-      );
+      const workerShifts = shiftsByWorkerInPeriod.get(w.id) || [];
+      const hasShiftInMonth = workerShifts.length > 0;
       if (companyFilter) {
         const matchesPlacement = pl?.companyClientId === companyFilter;
-        const matchesShift = bootstrap.shifts.some(
-          (s) =>
-            s.workerId === w.id &&
-            s.workDate.startsWith(periodYm) &&
-            s.companyClientId === companyFilter
-        );
+        const matchesShift = workerShifts.some((s) => s.companyClientId === companyFilter);
         if (!matchesPlacement && !matchesShift) return false;
       }
       if (workplaceFilter) {
         const matchesWp = pl?.workplaceId === workplaceFilter;
-        const matchesShiftWp = bootstrap.shifts.some(
-          (s) =>
-            s.workerId === w.id &&
-            s.workDate.startsWith(periodYm) &&
-            s.workplaceId === workplaceFilter
-        );
+        const matchesShiftWp = workerShifts.some((s) => s.workplaceId === workplaceFilter);
         if (!matchesWp && !matchesShiftWp) return false;
       }
       return w.workerStatus === "rented" || Boolean(pl) || hasShiftInMonth;
     });
   }, [
     bootstrap.workers,
-    bootstrap.shifts,
+    shiftsByWorkerInPeriod,
     singleWorkerId,
     companyFilter,
     workplaceFilter,
-    periodYm,
     activePlacementByWorker,
   ]);
 
-  const shiftByWorkerDate = useMemo(() => {
-    const map = new Map<string, AgencyShift>();
-    for (const sh of bootstrap.shifts) {
-      if (!sh.workDate.startsWith(periodYm)) continue;
-      map.set(`${sh.workerId}:${sh.workDate}`, sh);
-    }
-    return map;
-  }, [bootstrap.shifts, periodYm]);
+  const workersSlice = useProgressiveSlice(visibleWorkers, {
+    initial: 80,
+    step: 80,
+    resetKey: `${periodYm}|${singleWorkerId || ""}|${companyFilter}|${workplaceFilter}`,
+  });
 
   const companyOptions = useMemo(() => {
     const ids = new Set<string>();
@@ -252,7 +263,7 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
   const openCellEditor = (worker: AgencyWorker, workDate: string) => {
     const existing = shiftByWorkerDate.get(`${worker.id}:${workDate}`) || null;
     const pl =
-      (existing?.placementId && bootstrap.placements.find((p) => p.id === existing.placementId)) ||
+      (existing?.placementId && placementById.get(existing.placementId)) ||
       activePlacementByWorker.get(worker.id) ||
       null;
     const defaultTpl =
@@ -426,9 +437,9 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
     const batch: Array<Partial<AgencyShift> & { workerId: string; companyClientId: string; workDate: string }> = [];
     for (const w of visibleWorkers) {
       if (!isAdmin && paidLocks.has(`${w.id}:${periodYm}`)) continue;
-      const workerShifts = bootstrap.shifts
-        .filter((s) => s.workerId === w.id && s.workDate.startsWith(periodYm))
-        .sort((a, b) => a.workDate.localeCompare(b.workDate));
+      const workerShifts = [...(shiftsByWorkerInPeriod.get(w.id) || [])].sort((a, b) =>
+        a.workDate.localeCompare(b.workDate)
+      );
       for (const sh of workerShifts) {
         const nextIso = addDays(sh.workDate, 7);
         if (!nextIso.startsWith(periodYm)) continue;
@@ -650,19 +661,17 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {visibleWorkers.map((w) => {
+                {workersSlice.visibleItems.map((w) => {
                   const pl = activePlacementByWorker.get(w.id);
                   const isLocked = !isAdmin && paidLocks.has(`${w.id}:${periodYm}`);
                   let totalHrs = 0;
                   let sickCount = 0;
-                  for (const iso of monthDates) {
-                    const sh = shiftByWorkerDate.get(`${w.id}:${iso}`);
-                    if (!sh) continue;
+                  for (const sh of shiftsByWorkerInPeriod.get(w.id) || []) {
                     if (sh.status === "sick") sickCount += 1;
                     else if (sh.status !== "absent") totalHrs += Number(sh.hours || 0) + Number(sh.overtimeHours || 0);
                   }
                   return (
-                    <tr key={w.id} className="border-b border-gray-100 hover:bg-gray-50/40">
+                    <tr key={w.id} className="perf-cv-row border-b border-gray-100 hover:bg-gray-50/40">
                       <td className="sticky left-0 z-10 bg-white px-3 py-2 border-r border-gray-200 align-middle">
                         <div className="flex items-center justify-between gap-1.5">
                           {onOpenWorker ? (
@@ -753,6 +762,23 @@ export const AgencyScheduleView: React.FC<AgencyScheduleViewProps> = ({
                     </tr>
                   );
                 })}
+                {workersSlice.hasMore && (
+                  <tr ref={workersSlice.sentinelRef}>
+                    <td colSpan={monthDates.length + 2} className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={workersSlice.showMore}
+                        className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                      >
+                        {t(
+                          `Show more (${workersSlice.totalCount - workersSlice.visibleCount})`,
+                          `Zobraziť ďalšie (${workersSlice.totalCount - workersSlice.visibleCount})`,
+                          `Több mutatása (${workersSlice.totalCount - workersSlice.visibleCount})`,
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

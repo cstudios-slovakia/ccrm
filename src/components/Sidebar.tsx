@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from "../utils/brand";
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
-import * as Icons from "lucide-react";
+import { getNavIcon } from "../utils/navIcons";
 import { AI_MODEL_TERRA } from "../utils/aiModels";
 import {
   LayoutDashboard,
@@ -19,7 +19,20 @@ import {
   X,
   Sparkles,
   Coins,
-  ListTodo
+  ListTodo,
+  Timer,
+  MessageCircle,
+  Briefcase,
+  LifeBuoy,
+  FileText,
+  ShoppingCart,
+  Package,
+  UserCheck,
+  DoorOpen,
+  Send,
+  Workflow,
+  Share2,
+  Cpu
 } from "lucide-react";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -123,13 +136,7 @@ const withTasksSection = (layout: string[]): string[] => {
   return next;
 };
 
-const ALL_LUCIDE_ICONS = Object.keys(Icons).filter((key) => {
-  return (
-    /^[A-Z][a-zA-Z0-9]*$/.test(key) &&
-    key !== "createReactComponent" &&
-    key !== "Icon"
-  );
-});
+type LucideIconModule = Record<string, React.ComponentType<{ className?: string }>>;
 
 interface SidebarProps {
   activeTab: string;
@@ -468,6 +475,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const [dashColor, setDashColor] = useState("#4f46e5");
   const [isIconSearchOpen, setIsIconSearchOpen] = useState(false);
   const [iconSearchQuery, setIconSearchQuery] = useState("");
+  const [pickerIcons, setPickerIcons] = useState<LucideIconModule | null>(null);
+
+  useEffect(() => {
+    if (!isIconSearchOpen || pickerIcons) return;
+    let cancelled = false;
+    import("../utils/allLucideIcons").then((mod) => {
+      if (!cancelled) setPickerIcons(mod.ALL_LUCIDE_ICON_MAP);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isIconSearchOpen, pickerIcons]);
 
   const dashColors = [
     "#2563eb",
@@ -485,7 +504,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return (customDashboards || [])
       .filter((dash) => !dash.archived && !isHomeDashboard(dash.id))
       .map((dash) => {
-        const IconComponent = (Icons as any)[dash.icon] || LayoutDashboard;
+        const IconComponent = getNavIcon(dash.icon, LayoutDashboard);
         return {
           id: `dash_${dash.id}`,
           label: dash.name,
@@ -501,7 +520,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return (unifiedEntries || [])
       .filter((ue) => !ue.archived)
       .map((ue) => {
-        const IconComponent = (Icons as any)[ue.icon] || FolderOpen;
+        const IconComponent = getNavIcon(ue.icon, FolderOpen);
         return {
           id: `ue_${ue.id}`,
           label: ue.name,
@@ -576,31 +595,31 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return [
       { id: "dashboard", label: getTranslation(systemLanguage, DASHBOARD_SECTION_LABEL_KEY), icon: LayoutDashboard, color: "var(--color-indigo-600)" },
       { id: "tasks", label: getTranslation(systemLanguage, "sidebar.tasks"), icon: ListTodo, color: "#ff5d00" },
-      { id: "time-tracking", label: systemLanguage === "sk" ? "Evidencia času" : systemLanguage === "hu" ? "Időkövetés" : "Time tracking", icon: Icons.Timer || ListTodo, color: "#0d9488" },
-      { id: "whatsapp", label: "WhatsApp", icon: Icons.MessageCircle || Mail, color: "#16a34a" },
+      { id: "time-tracking", label: systemLanguage === "sk" ? "Evidencia času" : systemLanguage === "hu" ? "Időkövetés" : "Time tracking", icon: Timer, color: "#0d9488" },
+      { id: "whatsapp", label: "WhatsApp", icon: MessageCircle, color: "#16a34a" },
       { id: "overview", label: getTranslation(systemLanguage, "sidebar.analytics"), icon: BarChart3, color: "var(--color-cyan-600)" },
-      { id: "projects", label: systemLanguage === "sk" ? "Projekty" : systemLanguage === "hu" ? "Projektek" : "Projects", icon: Icons.Briefcase || LayoutDashboard, color: "var(--color-purple-500)" },
-      { id: "tickets", label: getTranslation(systemLanguage, "sidebar.tickets"), icon: Icons.LifeBuoy || Icons.Ticket || LayoutDashboard, color: "#6366f1" },
+      { id: "projects", label: systemLanguage === "sk" ? "Projekty" : systemLanguage === "hu" ? "Projektek" : "Projects", icon: Briefcase, color: "var(--color-purple-500)" },
+      { id: "tickets", label: getTranslation(systemLanguage, "sidebar.tickets"), icon: LifeBuoy, color: "#6366f1" },
       { id: "rag_ai", label: systemLanguage === "sk" ? "RAG AI Asistent" : systemLanguage === "hu" ? "RAG AI Asszisztens" : "RAG AI Assistant", icon: Brain, color: "var(--color-violet-500)" },
       { id: "sai", label: "SAI", icon: FlockIcon, color: "#8b5cf6" },
       { id: "leads", label: getTranslation(systemLanguage, "sidebar.leads"), icon: TableProperties, color: "var(--color-blue-600)" },
       { id: "clients", label: getTranslation(systemLanguage, "sidebar.clients"), icon: Users, color: "var(--color-emerald-600)" },
-      { id: "invoices", label: systemLanguage === "sk" ? "Cenové ponuky" : systemLanguage === "hu" ? "Árajánlatok" : "Price Offers", icon: Icons.FileText || Coins, color: "var(--color-indigo-500)" },
-      { id: "orders", label: systemLanguage === "sk" ? "Objednávky" : systemLanguage === "hu" ? "Rendelések" : "Orders", icon: Icons.ShoppingCart || Coins, color: "#0284c7" },
-      { id: "warehouse", label: getTranslation(systemLanguage, "sidebar.warehouse"), icon: Icons.Package || Icons.Boxes || FolderOpen, color: "var(--color-blue-900)" },
+      { id: "invoices", label: systemLanguage === "sk" ? "Cenové ponuky" : systemLanguage === "hu" ? "Árajánlatok" : "Price Offers", icon: FileText, color: "var(--color-indigo-500)" },
+      { id: "orders", label: systemLanguage === "sk" ? "Objednávky" : systemLanguage === "hu" ? "Rendelések" : "Orders", icon: ShoppingCart, color: "#0284c7" },
+      { id: "warehouse", label: getTranslation(systemLanguage, "sidebar.warehouse"), icon: Package, color: "var(--color-blue-900)" },
       { id: "financial", label: getTranslation(systemLanguage, "sidebar.financial"), icon: Coins, color: "var(--color-emerald-500)" },
       { id: "employees", label: getTranslation(systemLanguage, "sidebar.employees"), icon: EmployeeTieIcon, color: "#c29b62" },
-      { id: "agency", label: systemLanguage === "sk" ? "Personálna agentúra" : systemLanguage === "hu" ? "Munkaerő-közvetítés" : "Agency", icon: Icons.UserCheck || Users, color: "#5c6f28" },
+      { id: "agency", label: systemLanguage === "sk" ? "Personálna agentúra" : systemLanguage === "hu" ? "Munkaerő-közvetítés" : "Agency", icon: UserCheck, color: "#5c6f28" },
       { id: "meetings", label: getTranslation(systemLanguage, "sidebar.meetings"), icon: PencilLine, color: "var(--color-indigo-600)" },
-      { id: "rooms", label: systemLanguage === "sk" ? "Zasadačky" : systemLanguage === "hu" ? "Tárgyalók" : "Meeting rooms", icon: Icons.DoorOpen || PencilLine, color: "#d9480f" },
+      { id: "rooms", label: systemLanguage === "sk" ? "Zasadačky" : systemLanguage === "hu" ? "Tárgyalók" : "Meeting rooms", icon: DoorOpen, color: "#d9480f" },
       ...dynamicUeItems,
       ...dynamicDashItems,
       { id: "files", label: getTranslation(systemLanguage, "sidebar.files"), icon: FolderOpen, color: "var(--color-amber-700)" },
       { id: "email", label: systemLanguage === "sk" ? "Komunikácia" : systemLanguage === "hu" ? "Kommunikáció" : "Communications", icon: Mail, color: "var(--color-pink-600)" },
-      { id: "newsletter", label: systemLanguage === "hu" ? "Hírlevél" : "Newsletter", icon: Icons.Send || Mail, color: "#0284c7" },
-      { id: "automation", label: systemLanguage === "sk" ? "Automatizácia" : systemLanguage === "hu" ? "Automatizálás" : "Automation", icon: Icons.Workflow || Icons.Network || Icons.GitFork || FolderOpen, color: "var(--color-purple-800)" },
-      { id: "social_media", label: systemLanguage === "sk" ? "Sociálne siete" : systemLanguage === "hu" ? "Közösségi média" : "Social Media", icon: Icons.Share2 || Icons.Globe, color: "var(--color-rose-500)" },
-      { id: "devices", label: systemLanguage === "sk" ? "Externé zariadenia" : systemLanguage === "hu" ? "Külső eszközök" : "External Devices", icon: Icons.Cpu || FolderOpen, color: "#2ec492" },
+      { id: "newsletter", label: systemLanguage === "hu" ? "Hírlevél" : "Newsletter", icon: Send, color: "#0284c7" },
+      { id: "automation", label: systemLanguage === "sk" ? "Automatizácia" : systemLanguage === "hu" ? "Automatizálás" : "Automation", icon: Workflow, color: "var(--color-purple-800)" },
+      { id: "social_media", label: systemLanguage === "sk" ? "Sociálne siete" : systemLanguage === "hu" ? "Közösségi média" : "Social Media", icon: Share2, color: "var(--color-rose-500)" },
+      { id: "devices", label: systemLanguage === "sk" ? "Externé zariadenia" : systemLanguage === "hu" ? "Külső eszközök" : "External Devices", icon: Cpu, color: "#2ec492" },
       { id: "updates", label: systemLanguage === "sk" ? "Novinky" : systemLanguage === "hu" ? "Újdonságok" : "Updates", icon: Sparkles, color: "var(--color-amber-600)" }
     ].filter((item) => !isRetiredSectionId(item.id)).map(applySectionVisual);
   }, [systemLanguage, dynamicUeItems, dynamicDashItems]);
@@ -1620,7 +1639,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-700 shrink-0">
                     {(() => {
-                      const IconComp = (Icons as any)[dashIcon] || Icons.LayoutDashboard;
+                      const IconComp = pickerIcons?.[dashIcon] || getNavIcon(dashIcon, LayoutDashboard);
                       return <IconComp className="h-6 w-6" />;
                     })()}
                   </div>
@@ -1717,8 +1736,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
             <div className="p-6 overflow-y-auto flex-1 bg-white">
               {(() => {
+                if (!pickerIcons) {
+                  return (
+                    <div className="py-8 text-center text-slate-400">
+                      <p className="text-xs font-semibold">{t("Loading icons...", "Načítavam ikony...", "Ikonok betöltése...")}</p>
+                    </div>
+                  );
+                }
+                const allNames = Object.keys(pickerIcons).filter((key) =>
+                  /^[A-Z][a-zA-Z0-9]*$/.test(key) && key !== "createReactComponent" && key !== "Icon"
+                );
                 const query = foldQuery(iconSearchQuery);
-                const filtered = ALL_LUCIDE_ICONS.filter((name) => foldSearch(name).includes(query));
+                const filtered = allNames.filter((name) => foldSearch(name).includes(query));
                 const displayed = filtered.slice(0, 100);
 
                 if (displayed.length === 0) {
@@ -1732,7 +1761,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 return (
                   <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
                     {displayed.map((name) => {
-                      const IconComponent = (Icons as any)[name];
+                      const IconComponent = pickerIcons[name];
                       if (!IconComponent) return null;
                       const isSelected = dashIcon === name;
                       return (

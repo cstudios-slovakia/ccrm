@@ -14,7 +14,7 @@ function isEligibleTable(table: HTMLTableElement): boolean {
   if (table.closest(".view-size-fixed")) return false;
   if (table.closest("[data-no-fullscreen]")) return false;
   if (table.closest("[data-email-body], [data-pdf-preview], .prose")) return false;
-  if (table.querySelectorAll("tr").length < 1) return false;
+  if (!table.querySelector("tr")) return false;
   return true;
 }
 

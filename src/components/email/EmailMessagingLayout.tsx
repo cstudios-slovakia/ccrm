@@ -2,9 +2,11 @@ import { type WhatsAppChatSummary, isAgentConnector, type AgentEventTrigger, typ
 import { PROVIDERS, ProviderLogo } from "../CompanyMailboxSettings";
 import { RefreshCw, QrCode, Search, Users, Loader2, Bot, UserPlus, Send, FileText, Download } from "lucide-react";
 import type { Lead } from "../../types";
-import React from "react";
+import React, { useMemo } from "react";
 import { NO_AUTOCORRECT } from "../../utils/noAutocorrect";
 import { foldQuery, foldSearch } from "../../utils/searchText";
+import { ClientSelect } from "../ui/ClientSelect";
+import { useProgressiveSlice } from "../../hooks/useProgressiveSlice";
 
 interface EmailMessagingLayoutProps {
   waState: WhatsAppConnectorState | null;
@@ -63,53 +65,78 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
   renderInlineAiSummaryBanner, fetchSummary, summaries, waMessagesScrollRef, currentUser, waDraftMessage,
   setWaDraftMessage, handleSendWhatsAppMessage, waSending,
 }) => {
+  const { leadsById, leadsByPhoneDigits, leadsByLowerName } = useMemo(() => {
+    const byId = new Map<string, Lead>();
+    const byPhone = new Map<string, Lead>();
+    const byName = new Map<string, Lead>();
+    for (const l of leads) {
+      byId.set(l.id, l);
+      const digits = (l.phone || "").replace(/\D/g, "");
+      if (digits && !byPhone.has(digits)) byPhone.set(digits, l);
+      const lower = (l.name || "").toLowerCase();
+      if (lower && !byName.has(lower)) byName.set(lower, l);
+    }
+    return { leadsById: byId, leadsByPhoneDigits: byPhone, leadsByLowerName: byName };
+  }, [leads]);
+
+  const allWaChats = useMemo(() => {
+    const liveChats: WhatsAppChatSummary[] = Array.isArray(waState?.chats) ? waState!.chats : [];
+    const seenPhones = new Set(
+      liveChats
+        .map((c) => (c.phone || "").replace(/\D/g, ""))
+        .filter(Boolean),
+    );
+    const crmFallbackChats: WhatsAppChatSummary[] =
+      selectedChannelType === "whatsapp" || selectedChannelType === "twilio"
+        ? leads
+            .filter((l) => {
+              const digits = (l.phone || "").replace(/\D/g, "");
+              return !digits || !seenPhones.has(digits);
+            })
+            .map((l) => {
+              const digits = (l.phone || "").replace(/\D/g, "");
+              return {
+                id: digits ? `${digits}@s.whatsapp.net` : `lead-${l.id}`,
+                name: l.name || l.phone || "Contact",
+                phone: l.phone || "",
+                isGroup: false,
+                unreadCount: 0,
+                lastMessageText: "",
+                lastMessageTs: 0,
+              };
+            })
+        : [];
+    return [...liveChats, ...crmFallbackChats];
+  }, [waState?.chats, selectedChannelType, leads]);
+
+  const filteredWaChats = useMemo(() => {
+    const q = foldQuery(waSearchQuery);
+    return allWaChats.filter((ch) => {
+      if (waFilterType === "groups" && !ch.isGroup) return false;
+      if (waFilterType === "contacts" && ch.isGroup) return false;
+      if (!q) return true;
+      return (
+        foldSearch(ch.name).includes(q) ||
+        foldSearch(ch.phone).includes(q) ||
+        foldSearch(ch.lastMessageText).includes(q)
+      );
+    });
+  }, [allWaChats, waFilterType, waSearchQuery]);
+
+  const chatsSlice = useProgressiveSlice(filteredWaChats, {
+    initial: 80,
+    step: 80,
+    resetKey: `${selectedAccount?.id || ""}|${selectedChannelType}|${waFilterType}|${waSearchQuery}`,
+  });
+
+  const groupChatCount = useMemo(() => allWaChats.reduce((n, c) => n + (c.isGroup ? 1 : 0), 0), [allWaChats]);
+
   return (
         <div
           data-testid="communication-whatsapp-layout"
           className="flex-1 min-w-0 grid grid-cols-1 ws-lg:grid-cols-12 gap-4 h-full max-h-full overflow-hidden"
         >
           {(() => {
-            // Merge live WAAI WhatsApp / BotMan chats with CRM leads (phone fallback only for WhatsApp / Twilio SMS)
-            const liveChats: WhatsAppChatSummary[] = Array.isArray(waState?.chats) ? waState!.chats : [];
-            const seenPhones = new Set(
-              liveChats
-                .map((c) => (c.phone || "").replace(/\D/g, ""))
-                .filter(Boolean),
-            );
-            const crmFallbackChats: WhatsAppChatSummary[] =
-              selectedChannelType === "whatsapp" || selectedChannelType === "twilio"
-                ? leads
-                    .filter((l) => {
-                      const digits = (l.phone || "").replace(/\D/g, "");
-                      return !digits || !seenPhones.has(digits);
-                    })
-                    .map((l) => {
-                      const digits = (l.phone || "").replace(/\D/g, "");
-                      return {
-                        id: digits ? `${digits}@s.whatsapp.net` : `lead-${l.id}`,
-                        name: l.name || l.phone || "Contact",
-                        phone: l.phone || "",
-                        isGroup: false,
-                        unreadCount: 0,
-                        lastMessageText: "",
-                        lastMessageTs: 0,
-                      };
-                    })
-                : [];
-
-            const allWaChats = [...liveChats, ...crmFallbackChats];
-            const filteredWaChats = allWaChats.filter((ch) => {
-              if (waFilterType === "groups" && !ch.isGroup) return false;
-              if (waFilterType === "contacts" && ch.isGroup) return false;
-              const q = foldQuery(waSearchQuery);
-              if (!q) return true;
-              return (
-                foldSearch(ch.name).includes(q) ||
-                foldSearch(ch.phone).includes(q) ||
-                foldSearch(ch.lastMessageText).includes(q)
-              );
-            });
-
             const activeChat =
               filteredWaChats.find((c) => c.id === waSelectedLeadId) ??
               allWaChats.find((c) => c.id === waSelectedLeadId) ??
@@ -121,13 +148,10 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
               activeChat && selectedAccount ? `${selectedAccount.id}::${activeChat.id}` : "";
             const explicitLeadId = activeChatLinkKey ? chatClientLinks[activeChatLinkKey] : "";
             const matchedLead = activeChat
-              ? ((explicitLeadId ? leads.find((l) => l.id === explicitLeadId) : null) ??
-                leads.find((l) => {
-                  const lDigits = (l.phone || "").replace(/\D/g, "");
-                  if (activeDigits && lDigits && activeDigits === lDigits) return true;
-                  return (l.name || "").toLowerCase() === (activeChat.name || "").toLowerCase();
-                }) ??
-                null)
+              ? (explicitLeadId ? leadsById.get(explicitLeadId) : undefined) ??
+                (activeDigits ? leadsByPhoneDigits.get(activeDigits) : undefined) ??
+                (activeChat.name ? leadsByLowerName.get(activeChat.name.toLowerCase()) : undefined) ??
+                null
               : null;
 
             const liveMessages = activeChat ? (waState?.messages?.[activeChat.id] ?? []) : [];
@@ -542,12 +566,12 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                             {
                               id: "groups",
                               label: t("Groups", "Skupiny", "Csoportok"),
-                              count: allWaChats.filter((c) => c.isGroup).length,
+                              count: groupChatCount,
                             },
                             {
                               id: "contacts",
                               label: t("Contacts", "Kontakty", "Kapcsolatok"),
-                              count: allWaChats.filter((c) => !c.isGroup).length,
+                              count: allWaChats.length - groupChatCount,
                             },
                           ] as const
                         ).map((tab) => (
@@ -586,7 +610,8 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                         </div>
                       </div>
                     ) : (
-                      filteredWaChats.map((chat) => {
+                      <>
+                      {chatsSlice.visibleItems.map((chat) => {
                         const active = activeChat?.id === chat.id;
                         const chatTk = getChatTakeoverInfo(chat);
                         return (
@@ -594,7 +619,7 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                             key={chat.id}
                             type="button"
                             onClick={() => setWaSelectedLeadId(chat.id)}
-                            className={`w-full px-4 py-3 text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                            className={`perf-cv-row w-full px-4 py-3 text-left flex items-center gap-3 transition-colors cursor-pointer ${
                               active ? adapterPalette.activeRowBg : "hover:bg-gray-50"
                             }`}
                           >
@@ -668,7 +693,23 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                             </div>
                           </button>
                         );
-                      })
+                      })}
+                      {chatsSlice.hasMore && (
+                        <div ref={chatsSlice.sentinelRef} className="py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={chatsSlice.showMore}
+                            className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                          >
+                            {t(
+                              `Show more (${chatsSlice.totalCount - chatsSlice.visibleCount})`,
+                              `Zobraziť ďalšie (${chatsSlice.totalCount - chatsSlice.visibleCount})`,
+                              `Több mutatása (${chatsSlice.totalCount - chatsSlice.visibleCount})`,
+                            )}
+                          </button>
+                        </div>
+                      )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -826,41 +867,19 @@ export const EmailMessagingLayout: React.FC<EmailMessagingLayoutProps> = ({
                             {t("Sync latest", "Synchronizovať najnovšie", "Legfrissebbek szinkronizálása")}
                           </button>
                           {canEdit && (
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-gray-200 bg-white shadow-2xs max-w-full min-w-0 [&>select]:max-w-full [&>select]:min-w-0">
-                              <Users size={13} className="text-gray-500 shrink-0" />
-                              <select
-                                data-testid="wa-client-select"
+                            <div data-testid="wa-client-select" className="min-w-48 max-w-60">
+                              <ClientSelect
+                                leads={leads}
                                 value={matchedLead?.id || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val === "__new__") {
-                                    setPendingChatLinkKey(activeChatLinkKey);
-                                    setClientFormName(activeChat.name || "");
-                                    setClientFormPhone(activeDigits ? activeChat.phone || "" : "");
-                                    setClientFormEmail("");
-                                    setClientFormCity("");
-                                    setClientFormType("person");
-                                    setIsClientSlideoutOpen(true);
-                                  } else {
-                                    saveChatClientLink(activeChatLinkKey, val);
-                                  }
-                                }}
-                                className="bg-transparent text-caption font-bold text-gray-800 focus:outline-none cursor-pointer max-w-44 truncate"
-                              >
-                                <option value="">
-                                  {t("🔗 Select or create client...", "🔗 Vybrať alebo vytvoriť klienta...", "🔗 Ügyfél kiválasztása vagy létrehozása...")}
-                                </option>
-                                <option value="__new__">
-                                  ➕ {t("+ Create New Client", "+ Vytvoriť nového klienta", "+ Új ügyfél létrehozása")}
-                                </option>
-                                {leads
-                                  .filter((l) => !l.archived)
-                                  .map((l) => (
-                                    <option key={l.id} value={l.id}>
-                                      {l.id.startsWith("client-") ? "🏢" : "👤"} {l.name}
-                                    </option>
-                                  ))}
-                              </select>
+                                onChange={(val) => saveChatClientLink(activeChatLinkKey, val)}
+                                onCreated={(lead) => saveChatClientLink(activeChatLinkKey, lead.id)}
+                                showKind
+                                size="sm"
+                                icon={<Users size={13} className="text-gray-500 shrink-0" />}
+                                noneLabel={t("No linked client", "Bez klienta", "Nincs ügyfél")}
+                                placeholder={t("Select or create client...", "Vybrať alebo vytvoriť klienta...", "Ügyfél kiválasztása vagy létrehozása...")}
+                                className="text-caption font-bold text-gray-800"
+                              />
                             </div>
                           )}
                           {matchedLead ? (

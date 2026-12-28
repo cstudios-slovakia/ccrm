@@ -19,6 +19,7 @@
  * line stay as they were (they pass ''); only a prefixed call adds one, so every MCP delete is traceable.
  */
 
+require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/record_delete_lib.php';
 require_once __DIR__ . '/schema.php';
 require_once __DIR__ . '/time_entries_lib.php';
@@ -232,7 +233,10 @@ function ccrm_delete_task_comment_for_user(\PDO $pdo, array $sessionUser, string
         $cntStmt = $pdo->prepare("SELECT `comment_count` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
         $cntStmt->execute([$taskId]);
         $commentCount = (int)$cntStmt->fetchColumn();
-        if ($owns) $pdo->commit();
+        if ($owns) {
+            $pdo->commit();
+            ccrm_bump_data_version($pdo);
+        }
     } catch (\Throwable $e) {
         if ($owns && $pdo->inTransaction()) $pdo->rollBack();
         ccrm_log_exception($e);
@@ -287,7 +291,10 @@ function ccrm_delete_task_file_for_user(\PDO $pdo, array $sessionUser, string $t
 
         $pdo->prepare("UPDATE `tasks` SET `file_count` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
             ->execute([$fileCount, $taskId]);
-        if ($owns) $pdo->commit();
+        if ($owns) {
+            $pdo->commit();
+            ccrm_bump_data_version($pdo);
+        }
     } catch (\Throwable $e) {
         if ($owns && $pdo->inTransaction()) $pdo->rollBack();
         ccrm_log_exception($e);
@@ -383,7 +390,10 @@ function ccrm_delete_recurring_task_for_user(\PDO $pdo, array $sessionUser, stri
         }
         ccrm_record_deleted($pdo, 'tasks', $id, $tomb ?? ['label' => mb_substr((string)$row['title'], 0, 255), 'extra' => null], ccrm_delete_actor_name($sessionUser), isset($sessionUser['id']) ? (string)$sessionUser['id'] : null);
         ccrm_audit_log($pdo, $sessionUser, 'recurring_task.delete', $auditPrefix . $id . ': ' . (string)$row['title']);
-        if ($owns) $pdo->commit();
+        if ($owns) {
+            $pdo->commit();
+            ccrm_bump_data_version($pdo);
+        }
     } catch (\Throwable $e) {
         if ($owns && $pdo->inTransaction()) $pdo->rollBack();
         throw $e;
@@ -424,7 +434,10 @@ function ccrm_delete_custom_calendar_for_user(\PDO $pdo, array $sessionUser, str
         $pdo->prepare("UPDATE `custom_calendars` SET `deleted_at` = NOW() WHERE `id` = ?")->execute([$id]);
         $pdo->prepare("UPDATE `custom_calendar_events` SET `deleted_at` = NOW() WHERE `calendar_id` = ?")->execute([$id]);
         ccrm_record_deleted($pdo, 'custom_calendars', $id, ['label' => mb_substr((string)$name, 0, 255), 'extra' => null], $actorName);
-        if ($owns) $pdo->commit();
+        if ($owns) {
+            $pdo->commit();
+            ccrm_bump_data_version($pdo);
+        }
     } catch (\Throwable $e) {
         if ($owns && $pdo->inTransaction()) $pdo->rollBack();
         throw $e;

@@ -1,23 +1,28 @@
 import React, { useMemo } from "react";
-import * as Icons from "lucide-react";
+import { getNavIcon } from "./navIcons";
 import {
   BarChart3,
   Briefcase,
   Coins,
+  Cpu,
+  DoorOpen,
   FileText,
   FolderOpen,
   Globe,
   LayoutDashboard,
+  LifeBuoy,
   ListTodo,
   Mail,
   Brain,
+  MessageCircle,
   Package,
   PencilLine,
-  DoorOpen,
+  Send,
   ShoppingCart,
   Sliders,
   Sparkles,
   TableProperties,
+  Timer,
   UserCheck,
   Users,
   Workflow,
@@ -260,7 +265,7 @@ export function buildModuleCatalog(
         "Zaznamenávajte čas časovačom, denným výkazom v hodinách alebo v kalendári, voči projektom, úlohám a tiketom. Každá hodina sa ocení skutočnými nákladmi pracovníka podľa jeho mzdy a pracovných dní daného mesiaca, takže každý projekt ukáže, koľko naozaj stála práca. Zamestnanci vidia iba vlastný čas, kým im nedáte pohľad na tím.",
         "Rögzítse az időt időzítővel, csak órákat tartalmazó napi sorokkal vagy naptárban, projektekhez, feladatokhoz és jegyekhez. Minden órát a munkatárs valós költségén számol el a rendszer, a fizetéséből és az adott hónap munkanapjaiból, így minden projekt megmutatja, mennyibe került a munka. A munkatársak csak a saját idejüket látják, amíg nem ad nekik csapatnézetet.",
       ),
-      icon: Icons.Timer || ListTodo,
+      icon: Timer,
       color: "#0d9488",
       bgColor: "rgba(13, 148, 136, 0.12)",
     },
@@ -282,7 +287,7 @@ export function buildModuleCatalog(
       description: t("Support tickets, SLA tracking, widget reports & email polling", "Tikety podpory, SLA, hlásenia z widgetu a e-maily", "Támogatási jegyek, SLA követés, widget jelentések és e-mail"),
       longDescription: long("tickets"),
       screenshot: shot("tickets"),
-      icon: Icons.LifeBuoy || Icons.Ticket || Briefcase,
+      icon: LifeBuoy,
       color: "#6366f1",
       bgColor: "rgba(99, 102, 241, 0.12)",
     },
@@ -415,7 +420,7 @@ export function buildModuleCatalog(
     ...customDashboards
       .filter((d) => !d.archived && !isHomeDashboard(d.id))
       .map((d): ModuleItemConfig => {
-        const IconComp = (Icons as any)[d.icon] || LayoutDashboard;
+        const IconComp = getNavIcon(d.icon, LayoutDashboard);
         return {
           id: `dash_${d.id}`,
           category: "analytics",
@@ -434,7 +439,7 @@ export function buildModuleCatalog(
     ...unifiedEntries
       .filter((ue) => !ue.archived)
       .map((ue): ModuleItemConfig => {
-        const IconComp = (Icons as any)[ue.icon] || FolderOpen;
+        const IconComp = getNavIcon(ue.icon, FolderOpen);
         return {
           id: `ue_${ue.id}`,
           category: "analytics",
@@ -496,7 +501,7 @@ export function buildModuleCatalog(
         `Celá aplikácia WAAI priamo v ${PRODUCT_NAME}, už prihlásená ako vy: chaty s písaním správ a hlasovými správami, AI prehľad, úlohy a AI vyhľadávanie. Chaty sú spárované s vašimi klientmi, leadmi a projektmi, takže stránka klienta otvorí jeho chat jedným klikom a úlohy, ktoré WAAI nájde v konverzácii, pristanú pri správnom klientovi a projekte.`,
         `A teljes WAAI alkalmazás a ${PRODUCT_NAME}-ben, már az Ön nevében belépve: csevegések íróval és hangüzenetekkel, az AI-összefoglaló, feladatok és az AI-keresés. A csevegések párosítva vannak az ügyfelekkel, érdeklődőkkel és projektekkel, így az ügyfél oldaláról egy kattintással megnyílik a csevegése, a WAAI által a beszélgetésben talált feladatok pedig a megfelelő ügyfélhez és projekthez kerülnek.`,
       ),
-      icon: Icons.MessageCircle || PencilLine,
+      icon: MessageCircle,
       color: "#16a34a",
       bgColor: "rgba(22, 163, 74, 0.12)",
     },
@@ -521,7 +526,7 @@ export function buildModuleCatalog(
         "Napíšte e-mail raz a pošlite ho všetkým klientom, vybraným kategóriám klientov alebo jednotlivým klientom, voliteľne aj s leadmi, zamestnancami a vloženými adresami. Spoločná hlavička a pätička držia každú kampaň v jednotnom štýle, každý e-mail obsahuje odkaz na odhlásenie a zoznam odhlásených zaručí, že sa nikto, kto sa odhlásil, už neoslovuje. Odosielanie beží na pozadí v malých dávkach v rámci hodinového limitu a výsledok vidíte pre každého príjemcu.",
         "Írjon meg egyszer egy e-mailt, és küldje el minden ügyfelének, a kiválasztott ügyfélkategóriáknak vagy egyes ügyfeleknek, igény szerint érdeklődőkkel, munkatársakkal és beillesztett címekkel. A közös fejléc és lábléc egységesen tartja a kampányokat, minden e-mail tartalmaz leiratkozási hivatkozást, a leiratkozottak listája pedig gondoskodik róla, hogy aki leiratkozott, azt többé ne keressék. A küldés a háttérben, kis kötegekben, az óránkénti korláton belül fut, az eredményt pedig címzettenként látja.",
       ),
-      icon: Icons.Send || Mail,
+      icon: Send,
       color: "#0284c7",
       bgColor: "rgba(2, 132, 199, 0.12)",
     },
@@ -587,7 +592,7 @@ export function buildModuleCatalog(
       "Registrujte a organizujte externý hardvér ako ePaper displeje TRMNL a pripojené senzory na jednom mieste. Každé zariadenie má vlastnú obrazovku konfigurácie.",
       "Regisztrálja és rendszerezze egy helyen a külső hardvereket, például a TRMNL ePaper kijelzőket és szenzorokat. Minden eszköz saját beállítási felülettel rendelkezik."
     ),
-    icon: Icons.Cpu || FolderOpen,
+    icon: Cpu,
     color: "#2ec492",
     bgColor: "rgba(46, 196, 146, 0.12)",
   });

@@ -1,13 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, lazy, Suspense, type ComponentType, type MouseEvent as ReactMouseEvent } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { Header } from "./components/Header";
-import { LoginView } from "./components/LoginView";
-import { TaskDashboardView } from "./components/TaskDashboardView";
-import { TaskDetailView } from "./components/TaskDetailView";
 import type { TaskHubData } from "./components/tasks/MultiCalendarPanel";
 import { TimeTrackingProvider } from "./hooks/useTimeTracking";
-import { TimeTrackingView } from "./components/timeTracking/TimeTrackingView";
-import { WhatsAppModule } from "./components/whatsapp/WhatsAppModule";
 import { buildDemoDirectory } from "./components/whatsapp/demo/demoDirectory";
 import { crmHashForRecord } from "./components/whatsapp/lib/routes";
 import { ProjectRequestDialog } from "./components/timeTracking/ProjectRequestDialog";
@@ -16,7 +11,7 @@ import { TaskStatusTimerBridge } from "./components/timeTracking/TaskStatusTimer
 import { reportLocalTaskEdit } from "./utils/taskStatusTimerHook";
 import type { TimeDeps } from "./components/timeTracking/shared";
 import { canEditTask as userMayEditTask, keepTaskPeopleIds } from "./utils/taskSelectors";
-import { QuickTaskModal, composerOriginFrom, type ComposerOrigin } from "./components/QuickTaskModal";
+import { composerOriginFrom, type ComposerOrigin } from "./components/tasks/composer/composerModel";
 import { TableFullscreenEnhancer } from "./components/ui/TableFullscreenEnhancer";
 import { PerfDiagnosticsGate } from "./components/ui/PerfDiagnosticsGate";
 import type { Lead, UserProfile, RolePermission, Task, RecurringTaskTemplate, UnifiedEntryRegistry, UnifiedEntryRow, CustomDashboard, TaskSettings, ProjectType, ProjectAttribute, Project, Warehouse, Supplier, WarehouseItem, WarehouseStock, WarehouseBatch, WarehouseMovement, FinancialCategory, ClientCategory, ClientContact, OfferCategory, FinancialRecord, FinancialOperatingMode, FinancialSimplifiedTable, InvoiceOffer, CompanyBillingSettings, ExternalInvoicingConfig, AiCustomTemplate, LeadAssignmentSettings, ProjectAutoCreateSettings, Employee, EmployeeSalary, EmployeeVacation, EmployeeSettings, Order, Ticket, SupportContract, TicketStatusDef, TicketSystemSettings } from "./types";
@@ -77,7 +72,6 @@ import { orderLeadStates } from "./utils/leadStates";
 import { buildAccess, firstAllowedRoute, permissionKeyForRoute } from "./utils/permissions";
 import { employeeRightsFrom } from "./utils/employeeRights";
 import { AccessDeniedView } from "./components/AccessDeniedView";
-import { InstallerWizard } from "./components/InstallerWizard";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AiKeyBanner } from "./components/ui/AiKeyBanner";
 import { ModuleSetupRequired } from "./components/ui/ModuleSetupRequired";
@@ -85,9 +79,7 @@ import { isPersonalMailboxConfigured, isVectorDbConfigured } from "./utils/modul
 import { listMyConnectors } from "./utils/companyMailboxes";
 import { hasOpenAiKey, openAiSettings } from "./utils/aiConfig";
 import { QuickAddClientProvider } from "./components/ui/QuickAddClient";
-import FilePreviewPane from "./components/FilePreviewPane";
-import { FloatingCopilotOrb, type CopilotCorner } from "./components/executive/FloatingCopilotOrb";
-import { CopilotSidebar } from "./components/executive/CopilotSidebar";
+import type { CopilotCorner } from "./components/executive/FloatingCopilotOrb";
 import { allowedQuickAdd } from "./utils/quickAdd";
 import { NotificationSidebar, useNotifications } from "./components/notifications/NotificationSidebar";
 import { AuroraBackground } from "./components/ui/AuroraBackground";
@@ -116,7 +108,6 @@ import { runDeleteNow } from "./utils/undoable";
 import { UndoToast } from "./components/ui/UndoToast";
 import { hasPersistentStorage } from "./utils/safeStorage";
 import { LicenseBanner } from "./components/LicenseBanner";
-import { ModuleSetupWizard } from "./components/ModuleSetupWizard";
 import { PasskeySetupOffer } from "./components/PasskeySetupOffer";
 import type { LoginMethod } from "./utils/passkeys";
 import { useModuleCatalog } from "./utils/moduleCatalog";
@@ -233,6 +224,17 @@ const AgencyView = safeLazy(() => import("./components/agency/AgencyView").then(
 const OrdersView = safeLazy(() => import("./components/OrdersView").then(m => ({ default: m.OrdersView })));
 const TicketsView = safeLazy(() => import("./components/TicketsView").then(m => ({ default: m.TicketsView })));
 const PublicProjectTicketsView = safeLazy(() => import("./components/PublicProjectTicketsView").then(m => ({ default: m.PublicProjectTicketsView })));
+const LoginView = safeLazy(() => import("./components/LoginView").then(m => ({ default: m.LoginView })));
+const TaskDashboardView = safeLazy(() => import("./components/TaskDashboardView").then(m => ({ default: m.TaskDashboardView })));
+const TaskDetailView = safeLazy(() => import("./components/TaskDetailView").then(m => ({ default: m.TaskDetailView })));
+const TimeTrackingView = safeLazy(() => import("./components/timeTracking/TimeTrackingView").then(m => ({ default: m.TimeTrackingView })));
+const WhatsAppModule = safeLazy(() => import("./components/whatsapp/WhatsAppModule").then(m => ({ default: m.WhatsAppModule })));
+const QuickTaskModal = safeLazy(() => import("./components/QuickTaskModal").then(m => ({ default: m.QuickTaskModal })));
+const InstallerWizard = safeLazy(() => import("./components/InstallerWizard").then(m => ({ default: m.InstallerWizard })));
+const FilePreviewPane = safeLazy(() => import("./components/FilePreviewPane"));
+const FloatingCopilotOrb = safeLazy(() => import("./components/executive/FloatingCopilotOrb").then(m => ({ default: m.FloatingCopilotOrb })));
+const CopilotSidebar = safeLazy(() => import("./components/executive/CopilotSidebar").then(m => ({ default: m.CopilotSidebar })));
+const ModuleSetupWizard = safeLazy(() => import("./components/ModuleSetupWizard").then(m => ({ default: m.ModuleSetupWizard })));
 
 
 const EMPTY_DEMO_DIRECTORY = { get: () => null, search: () => [] };
@@ -4713,13 +4715,13 @@ ${log.payload || ''}
   // Redirect to InstallerWizard if not configured
   if (!isInstalled) {
     return (
-      <InstallerWizard 
+      <Suspense fallback={<AppLoadingScreen systemName={systemName} label={t("Loading...", "Načítavam...", "Betöltés...")} />}><InstallerWizard 
         onInstallSuccess={() => {
           setIsInstalled(true);
           window.location.reload();
         }}
         systemLanguage={userLanguage}
-      />
+      /></Suspense>
     );
   }
 
@@ -4746,7 +4748,7 @@ ${log.payload || ''}
 
   if (!currentUser) {
     return (
-      <LoginView 
+      <Suspense fallback={<AppLoadingScreen systemName={systemName} label={t("Loading...", "Načítavam...", "Betöltés...")} />}><LoginView 
         users={users}
         systemName={systemName}
         onLoginSuccess={(user, method) => {
@@ -4791,7 +4793,7 @@ ${log.payload || ''}
         systemLanguage={userLanguage}
         isDemoMode={isDemoMode}
         isModal={false}
-      />
+      /></Suspense>
     );
   }
 
@@ -4805,7 +4807,7 @@ ${log.payload || ''}
   const whatsappRoute = parseAppHash(activeTab);
   const whatsappActive = whatsappRoute.route.split("/")[0].toLowerCase() === "whatsapp";
   const whatsappHost = whatsappEnabled && currentUser && (whatsappOpened || whatsappActive) ? (
-    <WhatsAppModule
+    <Suspense fallback={null}><WhatsAppModule
       active={whatsappActive}
       route={whatsappRoute.route}
       params={whatsappRoute.params}
@@ -4817,7 +4819,7 @@ ${log.payload || ''}
       onOpenRecord={(kind, id) => {
         window.location.hash = crmHashForRecord(kind, id, (leadId) => leads.find((l) => l.id === leadId));
       }}
-    />
+    /></Suspense>
   ) : null;
   const timeDeps: TimeDeps | null = currentUser ? {
     language: userLanguage,
@@ -4941,7 +4943,7 @@ ${log.payload || ''}
             </header>
 
             {quickTaskOpen && taskAccess.create && (
-              <QuickTaskModal
+              <Suspense fallback={null}><QuickTaskModal
                 tasks={tasks}
                 leads={leads}
                 projects={projects}
@@ -4957,7 +4959,7 @@ ${log.payload || ''}
                 onCreateRecurring={(template) => updateRecurringTasksAndSync((prev) => [template, ...(prev || [])])}
                 origin={quickTaskOrigin}
                 onClose={() => setQuickTaskOpen(false)}
-              />
+              /></Suspense>
             )}
 
             {/* Embedded Workspace main */}
@@ -5044,7 +5046,7 @@ ${log.payload || ''}
           />
           <RoomsDialogHost enabled={roomsEnabled} lang={userLanguage} people={users} meetings={access.can("meetings") ? meetingNotes : []} />
           {quickTaskOpen && taskAccess.create && (
-            <QuickTaskModal
+            <Suspense fallback={null}><QuickTaskModal
               tasks={tasks}
               leads={leads}
               projects={projects}
@@ -5060,7 +5062,7 @@ ${log.payload || ''}
                 onCreateRecurring={(template) => updateRecurringTasksAndSync((prev) => [template, ...(prev || [])])}
               origin={quickTaskOrigin}
               onClose={() => setQuickTaskOpen(false)}
-            />
+            /></Suspense>
           )}
           
           <main className="workspace flex-1 overflow-y-auto [scrollbar-gutter:stable] relative flex flex-col justify-between">
@@ -5168,14 +5170,14 @@ ${log.payload || ''}
 
         {/* Global Executive Copilot Sidebar (contracts workspace side-by-side on desktop) */}
         {currentUser && !isEmbeddedTasks && access.can("rag_ai") && isCopilotOpen && (
-          <CopilotSidebar
+          <Suspense fallback={null}><CopilotSidebar
             isOpen={isCopilotOpen}
             onClose={() => setIsCopilotOpen(false)}
             systemLanguage={userLanguage}
             screenContext={currentScreenContext}
             currentUser={currentUser}
             setupRequired={isModuleSetupPending("rag_ai") ? ragAiSetupCard : undefined}
-          />
+          /></Suspense>
         )}
 
         {/* Persistent Right Notification Sidebar */}
@@ -5198,7 +5200,7 @@ ${log.payload || ''}
 
       {/* Global Floating Copilot Orb (Draggable to any of the 4 corners) */}
       {currentUser && !isEmbeddedTasks && access.can("rag_ai") && (
-        <FloatingCopilotOrb
+        <Suspense fallback={null}><FloatingCopilotOrb
           isOpen={isCopilotOpen}
           onOpen={() => {
             setNotificationSidebarOpen(false);
@@ -5213,13 +5215,10 @@ ${log.payload || ''}
               localStorage.setItem("ccrm_copilot_corner", newCorner);
             }
           }}
-        />
+        /></Suspense>
       )}
-      
-
-
       {/* Module setup wizard — portaled to <body>, so its place in the tree is immaterial. */}
-      <ModuleSetupWizard
+      <Suspense fallback={null}><ModuleSetupWizard
         open={moduleWizardOpen && access.isAdmin}
         language={userLanguage}
         catalog={moduleCatalog}
@@ -5233,7 +5232,7 @@ ${log.payload || ''}
         })).filter((u) => u.id)}
         roles={roles}
         onTrackingRoles={updateRolesAndSync}
-      />
+      /></Suspense>
 
       {/* Bottom-right notification stack. The save indicator and the toast share one
           column so they can never land on top of each other — they used to be two
@@ -5346,12 +5345,12 @@ ${log.payload || ''}
 
             {/* Content preview pane */}
             <div className="flex-1 mt-4 border border-gray-200 rounded-md overflow-hidden bg-gray-50 flex items-center justify-center">
-              <FilePreviewPane
+              <Suspense fallback={<RefreshCw className="w-6 h-6 text-amber-500 animate-spin" />}><FilePreviewPane
                 key={previewFile.url}
                 url={previewFile.url}
                 name={previewFile.name}
                 t={t}
-              />
+              /></Suspense>
             </div>
           </div>
         </div>

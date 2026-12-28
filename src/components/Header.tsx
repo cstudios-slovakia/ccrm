@@ -25,7 +25,7 @@ import {
     Bell,
     Heart,
 } from "lucide-react";
-import * as Icons from "lucide-react";
+import { getNavIcon } from "../utils/navIcons";
 import type { UserProfile } from "../types";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
@@ -39,7 +39,7 @@ import type { FavoriteSources } from "../utils/favoriteCreatedAt";
 import { HeaderTimerPill } from "./timeTracking/HeaderTimerPill";
 import { HeaderTeamTimers } from "./timeTracking/HeaderTeamTimers";
 import type { TimeDeps } from "./timeTracking/shared";
-import { RoomsHeaderWidget, RoomsMenuGroup, RoomsMobileCard, useRoomsShortcut } from "./rooms/RoomsOccupancy";
+import { RoomsHeaderWidget, RoomsMenuGroup, RoomsMobileCard, useRoomsShortcut, useRoomsToday } from "./rooms/RoomsOccupancy";
 import { openRoomBooking } from "./rooms/RoomsDialogHost";
 import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
@@ -108,6 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
     const [isMeetingsOpen, setIsMeetingsOpen] = React.useState(false);
     const bookRoom = React.useCallback(() => openRoomBooking(), []);
     useRoomsShortcut(roomsEnabled, bookRoom);
+    const roomsToday = useRoomsToday(roomsEnabled);
     const [isFavoritesOpen, setIsFavoritesOpen] = React.useState(false);
     const { favoritesCount } = useFavorites();
     const [isMobileSearchOpen, setIsMobileSearchOpen] = React.useState(false);
@@ -734,7 +735,7 @@ export const Header: React.FC<HeaderProps> = ({
                         {roomsEnabled && (
                             /* A fixed width, not the content's: switching rooms must not move the arrows. */
                             <div className="min-w-[6.5rem] w-[8.5rem] xs:w-[10.5rem] sm:w-48 xl:w-56 shrink hdr-narrow:hidden">
-                                <RoomsHeaderWidget lang={systemLanguage} onBook={openRoomBooking} />
+                                <RoomsHeaderWidget lang={systemLanguage} onBook={openRoomBooking} today={roomsToday} />
                             </div>
                         )}
                         <HeaderTeamTimers deps={timeDeps} />
@@ -965,6 +966,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                 openRoomBooking();
                                             }}
                                             onDone={() => setIsMeetingsOpen(false)}
+                                            today={roomsToday}
                                         />
                                     )}
                                 </div>
@@ -1023,7 +1025,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                     cfg.buttonStyle || "full";
 
                                                 const IconComponent =
-                                                    (Icons as any)[btnIconName] || Play;
+                                                    getNavIcon(btnIconName, Play);
 
                                                 let buttonClass = "";
                                                 let inlineStyle: React.CSSProperties =
@@ -1257,6 +1259,7 @@ export const Header: React.FC<HeaderProps> = ({
                                         openRoomBooking();
                                     }}
                                     onDone={handleCloseMobileSlider}
+                                    today={roomsToday}
                                 />
                             )}
 
@@ -1283,7 +1286,7 @@ export const Header: React.FC<HeaderProps> = ({
                                             const btnColor = cfg.buttonColor || "#6b21a8";
                                             const btnIconName = cfg.buttonIcon || "Play";
                                             const btnStyle = cfg.buttonStyle || "full";
-                                            const IconComponent = (Icons as any)[btnIconName] || Play;
+                                            const IconComponent = getNavIcon(btnIconName, Play);
 
                                             let buttonClass = "";
                                             let inlineStyle: React.CSSProperties = {};

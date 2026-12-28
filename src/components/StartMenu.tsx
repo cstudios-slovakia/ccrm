@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import * as Icons from "lucide-react";
+import { getNavIcon } from "../utils/navIcons";
 import {
   LayoutDashboard, BarChart3, Briefcase, TableProperties, Users,
   Package, Coins, PencilLine, FolderOpen, Mail, Brain, Workflow,
   Globe, Sparkles, Settings, User, Search, X, ChevronRight,
-  Check, Pencil, Plus, ListTodo, Home
+  Check, Pencil, Plus, ListTodo, Home, Timer, LifeBuoy, FileText,
+  ShoppingCart, UserCheck, DoorOpen, MessageCircle, Send, Cpu
 } from "lucide-react";
 import type { UserProfile, RolePermission, UnifiedEntryRegistry, CustomDashboard } from "../types";
 import type { Language } from "../utils/translations";
@@ -312,7 +313,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "time-tracking",
         label: t("Time tracking", "Evidencia času", "Időkövetés"),
         description: t("Timer, daily log & the real cost of every hour", "Časovač, denný záznam a skutočná cena každej hodiny", "Időzítő, napi napló és minden óra valós költsége"),
-        icon: Icons.Timer || ListTodo,
+        icon: Timer,
         color: "#0d9488",
         bgColor: "rgba(13, 148, 136, 0.12)",
         defaultSection: "operations"
@@ -330,7 +331,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "tickets",
         label: getTranslation(systemLanguage, "sidebar.tickets"),
         description: t("Support tickets, SLA tracking, widget reports & email polling", "Tikety podpory, SLA, hlásenia z widgetu a e-maily", "Támogatási jegyek, SLA követés, widget jelentések és e-mail"),
-        icon: Icons.LifeBuoy || Icons.Ticket || Briefcase,
+        icon: LifeBuoy,
         color: "#6366f1",
         bgColor: "rgba(99, 102, 241, 0.12)",
         defaultSection: "operations"
@@ -366,7 +367,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "invoices",
         label: t("Price Offers", "Cenové ponuky", "Árajánlatok"),
         description: t("Price offers, PDF templates & accounting sync", "Cenové ponuky, PDF šablóny a prepojenie na účtovníctvo", "Árajánlatok, PDF sablonok és könyvelési kapcsolat"),
-        icon: Icons.FileText || Coins,
+        icon: FileText,
         color: "var(--color-indigo-500)",
         bgColor: "rgba(99, 102, 241, 0.12)",
         defaultSection: "operations"
@@ -375,7 +376,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "orders",
         label: t("Orders", "Objednávky", "Rendelések"),
         description: t("E-shop & commercial orders, guest checkout, deliveries & status pipeline", "E-shop a obchodné objednávky, nákup bez registrácie, doprava a stavy", "Webáruház és kereskedelmi rendelések, vendég vásárlás, szállítás"),
-        icon: Icons.ShoppingCart || Coins,
+        icon: ShoppingCart,
         color: "#0284c7",
         bgColor: "rgba(2, 132, 199, 0.12)",
         defaultSection: "operations"
@@ -402,7 +403,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "agency",
         label: t("Agency & Leasing", "Personálna agentúra", "Munkaerő-közvetítés"),
         description: t("Candidates pipeline, rented workers, host shifts, sick leave & payouts", "Kandidáti, prenajatí zamestnanci, rozvrh zmien, PN a výplaty", "Jelöltek, kölcsönzött munkavállalók, műszakok, betegszabadság és kifizetések"),
-        icon: Icons.UserCheck || Users,
+        icon: UserCheck,
         color: "#5c6f28",
         bgColor: "rgba(92, 111, 40, 0.12)",
         defaultSection: "operations"
@@ -435,7 +436,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         // The built-in Dashboard lives in the same list but has its own entry.
         .filter((d) => !d.archived && !isHomeDashboard(d.id))
         .map((d) => {
-          const IconComp = (Icons as any)[d.icon] || LayoutDashboard;
+          const IconComp = getNavIcon(d.icon, LayoutDashboard);
           return {
             id: `dash_${d.id}`,
             label: d.name,
@@ -453,7 +454,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       ...unifiedEntries
         .filter((ue) => !ue.archived)
         .map((ue) => {
-          const IconComp = (Icons as any)[ue.icon] || FolderOpen;
+          const IconComp = getNavIcon(ue.icon, FolderOpen);
           return {
             id: `ue_${ue.id}`,
             label: ue.name,
@@ -482,7 +483,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         id: "rooms",
         label: t("Meeting rooms", "Zasadačky", "Tárgyalók"),
         description: t("Book meeting rooms, see who has them and when", "Rezervácie zasadačiek a prehľad, kto ich má a kedy", "Tárgyalófoglalás és áttekintés, ki és mikor használja"),
-        icon: Icons.DoorOpen || PencilLine,
+        icon: DoorOpen,
         color: "#d9480f",
         bgColor: "rgba(217, 72, 15, 0.12)",
         defaultSection: "collaboration"
@@ -557,7 +558,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       id: "whatsapp",
       label: "WhatsApp",
       description: t(`Your WhatsApp chats, digest & tasks inside ${PRODUCT_NAME}`, `Vaše WhatsApp chaty, prehľad a úlohy priamo v ${PRODUCT_NAME}`, `WhatsApp-csevegések, összefoglaló és feladatok a ${PRODUCT_NAME}-ben`),
-      icon: Icons.MessageCircle || Icons.Mail,
+      icon: MessageCircle,
       color: "#16a34a",
       bgColor: "rgba(22, 163, 74, 0.12)",
       defaultSection: "collaboration"
@@ -567,7 +568,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       id: "newsletter",
       label: t("Newsletter", "Newsletter", "Hírlevél"),
       description: t("E-mail campaigns to your clients, with your own design", "E-mailové kampane pre klientov vo vlastnom dizajne", "E-mail kampányok az ügyfeleknek, saját dizájnnal"),
-      icon: Icons.Send || Icons.Mail,
+      icon: Send,
       color: "#0284c7",
       bgColor: "rgba(2, 132, 199, 0.12)",
       defaultSection: "collaboration"
@@ -600,7 +601,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       id: "devices",
       label: t("External Devices", "Externé zariadenia", "Külső eszközök"),
       description: t("External displays, sensors and hardware", "Externé displeje, senzory a hardvér", "Külső kijelzők, érzékelők és hardverek"),
-      icon: Icons.Cpu || FolderOpen,
+      icon: Cpu,
       color: "#2ec492",
       bgColor: "rgba(46, 196, 146, 0.12)",
       defaultSection: "system"
@@ -965,7 +966,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               columns the groups flow as CSS columns, so a short group shares one with a long group. */}
           <div data-start-menu-groups className="columns-1 @lg:columns-2 @2xl:columns-3 gap-4 @[54rem]:grid @[54rem]:grid-cols-4 @5xl:gap-6 items-start">
             {resolvedGroupsData.groupsWithItems.map((group) => {
-              const IconComp = (Icons as any)[group.iconName || "FolderOpen"] || FolderOpen;
+              const IconComp = getNavIcon(group.iconName || "FolderOpen", FolderOpen);
               const filteredItems = searchFilter(group.items);
               const isAnalyticsGroup = group.id === "analytics";
 

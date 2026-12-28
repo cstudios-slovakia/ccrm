@@ -14,7 +14,6 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
-import { Agentation } from 'agentation'
 
 // A page opened by the installed app's share target arrives as `/?ccrm_share_*=…`;
 // turn it into `#tasks?newTask=…` before the router reads the address.
@@ -23,6 +22,10 @@ normalizeLaunchUrl()
 // Dev-only gallery of the layout primitives: `/#ui-gallery`. Tree-shaken from production builds.
 const UiGallery = import.meta.env.DEV && window.location.hash.startsWith('#ui-gallery')
   ? lazy(() => import('./dev/UiGallery.tsx'))
+  : null
+
+const DevAgentation = import.meta.env.DEV
+  ? lazy(() => import('agentation').then((m) => ({ default: m.Agentation })))
   : null
 
 createRoot(document.getElementById('root')!).render(
@@ -36,6 +39,10 @@ createRoot(document.getElementById('root')!).render(
         <App />
       )}
     </ErrorBoundary>
-    {import.meta.env.DEV && <Agentation endpoint="http://localhost:4747" />}
+    {DevAgentation && (
+      <Suspense fallback={null}>
+        <DevAgentation endpoint="http://localhost:4747" />
+      </Suspense>
+    )}
   </StrictMode>,
 )

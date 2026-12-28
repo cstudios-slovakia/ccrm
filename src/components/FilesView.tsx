@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import { 
   FolderOpen, FileText, Search, Clock, Euro, 
   ArrowRight, Download, Handshake, Receipt, Plus, X, UploadCloud, File, Trash, Loader2, Eye, Lock, Briefcase, Paperclip
@@ -612,6 +613,12 @@ export const FilesView: React.FC<FilesViewProps> = ({
     return Array.from(names).sort();
   }, [filesList]);
 
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const l of leads) map.set(l.id, l);
+    return map;
+  }, [leads]);
+
   // Filtered files for the datagrid
   const filteredFiles = useMemo(() => {
     return filesList.filter(file => {
@@ -628,6 +635,11 @@ export const FilesView: React.FC<FilesViewProps> = ({
       return matchesSearch && matchesType && matchesClient;
     });
   }, [filesList, searchQuery, selectedTypeFilter, selectedClientFilter]);
+  const filesSlice = useProgressiveSlice(filteredFiles, {
+    initial: 80,
+    step: 80,
+    resetKey: `${searchQuery}|${selectedTypeFilter}|${selectedClientFilter}`,
+  });
 
   // A file on a non-offer timeline entry is labelled by that entry, so the
   // registry tells a delivery note from a meeting handout.
@@ -835,13 +847,14 @@ export const FilesView: React.FC<FilesViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredFiles.map((file) => {
+                <>
+                {filesSlice.visibleItems.map((file) => {
                   const typeProps = getFileTypeProps(file.fileType, file.document, file.eventType);
                   return (
                     <tr 
                       key={file.id}
                       onClick={() => previewRegistryFile(file)}
-                      className="hover:bg-gray-50 transition-colors duration-150 group cursor-pointer"
+                      className="perf-cv-row hover:bg-gray-50 transition-colors duration-150 group cursor-pointer"
                     >
                       
                       {/* File Name */}
@@ -1001,7 +1014,25 @@ export const FilesView: React.FC<FilesViewProps> = ({
 
                     </tr>
                   );
-                })
+                })}
+                {filesSlice.hasMore && (
+                  <tr ref={filesSlice.sentinelRef}>
+                    <td colSpan={8} className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={filesSlice.showMore}
+                        className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors"
+                      >
+                        {t(
+                          `Show more (${filesSlice.totalCount - filesSlice.visibleCount})`,
+                          `Zobraziť ďalšie (${filesSlice.totalCount - filesSlice.visibleCount})`,
+                          `Több mutatása (${filesSlice.totalCount - filesSlice.visibleCount})`,
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                )}
+                </>
               )}
             </tbody>
           </table>
@@ -1145,7 +1176,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
                                 <div className="flex min-w-0 items-center gap-1.5">
                                   <EntityBadge
                                     entity="clients"
-                                    label={leads.find(l => l.id === item.clientId)?.name || item.clientId}
+                                    label={leadsById.get(item.clientId)?.name || item.clientId}
                                     className="flex-1 min-w-0"
                                   />
                                   <button 

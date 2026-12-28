@@ -477,7 +477,7 @@ if ($method === 'GET') {
                 AND b.`start_at` < a.`end_at` AND b.`end_at` > a.`start_at`
             WHERE a.`entry_date` >= ? AND a.`entry_date` < ? AND a.`deleted_at` IS NULL
                 AND a.`start_at` IS NOT NULL AND a.`end_at` IS NOT NULL
-            GROUP BY `m` ORDER BY `m`");
+            GROUP BY `m` ORDER BY `m` LIMIT 240");
         $ostmt->execute([$lo, $hi]);
         $months = [];
         foreach ($ostmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
@@ -549,7 +549,8 @@ if ($method === 'GET') {
             . $exclJoin
             . " WHERE te.`deleted_at` IS NULL AND te.`duration_sec` IS NOT NULL AND ({$effProj}) = ?
                 GROUP BY LEFT(te.`entry_date`, 7), te.`user_id`
-                ORDER BY `entry_month` DESC, `user_name` ASC, te.`user_id` ASC";
+                ORDER BY `entry_month` DESC, `user_name` ASC, te.`user_id` ASC
+                LIMIT 2000";
         $stmt = $pdo->prepare($sql);
         $stmt->execute($hasExcl ? [$projectId, $projectId] : [$projectId]);
         $items = [];
@@ -599,7 +600,9 @@ if ($method === 'GET') {
         $stmt = $pdo->prepare("SELECT te.`id`, {$effProj} AS `eff_project_id`, te.`ticket_id`, te.`task_id`, te.`billable`, te.`entry_date`, te.`duration_sec`
             FROM `time_entries` te" . ccrm_tt_entity_joins() . "
             WHERE te.`deleted_at` IS NULL AND te.`duration_sec` IS NOT NULL
-              AND ({$effProj}) = ?");
+              AND ({$effProj}) = ?
+            ORDER BY te.`entry_date` DESC
+            LIMIT 5000");
         $stmt->execute([$projectId]);
         $rows = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
@@ -765,7 +768,7 @@ if ($action === 'import') {
             ccrm_te_fail($cat['code'] ?? 'toggl_not_configured', 422, ['problem' => $cat['problem'] ?? null]);
         }
         $ccrmProjects = $pdo->query("SELECT `id`, `name` FROM `projects` ORDER BY `name` LIMIT 2000")->fetchAll(\PDO::FETCH_ASSOC);
-        $ccrmUsers = $pdo->query("SELECT `id`, `name`, `email` FROM `users` ORDER BY `name`")->fetchAll(\PDO::FETCH_ASSOC);
+        $ccrmUsers = $pdo->query("SELECT `id`, `name`, `email` FROM `users` ORDER BY `name` LIMIT 2000")->fetchAll(\PDO::FETCH_ASSOC);
         /* The Toggl user that is probably the signed-in person (same e-mail), offered as the
            default for "only one Toggl user". The token's owner is NOT assumed to be them: the
            token is often an administrator's. */

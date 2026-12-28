@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   Plus, GripVertical, Bold, Italic, Underline, Strikethrough, Code,
@@ -334,14 +334,36 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
     if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
   }, []);
 
-  const markdownPreview = showMarkdownExport ? blocksToMarkdown(blocks) : "";
+  const hasMarkdownContent = useMemo(
+    () =>
+      showMarkdownExport &&
+      blocks.some((b) => {
+        if (
+          b.type === "code" ||
+          b.type === "banner" ||
+          b.type === "todo" ||
+          b.type === "bullet" ||
+          b.type === "number" ||
+          b.type === "file"
+        ) {
+          return true;
+        }
+        if (b.content && htmlToText(b.content).trim().length > 0) return true;
+        if (b.type === "toggle" && b.toggleContent && htmlToText(b.toggleContent).trim().length > 0) {
+          return true;
+        }
+        return false;
+      }),
+    [blocks, showMarkdownExport],
+  );
 
   const handleCopyMarkdown = async () => {
-    if (!markdownPreview) return;
+    const markdown = showMarkdownExport ? blocksToMarkdown(blocks) : "";
+    if (!markdown) return;
     let copied = false;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(markdownPreview);
+        await navigator.clipboard.writeText(markdown);
         copied = true;
       } catch {
         // Fallback for non-HTTPS LAN origins
@@ -349,7 +371,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
     }
     if (!copied && typeof document !== "undefined") {
       const ta = document.createElement("textarea");
-      ta.value = markdownPreview;
+      ta.value = markdown;
       ta.setAttribute("readonly", "");
       ta.style.position = "fixed";
       ta.style.opacity = "0";
@@ -372,8 +394,9 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
   };
 
   const handleDownloadMarkdown = () => {
-    if (!markdownPreview || typeof document === "undefined") return;
-    const blob = new Blob([`${markdownPreview}\n`], { type: "text/markdown;charset=utf-8" });
+    const markdown = showMarkdownExport ? blocksToMarkdown(blocks) : "";
+    if (!markdown || typeof document === "undefined") return;
+    const blob = new Blob([`${markdown}\n`], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1040,7 +1063,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
             <>
               <button
                 type="button"
-                disabled={!markdownPreview}
+                disabled={!hasMarkdownContent}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => void handleCopyMarkdown()}
                 title={t("Copy content as Markdown", "Kopírovať obsah ako Markdown", "Tartalom másolása Markdownként")}
@@ -1059,7 +1082,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!markdownPreview}
+                disabled={!hasMarkdownContent}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={handleDownloadMarkdown}
                 title={t("Download Markdown (.md)", "Stiahnuť ako Markdown (.md)", "Letöltés Markdownként (.md)")}
