@@ -421,7 +421,7 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
         data-start-menu="true"
         role="dialog"
         aria-label={s.title}
-        style={{ top: 24, right: 24, bottom: 24, left: 288 }}
+        style={{ top: 24, right: 24, bottom: 24, left: 296 }}
         className={cn(
           "fixed z-[99999] bg-white rounded-3xl flex flex-col overflow-hidden select-none",
           "shadow-[0_25px_50px_-12px_rgb(15_23_42/0.3)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",

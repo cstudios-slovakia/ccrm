@@ -304,7 +304,7 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
       onDrop={onDropRoot}
     >
       {/* Start button */}
-      <div className="pt-4 px-3 pb-2 shrink-0">
+      <div className="pt-4 px-3 pb-2 shrink-0 rounded-t-2xl">
         <button
           type="button"
           onMouseDown={(e) => e.stopPropagation()}
@@ -391,7 +391,7 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
       </nav>
 
       {/* Footer */}
-      <div className="p-3 border-t border-slate-100 shrink-0">
+      <div className="p-3 border-t border-slate-100 shrink-0 rounded-b-2xl">
         <button type="button" className={cn(editBtn.base, editBtn.secondary, "w-full")} onClick={props.onAddGroup}>
           <Plus className="size-4" aria-hidden="true" />
           {s.newSidebarGroup}

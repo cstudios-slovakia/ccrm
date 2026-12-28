@@ -1067,14 +1067,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   return (
     <>
       {/* DESKTOP VIEWPORT SPACER:
-          - If Pinned: Matches the expanded width, shifting content to the right.
-          - If Unpinned: Matches the collapsed width, allowing sidebar to float over content on hover. */}
+          - box-content px-2 reserves 8px outer left margin + card width + 8px right gap.
+          - The top h-20 band seamlessly extends the Header across x=0 behind the floating card. */}
       <div
         className={cn(
-          "view-size-fixed h-screen shrink-0 select-none hidden lg:block transition-all duration-300",
+          "view-size-fixed relative box-content px-2 h-screen shrink-0 select-none hidden lg:block transition-all duration-300",
           isPinned && !isPinnedRail ? widthClasses.expanded : widthClasses.collapsed
         )}
-      />
+      >
+        <div
+          aria-hidden="true"
+          className="app-header-extension absolute inset-x-0 top-0 h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md pointer-events-none"
+        />
+      </div>
 
       {/* DESKTOP SIDEBAR */}
       <aside
@@ -1106,17 +1111,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           e.dataTransfer.dropEffect = "move";
         }}
         className={cn(
-          "view-size-fixed h-screen fixed left-0 top-0 bg-white flex flex-col transition-all duration-300 select-none shrink-0 hidden lg:flex",
+          "view-size-fixed fixed left-2 top-2 bottom-2 bg-white flex flex-col transition-all duration-300 select-none shrink-0 hidden lg:flex",
+          "rounded-2xl border border-gray-200/90",
           isStartMenuOpen ? "z-[100001]" : "z-[1000]",
-          isDockMode && !isExpanded && "overflow-visible",
+          isDockMode && !isExpanded ? "overflow-visible" : "overflow-hidden",
           isEditing ? "w-66" : isExpanded ? widthClasses.expanded : widthClasses.collapsed,
           isEditing
-            ? "shadow-none border-r border-gray-200"
-            : isPinned
-            ? "border-r border-gray-200 shadow-xs"
-            : isCollapsed
-              ? "shadow-none border-r border-gray-200"
-              : "shadow-xl border-r border-gray-200"
+            ? "shadow-[0_14px_40px_rgb(15_23_42/0.16)] dark:shadow-[0_14px_40px_rgb(0_0_0/0.55)] ring-1 ring-indigo-500/15"
+            : isPinned || isCollapsed
+              ? "shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)]"
+              : "shadow-[0_18px_48px_rgb(15_23_42/0.18)] dark:shadow-[0_18px_48px_rgb(0_0_0/0.6)] border-gray-200"
         )}
       >
         {isEditing ? (
@@ -1164,7 +1168,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {/* Brand Header / Start Menu Launcher */}
         <div
           className={cn(
-            "flex items-center relative select-none transition-all duration-300",
+            "flex items-center relative select-none transition-all duration-300 rounded-t-2xl",
             widthClasses.headerHeight,
             !isExpanded ? "justify-center px-0" : "px-3"
           )}
@@ -1324,7 +1328,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         </nav>
 
           {/* Bottom Actions Footer (sibling of the scrolling nav, so it is always visible) */}
-          <div className="p-3 flex flex-col gap-1 shrink-0 border-t border-gray-200 bg-gray-50/80 relative z-10">
+          <div className="p-3 flex flex-col gap-1 shrink-0 border-t border-gray-200 bg-gray-50/80 relative z-10 rounded-b-2xl">
             {/* Collapse/Expand Toggle Caret Button (in place of Pin) */}
             <button
               type="button"

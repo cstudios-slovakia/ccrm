@@ -1296,7 +1296,7 @@ dialog[open]::backdrop {
 /* No menu colors: monochrome sidebar navigation & icons */
 [data-theme="minimalist"] aside {
   background: #fafafa !important;
-  border-right: 1px solid #d4d4d8 !important;
+  border: 1px solid #d4d4d8 !important;
 }
 [data-theme="minimalist"] aside :where(button, a) {
   background: transparent !important;
@@ -1539,10 +1539,12 @@ dialog[open]::backdrop {
 
 [data-theme="retro"] aside {
   background: #000038 !important;
-  border-right: 2px solid #55ffff !important;
+  border: 2px solid #55ffff !important;
+  box-shadow: 4px 4px 0px #000000 !important;
 }
 
-[data-theme="retro"] header {
+[data-theme="retro"] header,
+[data-theme="retro"] .app-header-extension {
   background: #00aaaa !important;
   color: #000000 !important;
   border-bottom: 2px solid #ffffff !important;
