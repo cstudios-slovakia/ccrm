@@ -282,9 +282,9 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       if (isEditing && !window.matchMedia("(min-width: 1024px)").matches) return;
       if (editLayerBusyRef.current) return;
       if (isOpen && !isClosing && menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        // Do NOT close if clicking inside the sidebar navigation (aside or [data-sidebar])
+        // Do NOT close if clicking inside the sidebar navigation or editable top bar
         const target = e.target as HTMLElement | null;
-        if (target && target.closest("aside, [data-sidebar]")) {
+        if (target && target.closest("aside, [data-sidebar], [data-topbar]")) {
           return;
         }
         // Menus, sheets, dialogs and the drag ghost of the edit mode live in portals.

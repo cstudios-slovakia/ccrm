@@ -184,6 +184,44 @@ export function menuEditStrings(language: Language | string) {
     ),
     noModulesFound: p("No module matches the search", "Žiadny modul nezodpovedá hľadaniu", "Nincs a keresésnek megfelelő modul"),
     allModulesAdded: p("All modules are already added", "Všetky moduly sú už pridané", "Minden modul hozzá van adva"),
+
+    // Floating top bar & Widget Gallery
+    widgetGallery: p("Widget gallery", "Galéria widgetov", "Widget galéria"),
+    widgetGalleryHint: p(
+      "Drag any widget to the top bar or sidebar. Pull again to place it in both.",
+      "Potiahnite widget do hornej lišty alebo do panela. Opätovným potiahnutím ho umiestnite do oboch.",
+      "Húzzon bármely widgetet a felső sávba vagy az oldalsávba. Újrahúzással mindkettőbe beteheti."
+    ),
+    widgetBadge: p("Widget", "Widget", "Widget"),
+    inTopBar: p("Top bar", "Horná lišta", "Felső sáv"),
+    inSidebar: p("Sidebar", "Panel", "Oldalsáv"),
+    addToTopBar: p("Add to top bar", "Pridať do hornej lišty", "Felső sávba"),
+    pinToTopBar: p("Pin to top bar", "Pripnúť do hornej lišty", "Kitűzés a felső sávba"),
+    moveToTopBar: p("Move to top bar", "Presunúť do hornej lišty", "Áthelyezés a felső sávba"),
+    moveToSidebar: p("Move to sidebar", "Presunúť do panela", "Áthelyezés az oldalsávba"),
+    removeFromTopBar: p("Remove from top bar", "Odstrániť z hornej lišty", "Eltávolítás a felső sávból"),
+    displayMode: p("Display", "Zobrazenie", "Megjelenítés"),
+    iconOnly: p("Icon only", "Iba ikona", "Csak ikon"),
+    iconAndLabel: p("Icon + label", "Ikona + popis", "Ikon + felirat"),
+    dropWidgetsOrModules: p(
+      "Drop widgets or modules here",
+      "Pustite sem widgety alebo moduly",
+      "Engedjen ide widgeteket vagy modulokat"
+    ),
+    profileFixed: p(
+      "Profile is always fixed on the top bar",
+      "Profil je na hornej lište vždy napevno",
+      "A profil mindig rögzítve marad a felső sávban"
+    ),
+    resetTopBar: p("Reset top bar", "Obnoviť hornú lištu", "Felső sáv visszaállítása"),
+    topBarReset: p("Top bar restored to defaults", "Horná lišta obnovená na predvolené", "A felső sáv visszaállt alapértelmezettre"),
+    editNavigationAndWidgets: p(
+      "Edit Navigation & Widgets",
+      "Upraviť navigáciu a widgety",
+      "Navigáció és widgetek szerkesztése"
+    ),
+    topBarDropChip: p("Top bar", "Horná lišta", "Felső sáv"),
+    searchLabel: p("Search", "Hľadať", "Keresés"),
   };
 }
 

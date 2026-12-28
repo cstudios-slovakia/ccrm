@@ -12,6 +12,7 @@ import { entityAccentStyle } from "../../utils/entityAccent";
 import { elapsedSeconds, formatDuration, projectColor } from "../../utils/timeTracking.ts";
 import { extraItemsLabel, workedClockSeconds } from "../../utils/timeContainer.ts";
 import { claimLongRunningToast, longRunningStep, longWarnHours } from "../../utils/longRunningTimer.ts";
+import { AnchoredPopover } from "../shell/AnchoredPopover";
 
 /**
  * The global timer in the header: while a timer runs it shows what, how long, and a Stop button;
@@ -20,7 +21,17 @@ import { claimLongRunningToast, longRunningStep, longWarnHours } from "../../uti
  * Clicking the running pill anywhere but Stop opens the full timer bar under it (title, project,
  * billable, description), so the running entry can be edited from any page.
  */
-export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
+export function HeaderTimerPill({
+  deps,
+  display = "icon-label",
+  surface = "topbar",
+  sidebarHeightClass = "h-10",
+}: {
+  deps?: TimeDeps | null;
+  display?: "icon" | "icon-label";
+  surface?: "topbar" | "sidebar-expanded" | "sidebar-collapsed";
+  sidebarHeightClass?: string;
+}) {
   const { enabled, ready, primaryRunning: running, running: runningAll, paused, t, start, stop, resume, resumeAll, settings, notify } = useTimeTracking();
   const { nowMs } = useTimeTrackingClock();
   const several = runningAll.length > 1;
@@ -72,13 +83,37 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
     else window.location.hash = "time-tracking";
   };
 
+  const isCompactIcon = surface === "sidebar-collapsed" || (surface === "topbar" && display === "icon");
+  const isSidebar = surface === "sidebar-expanded" || surface === "sidebar-collapsed";
   const projectLine = running?.projectName || running?.clientName || "";
   const pill = running ? (
+    isCompactIcon ? (
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        data-testid="header-timer-running"
+        data-long-running={longStep > 0 ? longStep : undefined}
+        title={`${running.title || t("Timer running", "Časovač beží", "Az időzítő fut")} · ${formatDuration(several ? workedClockSeconds(runningAll, nowMs) : elapsedSeconds(running.startAt, nowMs), true)}`}
+        className={`relative inline-flex shrink-0 items-center justify-center border transition-colors cursor-pointer ${
+          surface === "sidebar-collapsed" ? `w-full rounded-md border-transparent ${sidebarHeightClass}` : "h-9 w-9 rounded-xl shadow-2xs"
+        } ${longStep > 0 ? "border-amber-300 bg-amber-50 hover:border-amber-400" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
+      >
+        <PulseDot
+          className="size-3 shrink-0"
+          style={{ backgroundColor: running.projectId ? projectColor(running.projectId) : "#e11d48" }}
+          data-testid="header-timer-dot"
+        />
+      </button>
+    ) : (
     <div
       data-testid="header-timer-running"
       onClick={toggle}
       data-long-running={longStep > 0 ? longStep : undefined}
-      className={`inline-flex h-8.5 min-w-0 max-w-[min(18rem,100%)] cursor-pointer items-center gap-2 rounded-md border pl-2.5 pr-0.5 shadow-2xs transition-colors xs:h-9 sm:h-10 ${longStep > 0 ? (open ? "border-amber-400 bg-amber-100" : "border-amber-300 bg-amber-50 hover:border-amber-400") : open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
+      className={`inline-flex min-w-0 cursor-pointer items-center gap-2 border pl-2.5 pr-0.5 shadow-2xs transition-colors ${
+        surface === "sidebar-expanded" ? `w-full rounded-md ${sidebarHeightClass}` : "h-9 max-w-[min(18rem,100%)] rounded-xl"
+      } ${longStep > 0 ? (open ? "border-amber-400 bg-amber-100" : "border-amber-300 bg-amber-50 hover:border-amber-400") : open ? "border-rose-300 bg-rose-100" : "border-rose-200 bg-rose-50 hover:border-rose-300"}`}
     >
       <button
         type="button"
@@ -138,23 +173,40 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
       )}
       {several && <span className="w-1" aria-hidden />}
     </div>
+    )
   ) : null;
 
   return (
     <>
       {!running && paused.length > 0 ? (
+        isCompactIcon ? (
+          <button
+            type="button"
+            onClick={() => void (paused.length > 1 ? resumeAll() : resume(paused[0].id))}
+            data-testid="header-timer-resume"
+            title={t("Resume timer", "Pokračovať v časovači", "Időmérő folytatása")}
+            className={`inline-flex shrink-0 items-center justify-center border border-amber-200 bg-amber-50 text-amber-800 transition-colors hover:border-amber-300 hover:bg-amber-100 cursor-pointer ${
+              surface === "sidebar-collapsed" ? `w-full rounded-md border-transparent ${sidebarHeightClass}` : "h-9 w-9 rounded-xl shadow-2xs"
+            }`}
+          >
+            <Play className="size-3.5 fill-current text-amber-600" />
+          </button>
+        ) : (
         <CycleRing radius={8}>
           <button
             type="button"
             onClick={() => void (paused.length > 1 ? resumeAll() : resume(paused[0].id))}
             data-testid="header-timer-resume"
             title={t("Resume", "Pokračovať", "Folytatás")}
-            className="inline-flex h-8.5 min-w-8.5 shrink-0 items-center justify-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 text-ui font-semibold text-amber-800 shadow-2xs transition-colors hover:border-amber-300 hover:bg-amber-100 cursor-pointer xs:h-9 xs:min-w-9 sm:h-10 sm:min-w-10"
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 border border-amber-200 bg-amber-50 px-2.5 text-ui font-semibold text-amber-800 shadow-2xs transition-colors hover:border-amber-300 hover:bg-amber-100 cursor-pointer ${
+              surface === "sidebar-expanded" ? `w-full rounded-md ${sidebarHeightClass}` : "h-9 rounded-xl"
+            }`}
           >
             <Play className="size-3.5 fill-current text-amber-600" />
-            <span className="hidden md:inline">{t("Paused", "Pozastavené", "Szüneteltetve")} · {t("Resume", "Pokračovať", "Folytatás")}</span>
+            <span className="truncate">{t("Paused", "Pozastavené", "Szüneteltetetve")} · {t("Resume", "Pokračovať", "Folytatás")}</span>
           </button>
         </CycleRing>
+        )
       ) : !running ? (
         <button
           type="button"
@@ -162,18 +214,37 @@ export function HeaderTimerPill({ deps }: { deps?: TimeDeps | null }) {
           style={entityAccentStyle("time-tracking") as React.CSSProperties}
           data-testid="header-timer-start"
           title={t("Start timer", "Spustiť časovač", "Időzítő indítása")}
-          className="inline-flex h-8.5 min-w-8.5 shrink-0 items-center justify-center gap-2 rounded-md border border-gray-200 bg-white pl-0.5 pr-0.5 text-ui font-semibold text-gray-700 shadow-2xs transition-colors hover:border-entity-border hover:bg-entity-subtle hover:text-entity-text cursor-pointer xs:h-9 xs:min-w-9 sm:h-10 sm:min-w-10 md:pr-3"
+          className={`inline-flex shrink-0 items-center gap-2 text-ui font-semibold transition-colors cursor-pointer ${
+            surface === "sidebar-collapsed"
+              ? `w-full justify-center rounded-md text-gray-600 hover:bg-gray-100 ${sidebarHeightClass}`
+              : surface === "sidebar-expanded"
+                ? `w-full justify-start rounded-md border border-gray-200 bg-white px-2.5 text-gray-700 hover:border-entity-border hover:bg-entity-subtle hover:text-entity-text ${sidebarHeightClass}`
+                : display === "icon"
+                  ? "h-9 w-9 justify-center rounded-xl border border-gray-200 bg-white text-gray-700 shadow-2xs hover:border-entity-border hover:bg-entity-subtle hover:text-entity-text"
+                  : "h-9 justify-center rounded-xl border border-gray-200 bg-white pl-1 pr-3 text-gray-700 shadow-2xs hover:border-entity-border hover:bg-entity-subtle hover:text-entity-text"
+          }`}
         >
-          <span className="inline-flex size-6.5 items-center justify-center rounded-full bg-entity-solid text-white xs:size-7 sm:size-8">
+          <span className="inline-flex size-7 items-center justify-center rounded-full bg-entity-solid text-white shrink-0">
             <Play className="ml-0.5 size-3 fill-current" />
           </span>
-          <span className="hidden md:inline">{t("Start timer", "Spustiť časovač", "Időzítő indítása")}</span>
+          {!isCompactIcon && <span className="truncate">{t("Start timer", "Spustiť časovač", "Időzítő indítása")}</span>}
         </button>
       ) : (
-        // Not `relative`: the panel anchors to the (sticky) header, right-aligned, so it never runs under the sidebar.
-        <div ref={wrap} className="min-w-0 shrink" style={entityAccentStyle("time-tracking") as React.CSSProperties}>
-          {several ? <CycleRing radius={8} className="max-w-72">{pill}</CycleRing> : pill}
-          {open && deps && <HeaderTimerPanel deps={deps} onClose={() => setOpen(false)} />}
+        <div ref={wrap} className={isSidebar ? "w-full min-w-0" : "min-w-0 shrink"} style={entityAccentStyle("time-tracking") as React.CSSProperties}>
+          {several && !isCompactIcon ? <CycleRing radius={8} className="max-w-72">{pill}</CycleRing> : pill}
+          {open && deps && (
+            <AnchoredPopover
+              open={open}
+              anchorEl={wrap.current}
+              onClose={() => setOpen(false)}
+              placement={isSidebar ? "right-start" : "bottom-end"}
+              ariaLabel={t("Running timer", "Bežiaci časovač", "Futó időzítő")}
+              dataTestId="header-timer-panel"
+              className="@container/workspace w-[min(46rem,calc(100vw-1rem))] p-0 border-0 bg-transparent shadow-none"
+            >
+              <HeaderTimerPanel deps={deps} onClose={() => setOpen(false)} />
+            </AnchoredPopover>
+          )}
         </div>
       )}
     </>
@@ -186,12 +257,8 @@ function HeaderTimerPanel({ deps, onClose }: { deps: TimeDeps; onClose: () => vo
   const { recentProjectIds, secondsByProject } = useRecentProjects();
   return (
     <div
-      role="dialog"
-      aria-label={t("Running timer", "Bežiaci časovač", "Futó időzítő")}
-      data-testid="header-timer-panel"
       style={entityAccentStyle("time-tracking") as React.CSSProperties}
-      // Its own workspace container: the header is outside <main class="workspace">, so without it every ws-* rule of the bar is dead here.
-      className="@container/workspace absolute right-2 top-full z-[950] mt-1 w-[min(46rem,calc(100%-1rem))] rounded-lg text-ui shadow-lg animate-in fade-in slide-in-from-top-2 duration-200 sm:right-4"
+      className="@container/workspace w-full rounded-lg text-ui shadow-lg"
     >
       <TimerBar
         deps={deps}

@@ -33,9 +33,10 @@ interface GhostState {
   x: number;
   y: number;
   overSidebar: boolean;
+  overTopBar: boolean;
 }
 
-let state: GhostState = { item: null, x: 0, y: 0, overSidebar: false };
+let state: GhostState = { item: null, x: 0, y: 0, overSidebar: false, overTopBar: false };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const set = (next: Partial<GhostState>) => {
@@ -55,11 +56,11 @@ export function startDragGhost(e: React.DragEvent, item: DragGhostItem): void {
   } catch {
     /* some browsers refuse setDragImage outside dragstart; the native image is then shown */
   }
-  set({ item, x: e.clientX, y: e.clientY, overSidebar: false });
+  set({ item, x: e.clientX, y: e.clientY, overSidebar: false, overTopBar: false });
 }
 
 export function endDragGhost(): void {
-  if (state.item) set({ item: null, overSidebar: false });
+  if (state.item) set({ item: null, overSidebar: false, overTopBar: false });
 }
 
 export function isDragGhostActive(): boolean {
@@ -73,7 +74,10 @@ const subscribe = (l: () => void) => {
 const getSnapshot = () => state;
 
 /** Mount once. Draws the ghost while a drag started with startDragGhost is in flight. */
-export const DragGhostLayer: React.FC<{ pinLabel: string }> = ({ pinLabel }) => {
+export const DragGhostLayer: React.FC<{ pinLabel: string; topBarLabel?: string }> = ({
+  pinLabel,
+  topBarLabel,
+}) => {
   const s = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
@@ -81,8 +85,10 @@ export const DragGhostLayer: React.FC<{ pinLabel: string }> = ({ pinLabel }) => 
     const onOver = (e: DragEvent) => {
       // Some browsers report 0,0 on the last event before drop; ignore it.
       if (e.clientX === 0 && e.clientY === 0) return;
-      const overSidebar = e.target instanceof Element && !!e.target.closest("[data-sidebar]");
-      set({ x: e.clientX, y: e.clientY, overSidebar });
+      const target = e.target instanceof Element ? e.target : null;
+      const overSidebar = Boolean(target?.closest("[data-sidebar]"));
+      const overTopBar = Boolean(target?.closest("[data-topbar]"));
+      set({ x: e.clientX, y: e.clientY, overSidebar, overTopBar });
     };
     const onEnd = () => endDragGhost();
     document.addEventListener("dragover", onOver, true);
@@ -98,6 +104,7 @@ export const DragGhostLayer: React.FC<{ pinLabel: string }> = ({ pinLabel }) => 
   if (!s.item) return null;
   const Icon = s.item.icon;
   const showPin = s.overSidebar && !s.item.pinned;
+  const showTopBar = s.overTopBar;
 
   return createPortal(
     <div
@@ -109,10 +116,10 @@ export const DragGhostLayer: React.FC<{ pinLabel: string }> = ({ pinLabel }) => 
       <Grip active />
       <Icon className="size-4 shrink-0" style={{ color: s.item.color }} />
       <span className="flex-1 min-w-0 truncate text-ui font-medium text-slate-800">{s.item.label}</span>
-      {showPin && (
+      {(showTopBar || showPin) && (
         <span className="inline-flex items-center gap-1 h-5.5 px-2 rounded-full bg-indigo-50 text-indigo-700 text-micro font-semibold shrink-0">
           <Plus className="size-3" aria-hidden="true" />
-          {pinLabel}
+          {showTopBar ? topBarLabel || pinLabel : pinLabel}
         </span>
       )}
     </div>,

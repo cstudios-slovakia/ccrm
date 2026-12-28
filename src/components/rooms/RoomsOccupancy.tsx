@@ -13,6 +13,7 @@ import type { Room, RoomReservation } from "./types";
 import { fmtTime, ms, usePhone, useRoomsData } from "./roomsData";
 import { ROOMS_ACCENT, RoomBadge, formatMinutes, roomsT, tint, type RoomsT } from "./roomVisuals";
 import type { ReservationDialogInitial } from "./ReservationDialog";
+import { AnchoredPopover } from "../shell/AnchoredPopover";
 
 /** Fired after any booking change in this tab, so open occupancy views refresh at once. */
 export const ROOMS_CHANGED_EVENT = "koperniq:rooms-changed";
@@ -116,7 +117,10 @@ export const RoomsHeaderWidget: React.FC<{
   lang: Language;
   onBook: (initial?: ReservationDialogInitial) => void;
   today?: ReturnType<typeof useRoomsToday>;
-}> = ({ lang, onBook, today }) => {
+  display?: "icon" | "icon-label";
+  surface?: "topbar" | "sidebar-expanded" | "sidebar-collapsed";
+  sidebarHeightClass?: string;
+}> = ({ lang, onBook, today, display = "icon-label", surface = "topbar", sidebarHeightClass = "h-10" }) => {
   const t = useMemo(() => roomsT(lang), [lang]);
   const phone = usePhone();
   const ownToday = useRoomsToday(!today);
@@ -149,15 +153,10 @@ export const RoomsHeaderWidget: React.FC<{
   );
 
   useEffect(() => {
-    if (!open || phone) return;
-    const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
+    if (!open || !phone) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, phone]);
@@ -171,10 +170,37 @@ export const RoomsHeaderWidget: React.FC<{
     onBook(initial);
   };
 
+  const isSidebar = surface === "sidebar-expanded" || surface === "sidebar-collapsed";
+  const isCompactIcon = surface === "sidebar-collapsed" || (surface === "topbar" && display === "icon");
+
   return (
-    <div ref={wrapRef} className="relative min-w-0" style={entityAccentStyle(ROOMS_ACCENT) as React.CSSProperties}>
+    <div ref={wrapRef} className={isSidebar ? "relative w-full min-w-0" : "relative min-w-0"} style={entityAccentStyle(ROOMS_ACCENT) as React.CSSProperties}>
+      {isCompactIcon ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          data-testid="rooms-occupancy-chip"
+          title={current && line ? `${current.room.name} — ${line.text}` : t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}
+          className={`relative inline-flex shrink-0 items-center justify-center transition-colors cursor-pointer ${
+            surface === "sidebar-collapsed"
+              ? `w-full rounded-md text-gray-600 hover:bg-gray-100 ${sidebarHeightClass}`
+              : "h-9 w-9 rounded-xl border border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50"
+          }`}
+        >
+          <DoorOpen className="size-4.5 shrink-0" style={{ color: "#d9480f" }} />
+          {line?.dot && (
+            <span className={`absolute top-1.5 right-1.5 size-2 rounded-full ring-1 ring-white ${line.dot}`} />
+          )}
+        </button>
+      ) : (
       <div
-        className="group flex h-9 min-w-0 items-center rounded-md border border-gray-300 bg-white shadow-2xs sm:h-10"
+        className={`group flex min-w-0 items-center border bg-white shadow-2xs ${
+          surface === "sidebar-expanded"
+            ? `w-full rounded-md border-gray-200 ${sidebarHeightClass}`
+            : "h-9 w-48 rounded-xl border-gray-200"
+        }`}
         onTouchStart={(e) => {
           const p = e.touches[0];
           if (p) touch.current = { x: p.clientX, y: p.clientY };
@@ -193,7 +219,7 @@ export const RoomsHeaderWidget: React.FC<{
             type="button"
             onClick={() => shift(-1)}
             aria-label={t("Previous room", "Predchádzajúca zasadačka", "Előző tárgyaló")}
-            className="hidden h-full w-6 shrink-0 items-center justify-center text-gray-400 hover:text-gray-700 sm:flex"
+            className="hidden h-full w-6 shrink-0 items-center justify-center text-gray-400 hover:text-gray-700 sm:flex cursor-pointer"
           >
             <ChevronLeft className="size-3.5" />
           </button>
@@ -205,7 +231,7 @@ export const RoomsHeaderWidget: React.FC<{
           aria-haspopup="dialog"
           data-testid="rooms-occupancy-chip"
           title={current && line ? `${current.room.name} — ${line.text}` : undefined}
-          className={`flex h-full min-w-0 flex-1 items-center gap-2 pr-2.5 text-left ${statuses.length > 1 ? "pl-1.5 sm:pl-0" : "pl-1.5"}`}
+          className={`flex h-full min-w-0 flex-1 items-center gap-2 pr-2.5 text-left cursor-pointer ${statuses.length > 1 ? "pl-1.5 sm:pl-0" : "pl-1.5"}`}
         >
           {current && <RoomBadge icon={current.room.icon} color={current.room.color} size="sm" />}
           <span className="flex min-w-0 flex-col leading-tight">
@@ -228,12 +254,13 @@ export const RoomsHeaderWidget: React.FC<{
             type="button"
             onClick={() => shift(1)}
             aria-label={t("Next room", "Ďalšia zasadačka", "Következő tárgyaló")}
-            className="hidden h-full w-6 shrink-0 items-center justify-center text-gray-400 hover:text-gray-700 sm:flex"
+            className="hidden h-full w-6 shrink-0 items-center justify-center text-gray-400 hover:text-gray-700 sm:flex cursor-pointer"
           >
             <ChevronRight className="size-3.5" />
           </button>
         )}
       </div>
+      )}
 
       {open &&
         (phone ? (
@@ -252,14 +279,23 @@ export const RoomsHeaderWidget: React.FC<{
             document.body,
           )
         ) : (
-          <div role="dialog" aria-label={t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")} className="absolute right-0 top-full z-50 mt-2 flex max-h-[min(36rem,calc(100vh-6rem))] w-[26rem] flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg animate-in fade-in slide-in-from-top-1 duration-150">
-            <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
-              <span className="type-card-title flex-1 text-gray-900">{t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}</span>
-              <span className="type-meta font-normal text-gray-500">{t(`${free} of ${statuses.length} free`, `${free} z ${statuses.length} voľných`, `${statuses.length}-ből ${free} szabad`)}</span>
+          <AnchoredPopover
+            open={open}
+            anchorEl={wrapRef.current}
+            onClose={() => setOpen(false)}
+            placement={isSidebar ? "right-start" : "bottom-end"}
+            ariaLabel={t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}
+            className="flex max-h-[min(36rem,calc(100vh-6rem))] w-[26rem] flex-col overflow-hidden"
+          >
+            <div style={entityAccentStyle(ROOMS_ACCENT) as React.CSSProperties} className="flex flex-col flex-1 min-h-0">
+              <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
+                <span className="type-card-title flex-1 text-gray-900">{t("Meeting rooms now", "Zasadačky teraz", "Tárgyalók most")}</span>
+                <span className="type-meta font-normal text-gray-500">{t(`${free} of ${statuses.length} free`, `${free} z ${statuses.length} voľných`, `${statuses.length}-ből ${free} szabad`)}</span>
+              </div>
+              <OccupancyList statuses={statuses} now={now} t={t} onBook={book} canBook={data.caps.book} loading={loading} error={error} onRetry={() => void reload()} />
+              <PanelFooter t={t} onSchedule={() => setOpen(false)} />
             </div>
-            <OccupancyList statuses={statuses} now={now} t={t} onBook={book} canBook={data.caps.book} loading={loading} error={error} onRetry={() => void reload()} />
-            <PanelFooter t={t} onSchedule={() => setOpen(false)} />
-          </div>
+          </AnchoredPopover>
         ))}
     </div>
   );

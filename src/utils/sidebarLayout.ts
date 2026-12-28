@@ -11,12 +11,16 @@ export interface SidebarGroup {
 /**
  * Normalizes stored or custom sidebar groups.
  * Ensures all active items belong to a valid group without duplicates.
+ * Optional `allowedExtraIds` lets explicitly placed items (such as `widget:*`)
+ * stay in their chosen group without auto-inserting unplaced extras.
  */
 export function normalizeSidebarGroups(
   storedGroups: SidebarGroup[] | null | undefined,
-  activeItems: string[]
+  activeItems: string[],
+  allowedExtraIds?: Iterable<string>
 ): SidebarGroup[] {
   const allActiveSet = new Set(activeItems);
+  const extraSet = allowedExtraIds ? new Set(allowedExtraIds) : null;
 
   if (Array.isArray(storedGroups) && storedGroups.length > 0) {
     const seenItems = new Set<string>();
@@ -25,7 +29,12 @@ export function normalizeSidebarGroups(
     for (const grp of storedGroups) {
       if (!grp || typeof grp !== 'object') continue;
       const validItems = (Array.isArray(grp.items) ? grp.items : [])
-        .filter((id): id is string => typeof id === 'string' && allActiveSet.has(id) && !seenItems.has(id));
+        .filter(
+          (id): id is string =>
+            typeof id === 'string' &&
+            (allActiveSet.has(id) || (extraSet !== null && extraSet.has(id))) &&
+            !seenItems.has(id)
+        );
 
       const hasTitle = typeof grp.title === 'string' && grp.title.trim().length > 0;
       const hasId = typeof grp.id === 'string' && grp.id.trim().length > 0;

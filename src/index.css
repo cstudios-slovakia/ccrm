@@ -1127,7 +1127,8 @@ dialog[open]::backdrop {
 }
 
 [data-theme="paper"] .glass-panel,
-[data-theme="paper"] aside {
+[data-theme="paper"] aside,
+[data-theme="paper"] .floating-shell-card {
   background-color: rgba(251, 248, 241, 0.94) !important;
   background-image: var(--paper-noise-svg) !important;
   backdrop-filter: none !important;
@@ -1294,7 +1295,8 @@ dialog[open]::backdrop {
 }
 
 /* No menu colors: monochrome sidebar navigation & icons */
-[data-theme="minimalist"] aside {
+[data-theme="minimalist"] aside,
+[data-theme="minimalist"] .floating-shell-card {
   background: #fafafa !important;
   border: 1px solid #d4d4d8 !important;
 }
@@ -1537,20 +1539,22 @@ dialog[open]::backdrop {
   box-shadow: 4px 4px 0px #000000 !important;
 }
 
-[data-theme="retro"] aside {
+[data-theme="retro"] aside,
+[data-theme="retro"] .floating-shell-card {
   background: #000038 !important;
   border: 2px solid #55ffff !important;
   box-shadow: 4px 4px 0px #000000 !important;
 }
 
-[data-theme="retro"] header,
-[data-theme="retro"] .app-header-extension {
-  background: #00aaaa !important;
-  color: #000000 !important;
-  border-bottom: 2px solid #ffffff !important;
-}
-[data-theme="retro"] header *:not(button) {
-  color: #000000 !important;
+@media (max-width: 1023px) {
+  [data-theme="retro"] header {
+    background: #00aaaa !important;
+    color: #000000 !important;
+    border-bottom: 2px solid #ffffff !important;
+  }
+  [data-theme="retro"] header *:not(button) {
+    color: #000000 !important;
+  }
 }
 
 /* DOS Buttons: VGA bevel + hard offset shadow */

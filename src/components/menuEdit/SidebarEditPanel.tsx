@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowRightLeft, ArrowUp, Check, Home, Pencil, Pin, PinOff, Plus, Trash, X } from "lucide-react";
+import { ArrowDown, ArrowRightLeft, ArrowUp, Check, Home, PanelTop, Pencil, Pin, PinOff, Plus, Trash, X } from "lucide-react";
 import { PRODUCT_NAME } from "../../utils/brand";
 import { cn } from "../../utils/cn";
+import { getShellDragPayload, isShellWidgetId, setShellDragPayload } from "../../utils/shellWidgets";
 import type { SidebarGroup } from "../../utils/sidebarLayout";
 import { getTranslation } from "../../utils/translations";
 import type { Language } from "../../utils/translations";
@@ -34,12 +35,13 @@ export interface SidebarEditPanelProps {
   onMoveItem: (groupId: string, index: number, direction: -1 | 1) => void;
   onMoveItemToGroup: (itemId: string, groupId: string) => void;
   onUnpin: (itemId: string) => void;
+  onMoveToTopBar?: (itemId: string) => void;
   onAddItem: (itemId: string, groupId: string) => void;
   onSetDefault: (itemId: string) => void;
   onCreateDashboard: () => void;
   onItemDragStart: (e: React.DragEvent, itemId: string, groupId: string) => void;
   onItemDragEnd: () => void;
-  onDrop: (e: React.DragEvent, groupId?: string, index?: number) => void;
+  onDrop: (e: React.DragEvent, groupId?: string, index?: number, source?: "topbar" | "sidebar" | "gallery") => void;
 }
 
 type Menu =
@@ -118,17 +120,20 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
   const onDropRoot = (e: React.DragEvent) => {
     e.preventDefault();
     const t = target;
-    const id = draggedModuleId() || dragId;
+    const payload = getShellDragPayload();
+    const id = payload?.id || draggedModuleId() || dragId;
+    const source = payload?.source;
     resetDrag();
+    setShellDragPayload(null);
     if (!t) {
-      props.onDrop(e);
+      props.onDrop(e, undefined, undefined, source);
       return;
     }
     let index = t.index;
     // The source row leaves its group first, so a later target shifts up by one.
     const src = groups.find((g) => g.id === t.groupId)?.items.indexOf(id || "") ?? -1;
     if (src !== -1 && src < index) index -= 1;
-    props.onDrop(e, t.groupId, index);
+    props.onDrop(e, t.groupId, index, source);
   };
 
   const slot = (key: string) =>
@@ -157,10 +162,12 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
         data-sidebar-edit-item={id}
         onDragStart={(e) => {
           internalDrag.current = true;
+          setShellDragPayload({ id, source: "sidebar", fromGroupId: g.id, fromIndex: idx });
           props.onItemDragStart(e, id, g.id);
           startDragGhost(e, { label: item.label, icon: Icon, color: item.color || item.customColor, pinned: true });
         }}
         onDragEnd={() => {
+          setShellDragPayload(null);
           props.onItemDragEnd();
           endDragGhost();
           resetDrag();
@@ -188,6 +195,11 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
         <Grip />
         <Icon className="size-4 shrink-0" style={{ color: item.color || item.customColor }} />
         <span className="flex-1 min-w-0 truncate text-ui font-medium text-slate-800">{item.label}</span>
+        {isShellWidgetId(id) && (
+          <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-micro font-semibold leading-none shrink-0">
+            {s.widgetBadge}
+          </span>
+        )}
         <IconButton
           open={menuOpen}
           aria-label={s.itemActions(item.label)}
@@ -401,7 +413,12 @@ export const SidebarEditPanel: React.FC<SidebarEditPanelProps> = (props) => {
       {/* Menus */}
       {menu?.kind === "item" && menuItem && menuGroup && (
         <MenuPopover anchor={menu.anchor} onClose={closeMenu} ariaLabel={s.itemActions(menuItem.label)}>
-          <MenuItem icon={Home} label={s.setAsStart} onClick={act(() => props.onSetDefault(menu.id))} />
+          {!isShellWidgetId(menu.id) && (
+            <MenuItem icon={Home} label={s.setAsStart} onClick={act(() => props.onSetDefault(menu.id))} />
+          )}
+          {props.onMoveToTopBar && (
+            <MenuItem icon={PanelTop} label={s.moveToTopBar} onClick={act(() => props.onMoveToTopBar?.(menu.id))} />
+          )}
           <MenuItem icon={PinOff} label={s.unpinFromSidebar} onClick={act(() => props.onUnpin(menu.id))} />
           <MenuDivider />
           <MenuSubToggle icon={ArrowRightLeft} label={s.moveToGroup} expanded={moveOpen} onClick={() => setMoveOpen((v) => !v)} />

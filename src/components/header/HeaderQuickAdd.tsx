@@ -77,6 +77,9 @@ interface QuickAddProps {
   language: Language;
   /** Opens the task composer, the one form the header owns; it grows out of `anchor`. */
   onAddTask?: (anchor?: HTMLElement | null) => void;
+  display?: "icon" | "icon-label";
+  surface?: "topbar" | "sidebar-expanded" | "sidebar-collapsed";
+  sidebarHeightClass?: string;
 }
 
 /** Runs one entry: opens its form in place or goes to the view that owns it. */
@@ -108,14 +111,23 @@ const ItemIcon: React.FC<{ def: QuickAddDef }> = ({ def }) => {
   );
 };
 
-/** Desktop: the first header button, "+ Add new" with its menu. */
-export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onAddTask }) => {
+/** Desktop: "+ Add new" with its menu (adapts for topbar / sidebar / icon-only). */
+export const HeaderQuickAdd: React.FC<QuickAddProps> = ({
+  allowed,
+  language,
+  onAddTask,
+  display = "icon-label",
+  surface = "topbar",
+  sidebarHeightClass = "h-10",
+}) => {
   const run = useRunQuickAdd(onAddTask);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   if (allowed.length === 0) return null;
   const byGroup = groupsFor(allowed);
   const columns = COLUMNS.map((col) => col.filter((g) => byGroup.has(g))).filter((col) => col.length > 0);
   const label = pick(language, ["Add new", "Pridať nové", "Új hozzáadása"]);
+  const isSidebar = surface === "sidebar-expanded" || surface === "sidebar-collapsed";
+  const showLabel = surface === "sidebar-expanded" || (surface === "topbar" && display === "icon-label");
 
   return (
     <DropdownMenu modal={false}>
@@ -127,21 +139,31 @@ export const HeaderQuickAdd: React.FC<QuickAddProps> = ({ allowed, language, onA
           aria-label={label}
           title={label}
           className={cx(
-            "group hidden sm:inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 bg-white pl-2.5 pr-2 xl:pl-3 text-ui font-semibold text-gray-900 shadow-2xs transition-colors duration-100 cursor-pointer hover:bg-gray-50 data-[state=open]:bg-gray-50",
+            "group inline-flex shrink-0 items-center transition-colors duration-100 cursor-pointer",
+            surface === "sidebar-collapsed"
+              ? cx("w-full justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-gray-900", sidebarHeightClass)
+              : surface === "sidebar-expanded"
+                ? cx("w-full gap-2 rounded-md px-3 text-ui font-semibold text-gray-700 hover:bg-gray-100 hover:text-gray-900", sidebarHeightClass)
+                : display === "icon"
+                  ? "h-9 w-9 justify-center rounded-xl border border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50 data-[state=open]:bg-gray-50"
+                  : "h-9 gap-1.5 rounded-xl border border-gray-200 bg-white pl-2.5 pr-2 text-ui font-semibold text-gray-900 shadow-2xs hover:bg-gray-50 data-[state=open]:bg-gray-50",
             ...focusRing,
           )}
         >
-          <Plus className="h-4.5 w-4.5" aria-hidden="true" />
-          <span className="hidden xl:inline">{label}</span>
-          <ChevronDown
-            className="h-3.5 w-3.5 text-gray-400 transition-transform duration-150 group-data-[state=open]:rotate-180"
-            aria-hidden="true"
-          />
+          <Plus className="h-4.5 w-4.5 shrink-0 text-indigo-600" aria-hidden="true" />
+          {showLabel && <span className="truncate">{label}</span>}
+          {!isSidebar && display === "icon-label" && (
+            <ChevronDown
+              className="h-3.5 w-3.5 text-gray-400 transition-transform duration-150 group-data-[state=open]:rotate-180"
+              aria-hidden="true"
+            />
+          )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="end"
-        className={cx("p-1.5", columns.length > 1 ? "w-[30rem]" : "w-60")}
+        side={isSidebar ? "right" : "bottom"}
+        align={isSidebar ? "start" : "end"}
+        className={cx("p-1.5 z-[100020]", columns.length > 1 ? "w-[30rem]" : "w-60")}
         // The form that opens next takes the focus; handing it back to the trigger would steal it.
         onCloseAutoFocus={(e) => e.preventDefault()}
       >

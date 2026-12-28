@@ -129,6 +129,7 @@ import {
   readLegacyStartMenuLayout,
 } from "./utils/startMenuLayout";
 import type { SidebarGroup } from "./utils/sidebarLayout";
+import { ShellWidgetsProvider } from "./components/shell/ShellWidgetsContext";
 import type { FinancialTrendSettings } from "./utils/financialTrend";
 import {
   EMPTY_FINANCIAL_TREND,
@@ -4972,7 +4973,28 @@ ${log.payload || ''}
             </main>
           </EntityScope>
         ) : (
-          <>
+          <ShellWidgetsProvider
+            systemLanguage={userLanguage}
+            currentUser={displayUser}
+            activeTab={activeTab}
+            setActiveTab={(tab) => { if (canOpenRouteWithComm(tab)) window.location.hash = tab; }}
+            canOpenRoute={canOpenRouteWithComm}
+            canEditNav={access.can("nav_edit")}
+            canCreateTask={access.canEdit("tasks")}
+            canCreateMeeting={access.canEdit("meetings")}
+            canRunWorkflows={access.canEdit("automation")}
+            releaseNotifications={!isDemoMode && access.canOpenRoute("updates") && !(integrationsConfig?.disabledModules || []).includes("updates")}
+            quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
+            timeDeps={timeEnabled ? timeDeps : null}
+            unreadNotifications={notificationsFeed.unreadCount}
+            isNotificationSidebarOpen={isNotificationSidebarOpen}
+            onToggleNotificationSidebar={() => setNotificationSidebarOpen(!isNotificationSidebarOpen)}
+            onNavigateMeetings={(action) => { const h = action === "record" ? "meetings/new?record=true" : action === "new" ? "meetings/new" : "meetings"; setMeetingsAction(action); setActiveTab(h); window.location.hash = h; }}
+            onAddTask={(e, anchor) => openQuickTask(e, anchor)}
+            roomsEnabled={roomsEnabled}
+            favoriteSources={favoriteSources}
+            badges={sidebarBadges}
+          >
             {/* Sidebar navigation with role-gated settings visibility */}
             <Sidebar 
               activeTab={activeTab} 
@@ -5012,37 +5034,12 @@ ${log.payload || ''}
             onLogout={() => {
               flushPrefPush();
               commitPendingUndos().then(() => fetch("/api/logout.php", { method: "POST" }))
-                .finally(() => {
-                  setCurrentUser(null);
-                  window.location.href = "/";
-                });
+                .finally(() => { setCurrentUser(null); window.location.href = "/"; });
             }}
             systemLanguage={userLanguage}
             setSystemLanguage={changeUserLanguage}
             isDemoMode={isDemoMode}
-            onOpenPersonalSettings={() => {
-              setActiveTab("personal-settings");
-              window.location.hash = "personal-settings";
-            }}
-            onNavigateMeetings={(action) => {
-              const targetHash = action === "record" ? "meetings/new?record=true" : action === "new" ? "meetings/new" : "meetings";
-              setMeetingsAction(action);
-              setActiveTab(targetHash);
-              window.location.hash = targetHash;
-            }}
-            onAddTask={(e, anchor) => openQuickTask(e, anchor)}
-            favoriteSources={favoriteSources}
-            releaseNotifications={!isDemoMode && access.canOpenRoute("updates") && !(integrationsConfig?.disabledModules || []).includes("updates")}
-            quickAddItems={allowedQuickAdd({ canOpenRoute: canOpenRouteWithComm, canEdit: access.canEdit }, integrationsConfig?.disabledModules || [])}
-            canOpenRoute={access.canOpenRoute}
-            canCreateTask={access.canEdit("tasks")}
-            canCreateMeeting={access.canEdit("meetings")}
-            canRunWorkflows={access.canEdit("automation")}
-            timeDeps={timeEnabled ? timeDeps : null}
-            unreadNotifications={notificationsFeed.unreadCount}
-            isNotificationSidebarOpen={isNotificationSidebarOpen}
-            onToggleNotificationSidebar={() => setNotificationSidebarOpen(!isNotificationSidebarOpen)}
-            roomsEnabled={roomsEnabled}
+            onOpenPersonalSettings={() => { setActiveTab("personal-settings"); window.location.hash = "personal-settings"; }}
           />
           <RoomsDialogHost enabled={roomsEnabled} lang={userLanguage} people={users} meetings={access.can("meetings") ? meetingNotes : []} />
           {quickTaskOpen && taskAccess.create && (
@@ -5165,7 +5162,7 @@ ${log.payload || ''}
             </footer>
           </main>
         </EntityScope>
-        </>
+        </ShellWidgetsProvider>
         )}
 
         {/* Global Executive Copilot Sidebar (contracts workspace side-by-side on desktop) */}

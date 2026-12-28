@@ -7,6 +7,7 @@ import { entityAccentStyle } from "../../utils/entityAccent";
 import { ClockDigits } from "./ClockDigits";
 import { PulseDot } from "./PulseDot";
 import type { TimeDeps } from "./shared";
+import { AnchoredPopover } from "../shell/AnchoredPopover";
 
 const initialsOf = (name: string): string =>
   name
@@ -22,7 +23,17 @@ const initialsOf = (name: string): string =>
  * Shows stacked initials of everyone currently tracking time; clicking opens a popover
  * listing each person, what they are tracking, and live elapsed clocks.
  */
-export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
+export function HeaderTeamTimers({
+  deps,
+  display = "icon",
+  surface = "topbar",
+  sidebarHeightClass = "h-10",
+}: {
+  deps?: TimeDeps | null;
+  display?: "icon" | "icon-label";
+  surface?: "topbar" | "sidebar-expanded" | "sidebar-collapsed";
+  sidebarHeightClass?: string;
+}) {
   const { enabled, ready, viewer, running: myRunning, t } = useTimeTracking();
   const { nowMs } = useTimeTrackingClock();
   const canTeam = enabled && ready && viewer.canTeam;
@@ -100,8 +111,11 @@ export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
   const overflow = Math.max(0, people.length - visiblePeople.length);
   const tooltip = people.map((p) => p.name).join(", ");
 
+  const isSidebar = surface === "sidebar-expanded" || surface === "sidebar-collapsed";
+  const isCompactIcon = surface === "sidebar-collapsed" || (surface === "topbar" && display === "icon" && people.length === 0);
+
   return (
-    <div ref={wrapRef} className="relative shrink-0" style={entityAccentStyle("time-tracking") as React.CSSProperties}>
+    <div ref={wrapRef} className={isSidebar ? "relative w-full" : "relative shrink-0"} style={entityAccentStyle("time-tracking") as React.CSSProperties}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -109,40 +123,52 @@ export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
         aria-haspopup="dialog"
         data-testid="header-team-timers"
         title={tooltip}
-        className={`inline-flex h-8.5 items-center gap-1.5 rounded-md border px-2 text-ui font-semibold shadow-2xs transition-colors cursor-pointer xs:h-9 sm:h-10 ${
+        className={`inline-flex items-center gap-1.5 border text-ui font-semibold shadow-2xs transition-colors cursor-pointer ${
+          surface === "sidebar-collapsed"
+            ? `w-full justify-center rounded-md border-transparent text-emerald-700 hover:bg-emerald-50 ${sidebarHeightClass}`
+            : surface === "sidebar-expanded"
+              ? `w-full justify-between rounded-md px-2.5 ${sidebarHeightClass}`
+              : "h-9 rounded-xl px-2"
+        } ${
           open
             ? "border-emerald-300 bg-emerald-100 text-emerald-900"
             : "border-emerald-200 bg-emerald-50/90 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100/80"
         }`}
       >
         <PulseDot className="size-2 shrink-0 bg-emerald-500" />
-        <span className="flex -space-x-1.5">
-          {visiblePeople.map((person) => (
-            <span
-              key={person.userId}
-              className="inline-flex size-6 items-center justify-center rounded-full border border-white bg-emerald-700 text-micro font-bold text-white shadow-2xs"
-            >
-              {initialsOf(person.name)}
-            </span>
-          ))}
-          {overflow > 0 && (
-            <span className="inline-flex size-6 items-center justify-center rounded-full border border-white bg-emerald-200 text-micro font-bold text-emerald-900">
-              +{overflow}
-            </span>
-          )}
-        </span>
-        <span className="hidden text-micro font-semibold xl:inline">
-          {people.length} {t("live", "sleduje", "aktív")}
-        </span>
+        {!isCompactIcon && (
+          <span className="flex -space-x-1.5">
+            {visiblePeople.map((person) => (
+              <span
+                key={person.userId}
+                className="inline-flex size-6 items-center justify-center rounded-full border border-white bg-emerald-700 text-micro font-bold text-white shadow-2xs"
+              >
+                {initialsOf(person.name)}
+              </span>
+            ))}
+            {overflow > 0 && (
+              <span className="inline-flex size-6 items-center justify-center rounded-full border border-white bg-emerald-200 text-micro font-bold text-emerald-900">
+                +{overflow}
+              </span>
+            )}
+          </span>
+        )}
+        {(display === "icon-label" || surface === "sidebar-expanded") && (
+          <span className="text-micro font-semibold truncate">
+            {people.length} {t("live", "sleduje", "aktív")}
+          </span>
+        )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label={t("Who is tracking time", "Kto práve sleduje čas", "Ki mér éppen időt")}
-          data-testid="header-team-timers-panel"
-          className="absolute right-0 top-full z-[950] mt-1.5 w-80 sm:w-96 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl animate-in fade-in slide-in-from-top-2 duration-150"
-        >
+      <AnchoredPopover
+        open={open}
+        anchorEl={wrapRef.current}
+        onClose={() => setOpen(false)}
+        placement={isSidebar ? "right-start" : "bottom-end"}
+        ariaLabel={t("Who is tracking time", "Kto práve sleduje čas", "Ki mér éppen időt")}
+        dataTestId="header-team-timers-panel"
+        className="w-80 sm:w-96 overflow-hidden"
+      >
           <div className="flex items-center justify-between gap-2 border-b border-gray-100 bg-gray-50/80 px-3.5 py-2.5">
             <div className="flex items-center gap-2">
               <Users className="size-4 text-emerald-700" />
@@ -213,8 +239,7 @@ export function HeaderTeamTimers({ deps }: { deps?: TimeDeps | null }) {
               <ArrowRight className="size-3" />
             </a>
           </div>
-        </div>
-      )}
+      </AnchoredPopover>
     </div>
   );
 }

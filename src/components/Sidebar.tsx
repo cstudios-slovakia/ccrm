@@ -63,6 +63,14 @@ import { DASHBOARD_SECTION_LABEL_KEY, isRetiredSectionId } from "../utils/dashbo
 import { isNavItemActive } from "../utils/navActive";
 import { backdropDismiss } from "../hooks/useOutsideDismiss";
 import { foldQuery, foldSearch } from "../utils/searchText";
+import {
+  SHELL_WIDGET_CATALOG,
+  getShellDragPayload,
+  isShellWidgetId,
+  setShellDragPayload,
+} from "../utils/shellWidgets";
+import { useShellWidgets } from "./shell/ShellWidgetsContext";
+import { ShellWidgetItem } from "./shell/ShellWidgetItem";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -439,6 +447,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 }) => {
   const t = (en: string, sk: string, hu: string) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  const shell = useShellWidgets();
 
   // Preferences
   const [sidebarPinned] = useUserPref("sidebarPinned");
@@ -644,10 +653,37 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return resolvedLayout.filter(isItemVisibleInSystem);
   }, [resolvedLayout, canOpenRoute, showRagAi, disabledModules]);
 
-  // Normalized Groups
+  const sidebarWidgetItems = useMemo(
+    () =>
+      SHELL_WIDGET_CATALOG.filter((w) => shell.isWidgetVisible(w.id)).map((w) => ({
+        id: w.id,
+        label: w.label(systemLanguage),
+        icon: getNavIcon(w.iconName, Cpu),
+        color: w.color,
+        isShellWidget: true as const,
+      })),
+    [shell.isWidgetVisible, systemLanguage]
+  );
+
+  const allowedSidebarWidgetIds = useMemo(
+    () => sidebarWidgetItems.map((w) => w.id),
+    [sidebarWidgetItems]
+  );
+
+  const allEditItems = useMemo(
+    () => [...allPossibleItems, ...sidebarWidgetItems],
+    [allPossibleItems, sidebarWidgetItems]
+  );
+
+  // Normalized Groups (preserves explicitly placed `widget:*` items without auto-inserting unplaced ones)
   const sidebarGroups = useMemo(() => {
-    return normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
-  }, [storedSidebarGroups, activeVisibleLayout]);
+    return normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
+  }, [storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds]);
+
+  const saveGroupsAndLayout = (nextGroups: SidebarGroup[], explicitModules?: string[], explicitHidden?: string[]) => {
+    const modules = (explicitModules ?? flattenSidebarGroups(nextGroups)).filter((id) => !isShellWidgetId(id));
+    onSaveUserLayout(modules, explicitHidden, nextGroups);
+  };
 
   // Dimensions & Density Tokens
   const compactness = sidebarCompactness || "comfortable";
@@ -656,6 +692,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const isDockMode = !isPinned && sidebarUnpinnedStyle === "dock";
 
   const isEditing = isStartMenuOpen && startMenuEditMode;
+
+  useEffect(() => {
+    shell.setIsShellEditOpen(isEditing);
+    return () => {
+      if (isEditing) shell.setIsShellEditOpen(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing]);
 
   // When pinned (and not narrowed to a rail) or editing navigation, sidebar stays expanded
   const isExpanded = (isPinned && !isPinnedRail) || (!isPinned && !isCollapsed) || (isStartMenuOpen && startMenuEditMode);
@@ -721,7 +765,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       if (isPinned) return;
       if (isStartMenuOpen && startMenuEditMode) return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.closest("[data-start-menu]") || target.closest("[data-module-picker]"))) return;
+      if (target && (target.closest("[data-start-menu]") || target.closest("[data-module-picker]") || target.closest("[data-shell-popover]") || target.closest("[data-topbar]"))) return;
       if (isInsideMenuEditLayer(event.target)) return;
       if (!isCollapsed && sidebarRef.current && !sidebarRef.current.contains(event.target as Node)) {
         setIsCollapsed(true);
@@ -747,8 +791,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     }
   };
 
-  // Toggle Pin item to Sidebar
+  // Toggle Pin item to Sidebar (for `widget:*` items, removes from groups without touching navHidden)
   const handleTogglePinItem = (itemId: string) => {
+    if (isShellWidgetId(itemId)) {
+      const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
+      const exists = currentGroups.some((g) => g.items.includes(itemId));
+      const nextGroups = exists
+        ? currentGroups.map((g) => ({ ...g, items: g.items.filter((id) => id !== itemId) }))
+        : currentGroups.map((g, i) => (i === 0 ? { ...g, items: [...g.items, itemId] } : g));
+      saveGroupsAndLayout(nextGroups, activeVisibleLayout);
+      return;
+    }
+
     const currentActive = resolvedLayout;
     const isAlreadyPinned = currentActive.includes(itemId);
     let newActive: string[];
@@ -764,13 +818,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       newHidden = currentHidden.filter((id: string) => id !== itemId);
     }
 
-    const updatedGroups = normalizeSidebarGroups(storedSidebarGroups, newActive);
-    onSaveUserLayout(newActive, newHidden, updatedGroups);
+    const updatedGroups = normalizeSidebarGroups(storedSidebarGroups, newActive, allowedSidebarWidgetIds);
+    saveGroupsAndLayout(updatedGroups, newActive, newHidden);
   };
 
   // Move item within group
   const handleMoveItemInGroup = (groupId: string, indexInGroup: number, direction: -1 | 1) => {
-    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
+    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
     const grp = currentGroups.find((g) => g.id === groupId);
     if (!grp) return;
     const newIndex = indexInGroup + direction;
@@ -781,13 +835,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     nextItems.splice(newIndex, 0, moved);
 
     const nextGroups = currentGroups.map((g) => (g.id === groupId ? { ...g, items: nextItems } : g));
-    const newActiveLayout = flattenSidebarGroups(nextGroups);
-    onSaveUserLayout(newActiveLayout, undefined, nextGroups);
+    saveGroupsAndLayout(nextGroups);
   };
 
   // Move item directly to another group
   const handleMoveItemToGroup = (itemId: string, targetGroupId: string) => {
-    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
+    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
     const nextGroups = currentGroups.map((g) => ({
       ...g,
       items: g.items.filter((id) => id !== itemId)
@@ -796,13 +849,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     if (target) {
       target.items.push(itemId);
     }
-    const newActiveLayout = flattenSidebarGroups(nextGroups);
-    onSaveUserLayout(newActiveLayout, undefined, nextGroups);
+    saveGroupsAndLayout(nextGroups);
   };
 
-  // Add module directly to a group (from "+ Add" button)
+  // Add module or widget directly to a group (from "+ Add" button)
   const handleAddItemToGroup = (itemId: string, targetGroupId: string) => {
-    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
+    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
     const nextGroups = currentGroups.map((g) => ({
       ...g,
       items: g.items.filter((id) => id !== itemId)
@@ -815,15 +867,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     } else if (nextGroups.length > 0) {
       nextGroups[0].items.push(itemId);
     }
-    const newActiveLayout = flattenSidebarGroups(nextGroups);
     const currentHidden = Array.isArray(userMetadata?.navHidden) ? userMetadata.navHidden : [];
-    const newHidden = currentHidden.filter((id: string) => id !== itemId);
-    onSaveUserLayout(newActiveLayout, newHidden, nextGroups);
+    const newHidden = isShellWidgetId(itemId) ? undefined : currentHidden.filter((id: string) => id !== itemId);
+    saveGroupsAndLayout(nextGroups, undefined, newHidden);
   };
 
   // Move entire group up or down in sidebar
   const handleMoveSidebarGroup = (groupId: string, direction: -1 | 1) => {
-    const current = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
+    const current = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
     const idx = current.findIndex((g) => g.id === groupId);
     if (idx === -1) return;
     const newIdx = idx + direction;
@@ -833,8 +884,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     const [moved] = nextGroups.splice(idx, 1);
     nextGroups.splice(newIdx, 0, moved);
 
-    const newActiveLayout = flattenSidebarGroups(nextGroups);
-    onSaveUserLayout(newActiveLayout, undefined, nextGroups);
+    saveGroupsAndLayout(nextGroups);
   };
 
   const handleItemDragStart = (e: React.DragEvent, id: string, fromGroupId?: string) => {
@@ -858,8 +908,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
    * Shared by the desktop drop handler and the mobile editor's touch drag.
    */
   const handleInsertItem = (itemId: string, targetGroupId?: string, targetIndex?: number) => {
-    if (!isItemVisibleInSystem(itemId)) return;
-    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout);
+    const isWidget = isShellWidgetId(itemId);
+    if (isWidget ? !shell.isWidgetVisible(itemId) : !isItemVisibleInSystem(itemId)) return;
+    const currentGroups = normalizeSidebarGroups(storedSidebarGroups, activeVisibleLayout, allowedSidebarWidgetIds);
     const grpId = targetGroupId || currentGroups[0]?.id || "group_main";
 
     const nextGroups = currentGroups.map((g) => ({
@@ -876,16 +927,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       nextGroups[0].items.push(itemId);
     }
 
-    const newActiveLayout = flattenSidebarGroups(nextGroups);
     const currentHidden = Array.isArray(userMetadata?.navHidden) ? userMetadata.navHidden : [];
-    const newHidden = currentHidden.filter((id: string) => id !== itemId);
-    onSaveUserLayout(newActiveLayout, newHidden, nextGroups);
+    const newHidden = isWidget ? undefined : currentHidden.filter((id: string) => id !== itemId);
+    saveGroupsAndLayout(nextGroups, undefined, newHidden);
   };
 
   // Drag & Drop onto sidebar
-  const handleDropOnSidebar = (e: React.DragEvent, targetGroupId?: string, targetIndex?: number) => {
+  const handleDropOnSidebar = (
+    e: React.DragEvent,
+    targetGroupId?: string,
+    targetIndex?: number,
+    explicitSource?: "topbar" | "sidebar" | "gallery"
+  ) => {
     e.preventDefault();
-    let droppedId = draggedItemId || (window as any).__draggedModuleId;
+    const payload = getShellDragPayload();
+    let droppedId = payload?.id || draggedItemId || (window as any).__draggedModuleId;
+    const source = explicitSource ?? payload?.source;
 
     if (!droppedId) {
       try {
@@ -900,19 +957,58 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       droppedId = e.dataTransfer.getData("text/plain");
     }
 
-    if (!droppedId || !isItemVisibleInSystem(droppedId)) {
+    const valid = droppedId
+      ? isShellWidgetId(droppedId)
+        ? shell.isWidgetVisible(droppedId)
+        : isItemVisibleInSystem(droppedId)
+      : false;
+
+    if (!droppedId || !valid) {
       setDraggedItemId(null);
-      (window as any).__draggedModuleId = null;
+      setShellDragPayload(null);
       setDragOverIndex(null);
       return;
     }
 
     handleInsertItem(droppedId, targetGroupId, targetIndex);
+    if (source === "topbar") {
+      shell.removeFromTopBar(droppedId);
+    }
 
     setDraggedItemId(null);
-    (window as any).__draggedModuleId = null;
+    setShellDragPayload(null);
     setDragOverIndex(null);
   };
+
+  // Register live nav items & sidebar mutation bridge with ShellWidgetsContext
+  const sidebarBridgeRef = useRef({
+    pinToSidebar: (id: string, groupId?: string, index?: number) => handleInsertItem(id, groupId, index),
+    removeFromSidebar: (id: string) => handleTogglePinItem(id),
+    openEditFromShell: () => {
+      setIsCollapsed(false);
+      setStartMenuEditMode(true);
+      setIsStartMenuOpen(true);
+    },
+  });
+  sidebarBridgeRef.current = {
+    pinToSidebar: (id: string, groupId?: string, index?: number) => handleInsertItem(id, groupId, index),
+    removeFromSidebar: (id: string) => handleTogglePinItem(id),
+    openEditFromShell: () => {
+      setIsCollapsed(false);
+      setStartMenuEditMode(true);
+      setIsStartMenuOpen(true);
+    },
+  };
+
+  useEffect(() => {
+    shell.registerSidebarBridge({
+      allNavItems: allPossibleItems as any[],
+      sidebarItemIds: sidebarGroups.flatMap((g) => g.items),
+      pinToSidebar: (id, groupId, index) => sidebarBridgeRef.current.pinToSidebar(id, groupId, index),
+      removeFromSidebar: (id) => sidebarBridgeRef.current.removeFromSidebar(id),
+      openEditFromShell: () => sidebarBridgeRef.current.openEditFromShell(),
+    });
+  }, [shell.registerSidebarBridge, allPossibleItems, sidebarGroups]);
 
   const handleStartClick = () => {
     if (isStartMenuOpen) {
@@ -1041,7 +1137,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
     sidebarGroups.forEach((group, gIdx) => {
       const groupItemObjs = group.items
-        .map((id) => allPossibleItems.find((i) => i.id === id))
+        .map((id) => allEditItems.find((i) => i.id === id))
         .filter(Boolean) as any[];
 
       if (groupItemObjs.length === 0) return;
@@ -1062,24 +1158,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     });
 
     return list;
-  }, [sidebarGroups, allPossibleItems, isExpanded]);
+  }, [sidebarGroups, allEditItems, isExpanded]);
 
   return (
     <>
       {/* DESKTOP VIEWPORT SPACER:
-          - box-content px-2 reserves 8px outer left margin + card width + 8px right gap.
-          - The top h-20 band seamlessly extends the Header across x=0 behind the floating card. */}
+          - box-content px-2 reserves 8px outer left margin + card width + 8px right gap. */}
       <div
         className={cn(
           "view-size-fixed relative box-content px-2 h-screen shrink-0 select-none hidden lg:block transition-all duration-300",
           isPinned && !isPinnedRail ? widthClasses.expanded : widthClasses.collapsed
         )}
-      >
-        <div
-          aria-hidden="true"
-          className="app-header-extension absolute inset-x-0 top-0 h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md pointer-events-none"
-        />
-      </div>
+      />
 
       {/* DESKTOP SIDEBAR */}
       <aside
@@ -1127,7 +1217,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <SidebarEditPanel
             language={systemLanguage}
             groups={sidebarGroups}
-            allItems={allPossibleItems as any[]}
+            allItems={allEditItems as any[]}
             availableModules={allPossibleItems
               .filter((i) => isItemVisibleInSystem(i.id))
               .map((i) => ({
@@ -1153,6 +1243,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             onMoveItem={handleMoveItemInGroup}
             onMoveItemToGroup={handleMoveItemToGroup}
             onUnpin={handleTogglePinItem}
+            onMoveToTopBar={(id) => {
+              shell.pinToTopBar(id);
+              handleTogglePinItem(id);
+            }}
             onAddItem={handleAddItemToGroup}
             onSetDefault={(id) => {
               onSaveDefaultPage?.(id);
@@ -1268,6 +1362,31 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
 
             const item = entry.item;
+            if (isShellWidgetId(item.id)) {
+              return (
+                <div
+                  key={item.id}
+                  className="w-full shrink-0"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = "move";
+                    setDragOverIndex(entry.indexInGroup);
+                  }}
+                  onDrop={(e) => {
+                    e.stopPropagation();
+                    handleDropOnSidebar(e, entry.group.id, entry.indexInGroup);
+                  }}
+                >
+                  <ShellWidgetItem
+                    id={item.id}
+                    surface={isExpanded ? "sidebar-expanded" : "sidebar-collapsed"}
+                    sidebarHeightClass={widthClasses.itemHeight}
+                    dockId={item.id}
+                  />
+                </div>
+              );
+            }
             const isActive =
               isNavItemActive(item.id, activeTab);
 
@@ -1566,8 +1685,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         onCreateCustomDashboard={() => setIsDashModalOpen(true)}
       />
 
-      {/* The card that follows the pointer while a module is dragged (Start menu dialog -> sidebar) */}
-      <DragGhostLayer pinLabel={menuEditStrings(systemLanguage).pin} />
+      {/* The card that follows the pointer while a module or widget is dragged */}
+      <DragGhostLayer
+        pinLabel={menuEditStrings(systemLanguage).pin}
+        topBarLabel={menuEditStrings(systemLanguage).topBarDropChip}
+      />
 
       {/* Start Menu Modal Launcher */}
       <StartMenu

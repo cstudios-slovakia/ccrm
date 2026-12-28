@@ -8,6 +8,7 @@ import {
   EyeOff,
   Home,
   LayoutDashboard,
+  PanelTop,
   Pencil,
   Pin,
   PinOff,
@@ -49,6 +50,8 @@ interface ItemMenuProps {
   count: number;
   pinned: boolean;
   canPin: boolean;
+  inTopBar?: boolean;
+  onPinToTopBar?: () => void;
   onClose: () => void;
   onSetDefault: () => void;
   onTogglePin: () => void;
@@ -67,6 +70,8 @@ export const ItemMenu: React.FC<ItemMenuProps> = ({
   count,
   pinned,
   canPin,
+  inTopBar = false,
+  onPinToTopBar,
   onClose,
   onSetDefault,
   onTogglePin,
@@ -87,6 +92,13 @@ export const ItemMenu: React.FC<ItemMenuProps> = ({
           icon={pinned ? PinOff : Pin}
           label={pinned ? strings.unpinFromSidebar : strings.pinToSidebar}
           onClick={run(onTogglePin)}
+        />
+      )}
+      {canPin && onPinToTopBar && (
+        <MenuItem
+          icon={PanelTop}
+          label={inTopBar ? strings.inTopBar : strings.pinToTopBar}
+          onClick={run(onPinToTopBar)}
         />
       )}
       <MenuDivider />
