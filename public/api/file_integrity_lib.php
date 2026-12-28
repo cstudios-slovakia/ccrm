@@ -40,6 +40,21 @@ if (!function_exists('ccrm_fim_is_forbidden_upload')) {
     }
 }
 
+if (!function_exists('ccrm_fim_is_runtime_npm_helper')) {
+    /**
+     * Allow non-web build/helper scripts (.py/.sh/.pl) shipped inside npm node_modules
+     * under internal runtime dot-folders (uploads/.marveen/, uploads/.waai/), while still
+     * flagging any PHP/ASP/JSP/CGI web-executable file anywhere in uploads/.
+     */
+    function ccrm_fim_is_runtime_npm_helper(string $relPath): bool {
+        $norm = str_replace('\\', '/', $relPath);
+        if (!preg_match('#^uploads/\.(marveen|waai)/(?:.+/)?node_modules/.+\.(py|sh|pl)$#i', $norm)) {
+            return false;
+        }
+        return true;
+    }
+}
+
 if (!function_exists('ccrm_fim_collect_files')) {
     /**
      * Collect all monitored executable files and any suspect scripts in uploads/.
@@ -136,7 +151,10 @@ if (!function_exists('ccrm_fim_collect_files')) {
                 if (ccrm_fim_is_forbidden_upload($fileInfo->getFilename())) {
                     $norm = str_replace('\\', '/', $fileInfo->getPathname());
                     if (str_starts_with($norm, $root . '/')) {
-                        $uploadsSuspect[] = substr($norm, strlen($root) + 1);
+                        $rel = substr($norm, strlen($root) + 1);
+                        if (!ccrm_fim_is_runtime_npm_helper($rel)) {
+                            $uploadsSuspect[] = $rel;
+                        }
                     }
                 }
             }

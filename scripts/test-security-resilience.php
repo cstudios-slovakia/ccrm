@@ -402,15 +402,24 @@ try {
     $scanMiss = ccrm_fim_scan($pdoFim, $fimDir, false);
     secAssertSame(['index.html'], $scanMiss['missing'], 'FIM detects missing index.html');
 
-    // Drop rogue scripts in uploads/
+    // Drop rogue scripts in uploads/ + harmless npm helper scripts inside .marveen/cli/node_modules/
     file_put_contents($fimDir . '/uploads/shell.php', '<?php phpinfo();');
     file_put_contents($fimDir . '/uploads/nested/evil.phtml', '<?php echo 1;');
     file_put_contents($fimDir . '/uploads/run.sh', '#!/bin/sh');
+    mkdir($fimDir . '/uploads/.marveen/cli/node_modules/node-pty/deps', 0777, true);
+    file_put_contents($fimDir . '/uploads/.marveen/cli/node_modules/node-pty/deps/build.sh', '#!/bin/sh');
+    file_put_contents($fimDir . '/uploads/.marveen/cli/node_modules/node-pty/deps/helper.py', 'print(1)');
+    file_put_contents($fimDir . '/uploads/.marveen/cli/node_modules/node-pty/deps/backdoor.php', '<?php echo 1;');
     $scanUp = ccrm_fim_scan($pdoFim, $fimDir, false);
     secAssertSame(
-        ['uploads/nested/evil.phtml', 'uploads/run.sh', 'uploads/shell.php'],
+        [
+            'uploads/.marveen/cli/node_modules/node-pty/deps/backdoor.php',
+            'uploads/nested/evil.phtml',
+            'uploads/run.sh',
+            'uploads/shell.php',
+        ],
         $scanUp['uploadsSuspect'],
-        'FIM detects forbidden executable scripts in uploads/ while ignoring photo.jpg'
+        'FIM flags web-executable scripts everywhere while ignoring .py/.sh/.pl inside .marveen/.waai node_modules'
     );
 
     // Confirm alert logged in audit_log
