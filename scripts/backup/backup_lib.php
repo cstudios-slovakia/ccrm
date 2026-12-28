@@ -135,3 +135,38 @@ function ccrm_backup_print_status(string $dir): void
         );
     }
 }
+
+/**
+ * Load DB credentials from config.php constants in the given app directory.
+ *
+ * @return array{host:string,port:int,name:string,user:string,pass:string}
+ */
+function ccrm_backup_load_db_config(string $appDir): array
+{
+    if (!defined('DB_NAME')) {
+        $candidates = [rtrim($appDir, '/') . '/config.php', rtrim($appDir, '/') . '/public/config.php'];
+        $loaded = false;
+        foreach ($candidates as $cfg) {
+            if (is_file($cfg)) {
+                require_once $cfg;
+                $loaded = true;
+                break;
+            }
+        }
+        if (!$loaded) {
+            throw new RuntimeException('config.php not found - run from the app docroot.');
+        }
+    }
+    foreach (['DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASS'] as $c) {
+        if (!defined($c)) {
+            throw new RuntimeException("config.php missing {$c}");
+        }
+    }
+    return [
+        'host' => (string)DB_HOST,
+        'port' => (int)DB_PORT,
+        'name' => (string)DB_NAME,
+        'user' => (string)DB_USER,
+        'pass' => (string)DB_PASS,
+    ];
+}

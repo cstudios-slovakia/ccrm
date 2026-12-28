@@ -24,12 +24,14 @@ import {
     ChevronRight,
     Bell,
     Heart,
+    ShieldAlert,
 } from "lucide-react";
 import { getNavIcon } from "../utils/navIcons";
 import type { UserProfile } from "../types";
 import { getTranslation } from "../utils/translations";
 import type { Language } from "../utils/translations";
 import { useReleaseNotifier } from "../hooks/useReleaseNotifier";
+import { useBackupHealthBadge } from "../hooks/useBackupHealthBadge";
 import type { QuickAddEntity } from "../utils/quickAdd";
 import { HeaderQuickAdd, MobileQuickAddGrid } from "./header/HeaderQuickAdd";
 import { headerBadge, headerIconButton, headerMenuItem, headerMenuLabel, headerMenuPanel } from "./header/headerStyles";
@@ -193,6 +195,8 @@ export const Header: React.FC<HeaderProps> = ({
 
     // The old Updates button is gone: a release with its Craft note arrives as an in-app notification.
     useReleaseNotifier(systemLanguage, releaseNotifications ?? canOpenRoute("updates"));
+    const isAdminUser = String(currentUser?.role || "").toLowerCase() === "admin";
+    const backupHealth = useBackupHealthBadge(isAdminUser);
     const quickAdd = quickAddItems ?? (canCreateTask ? (["task"] as QuickAddEntity[]) : []);
 
     // Search hits carry their hash ("#lead-42", "#meetings/7"); the gate wants the route id.
@@ -1079,6 +1083,23 @@ export const Header: React.FC<HeaderProps> = ({
                                 </div>
                             )}
                         </div>
+                        )}
+
+                        {/* Admin Backup Health Alert Badge */}
+                        {isAdminUser && backupHealth.unhealthyCount > 0 && (
+                            <a
+                                href="#settings/system/backups"
+                                data-testid="header-backup-alert-badge"
+                                className={`hidden sm:inline-flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-caption font-bold no-underline shadow-2xs transition-colors shrink-0 ${
+                                    backupHealth.worstStatus === "error"
+                                        ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                        : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                }`}
+                                title={backupHealth.targets.map((x) => `${x.name}: ${x.message}`).join("\n") || t("Backup attention needed", "Záloha vyžaduje pozornosť", "A mentés figyelmet igényel")}
+                            >
+                                <ShieldAlert className="h-4 w-4 shrink-0" />
+                                <span className="tabular-nums">{backupHealth.unhealthyCount}</span>
+                            </a>
                         )}
 
                         {/* Desktop Notifications Sidebar Toggle Button */}

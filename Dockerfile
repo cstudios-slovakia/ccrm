@@ -55,6 +55,7 @@ RUN cd /var/www/html && composer install --no-dev --no-interaction --prefer-dist
 
 # Copy compiled assets and PHP scripts to document root
 COPY --from=builder /app/dist /var/www/html
+COPY scripts/backup /var/www/html/scripts/backup
 
 # Adjust permissions so Apache user (www-data) can write config.php and handle uploads
 RUN chown -R www-data:www-data /var/www/html && \

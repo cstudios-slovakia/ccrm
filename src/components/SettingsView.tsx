@@ -62,6 +62,7 @@ import { formatTimestampLocalized } from "../utils/localTime";
 import { LicenseSettings } from "./LicenseSettings";
 import { AuditLogSettings } from "./AuditLogSettings";
 import { DeleteAlarmSettings } from "./settings/DeleteAlarmSettings";
+import { BackupSettings } from "./settings/BackupSettings";
 import { DeletedRecordsSettings } from "./settings/DeletedRecordsSettings";
 import { linkedEmployeeOf } from "../utils/employeeLink";
 import { isAtSeatLimit } from "../utils/license";
@@ -4778,6 +4779,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </SectionCard>
                   </div>
         );
+      case "system/backups":
+        return <BackupSettings language={userLanguage} />;
       case "system/license":
         return (
                   <LicenseSettings

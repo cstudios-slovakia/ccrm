@@ -1693,6 +1693,71 @@ Pending TRMNL BYOS devices that have polled `GET /api/trmnl/api/setup` and await
 * `last_seen_at` DATETIME (UTC)
 * `created_at` DATETIME (UTC)
 
+### `backup_destinations`
+Configured automated backup destinations (off-site targets, schedule, encryption, retention). Managed by `public/api/backups_schema.php` and backup endpoints; never routed through `sync.php`.
+* `id` VARCHAR(64) [PK]
+* `name` VARCHAR(191)
+* `driver` VARCHAR(32)
+* `format` VARCHAR(16) (Default: `'sqlite'`; `'sqlite'` | `'sql'`)
+* `include_uploads` TINYINT(1) (Default: `0`)
+* `is_enabled` TINYINT(1) (Default: `1`)
+* `interval_minutes` INT (Default: `360`)
+* `preferred_time` VARCHAR(5) [NULLable] (`HH:MM`)
+* `preferred_weekday` TINYINT [NULLable]
+* `skip_unchanged` TINYINT(1) (Default: `1`)
+* `encryption_mode` VARCHAR(24) (Default: `'public_key'`; `'public_key'` | `'passphrase'` | `'none'`)
+* `redact_secrets` TINYINT(1) (Default: `1`)
+* `retention_mode` VARCHAR(24) (Default: `'append_only'`)
+* `keep_remote_days` INT [NULLable]
+* `config_json` MEDIUMTEXT [NULLable] (Driver configuration JSON; secrets stored as `enc:v1:*`)
+* `last_run_at` DATETIME [NULLable]
+* `last_ok_at` DATETIME [NULLable]
+* `last_status` VARCHAR(24) [NULLable]
+* `last_error` TEXT [NULLable]
+* `last_data_version` VARCHAR(64) [NULLable]
+* `created_at` DATETIME
+* `updated_at` DATETIME
+
+### `backup_runs`
+Execution log of backup runs per destination. Transient state excluded from snapshots; never routed through `sync.php`.
+* `id` BIGINT [PK, AUTO_INCREMENT]
+* `destination_id` VARCHAR(64) [INDEX `idx_bkr_dest_started` (`destination_id`, `started_at`)]
+* `trigger_source` VARCHAR(24)
+* `format` VARCHAR(16) (Default: `'sqlite'`)
+* `status` VARCHAR(24)
+* `filename` VARCHAR(255) [NULLable]
+* `remote_ref` VARCHAR(512) [NULLable]
+* `table_count` INT (Default: `0`)
+* `row_count` BIGINT (Default: `0`)
+* `files_synced` INT (Default: `0`)
+* `files_bytes` BIGINT (Default: `0`)
+* `raw_bytes` BIGINT (Default: `0`)
+* `uploaded_bytes` BIGINT (Default: `0`)
+* `sha256` VARCHAR(64) [NULLable]
+* `data_version` VARCHAR(64) [NULLable]
+* `duration_ms` INT (Default: `0`)
+* `error_message` TEXT [NULLable]
+* `started_at` DATETIME
+* `finished_at` DATETIME [NULLable]
+
+### `backup_synced_files`
+Incremental upload manifest tracking files already synced to each destination. Transient state excluded from snapshots; never routed through `sync.php`.
+* `destination_id` VARCHAR(64) [PK part 1]
+* `rel_path` VARCHAR(512) [PK part 2]
+* `size_bytes` BIGINT
+* `mtime` BIGINT
+* `sha256` VARCHAR(64)
+* `remote_ref` VARCHAR(512) [NULLable]
+* `synced_at` DATETIME
+
+### `backup_alert_settings`
+Singleton alert configuration for backup failures. Never routed through `sync.php`.
+* `id` TINYINT [PK]
+* `enabled` TINYINT(1) (Default: `1`)
+* `emails` TEXT [NULLable]
+* `last_alert_at` DATETIME [NULLable]
+* `updated_at` DATETIME [NULLable]
+
 ## Secondary Performance Indexes
 
 Added in `public/api/schema.php` (`ccrm_schema_statements()` + idempotent `ccrm_apply_migrations()`) and `public/sync.php` (`ccrm_ensure_project_type_tables()`):

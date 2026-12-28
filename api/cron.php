@@ -327,3 +327,21 @@ try {
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Queue processing failed.']);
 }
+
+// 5. Post-response automated backup scheduler (runs AFTER JSON is flushed; fail-soft).
+if (function_exists('fastcgi_finish_request')) {
+    @fastcgi_finish_request();
+}
+try {
+    $bkpScript = is_dir(dirname(__DIR__) . '/scripts/backup')
+        ? dirname(__DIR__) . '/scripts/backup/auto_backup.php'
+        : dirname(__DIR__, 2) . '/scripts/backup/auto_backup.php';
+    if (is_file($bkpScript)) {
+        require_once $bkpScript;
+        if (function_exists('ccrm_backup_run_scheduler')) {
+            ccrm_backup_run_scheduler($pdo, ['trigger' => 'cron']);
+        }
+    }
+} catch (Throwable $e) {
+    if (function_exists('ccrm_log_exception')) { ccrm_log_exception($e); }
+}

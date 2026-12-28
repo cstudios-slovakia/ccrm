@@ -81,6 +81,11 @@ function ccrm_help() {
     echo "                             asks for the password (hidden), or reads KPRNQ_NEW_PASSWORD from the environment\n";
     echo "  php kprnq backup [--tier=daily|hourly] - Takes one database dump now (default tier: daily)\n";
     echo "  php kprnq backup status     - Shows the backup directory, the newest dump of each tier, its age and size\n";
+    echo "  php kprnq backup sqlite [--out=path] [--no-redact] [--format=sqlite|sql] - Creates a pure-PHP consistent snapshot\n";
+    echo "  php kprnq backup sync [--force] [--destination=<id>] - Runs scheduled off-site backup sync (scripts/backup/auto_backup.php)\n";
+    echo "  php kprnq backup keygen     - Generates a P-256 keypair for KPRNQSEAL1 encrypted backups\n";
+    echo "  php kprnq backup decrypt <in> <out> [--key=file] - Decrypts a .seal or .enc backup file\n";
+    echo "  php kprnq backup restore <file> --i-have-a-backup [--key=file] - Restores a snapshot after saving a pre-restore safety snapshot\n";
     echo "  php kprnq help              - Shows this help message\n";
 }
 
@@ -95,8 +100,168 @@ function ccrm_backup_cli(array $opts) {
         exit(1);
     }
     require_once __DIR__ . '/scripts/backup/backup_lib.php';
-    if (isset($opts[0]) && $opts[0] === 'status') {
+    $sub = isset($opts[0]) ? $opts[0] : '';
+    if ($sub === 'status') {
         ccrm_backup_print_status(ccrm_backup_dir());
+        return;
+    }
+    if ($sub === 'sqlite') {
+        require_once __DIR__ . '/scripts/backup/sqlite_backup_lib.php';
+        $outPath = null;
+        $redact = true;
+        $format = 'sqlite';
+        foreach (array_slice($opts, 1) as $o) {
+            if (strpos($o, '--out=') === 0) {
+                $outPath = substr($o, 6);
+            } elseif ($o === '--no-redact') {
+                $redact = false;
+            } elseif (strpos($o, '--format=') === 0) {
+                $format = strtolower(substr($o, 9));
+            } else {
+                echo "Unknown option: $o\n";
+                exit(2);
+            }
+        }
+        if (!in_array($format, ['sqlite', 'sql'], true)) {
+            echo "Invalid format '{$format}' (use sqlite or sql)\n";
+            exit(2);
+        }
+        try {
+            $dbCfg = ccrm_backup_load_db_config(__DIR__);
+            if ($outPath === null || $outPath === '') {
+                $ext = $format === 'sql' ? '.sql.gz' : '.sqlite.gz';
+                $outPath = ccrm_backup_dir() . '/ccrm_snap_' . date('Ymd_His') . $ext;
+            }
+            $res = ccrm_sqlite_snapshot_create($dbCfg, $outPath, [
+                'format' => $format,
+                'redactSecrets' => $redact,
+                'appVersion' => (string)(ccrm_read_version(__DIR__ . '/src/utils/version.ts') ?? ''),
+            ]);
+            echo "OK [{$res['format']}] {$res['path']} (" . ccrm_backup_size_text($res['gzBytes'])
+                . " gz / " . ccrm_backup_size_text($res['rawBytes']) . " raw, "
+                . "{$res['tableCount']} tables, {$res['rowCount']} rows, sha256={$res['sha256']}, {$res['durationMs']} ms)\n";
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "ERROR: " . $e->getMessage() . "\n");
+            exit(1);
+        }
+        return;
+    }
+    if ($sub === 'sync') {
+        $autoScript = __DIR__ . '/scripts/backup/auto_backup.php';
+        if (!is_file($autoScript)) {
+            fwrite(STDERR, "Backup sync script not found (scripts/backup/auto_backup.php).\n");
+            exit(1);
+        }
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($autoScript);
+        foreach (array_slice($opts, 1) as $o) {
+            if ($o === '--force' || strpos($o, '--destination=') === 0) {
+                $cmd .= ' ' . escapeshellarg($o);
+            } else {
+                echo "Unknown option: $o\n";
+                exit(2);
+            }
+        }
+        chdir(__DIR__);
+        passthru($cmd, $rc);
+        exit($rc);
+    }
+    if ($sub === 'keygen') {
+        require_once __DIR__ . '/scripts/backup/backup_crypto_lib.php';
+        try {
+            $kp = ccrm_backup_keygen_p256();
+            echo "Public key (SPKI base64 — paste into backup destination settings):\n";
+            echo $kp['publicKeySpkiB64'] . "\n\n";
+            echo "Fingerprint (SHA-256 of SPKI DER):\n";
+            echo $kp['fingerprint'] . "\n\n";
+            echo "Private key (PKCS#8 PEM — SAVE OFFLINE, NEVER UPLOAD TO SERVER):\n";
+            echo $kp['privateKeyPem'];
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "ERROR: " . $e->getMessage() . "\n");
+            exit(1);
+        }
+        return;
+    }
+    if ($sub === 'decrypt') {
+        require_once __DIR__ . '/scripts/backup/backup_crypto_lib.php';
+        $pos = [];
+        $keyFile = null;
+        foreach (array_slice($opts, 1) as $o) {
+            if (strpos($o, '--key=') === 0) {
+                $keyFile = substr($o, 6);
+            } elseif (strpos($o, '--') === 0) {
+                echo "Unknown option: $o\n";
+                exit(2);
+            } else {
+                $pos[] = $o;
+            }
+        }
+        if (count($pos) < 2) {
+            echo "Usage: php kprnq backup decrypt <in> <out> [--key=private.pem]\n";
+            exit(2);
+        }
+        list($inPath, $outPath) = $pos;
+        try {
+            $cryptoOpts = ccrm_backup_cli_crypto_opts($inPath, $keyFile);
+            $res = ccrm_backup_decrypt_file($inPath, $outPath, $cryptoOpts);
+            echo "OK [{$res['mode']}] {$res['path']} (" . ccrm_backup_size_text($res['bytes']) . ")\n";
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "ERROR: " . $e->getMessage() . "\n");
+            exit(1);
+        }
+        return;
+    }
+    if ($sub === 'restore') {
+        require_once __DIR__ . '/scripts/backup/sqlite_backup_lib.php';
+        $file = null;
+        $confirmed = false;
+        $keyFile = null;
+        foreach (array_slice($opts, 1) as $o) {
+            if ($o === '--i-have-a-backup') {
+                $confirmed = true;
+            } elseif (strpos($o, '--key=') === 0) {
+                $keyFile = substr($o, 6);
+            } elseif (strpos($o, '--') === 0) {
+                echo "Unknown option: $o\n";
+                exit(2);
+            } elseif ($file === null) {
+                $file = $o;
+            } else {
+                echo "Unexpected argument: $o\n";
+                exit(2);
+            }
+        }
+        if ($file === null || $file === '') {
+            echo "Usage: php kprnq backup restore <file> --i-have-a-backup [--key=private.pem]\n";
+            exit(2);
+        }
+        if (!$confirmed) {
+            fwrite(STDERR, "Refused: pass --i-have-a-backup to confirm overwriting tables from {$file}.\n");
+            exit(2);
+        }
+        try {
+            $dbCfg = ccrm_backup_load_db_config(__DIR__);
+            $cryptoOpts = ccrm_backup_cli_crypto_opts($file, $keyFile);
+
+            $safetyPath = ccrm_backup_dir() . '/ccrm_pre_restore_' . date('Ymd_His') . '.sqlite.gz';
+            echo "Taking automatic pre-restore safety snapshot: {$safetyPath}\n";
+            $snap = ccrm_sqlite_snapshot_create($dbCfg, $safetyPath, [
+                'format' => 'sqlite',
+                'redactSecrets' => false,
+                'appVersion' => (string)(ccrm_read_version(__DIR__ . '/src/utils/version.ts') ?? ''),
+            ]);
+            echo "Safety snapshot OK ({$snap['tableCount']} tables, {$snap['rowCount']} rows, "
+                . ccrm_backup_size_text($snap['gzBytes']) . ").\n";
+
+            $targetPdo = ccrm_cli_pdo();
+            if ($targetPdo === null) {
+                throw new RuntimeException('Could not connect to target database.');
+            }
+            $res = ccrm_sqlite_restore_to_mysql($targetPdo, $file, $cryptoOpts);
+            echo "Restore OK: {$res['tableCount']} table(s), {$res['rowCount']} row(s) restored from {$file}.\n";
+        } catch (\Throwable $e) {
+            fwrite(STDERR, "ERROR: " . $e->getMessage() . "\n");
+            exit(1);
+        }
         return;
     }
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/scripts/backup/db_backup.php');
@@ -111,6 +276,41 @@ function ccrm_backup_cli(array $opts) {
     chdir(__DIR__);
     passthru($cmd, $rc);
     exit($rc);
+}
+
+/** Collect privateKeyPem or passphrase for encrypted backup CLI commands. */
+function ccrm_backup_cli_crypto_opts(string $inPath, ?string $keyFile): array {
+    $opts = [];
+    if (!is_file($inPath)) {
+        throw new RuntimeException("Backup file not found: {$inPath}");
+    }
+    $fp = fopen($inPath, 'rb');
+    $magic = $fp ? fread($fp, 10) : '';
+    if ($fp) fclose($fp);
+
+    if ($magic === 'KPRNQSEAL1') {
+        if ($keyFile !== null && $keyFile !== '') {
+            $pem = @file_get_contents($keyFile);
+            if ($pem === false) {
+                throw new RuntimeException("Cannot read private key file: {$keyFile}");
+            }
+            $opts['privateKeyPem'] = $pem;
+        } else {
+            $envKey = getenv('CCRM_BACKUP_PRIVATE_KEY');
+            if ($envKey !== false && trim($envKey) !== '') {
+                $opts['privateKeyPem'] = is_file($envKey) ? (string)file_get_contents($envKey) : $envKey;
+            } else {
+                throw new RuntimeException('Provide --key=<private.pem> or set CCRM_BACKUP_PRIVATE_KEY.');
+            }
+        }
+    } elseif ($magic === "KPRNQENC1\x00") {
+        $pass = getenv('CCRM_BACKUP_PASSPHRASE');
+        if ($pass === false || $pass === '') {
+            $pass = ccrm_cli_read_password('Backup passphrase: ');
+        }
+        $opts['passphrase'] = $pass;
+    }
+    return $opts;
 }
 
 /**
