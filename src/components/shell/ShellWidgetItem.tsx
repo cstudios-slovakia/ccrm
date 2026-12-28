@@ -39,7 +39,7 @@ const topBarIconBtn = (active: boolean) =>
     "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer",
     active
       ? "border-gray-900 bg-gray-900 text-white shadow-inner"
-      : "border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50 hover:border-gray-300"
+      : "border-gray-200/80 bg-white/70 text-gray-700 shadow-2xs hover:bg-white/95 hover:border-gray-300"
   );
 
 const topBarPillBtn = (active: boolean) =>
@@ -47,7 +47,7 @@ const topBarPillBtn = (active: boolean) =>
     "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-ui font-semibold transition-colors cursor-pointer",
     active
       ? "border-gray-900 bg-gray-900 text-white shadow-inner"
-      : "border-gray-200 bg-white text-gray-700 shadow-2xs hover:bg-gray-50 hover:border-gray-300"
+      : "border-gray-200/80 bg-white/70 text-gray-700 shadow-2xs hover:bg-white/95 hover:border-gray-300"
   );
 
 /**

@@ -200,9 +200,9 @@ export const Header: React.FC<HeaderProps> = ({
     return (
         <header
             className={cn(
-                "app-header sticky top-0 select-none transition-all",
+                "app-header sticky top-0 lg:absolute lg:top-0 lg:inset-x-0 select-none transition-all",
                 isDesktopEditing ? "z-[100001]" : "z-50",
-                // Mobile: solid full-width header bar. Desktop: transparent floating lane.
+                // Mobile: solid full-width header bar. Desktop: transparent floating lane overlaid above main.workspace.
                 "h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between",
                 "lg:h-auto lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none lg:px-2 lg:pt-2 lg:pb-1 lg:pointer-events-none"
             )}
@@ -228,17 +228,17 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={shell.openSearch}
                         aria-label={t("Search", "Hľadať", "Keresés")}
                         title={t("Search (Cmd + K)", "Hľadať (Cmd + K)", "Keresés (Cmd + K)")}
-                        className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/95 backdrop-blur-md border border-gray-200/90 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-500 hover:text-gray-900 hover:border-gray-300 transition-all cursor-pointer"
+                        className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-600 hover:text-gray-900 hover:bg-white/70 dark:hover:bg-slate-900/70 transition-all cursor-pointer"
                     >
                         <Search className="h-4.5 w-4.5 shrink-0" />
                         <span className="text-ui font-medium">{editStrings.searchLabel}</span>
-                        <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200 bg-gray-50 text-micro font-semibold text-gray-500 shrink-0">
+                        <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200/80 bg-white/70 dark:bg-slate-800/70 text-micro font-semibold text-gray-600 dark:text-gray-300 shrink-0">
                             ⌘K
                         </kbd>
                     </button>
 
                     {showCustomTitle && (
-                        <h1 className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/90 backdrop-blur-md border border-gray-200/80 shadow-[0_8px_30px_rgb(15_23_42/0.08)] flex items-center text-body font-heading font-extrabold text-slate-900 leading-none truncate max-w-48">
+                        <h1 className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.08)] flex items-center text-body font-heading font-extrabold text-slate-900 leading-none truncate max-w-48">
                             {systemName}
                         </h1>
                     )}
@@ -249,10 +249,10 @@ export const Header: React.FC<HeaderProps> = ({
                     <div
                         data-topbar="true"
                         className={cn(
-                            "floating-shell-card h-12 rounded-2xl bg-white/95 backdrop-blur-md border px-1.5 flex items-center gap-1.5 min-w-0 w-fit max-w-full transition-all",
+                            "floating-shell-card h-12 rounded-2xl backdrop-blur-xl backdrop-saturate-150 border px-1.5 flex items-center gap-1.5 min-w-0 w-fit max-w-full transition-all",
                             isDesktopEditing
-                                ? "border-indigo-300 ring-2 ring-indigo-500/25 shadow-[0_14px_40px_rgb(15_23_42/0.16)] dark:shadow-[0_14px_40px_rgb(0_0_0/0.55)]"
-                                : "border-gray-200/90 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)]"
+                                ? "bg-white/80 dark:bg-slate-900/80 border-indigo-300 ring-2 ring-indigo-500/25 shadow-[0_14px_40px_rgb(15_23_42/0.16)] dark:shadow-[0_14px_40px_rgb(0_0_0/0.55)]"
+                                : "bg-white/55 dark:bg-slate-900/55 border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)]"
                         )}
                     >
                         {isDesktopEditing ? (
@@ -295,7 +295,11 @@ export const Header: React.FC<HeaderProps> = ({
                                 <button
                                     type="button"
                                     onClick={() => shell.setIsProfileOpen(true)}
-                                    className={cn(headerIconButton(shell.isProfileOpen), "h-9 w-9 rounded-xl shrink-0")}
+                                    className={cn(
+                                        headerIconButton(shell.isProfileOpen),
+                                        "h-9 w-9 rounded-xl shrink-0",
+                                        !shell.isProfileOpen && "bg-white/70 hover:bg-white/90"
+                                    )}
                                     aria-label={t(
                                         "User Profile Menu",
                                         "Menu používateľského profilu",

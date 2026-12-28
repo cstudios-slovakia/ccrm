@@ -154,7 +154,7 @@ export const TopBarScrollTrack: React.FC<TopBarScrollTrackProps> = ({ items, cla
           edges.leftTone
             ? cn("opacity-100", LEFT_GLOW[edges.leftTone])
             : edges.canLeft
-              ? "opacity-100 bg-gradient-to-r from-white/95 dark:from-slate-900/95 to-transparent"
+              ? "opacity-100 bg-gradient-to-r from-white/65 dark:from-slate-900/65 to-transparent"
               : "opacity-0"
         )}
       >
@@ -173,7 +173,7 @@ export const TopBarScrollTrack: React.FC<TopBarScrollTrackProps> = ({ items, cla
           edges.rightTone
             ? cn("opacity-100", RIGHT_GLOW[edges.rightTone])
             : edges.canRight
-              ? "opacity-100 bg-gradient-to-l from-white/95 dark:from-slate-900/95 to-transparent"
+              ? "opacity-100 bg-gradient-to-l from-white/65 dark:from-slate-900/65 to-transparent"
               : "opacity-0"
         )}
       >
