@@ -2,6 +2,7 @@ import type { Language } from "../../../utils/translations";
 import type { ProfitabilityData } from "./types";
 import { countNoun, makeT, money, percent, signedMoney } from "./format";
 import { Card, CardTitle, LegendItem, NoRows, TickLegend, Track } from "./shared";
+import { useProgressiveSlice } from "../../../hooks/useProgressiveSlice";
 
 const COLS =
   "grid grid-cols-[minmax(--spacing(45),2fr)_--spacing(26)_--spacing(26)_--spacing(26)_minmax(--spacing(47),1.6fr)] items-center gap-x-4";
@@ -28,6 +29,11 @@ export const ProfitabilityCard = ({
 }) => {
   const t = makeT(language);
   const { total } = data;
+  const rowsSlice = useProgressiveSlice(data.rows, {
+    initial: 40,
+    step: 40,
+    resetKey: data.rows.length,
+  });
   // A figure that would leave out a cost the user may not see is not shown at all.
   const hiddenTitle = t("Needs the time cost permission", "Vyžaduje oprávnenie k nákladom času", "Az időköltség jogosultság szükséges");
   const hiddenDash = <span title={hiddenTitle}>—</span>;
@@ -63,10 +69,10 @@ export const ProfitabilityCard = ({
           ) : (
             <>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {data.rows.map((row) => {
+                {rowsSlice.visibleItems.map((row) => {
                   const level = row.costRatioPct === null ? null : levelOf(row.costRatioPct);
                   return (
-                    <div key={row.projectId} className={`${COLS} h-13 border-t border-gray-100`}>
+                    <div key={row.projectId} className={`perf-cv-row ${COLS} h-13 border-t border-gray-100`}>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="truncate font-semibold text-gray-900">{row.name}</span>
@@ -96,6 +102,22 @@ export const ProfitabilityCard = ({
                     </div>
                   );
                 })}
+                {rowsSlice.hasMore && (
+                  <div className="flex justify-center border-t border-gray-100 py-2.5">
+                    <button
+                      ref={rowsSlice.sentinelRef}
+                      type="button"
+                      onClick={rowsSlice.showMore}
+                      className="text-ui font-semibold text-entity-text hover:underline cursor-pointer"
+                    >
+                      {t(
+                        `Show more (${rowsSlice.visibleCount} of ${rowsSlice.totalCount})`,
+                        `Zobraziť ďalšie (${rowsSlice.visibleCount} z ${rowsSlice.totalCount})`,
+                        `Továbbiak mutatása (${rowsSlice.visibleCount} / ${rowsSlice.totalCount})`,
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
               <div className={`${COLS} h-13 shrink-0 border-t border-gray-200 bg-white font-bold text-gray-900`}>
                 <span>

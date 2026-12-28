@@ -1,11 +1,13 @@
 import { slDays } from "../utils/slPlural";
-import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef, useDeferredValue } from "react";
 import { displayEmployeeName } from "../utils/nameOrder";
 import { userPickerNames } from "../utils/projectEmployees";
 import { SectionIcon } from "./icons/SectionIcon";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useWorkspaceWide } from "../hooks/useWorkspaceWide";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import { createPortal } from "react-dom";
 import * as Icons from "lucide-react";
 import { Plus, Trash2, Settings, Search, Users, User, Edit3, Briefcase, ChevronDown, ChevronLeft, LayoutGrid, Rows3, ListTree, FolderTree, Move, CalendarClock, Flag, ArrowUp, ArrowDown, ArrowUpDown, Lock, Star, Check, Minus, Paperclip, GripVertical, GripHorizontal, Archive, ArchiveRestore, CheckSquare, Square, MinusSquare, X, PanelRightOpen } from "lucide-react";
@@ -30,7 +32,6 @@ import {
   evaluateProjectDeadline,
   finishedAtForStatus,
   openProjectStatuses,
-  projectDisplayName,
   projectDelayReason,
   projectMissedDeadline,
   projectNeedsDelayReason,
@@ -71,8 +72,7 @@ import {
 } from "../utils/projectColumns";
 import type { BuiltinProjectColumnKey, ResolvedProjectColumn } from "../utils/projectColumns";
 import { formatMoney, isMoneyValueEmpty, parseMoneyValue } from "../utils/currency";
-import { projectBilling, resolveProjectValueWithSource } from "../utils/projectBilling";
-import { projectExpenseCosts } from "../utils/performance/profitability";
+import { buildProjectPerfIndex, displayNameForProject, type ProjectPerfFinancials } from "../utils/projectPerfIndex";
 import { useTimeTracking } from "../hooks/useTimeTracking";
 import { PageHeader } from "./layout";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
@@ -249,6 +249,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   const [activeSubTab, setActiveSubTab] = useState<"list" | "settings">("list");
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const [selectedArchiveFilter, setSelectedArchiveFilter] = useListFilter<"active" | "archived" | "all">("projects.archive", "active");
   /* Its own dimension rather than another status: a project can be late in any
@@ -310,6 +311,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   // One clock for every countdown on the screen.
   const today = todayLocal();
+  const defaultCurrency = currencyCode || "EUR";
+  const financeNetMode = Boolean(companyBillingSettings?.financeNetMode);
+  const perfIndex = useMemo(
+    () => buildProjectPerfIndex(projects, projectTypes, leads, financialRecords, defaultCurrency, financeNetMode),
+    [projects, projectTypes, leads, financialRecords, defaultCurrency, financeNetMode],
+  );
+  const isWide = useWorkspaceWide(72);
 
   /* One deadline verdict per project, so the summary strip's "overdue" count
      and the filter behind it can never disagree about which projects are late. */
@@ -318,11 +326,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     projects.forEach(p => {
       if (p.archived && selectedArchiveFilter === "active") return;
       if (!p.archived && selectedArchiveFilter === "archived") return;
-      const dl = evaluateProjectDeadline(p, projectTypes.find(pt => pt.id === p.projectTypeId), today, projectStatuses);
+      const dl = evaluateProjectDeadline(p, perfIndex.projectTypesById.get(p.projectTypeId), today, projectStatuses);
       if (dl?.isOverdue) ids.add(p.id);
     });
     return ids;
-  }, [projects, projectTypes, projectStatuses, today, selectedArchiveFilter]);
+  }, [projects, perfIndex.projectTypesById, projectStatuses, today, selectedArchiveFilter]);
 
   /* Projects past their deadline with nobody having written down why — the red
      flag. Counted here so the flag filter and the badges on the rows are the
@@ -332,11 +340,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     projects.forEach(p => {
       if (p.archived && selectedArchiveFilter === "active") return;
       if (!p.archived && selectedArchiveFilter === "archived") return;
-      const dl = evaluateProjectDeadline(p, projectTypes.find(pt => pt.id === p.projectTypeId), today, projectStatuses);
+      const dl = evaluateProjectDeadline(p, perfIndex.projectTypesById.get(p.projectTypeId), today, projectStatuses);
       if (projectNeedsDelayReason(p, dl)) ids.add(p.id);
     });
     return ids;
-  }, [projects, projectTypes, projectStatuses, today, selectedArchiveFilter]);
+  }, [projects, perfIndex.projectTypesById, projectStatuses, today, selectedArchiveFilter]);
 
   const overdueCount = overdueIds.size;
 
@@ -365,7 +373,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     divisions,
     managerNames: managerOptions,
     employeeNames: employeeOptions,
-    searchQuery,
+    searchQuery: deferredSearchQuery,
     overdueOnly,
     overdueIds,
     archive: selectedArchiveFilter,
@@ -426,7 +434,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
 
   const handleOpenProject = (p: Project, pType?: ProjectType) => {
-    const type = pType || projectTypes.find(pt => pt.id === p.projectTypeId);
+    const type = pType || perfIndex.projectTypesById.get(p.projectTypeId);
     if (!type) return;
     setEditingProjectType(type);
     setEditingProject(p);
@@ -469,7 +477,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         (p.name && p.name.toLowerCase() === normalizedTarget) ||
         (p.name && p.name.toLowerCase().includes(normalizedTarget))
       );
-      const type = project ? projectTypes.find(pt => pt.id === project.projectTypeId) : undefined;
+      const type = project ? perfIndex.projectTypesById.get(project.projectTypeId) : undefined;
       if (!project || !type) return;
 
       setEditingProjectType(type);
@@ -479,7 +487,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
-  }, [projects, projectTypes, initialSelectedProjectId]);
+  }, [projects, perfIndex.projectTypesById, initialSelectedProjectId]);
 
   /* The create dropdown had no way of closing other than the button that opened
      it: clicking anywhere else left it hanging over the list. */
@@ -596,7 +604,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     }
   };
 
-  const projectTitle = (p: Project) => projectDisplayName(p, leads, t("Project", "Projekt", "Projekt"));
+  const projectTitle = (p: Project) => displayNameForProject(p, perfIndex.leadsById, t("Project", "Projekt", "Projekt"));
 
   // The hold on the button is the confirmation; the server delete waits for the
   // Undo window to close (see utils/recordActions).
@@ -660,62 +668,41 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     return Math.round(sum / project.gantt.length);
   };
 
-  /* The currency a money attribute falls back to when it carries none of its
-     own — the workspace default, or the one the language implies. */
-  const defaultCurrency = currencyCode || "EUR";
-
-  /**
-   * Derives project budget/value, invoiced amount, and remaining invoicable.
-   */
-  const getProjectFinancials = useCallback((p: Project, pType?: ProjectType, lead?: Lead) => {
-    /* One source for every figure: the helpers the project's Finances tab uses,
-       so this list cannot disagree with it. Cancelled rows are not invoiced,
-       a partly paid row counts in full, and `project.budget` (a cost ceiling)
-       is never taken for revenue. */
-    const contract = resolveProjectValueWithSource(p, pType, lead, defaultCurrency, {
-      siblingProjects: projects,
-      projectTypes,
-      netMode: Boolean(companyBillingSettings?.financeNetMode),
-    });
-    const billing = projectBilling(contract.value, financialRecords || [], p.id);
-    const ledgerCosts = projectExpenseCosts(financialRecords || [], p.id, "all");
-    const labourCost = timeTracking.enabled ? (timeTracking.totals.byProject[p.id]?.cost ?? 0) : 0;
-
-    return {
-      totalBudget: contract.value,
-      invoiced: billing.invoiced,
-      invoicable: billing.notInvoiced,
-      stillToBePaid: billing.stillToBePaid,
-      costs: Math.round((ledgerCosts + labourCost) * 100) / 100,
-      currency: contract.currency,
-      hasValue: contract.value > 0,
-      inheritedFromLead: contract.inheritedFromLead,
+  /** Derives project budget/value, invoiced amount, and remaining invoicable in O(1). */
+  const getProjectFinancials = useCallback((p: Project): ProjectPerfFinancials => {
+    const base = perfIndex.financialsByProjectId.get(p.id) ?? {
+      totalBudget: 0, invoiced: 0, invoicable: 0, stillToBePaid: 0, ledgerCosts: 0, costs: 0, currency: defaultCurrency, hasValue: false, inheritedFromLead: false,
     };
-  }, [defaultCurrency, financialRecords, projects, projectTypes, companyBillingSettings?.financeNetMode, timeTracking.enabled, timeTracking.totals.byProject]);
+    const labourCost = timeTracking.enabled ? (timeTracking.totals.byProject[p.id]?.cost ?? 0) : 0;
+    return labourCost ? { ...base, costs: Math.round((base.ledgerCosts + labourCost) * 100) / 100 } : base;
+  }, [perfIndex, defaultCurrency, timeTracking.enabled, timeTracking.totals.byProject]);
 
   /* Active project status items calculation for the expandable equation statistics */
   const activeProjectStatusItems = useMemo<StatusStatItem[]>(() => {
     const activeStatuses = openProjectStatuses(projectStatuses);
+    const tr = (en: string, sk: string, hu: string) => userLanguage === "sk" ? sk : userLanguage === "hu" ? hu : en;
+    const byStatus = new Map<string, Project[]>();
+    for (const p of projects) {
+      if (!facets.passesOtherThanStatus(p)) continue;
+      let bucket = byStatus.get(p.status);
+      if (!bucket) { bucket = []; byStatus.set(p.status, bucket); }
+      bucket.push(p);
+    }
 
     return activeStatuses.map((status) => {
-      // Collect projects in this status matching other non-status filters
-      const projectsInStatus = projects.filter((p) => p.status === status && facets.passesOtherThanStatus(p));
-
+      const projectsInStatus = byStatus.get(status) ?? [];
       let statusInvoicableVal = 0;
       let statusTotalBudgetValue = 0;
       let statusTotalInvoicedValue = 0;
       const statusRows: StatusStatDetailRow[] = [];
 
       projectsInStatus.forEach((p) => {
-        const pType = projectTypes.find((t) => t.id === p.projectTypeId);
-        const pairedLead = p.leadId ? leads.find((l) => l.id === p.leadId) : undefined;
-        const fin = getProjectFinancials(p, pType, pairedLead);
-
+        const pairedLead = p.leadId ? perfIndex.leadsById.get(p.leadId) : undefined;
+        const fin = getProjectFinancials(p);
         const metricVal = equationMetric === "invoicable" ? fin.invoicable : fin.stillToBePaid;
         statusInvoicableVal += metricVal;
         statusTotalBudgetValue += fin.totalBudget;
         statusTotalInvoicedValue += fin.invoiced;
-
         statusRows.push({
           id: p.id,
           name: p.name || `Project #${p.id}`,
@@ -733,7 +720,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       return {
         key: status,
-        name: projectStatusLabel(status, t, projectStatuses),
+        name: projectStatusLabel(status, tr, projectStatuses),
         value: statusInvoicableVal,
         count: projectsInStatus.length,
         color: projectStatusColor(status, projectStatuses),
@@ -742,17 +729,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         rows: statusRows,
       };
     });
-  }, [
-    projects,
-    projectTypes,
-    projectStatuses,
-    leads,
-    financialRecords,
-    facets.passesOtherThanStatus,
-    defaultCurrency,
-    equationMetric,
-    t,
-  ]);
+  }, [projects, projectStatuses, perfIndex.leadsById, facets.passesOtherThanStatus, equationMetric, userLanguage, getProjectFinancials]);
 
   /* Which project type's column layout the table follows.
 
@@ -768,11 +745,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const layoutType = useMemo(() => {
     const picked = facets.selection.type;
     if (picked.length === 1) {
-      return projectTypes.find(pt => pt.id === picked[0]) || null;
+      return perfIndex.projectTypesById.get(picked[0]) || null;
     }
     if (picked.length === 0 && projectTypes.length === 1) return projectTypes[0];
     return null;
-  }, [facets.selection.type, projectTypes]);
+  }, [facets.selection.type, perfIndex.projectTypesById, projectTypes]);
 
   /* A list of mixed types keeps its own built-in-only layout, per user; a list
      of one type follows that type's layout, shared by everyone. Both are edited
@@ -839,12 +816,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const sortCostsActive = effectiveSort.key === "costs";
   const orderedProjects = useMemo(() => {
     const statusOrder = projectStatusOrder(projectStatuses);
-    const contactName = (id: string) => leads.find(l => l.id === id)?.name || null;
+    const contactName = (id: string) => perfIndex.leadsById.get(id)?.name || null;
     const moneyAmount = (raw: unknown) => parseMoneyValue(raw, defaultCurrency).amount;
 
     const incoming = effectiveSort.key === "manual" ? applyManualOrder(newestFirst(projects), manualOrder) : newestFirst(projects);
     return sortProjects(incoming, effectiveSort, p => {
-      const pType = projectTypes.find(pt => pt.id === p.projectTypeId);
+      const pType = perfIndex.projectTypesById.get(p.projectTypeId);
       const rank = statusOrder.indexOf(p.status);
       let attributes: Record<string, string | number | null> | undefined;
       if (sortableAttributes.length > 0) {
@@ -853,9 +830,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           attributes[key] = projectAttributeSortValue(attribute, p.data?.[attribute.id], { moneyAmount, contactName });
         }
       }
+      const fin = (sortValueActive || sortInvoicableActive || sortStillToBePaidActive || sortCostsActive) ? getProjectFinancials(p) : null;
       return {
-        name: projectDisplayName(p, leads, ""),
-        client: leads.find(l => l.id === p.leadId)?.name || "",
+        name: displayNameForProject(p, perfIndex.leadsById, ""),
+        client: (p.leadId ? perfIndex.leadsById.get(p.leadId)?.name : "") || "",
         type: pType?.name || "",
         managers: (p.managers || []).join(", "),
         employees: (p.employees || []).join(", "),
@@ -864,14 +842,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         deadline: evaluateProjectDeadline(p, pType, today, projectStatuses)?.deadline ?? null,
         invoiceDate: projectTypeHasInvoiceDate(pType) ? (p.invoiceDate || null) : null,
         progress: pType?.hasGantt && p.gantt && p.gantt.length > 0 ? calculateProgress(p) : null,
-        value: sortValueActive ? (getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId)).totalBudget || null) : null,
-        invoicable: sortInvoicableActive ? (getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId)).invoicable || null) : null,
+        value: sortValueActive ? (fin?.totalBudget || null) : null,
+        invoicable: sortInvoicableActive ? (fin?.invoicable || null) : null,
         /* Zero is an answer here — fully paid — so only a project with no value is empty. */
-        stillToBePaid: sortStillToBePaidActive ? (() => {
-          const fin = getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId));
-          return fin.hasValue ? fin.stillToBePaid : null;
-        })() : null,
-        costs: sortCostsActive ? (getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId)).costs || null) : null,
+        stillToBePaid: sortStillToBePaidActive && fin?.hasValue ? fin.stillToBePaid : null,
+        costs: sortCostsActive ? (fin?.costs || null) : null,
         division: p.division || "",
         referral: facets.referralIndex.referrerOfProject(p)?.name || "",
         statusRank: rank === -1 ? statusOrder.length : rank,
@@ -879,7 +854,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, manualOrder, effectiveSort.key, effectiveSort.direction, projectTypes, projectStatuses, leads, today, sortableAttributes, defaultCurrency, sortValueActive, sortInvoicableActive, sortStillToBePaidActive, sortCostsActive, getProjectFinancials]);
+  }, [projects, manualOrder, effectiveSort.key, effectiveSort.direction, perfIndex, projectStatuses, today, sortableAttributes, defaultCurrency, sortValueActive, sortInvoicableActive, sortStillToBePaidActive, sortCostsActive, getProjectFinancials]);
 
   /* Every project in the structure: the hand-set order, whatever the sort says.
      Projects it has never seen (created since the last drag) sit on top. */
@@ -894,17 +869,21 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     return (isStructure ? structureProjects : orderedProjects).filter(p => visible.has(p.id));
   }, [isStructure, structureProjects, orderedProjects, filteredProjects]);
 
+  const sliceSize = viewMode === "grid" ? 60 : 80;
+  const sliceResetKey = `${viewMode}|${effectiveSort.key}|${effectiveSort.direction}|${searchQuery}|${selectedArchiveFilter}|${overdueOnly}|${Object.values(facets.selection).map(a => a.join(",")).join(";")}`;
+  const { visibleItems: visibleProjects, hasMore: hasMoreProjects, sentinelRef: projectsSentinelRef } = useProgressiveSlice(sortedProjects, {
+    initial: sliceSize,
+    step: sliceSize,
+    resetKey: sliceResetKey,
+  });
+
   /* The Totals row under the list: every summable column on screen, added up
      over the projects the filters leave. Which columns count is declared once,
      in SUMMABLE_PROJECT_COLUMNS (utils/projectColumns.ts). */
   const columnTotals = useMemo(() => {
-    const figures = sortedProjects.flatMap(p => {
-      const pType = projectTypes.find(t => t.id === p.projectTypeId);
-      if (!pType) return [];
-      return [getProjectFinancials(p, pType, leads.find(l => l.id === p.leadId))];
-    });
+    const figures = sortedProjects.flatMap(p => (perfIndex.projectTypesById.has(p.projectTypeId) ? [getProjectFinancials(p)] : []));
     return totalProjectColumns(activeColumns, figures);
-  }, [sortedProjects, projectTypes, leads, activeColumns, getProjectFinancials]);
+  }, [sortedProjects, perfIndex.projectTypesById, activeColumns, getProjectFinancials]);
 
   const areAllVisibleSelected = useMemo(() => {
     if (sortedProjects.length === 0) return false;
@@ -1399,7 +1378,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         );
       }
       case "contact": {
-        const contact = typeof rawVal === "string" ? leads.find(l => l.id === rawVal) : undefined;
+        const contact = typeof rawVal === "string" ? perfIndex.leadsById.get(rawVal) : undefined;
         if (!contact) return emptyCell;
         return (
           <span className="block truncate max-w-[12rem] text-ui font-semibold text-slate-600" title={contact.name}>
@@ -1522,7 +1501,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </span>
         );
       case "value": {
-        const fin = getProjectFinancials(p, pType, lead);
+        const fin = getProjectFinancials(p);
         return fin.hasValue
           ? (
             <span
@@ -1540,7 +1519,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           : emptyCell;
       }
       case "invoicable": {
-        const fin = getProjectFinancials(p, pType, lead);
+        const fin = getProjectFinancials(p);
         return fin.hasValue
           ? (
             <span className={`text-ui font-bold tabular-nums whitespace-nowrap ${fin.invoicable > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}`}>
@@ -1550,7 +1529,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           : emptyCell;
       }
       case "stillToBePaid": {
-        const fin = getProjectFinancials(p, pType, lead);
+        const fin = getProjectFinancials(p);
         return fin.hasValue
           ? (
             <span className={`text-ui font-bold tabular-nums whitespace-nowrap ${fin.stillToBePaid > 0 ? "text-blue-600 dark:text-blue-400" : "text-emerald-600 dark:text-emerald-400"}`}>
@@ -1560,7 +1539,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           : emptyCell;
       }
       case "costs": {
-        const fin = getProjectFinancials(p, pType, lead);
+        const fin = getProjectFinancials(p);
         return fin.costs > 0
           ? (
             <span className="text-ui font-bold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
@@ -2049,7 +2028,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       built-in columns and its own attributes alike — so what a
                       column is, and whether it is here at all, is decided in one
                       place. See utils/projectColumns.ts. */}
-                  <thead className="hidden ws-lg:table-header-group table-page-sticky-head">
+                  {isWide && <thead className="hidden ws-lg:table-header-group table-page-sticky-head">
                     <tr className="border-b border-gray-200 bg-gray-50">
                       <th className="sticky left-0 z-20 bg-gray-50 px-3 py-3 w-10 text-center border-b border-gray-200">
                         <button
@@ -2108,18 +2087,18 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       })}
                       <th className="sticky right-0 bg-gray-50 z-30 px-4 py-3 w-28 text-right shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-b border-gray-200" />
                     </tr>
-                  </thead>
+                  </thead>}
                   <tbody>
-                    {sortedProjects.map(p => {
-                      const pType = projectTypes.find(t => t.id === p.projectTypeId);
+                    {visibleProjects.map(p => {
+                      const pType = perfIndex.projectTypesById.get(p.projectTypeId);
                       if (!pType) return null;
 
-                      const lead = leads.find(l => l.id === p.leadId);
-                      const title = projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
+                      const lead = p.leadId ? perfIndex.leadsById.get(p.leadId) : undefined;
+                      const title = displayNameForProject(p, perfIndex.leadsById, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
                       const progress = calculateProgress(p);
                       const dl = evaluateProjectDeadline(p, pType, today, projectStatuses);
                       const drop = projectDrag.dropAt(p.id);
-                      const financials = getProjectFinancials(p, pType, lead);
+                      const financials = isWide ? null : getProjectFinancials(p);
                       const isSelected = selectedProjectIds.has(p.id);
 
                       return (
@@ -2128,7 +2107,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           data-project-row={p.id}
                           {...projectDrag.rowProps(p.id)}
                           onClick={() => handleOpenProject(p, pType)}
-                          className={`border-b border-gray-200 last:border-0 hover:bg-entity-subtle/40 transition-[background-color,opacity] duration-150 cursor-pointer group block ws-lg:table-row ${
+                          className={`perf-cv-row border-b border-gray-200 last:border-0 hover:bg-entity-subtle/40 transition-[background-color,opacity] duration-150 cursor-pointer group block ws-lg:table-row ${
                             isSelected ? "bg-entity-subtle/70" : ""
                           } ${
                             projectDrag.draggedId === p.id ? "opacity-40" : ""
@@ -2138,9 +2117,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               : drop === "after" ? "[&>td]:shadow-[inset_0_-2px_0_0_var(--entity-accent)]" : ""
                           }`}
                         >
-                          {/* ============================================================ */}
-                          {/* --- DESKTOP TABLE CELLS (lg:table-cell) --- */}
-                          {/* ============================================================ */}
+                          {isWide ? (
+                            <>
                           <td
                             className="hidden ws-lg:table-cell px-3 py-3 w-10 text-center"
                             onClick={(e) => {
@@ -2248,10 +2226,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               )}
                             </div>
                           </td>
-
-                          {/* ============================================================ */}
-                          {/* --- MOBILE DEDICATED LIST VIEW (< lg) --- */}
-                          {/* ============================================================ */}
+                            </>
+                          ) : (
                           <td
                             className="block ws-lg:hidden p-0 border-none bg-transparent w-full"
                           >
@@ -2370,7 +2346,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               {/* METADATA ROW: Value / Remaining Invoicable, Type, Client, Manager, Division */}
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-ui">
                                 {/* Value / Remaining Invoicable Badge */}
-                                {financials.hasValue && (
+                                {financials && financials.hasValue && (
                                   <span
                                     className="font-heading font-bold text-ui text-blue-700 bg-blue-50/90 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/60 px-2 py-0.5 rounded-md border border-blue-200/70 whitespace-nowrap shadow-2xs shrink-0"
                                     title={financials.invoiced > 0
@@ -2466,10 +2442,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                               )}
                             </div>
                           </td>
+                          )}
 
                         </tr>
                       );
                     })}
+                    {hasMoreProjects && (
+                      <tr ref={projectsSentinelRef} aria-hidden="true">
+                        <td colSpan={isWide ? activeColumns.length + 2 : 1} className="h-1 p-0 border-0" />
+                      </tr>
+                    )}
                   </tbody>
                   {/* Totals: one cell under each summable column, and none
                       under the rest. A column counts by being listed in
@@ -2477,6 +2459,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   {columnTotals.size > 0 && (
                     <tfoot data-projects-totals>
                       <tr className="block ws-lg:table-row border-t border-gray-200 bg-gray-50">
+                        {isWide ? (
+                          <>
                         <td className="hidden ws-lg:table-cell px-3 py-3 w-10" />
                         {activeColumns.map((col, colIndex) => {
                           const parts = columnTotals.get(col.key);
@@ -2504,8 +2488,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           );
                         })}
                         <td className="hidden ws-lg:table-cell px-4 py-3 sticky right-0 z-10 w-28 bg-gray-50 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-gray-200" />
-
-                        {/* Under ws-lg the rows are cards, so the totals are a card too. */}
+                          </>
+                        ) : (
                         <td className="block ws-lg:hidden px-3.5 ws-sm:px-4 py-3 space-y-1">
                           <span className="type-overline text-gray-500">{t("Totals", "Súčty", "Összesen")}</span>
                           {activeColumns.filter(col => columnTotals.has(col.key)).map(col => (
@@ -2521,6 +2505,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             </div>
                           ))}
                         </td>
+                        )}
                       </tr>
                     </tfoot>
                   )}
@@ -2533,16 +2518,16 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               ref={(el) => { gridRef.current = el; resultsRef.current = el; }}
               className="grid grid-cols-1 ws-md:grid-cols-2 ws-lg:grid-cols-3 gap-6 mt-6"
             >
-              {sortedProjects.map(p => {
-                const pType = projectTypes.find(t => t.id === p.projectTypeId);
+              {visibleProjects.map(p => {
+                const pType = perfIndex.projectTypesById.get(p.projectTypeId);
                 if (!pType) return null;
 
-                const lead = leads.find(l => l.id === p.leadId);
-                const title = projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
+                const lead = p.leadId ? perfIndex.leadsById.get(p.leadId) : undefined;
+                const title = displayNameForProject(p, perfIndex.leadsById, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
                 const progress = calculateProgress(p);
                 const dl = evaluateProjectDeadline(p, pType, today, projectStatuses);
                 const drop = projectDrag.dropAt(p.id);
-                const financials = getProjectFinancials(p, pType, lead);
+                const financials = getProjectFinancials(p);
                 const isSelected = selectedProjectIds.has(p.id);
 
                 return (
@@ -2787,6 +2772,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   </div>
                 );
               })}
+              {hasMoreProjects && <div ref={projectsSentinelRef} aria-hidden="true" className="col-span-full h-1" />}
             </div>
           )}
 
@@ -2799,7 +2785,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         <ProjectDetailsView
           layoutMode="sidebar"
           project={quickEditProject}
-          projectType={projectTypes.find(t => t.id === quickEditProject.projectTypeId) || null}
+          projectType={perfIndex.projectTypesById.get(quickEditProject.projectTypeId) || null}
           leads={leads}
           setLeads={setLeads}
           users={users}
@@ -2827,7 +2813,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           onClose={() => setQuickEditProjectId(null)}
           onOpenFullView={() => {
             const p = quickEditProject;
-            const type = projectTypes.find(t => t.id === p.projectTypeId);
+            const type = perfIndex.projectTypesById.get(p.projectTypeId);
             setQuickEditProjectId(null);
             if (type) {
               handleOpenProject(p, type);

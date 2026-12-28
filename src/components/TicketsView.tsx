@@ -95,7 +95,8 @@ import {
   computeProjectRetainerUsage,
 } from "../utils/tickets";
 import { doneTaskState, isDoneTaskState } from "../utils/projectTasks";
-import { projectDisplayName } from "../utils/projects";
+import { buildTicketPerfIndex, getIndexedClientForTicket, getIndexedProjectName, getIndexedTicketType } from "../utils/ticketPerfIndex";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import {
   nowLocalStamp,
   todayLocal,
@@ -540,44 +541,21 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [editingTimeEntryId, setEditingTimeEntryId] = useState<string | null>(null);
   const [editingTimeEntryDuration, setEditingTimeEntryDuration] = useState<string>("0:30");
   const [editingTimeEntryNote, setEditingTimeEntryNote] = useState<string>("");
+  const [msgLimit, setMsgLimit] = useState({ id: "", count: 40 });
   const isAdminUser =
     (currentUser?.role || "").toLowerCase() === "admin" || canEdit;
 
   // Email polling state
   const [isPollingImap, setIsPollingImap] = useState(false);
 
-  // Helpers to resolve Project & Client names
-  const getProjectName = (projectId?: string | null) => {
-    if (!projectId) return null;
-    const p = projects.find((pr) => pr.id === projectId);
-    if (!p) return null;
-    return projectDisplayName(
-      p,
-      leads,
-      t("Untitled Project", "Projekt bez názvu", "Névtelen projekt"),
-    );
-  };
-
-  const getClientForTicket = (tk: Ticket): Lead | null => {
-    if (tk.leadId) {
-      const direct = leads.find((l) => l.id === tk.leadId);
-      if (direct) return direct;
-    }
-    if (tk.clientId) {
-      const direct = leads.find((l) => l.id === tk.clientId);
-      if (direct) return direct;
-    }
-    if (tk.projectId) {
-      const proj = projects.find((p) => p.id === tk.projectId);
-      if (proj?.leadId) {
-        return leads.find((l) => l.id === proj.leadId) || null;
-      }
-      if (proj?.clientId) {
-        return leads.find((l) => l.id === proj.clientId) || null;
-      }
-    }
-    return null;
-  };
+  // O(1) lookup index for Project, Client, and Ticket Type resolution
+  const untitledProjectLabel = t("Untitled Project", "Projekt bez názvu", "Névtelen projekt");
+  const ticketPerfIndex = useMemo(
+    () => buildTicketPerfIndex(ticketTypeOptions, projects, leads, untitledProjectLabel),
+    [ticketTypeOptions, projects, leads, untitledProjectLabel],
+  );
+  const getProjectName = (projectId?: string | null) => getIndexedProjectName(ticketPerfIndex, projectId);
+  const getClientForTicket = (tk: Ticket): Lead | null => getIndexedClientForTicket(ticketPerfIndex, tk);
 
   // KPI Counts
   const kpiCounts = useMemo(() => {
@@ -621,10 +599,9 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     (tk: Ticket) => {
       if (!searchQuery.trim()) return true;
       const q = foldSearch(searchQuery);
-      return includesFolded(q, tk.ticketNumber, tk.subject, tk.reporterEmail, tk.reporterName, getProjectName(tk.projectId), getClientForTicket(tk)?.name);
+      return includesFolded(q, tk.ticketNumber, tk.subject, tk.reporterEmail, tk.reporterName, getIndexedProjectName(ticketPerfIndex, tk.projectId), getIndexedClientForTicket(ticketPerfIndex, tk)?.name);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [searchQuery, projects, leads],
+    [searchQuery, ticketPerfIndex],
   );
   const facets = useTicketFacets({
     tickets,
@@ -648,6 +625,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     matchesSearch,
   });
   const filteredTickets = facets.filteredTickets;
+  const ticketSliceKey = `${searchQuery}|${archiveScope}|${kpiBucket}|${viewMode}|${JSON.stringify(facets.selection)}`;
+  const ticketSlice = useProgressiveSlice(filteredTickets, { initial: 80, step: 80, resetKey: ticketSliceKey });
 
   // Kanban drag-and-drop state
   const [draggedTicketId, setDraggedTicketId] = useState<string | null>(null);
@@ -1444,9 +1423,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     };
 
     const selTypeColor = ticketTypeColor(selectedTicket.type);
-    const selTypeOpt =
-      ticketTypeOptions.find((o) => o.value === (selectedTicket.type || "bug")) ||
-      ticketTypeOptions[0];
+    const selTypeOpt = getIndexedTicketType(ticketPerfIndex, selectedTicket.type);
 
     return (
       <div className="w-full flex flex-col h-auto ws-lg:h-[calc(100vh-11rem)] animate-fade-in text-left">
@@ -3409,7 +3386,11 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       );
                     });
 
-                    return allEvents.map((msg, idx) => {
+                    const curMsgLimit = msgLimit.id === selectedTicket.id ? msgLimit.count : 40;
+                    const visibleEvents = allEvents.length > curMsgLimit ? allEvents.slice(0, curMsgLimit) : allEvents;
+                    const hiddenOlderCount = allEvents.length - visibleEvents.length;
+
+                    return (<>{visibleEvents.map((msg, idx) => {
                       const isSynthetic = msg.id.startsWith("__created_");
                       const isTimeEntry =
                         msg.eventType === "time_logged" ||
@@ -3613,7 +3594,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             </div>
                             <div
                               className={`w-0.5 bg-slate-200 flex-1 ${
-                                idx === allEvents.length - 1 ? "opacity-0" : ""
+                                idx === visibleEvents.length - 1 ? "opacity-0" : ""
                               }`}
                             />
                           </div>
@@ -3841,7 +3822,13 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           </div>
                         </div>
                       );
-                    });
+                    })}{hiddenOlderCount > 0 && (
+                      <div className="pt-2 text-center">
+                        <button type="button" onClick={() => setMsgLimit({ id: selectedTicket.id, count: curMsgLimit + 40 })} className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors">
+                          {t(`Show older (${hiddenOlderCount})`, `Zobraziť staršie (${hiddenOlderCount})`, `Régebbiek mutatása (${hiddenOlderCount})`)}
+                        </button>
+                      </div>
+                    )}</>);
                   })()}
                 </div>
               </div>
@@ -4575,7 +4562,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredTickets.map((tk) => {
+                {ticketSlice.visibleItems.map((tk) => {
                   const stColor = ticketStatusColor(tk.status, ticketStatuses);
                   const stLabel = ticketStatusLabel(
                     tk.status,
@@ -4583,10 +4570,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     ticketStatuses,
                   );
                   const typeColor = ticketTypeColor(tk.type);
-                  const typeOpt =
-                    ticketTypeOptions.find(
-                      (o) => o.value === (tk.type || "bug"),
-                    ) || ticketTypeOptions[0];
+                  const typeOpt = getIndexedTicketType(ticketPerfIndex, tk.type);
                   const sla = evaluateTicketSla(tk, ticketStatuses);
                   const projName = getProjectName(tk.projectId);
                   const client = getClientForTicket(tk);
@@ -4597,7 +4581,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       data-testid={`ticket-row-${tk.id}`}
                       data-priority={tk.priority}
                       onClick={() => handleSelectTicket(tk.id)}
-                      className={`p-4 transition-all cursor-pointer flex flex-col gap-2 ${
+                      className={`perf-cv-row p-4 transition-colors cursor-pointer flex flex-col gap-2 ${
                         tk.priority === "critical"
                           ? "bg-rose-50/90 hover:bg-rose-100/80"
                           : tk.priority === "high"
@@ -4710,6 +4694,13 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     </div>
                   );
                 })}
+                {ticketSlice.hasMore && (
+                  <div ref={ticketSlice.sentinelRef} className="py-3 text-center">
+                    <button type="button" onClick={ticketSlice.showMore} className="px-3.5 py-1.5 rounded-md border border-gray-200 bg-white hover:bg-gray-50 text-micro font-semibold text-gray-700 cursor-pointer transition-colors">
+                      {t(`Show more (${ticketSlice.totalCount - ticketSlice.visibleCount})`, `Zobraziť ďalšie (${ticketSlice.totalCount - ticketSlice.visibleCount})`, `Több mutatása (${ticketSlice.totalCount - ticketSlice.visibleCount})`)}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -4792,10 +4783,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       const projName = getProjectName(tk.projectId);
                       const isDragging = draggedTicketId === tk.id;
                       const typeColor = ticketTypeColor(tk.type);
-                      const typeOpt =
-                        ticketTypeOptions.find(
-                          (o) => o.value === (tk.type || "bug"),
-                        ) || ticketTypeOptions[0];
+                      const typeOpt = getIndexedTicketType(ticketPerfIndex, tk.type);
                       return (
                         <div
                           key={tk.id}

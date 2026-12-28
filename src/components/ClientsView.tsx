@@ -837,6 +837,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     // whatever its own name; everything else still groups by name. A profile takes
     // its name and details from its client record when it has one, so the route
     // (#client-<name>) and the header always show the client, not a linked deal.
+    // Keep scalar profile entries for all leads so `#client-<name>` deep links and
+    // adjustment-only clients still resolve; timeline merging/sorting stays lazy.
     const groups = clientProfileGroups(leads);
     const leadById = new Map(leads.map(l => [l.id, l]));
     const anchorIdByKey = new Map<string, string>();
@@ -883,8 +885,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           dissolutionDate: anchor.dissolutionDate || "",
           region: anchor.region || "",
           district: anchor.district || "",
-          // A copy: the merge below pushes other leads' events into it.
-          timeline: [...(anchor.timeline || [])],
+          // Timeline merging/deduping/sorting is deferred until a client is opened.
+          timeline: [],
           categories: [],
           ticketAllowedEmails: [],
           clientCategoryId: anchor.clientCategoryId || null,
@@ -962,14 +964,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         });
       }
       
-      // Merge unique timeline events safely
-      if (lead.timeline && lead.timeline.length > 0) {
-        lead.timeline.forEach(event => {
-          if (!profilesMap[clientKey].timeline.some(e => e.id === event.id)) {
-            profilesMap[clientKey].timeline.push(event);
-          }
-        });
-      }
+      // Timeline events are merged lazily via Set when `activeClient` is opened.
     });
 
     // The client record leads its profile's list: "the profile's first lead" is
@@ -980,10 +975,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       if (list && at > 0) list.unshift(...list.splice(at, 1));
     });
 
-    // Add adjustment to total client value & sort timelines chronologically (Newest First)
+    // Add adjustment to total client value (timeline sorting happens lazily on open)
     Object.values(profilesMap).forEach(profile => {
       profile.totalValue += (Number(profile.adjustment) || 0);
-      profile.timeline.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     });
 
     // A lead unlinked from its client on purpose is a profile of its own (`lead:<id>`) that may
@@ -1327,16 +1321,37 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     onActivity: (trace, rowId) => setLeads(prev => prev.map(l => (l.id === rowId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
   });
 
+  const clientNotesById = useMemo(
+    () => new Map(clientNotes.notes.map((n) => [n.id, n])),
+    [clientNotes.notes],
+  );
+  const [timelineLimit, setTimelineLimit] = useState({ key: "", count: 40 });
+
+  const activeClientMergedTimeline = useMemo(() => {
+    if (!activeClient) return [];
+    const seen = new Set<string>();
+    const out: TimelineEvent[] = [];
+    for (const l of activeClient.associatedLeads) {
+      if (!l.timeline || l.timeline.length === 0) continue;
+      for (const event of l.timeline) {
+        if (!seen.has(event.id)) {
+          seen.add(event.id);
+          out.push(event);
+        }
+      }
+    }
+    return out.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [activeClient]);
+
   const activeClientTimeline = useMemo(() => {
     if (!activeClient) return [];
-    const standardEvents = activeClient.timeline || [];
     const emailIds = new Set(clientEmails.map(e => e.id));
     const merged = [
-      ...mergeNotesIntoTimeline(standardEvents.filter(e => !emailIds.has(e.id)), clientNotes.status === "ready" ? clientNotes.notes : null, systemLanguage),
+      ...mergeNotesIntoTimeline(activeClientMergedTimeline.filter(e => !emailIds.has(e.id)), clientNotes.status === "ready" ? clientNotes.notes : null, systemLanguage),
       ...clientEmails
     ];
     return merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  }, [activeClient, clientEmails, clientNotes.status, clientNotes.notes, systemLanguage]);
+  }, [activeClient, activeClientMergedTimeline, clientEmails, clientNotes.status, clientNotes.notes, systemLanguage]);
 
   // Group events into future and past relative to current timestamp
   const { futureEvents, pastEvents } = useMemo(() => {
@@ -2160,10 +2175,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const activeClientFingerprint = useMemo(() => {
     if (!activeClient) return "";
     const tasksStr = activeClientTasks.map(t => `${t.id}-${t.status}-${t.title}-${t.deadline}`).join('|');
-    const timelineStr = (activeClient.timeline || []).map(e => `${e.id}-${e.type}-${e.timestamp}-${e.content || ''}-${e.amount || 0}`).join('|');
+    const timelineStr = activeClientMergedTimeline.map(e => `${e.id}-${e.type}-${e.timestamp}-${e.content || ''}-${e.amount || 0}`).join('|');
     const detailsStr = `${activeClient.name}-${activeClient.city || ''}-${activeClient.clientType}-${activeClient.totalValue}-${activeClient.owner}-${activeClient.email || ''}-${activeClient.phone || ''}-${(activeClient.categories || []).join(',')}`;
     return `${detailsStr}#${timelineStr}#${activeClient.leadsCount}#${tasksStr}`;
-  }, [activeClient, activeClientTasks]);
+  }, [activeClient, activeClientMergedTimeline, activeClientTasks]);
 
   const isOpenAiConfigured = hasOpenAiKey(integrationsConfig);
 
@@ -2455,7 +2470,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     const generateSummary = async () => {
       setIsGeneratingSummary(true);
       try {
-        const clientTimeline = activeClient.timeline || [];
+        const clientTimeline = activeClientMergedTimeline;
         const priceOffers = clientTimeline.filter(e => e.type === "offer");
         const otherData = {
           city: activeClient.city || "",
@@ -4247,7 +4262,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     label: t("Rented Employees", "Prenajatí zamestnanci", "Kölcsönzött dolgozók"),
                   },
                   { key: "financial_status", entity: "rag_ai", hidden: activeClient.clientType === "person", icon: <TrendingUp className="h-4.5 w-4.5" />, label: t("Financial Report", "Finančný report", "Pénzügyi jelentés") },
-                  { key: "files", entity: "files", icon: <FileText className="h-4.5 w-4.5" />, label: getTranslation(systemLanguage, "common.attached_files"), count: (activeClient.timeline || []).reduce((n, event) => n + timelineEventFiles(event).length, 0) },
+                  { key: "files", entity: "files", icon: <FileText className="h-4.5 w-4.5" />, label: getTranslation(systemLanguage, "common.attached_files"), count: activeClientMergedTimeline.reduce((n, event) => n + timelineEventFiles(event).length, 0) },
                   { key: "tickets", entity: "tickets", icon: <TicketIcon className="h-4.5 w-4.5" />, label: t("Tickets", "Tikety", "Jegyek"), count: clientTickets.length || undefined },
                 ]}
               />
@@ -4536,7 +4551,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   </div>
 
                                   {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
-                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-white via-white/70" /> : (
+                                  {(() => { const noteObj = clientNotesById.get(event.id); return noteObj ? <TimelineNoteBody note={noteObj} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-white via-white/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4567,7 +4582,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>)}
+                                  </TimelineCollapsible>); })()}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
 
                                   {/* Extra values */}
@@ -4605,7 +4620,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </div>
 
                         {/* 3. PAST EVENTS (Rendered at bottom, most recent closest to line) */}
-                        {pastEvents.map((event) => {
+                        {(() => {
+                          const timelineKey = `${activeClient.primaryId}:${activeDetailTab}`;
+                          const curLimit = timelineLimit.key === timelineKey ? timelineLimit.count : 40;
+                          const visiblePastEvents = pastEvents.length > curLimit ? pastEvents.slice(0, curLimit) : pastEvents;
+                          const hiddenOlderCount = pastEvents.length - visiblePastEvents.length;
+                          return (<>{visiblePastEvents.map((event) => {
                           if (isAttachmentDeletedTrace(event)) return <div key={event.id} className="ws-md:ml-33"><AttachmentDeletedRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
                           const emptied = isEmptiedAttachmentEntry(event);
                           const colors = getEventColors(event.type);
@@ -4681,7 +4701,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   </div>
 
                                   {/* A note is its own record: its body edits and deletes itself, and clips itself while only read. */}
-                                  {clientNotes.notes.some(n => n.id === event.id) ? <TimelineNoteBody note={clientNotes.notes.find(n => n.id === event.id)!} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-slate-50 via-slate-50/70" /> : (
+                                  {(() => { const noteObj = clientNotesById.get(event.id); return noteObj ? <TimelineNoteBody note={noteObj} store={clientNotes} language={systemLanguage} users={users} canEdit={canEdit} canDelete={canDelete} fadeClassName="from-slate-50 via-slate-50/70" /> : (
                                   <TimelineCollapsible
                                     language={systemLanguage}
                                     isExpanded={expandedTimelineEventIds.has(event.id)}
@@ -4711,7 +4731,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </p>
                                     );
                                   })()}
-                                  </TimelineCollapsible>)}
+                                  </TimelineCollapsible>); })()}
                                   {event.externalUrl && <OpenInChatLink path={event.externalUrl} userLanguage={systemLanguage} />}
                                   <FiledMailBody event={event} language={systemLanguage} />
 
@@ -4735,6 +4755,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             </div>
                           );
                         })}
+                        {hiddenOlderCount > 0 && (
+                          <div className="pt-2 text-center relative z-10">
+                            <button
+                              type="button"
+                              onClick={() => setTimelineLimit({ key: timelineKey, count: curLimit + 40 })}
+                              className="px-4 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-micro font-semibold text-slate-700 cursor-pointer transition-colors shadow-2xs"
+                            >
+                              {t(`Show older (${hiddenOlderCount})`, `Zobraziť staršie (${hiddenOlderCount})`, `Régebbiek mutatása (${hiddenOlderCount})`)}
+                            </button>
+                          </div>
+                        )}
+                        </>);
+                        })()}
 
                       </div>
                     )}
@@ -4886,7 +4919,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                   {/* Attached Documents List — one row per file, not per event. */}
                   {(() => {
-                    const attachedFiles = (activeClient.timeline || []).flatMap(event =>
+                    const attachedFiles = activeClientMergedTimeline.flatMap(event =>
                       timelineEventFiles(event).map((attached, index) => ({ event, attached, index }))
                     );
                     return (

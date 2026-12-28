@@ -60,7 +60,15 @@ import {
   type StatusStatItem,
   type StatusStatDetailRow,
 } from "./GroupedStatusValueEquationStats";
-import { localeCodeFor, formatDateLocalized } from "../utils/localTime";
+import { localeCodeFor } from "../utils/localTime";
+import {
+  buildActiveSiblingsByLeadId,
+  buildFinancialsByProjectId,
+  buildInvoicesByLeadId,
+  buildLeadIndex,
+  buildProjectTypesById,
+  formatDateFast,
+} from "../utils/financePerfIndex";
 import { chartTheme, useAppearance } from "../utils/theme";
 import { chartFonts, useViewSize } from "../utils/viewSize";
 import { useDragAutoScroll } from "../hooks/useDragAutoScroll";
@@ -619,6 +627,24 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
   // already holds, so nothing below is worth computing until one is on the board.
   const hasEquationWidget = widgets.some((w: any) => rendererOfWidget(w) === "statusEquation");
 
+  const leadsById = useMemo(() => (hasEquationWidget ? buildLeadIndex(leads) : new Map<string, Lead>()), [hasEquationWidget, leads]);
+  const projectTypesById = useMemo(
+    () => (hasEquationWidget ? buildProjectTypesById(projectTypes) : new Map<string, ProjectType>()),
+    [hasEquationWidget, projectTypes],
+  );
+  const activeSiblingsByLeadId = useMemo(
+    () => (hasEquationWidget ? buildActiveSiblingsByLeadId(projects) : new Map<string, Project[]>()),
+    [hasEquationWidget, projects],
+  );
+  const financialsByProjectId = useMemo(
+    () => (hasEquationWidget ? buildFinancialsByProjectId(financialRecords) : new Map<string, FinancialRecord[]>()),
+    [hasEquationWidget, financialRecords],
+  );
+  const invoicesByLeadId = useMemo(
+    () => (hasEquationWidget ? buildInvoicesByLeadId(invoicesOffers) : new Map<string, InvoiceOffer[]>()),
+    [hasEquationWidget, invoicesOffers],
+  );
+
   // Leads group items calculation. Every phase gets an item, closed ones too:
   // which of them count is the widget's own setting, not a fixed rule here.
   const leadGroupItems = useMemo<StatusStatItem[]>(() => {
@@ -632,41 +658,45 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
 
     // A sub-state rolls up into its parent phase, so only parents are items.
     const topLevelStates = stages.filter((s) => !stateParents[s.toLowerCase()]);
+    const byState = new Map<string, Lead[]>();
+    for (const l of leads) {
+      if (l.archived) continue;
+      if (l.id === "unassigned-docs" || (l.id || "").startsWith("client-")) continue;
+      const sKey = (l.status || "").toLowerCase();
+      const parent = stateParents[sKey];
+      const target = parent ? parent.toLowerCase() : sKey;
+      const bucket = byState.get(target);
+      if (bucket) bucket.push(l);
+      else byState.set(target, [l]);
+    }
 
     return topLevelStates.map((state) => {
       const stateLower = state.toLowerCase();
-      const leadsInState = leads.filter((l) => {
-        if (l.archived) return false;
-        if (l.id === "unassigned-docs" || (l.id || "").startsWith("client-")) return false;
-        const sKey = (l.status || "").toLowerCase();
-        const parent = stateParents[sKey];
-        const target = parent ? parent.toLowerCase() : sKey;
-        return target === stateLower;
-      });
-
-      const val = leadsInState.reduce(
-        (sum, l) => sum + resolveLeadEffectiveValue(l, { netMode, invoicesOffers }),
-        0
-      );
-      const col =
-        leadStateColors?.[stateLower] || leadStateColors?.[state] || "#3b82f6";
-
-      const rows: StatusStatDetailRow[] = leadsInState.map((l) => {
-        const lVal = resolveLeadEffectiveValue(l, { netMode, invoicesOffers });
-        return {
+      const leadsInState = byState.get(stateLower) ?? [];
+      let val = 0;
+      const rows: StatusStatDetailRow[] = [];
+      for (const l of leadsInState) {
+        const lVal = resolveLeadEffectiveValue(l, {
+          netMode,
+          invoicesOffers: l.id ? invoicesByLeadId.get(l.id) : undefined,
+        });
+        val += lVal;
+        rows.push({
           id: l.id,
           name: l.name || `Lead #${l.id}`,
           clientName: displayContactPerson(l) || l.name,
           manager: l.owner,
           division: l.division,
-          date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage as Language) : undefined,
+          date: l.createdAt ? formatDateFast(l.createdAt, systemLanguage as Language) : undefined,
           totalBudget: lVal,
           invoiced: 0,
           invoicable: lVal,
           type: "lead",
           url: `#leads?lead=${encodeURIComponent(l.id)}`,
-        };
-      });
+        });
+      }
+      const col =
+        leadStateColors?.[stateLower] || leadStateColors?.[state] || "#3b82f6";
 
       return {
         key: stateLower,
@@ -678,19 +708,24 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
         rows,
       };
     });
-  }, [hasEquationWidget, leads, pipelineStages, leadStageGroups, leadStateParents, leadStateColors, netMode, invoicesOffers]);
+  }, [hasEquationWidget, leads, pipelineStages, leadStageGroups, leadStateParents, leadStateColors, netMode, invoicesByLeadId, systemLanguage]);
 
   // Projects group items calculation
   const projectGroupItems = useMemo<StatusStatItem[]>(() => {
     if (!hasEquationWidget) return [];
 
     const allStatuses: ProjectStatus[] = projectStatuses.map((def) => def.key);
-
-    let totalProjectBudgetValue = 0;
-    let totalInvoicedValue = 0;
+    const byStatus = new Map<string, Project[]>();
+    for (const p of projects) {
+      if (p.archived) continue;
+      const bucket = byStatus.get(p.status);
+      if (bucket) bucket.push(p);
+      else byStatus.set(p.status, [p]);
+    }
+    const hasLedger = Boolean(financialRecords && financialRecords.length > 0);
 
     return allStatuses.map((status) => {
-      const projectsInStatus = projects.filter((p) => !p.archived && p.status === status);
+      const projectsInStatus = byStatus.get(status) ?? [];
       let statusInvoicableVal = 0;
       let statusInvoicedOpenVal = 0;
       let statusTotalBudgetValue = 0;
@@ -698,30 +733,38 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
       const statusRows: StatusStatDetailRow[] = [];
 
       projectsInStatus.forEach((p) => {
-        const pType = (projectTypes || []).find((t) => t.id === p.projectTypeId);
+        const pType = p.projectTypeId ? projectTypesById.get(p.projectTypeId) : undefined;
+        const lead = p.leadId ? leadsById.get(p.leadId) : undefined;
+        const leadInvoices = p.leadId ? invoicesByLeadId.get(p.leadId) : undefined;
         /* Value and invoiced come from the same helpers as the project's Finances
            tab. Cancelled rows are not invoiced, a partly paid row counts in full,
            and `project.budget` (a cost ceiling) is never taken for revenue. */
         const pVal = resolveProjectValue(
           p,
           pType,
-          leads?.find((l) => l.id === p.leadId),
+          lead,
           defaultCurrency,
-          { siblingProjects: projects, projectTypes, netMode, invoicesOffers },
+          {
+            siblingProjects: p.leadId ? activeSiblingsByLeadId.get(p.leadId) : undefined,
+            projectTypes,
+            netMode,
+            invoicesOffers: leadInvoices,
+          },
         ).value;
 
         let pInvoiced = 0;
         let pInvoicedOpen = 0;
         let pInvoicable = 0;
-        if (financialRecords && financialRecords.length > 0) {
-          const billing = projectBilling(pVal, financialRecords, p.id);
+        if (hasLedger) {
+          const own = financialsByProjectId.get(p.id) ?? [];
+          const billing = projectBilling(pVal, own, p.id);
           pInvoiced = billing.invoiced;
           pInvoicedOpen = billing.invoicedOpen;
           pInvoicable = billing.notInvoiced;
         } else {
-          if (invoicesOffers && invoicesOffers.length > 0) {
-            const pInvoices = invoicesOffers.filter(
-              (io) => p.leadId && io.leadId === p.leadId && io.type === "invoice" && isLiveInvoiceStatus(io.status, invoiceStatuses)
+          if (leadInvoices && leadInvoices.length > 0) {
+            const pInvoices = leadInvoices.filter(
+              (io) => io.type === "invoice" && isLiveInvoiceStatus(io.status, invoiceStatuses)
             );
             pInvoiced = pInvoices.reduce((sum, io) => sum + effectiveDocumentAmount(io, netMode), 0);
             pInvoicedOpen = pInvoices
@@ -736,11 +779,7 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
         statusTotalBudgetValue += pVal;
         statusTotalInvoicedValue += pInvoiced;
 
-        totalProjectBudgetValue += pVal;
-        totalInvoicedValue += pInvoiced;
-
-        const leadName =
-          p.leadId && leads ? leads.find((l) => l.id === p.leadId)?.name : undefined;
+        const leadName = lead?.name;
 
         statusRows.push({
           id: p.id,
@@ -748,7 +787,7 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
           clientName: leadName || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? formatDateLocalized(p.createdAt, systemLanguage as Language) : undefined,
+          date: p.createdAt ? formatDateFast(p.createdAt, systemLanguage as Language) : undefined,
           totalBudget: pVal,
           invoiced: pInvoiced,
           invoicedOpen: pInvoicedOpen,
@@ -771,18 +810,22 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
         rows: statusRows,
       };
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     hasEquationWidget,
     projects,
     projectTypes,
-    leads,
+    projectTypesById,
+    leadsById,
+    activeSiblingsByLeadId,
     financialRecords,
-    invoicesOffers,
+    financialsByProjectId,
+    invoicesByLeadId,
     invoiceStatuses,
     defaultCurrency,
     netMode,
     projectStatuses,
-    t,
+    systemLanguage,
   ]);
 
   const dashboardEquationGroups: StatusStatGroup[] = useMemo(() => {
@@ -821,10 +864,11 @@ export const DynamicDashboardView: React.FC<DynamicDashboardViewProps> = ({
     }
 
     return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     leadGroupItems,
     projectGroupItems,
-    t,
+    systemLanguage,
   ]);
 
   /**

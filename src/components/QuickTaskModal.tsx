@@ -392,6 +392,12 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
         return Array.from(tagSet).sort();
     }, [tasks]);
 
+    const leadsById = useMemo(() => {
+        const map = new Map<string, Lead>();
+        for (const l of leads) map.set(String(l.id), l);
+        return map;
+    }, [leads]);
+
     const mentionEntities: MentionEntity[] = useMemo(() => {
         const list: MentionEntity[] = users.map((u) => ({
             id: u.name,
@@ -399,10 +405,12 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
             type: "user",
             detail: u.role || "Team member",
         }));
+        const untitled = t("Untitled project", "Projekt bez názvu", "Névtelen projekt");
         projects.forEach((p) => {
+            const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
             list.push({
                 id: p.id,
-                name: projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")),
+                name: projectDisplayName(p, lead ? [lead] : [], untitled),
                 type: "project",
                 detail: p.status || "Project",
             });
@@ -416,7 +424,7 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
         });
         return list;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [users, projects, leads, systemLanguage]);
+    }, [users, projects, leads, leadsById, systemLanguage]);
 
     const onAssignEntity = (entity: MentionEntity) => {
         if (entity.type === "user") {

@@ -20,6 +20,7 @@ import { formatMoney } from "../../utils/currency";
 import { recordHref } from "../../utils/clientRecord";
 import { projectStatusBadgeStyle, projectStatusLabel } from "../../utils/projects";
 import { useStickyTableHead } from "../../hooks/useStickyTableHead";
+import { useProgressiveSlice } from "../../hooks/useProgressiveSlice";
 import { StickyHScrollbar } from "../ui/StickyHScrollbar";
 import { CustomSelect } from "../ui/CustomSelect";
 import {
@@ -103,6 +104,15 @@ export const ProjectBreakdownView: React.FC<ProjectBreakdownViewProps> = ({
   const [tableWrapRef, tableWrapEl] = useStickyTableHead();
   const [expandedClients, setExpandedClients] = useState<Set<string>>(() => new Set());
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => new Set());
+  const {
+    visibleItems: visibleClients,
+    hasMore: hasMoreClients,
+    sentinelRef: clientsSentinelRef,
+  } = useProgressiveSlice(clients, {
+    initial: 50,
+    step: 50,
+    resetKey: `${healthFilter}|${periodPreset}`,
+  });
 
   const visibleColumns = useMemo(() => columns.filter((c) => c.visible), [columns]);
   const columnLabel = (key: BreakdownColumnKey): string => {
@@ -1066,7 +1076,7 @@ export const ProjectBreakdownView: React.FC<ProjectBreakdownViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {clients.map((client) => {
+                {visibleClients.map((client) => {
                   const isClientExpanded = expandedClients.has(client.key);
                   return (
                     <React.Fragment key={client.key}>
@@ -1152,6 +1162,11 @@ export const ProjectBreakdownView: React.FC<ProjectBreakdownViewProps> = ({
                     </React.Fragment>
                   );
                 })}
+                {hasMoreClients && (
+                  <tr ref={clientsSentinelRef} aria-hidden="true">
+                    <td colSpan={visibleColumns.length} className="h-1 p-0 border-0" />
+                  </tr>
+                )}
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-gray-200 bg-gray-50/95">

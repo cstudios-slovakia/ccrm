@@ -102,11 +102,14 @@ export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate:
   const moneyStr = useMaskedMoney((n: number, code: string = deps.currency) => formatMoney(n, code, deps.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   useMoneyPresent(viewer.canCosts);
 
+  const employeeByUserId = useMemo(
+    () => new Map(deps.employees.filter((e) => e.userId).map((e) => [e.userId as string, e])),
+    [deps.employees],
+  );
   const matrix: TeamMatrix = useMemo(() => {
     const people = new Map<string, ReturnType<typeof lookups.userById.get>>();
     for (const u of deps.users) if (u.id) people.set(u.id, u);
-    const employeeByUser = new Map(deps.employees.filter((e) => e.userId).map((e) => [e.userId as string, e]));
-    const ids = new Set<string>([...people.keys(), ...employeeByUser.keys()]);
+    const ids = new Set<string>([...people.keys(), ...employeeByUserId.keys()]);
     return buildTeamMatrix({
       nowMs,
       entries: entries.map((e) => ({
@@ -126,7 +129,7 @@ export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate:
       })),
       people: [...ids].map((id) => {
         const user = people.get(id);
-        const employee = employeeByUser.get(id);
+        const employee = employeeByUserId.get(id);
         return {
           userId: id,
           name: user?.name || employee?.name || id,
@@ -156,7 +159,7 @@ export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate:
     });
     // calendarFor identity changes with the holiday cache; the range effect refetches years.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeOnly, buckets, clock, deps, entries, kind, projectId, settings, statuses, tt.defaultCountry, tt.userId, viewer.canCosts]);
+  }, [activeOnly, buckets, clock, deps, employeeByUserId, entries, kind, projectId, settings, statuses, tt.defaultCountry, tt.userId, viewer.canCosts]);
 
   useEffect(() => {
     if (!pop) return;
@@ -324,7 +327,7 @@ export function TimeTeamView({ deps, onNavigate }: { deps: TimeDeps; onNavigate:
                           {row.showRate && row.rate?.rate != null && (
                             <span
                               className="type-meta tabular-nums text-violet-700"
-                              title={rateTip(row.rate, today.slice(0, 7), resolveWorkCountry(deps.employees.find((e) => e.userId === row.userId)?.workCountry, tt.defaultCountry))}
+                              title={rateTip(row.rate, today.slice(0, 7), resolveWorkCountry(employeeByUserId.get(row.userId)?.workCountry, tt.defaultCountry))}
                             >
                               {moneyStr(row.rate.rate)}/h · {sourceLabel(row.rate.source, t)}
                             </span>

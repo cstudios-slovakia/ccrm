@@ -117,11 +117,23 @@ import { useStickyTableHead } from "../hooks/useStickyTableHead";
 import { deleteRecordsWithUndo } from "../utils/recordActions";
 import { detachFromRule, dueChargeMovements, storedChargeKeys } from "../utils/recurringRuleDeletion";
 import { useListFilter } from "../hooks/useListFilter";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
+import {
+  SCOPE_SELECT_INITIAL_OPTIONS,
+  SCOPE_SELECT_STEP_OPTIONS,
+  buildLeadIndex,
+  buildProjectIndex,
+  filterScopeOptions,
+  partitionScopeOptions,
+  projectScopeLabel,
+  resolveClientForRecord,
+  resolveLeadForProject,
+} from "../utils/financePerfIndex";
 
 import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
-import { foldQuery, foldSearch, includesFolded } from "../utils/searchText";
+import { foldQuery, foldSearch } from "../utils/searchText";
 // Trend graph forecast horizons. `futureWeeks` is the number of whole weeks the
 // projection runs past the current one — 13 weeks is the usual "3 months".
 // `0` is "off": no future periods at all, only history and the current one.
@@ -602,6 +614,9 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
     }
   }, [isOpen]);
 
+  const projectsById = useMemo(() => buildProjectIndex(projects), [projects]);
+  const leadsById = useMemo(() => buildLeadIndex(leads), [leads]);
+
   // Determine current label and icon
   const selectedInfo = useMemo(() => {
     if (value === "all" || !value) {
@@ -619,10 +634,10 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
     if (value.startsWith("project:")) {
       const pid = value.replace("project:", "");
       if (pid === "all") return { label: t("All Projects", "Všetky projekty", "Minden projekt"), type: "project" };
-      const p = projects.find((proj) => proj.id === pid);
-      const lead = leads.find((l) => l.id === p?.leadId || l.id === p?.clientId);
+      const p = projectsById.get(pid);
+      const lead = resolveLeadForProject(p, leadsById);
       return {
-        label: lead ? `${lead.name} (${p?.id.slice(0, 8)})` : `Projekt ${pid.slice(0, 8)}`,
+        label: projectScopeLabel(p, leadsById, pid),
         subtext: lead?.city || "",
         type: "project"
       };
@@ -630,7 +645,7 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
     if (value.startsWith("client:")) {
       const cid = value.replace("client:", "");
       if (cid === "all") return { label: t("All Clients", "Všetci klienti", "Minden ügyfél"), type: "client" };
-      const l = leads.find((lead) => lead.id === cid);
+      const l = leadsById.get(cid);
       return {
         label: l ? l.name : cid,
         subtext: l?.city || l?.phone || "",
@@ -638,25 +653,27 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
       };
     }
     return { label: value, type: "other" };
-  }, [value, projects, leads, allowAll, placeholder, t]);
+  }, [value, projectsById, leadsById, allowAll, placeholder, t]);
 
-  const filteredProjects = useMemo(() => {
-    if (!search.trim()) return projects;
-    const q = foldQuery(search);
-    return projects.filter((p) => {
-      const lead = leads.find((l) => l.id === p.leadId || l.id === p.clientId);
-      return includesFolded(q, lead?.name, lead?.city, p.id);
-    });
-  }, [projects, leads, search]);
-
-  const filteredLeads = useMemo(() => {
-    const visible = leads.filter((l) => !l.archived);
-    if (!search.trim()) return visible;
-    const q = foldQuery(search);
-    return visible.filter((l) => {
-      return includesFolded(q, l.name, l.city, l.phone, l.email);
-    });
-  }, [leads, search]);
+  const filteredScope = useMemo(
+    () => (isOpen ? filterScopeOptions(projects, leads, leadsById, search) : { projects: [] as Project[], leads: [] as Lead[] }),
+    [isOpen, projects, leads, leadsById, search],
+  );
+  const scopeItems = useMemo(
+    () => (isOpen ? [...filteredScope.projects, ...filteredScope.leads] : []),
+    [isOpen, filteredScope],
+  );
+  const scopeSlice = useProgressiveSlice(scopeItems, {
+    initial: SCOPE_SELECT_INITIAL_OPTIONS,
+    step: SCOPE_SELECT_STEP_OPTIONS,
+    resetKey: isOpen ? search : "__closed__",
+  });
+  const partitionedScope = useMemo(
+    () => partitionScopeOptions(filteredScope.projects, filteredScope.leads, scopeSlice.visibleCount),
+    [filteredScope, scopeSlice.visibleCount],
+  );
+  const filteredProjects = partitionedScope.visibleProjects;
+  const filteredLeads = partitionedScope.visibleLeads;
 
   return (
     <div className="relative w-full" ref={dropdownRef}>
@@ -782,7 +799,7 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
                   <span>{t("Projects", "Projekty", "Projektek")}</span>
                 </div>
                 {filteredProjects.map((p) => {
-                  const lead = leads.find((l) => l.id === p.leadId || l.id === p.clientId);
+                  const lead = resolveLeadForProject(p, leadsById);
                   const isSelected = value === `project:${p.id}`;
                   return (
                     <button
@@ -860,6 +877,16 @@ const SearchableScopeSelect: React.FC<SearchableScopeSelectProps> = ({
               </div>
             )}
 
+            {partitionedScope.hasMore && (
+              <button
+                ref={scopeSlice.sentinelRef}
+                type="button"
+                onClick={scopeSlice.showMore}
+                className="w-full py-2 text-center text-ui font-semibold text-entity-text hover:bg-gray-50 rounded-md cursor-pointer"
+              >
+                {t(`Show more (${partitionedScope.remainingCount} remaining)`, `Zobraziť ďalšie (${partitionedScope.remainingCount})`, `Továbbiak (${partitionedScope.remainingCount})`)}
+              </button>
+            )}
             {filteredProjects.length === 0 && filteredLeads.length === 0 && (
               <div className="py-6 text-center text-ui text-gray-400">
                 {t("No projects or clients found", "Nenašli sa žiadne projekty ani klienti", "Nem található projekt vagy ügyfél")}
@@ -901,7 +928,7 @@ interface FinancialManagementViewProps {
 }
 
 /** How many ledger rows each scroll-in reveals. */
-const MOVEMENTS_PAGE_SIZE = 40;
+const MOVEMENTS_PAGE_SIZE = 80;
 
 export const FinancialManagementView: React.FC<FinancialManagementViewProps> = ({
   financialRecords = [],
@@ -1336,7 +1363,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
   const [movementsStartDate, setMovementsStartDate] = useListFilter<string>("finance.movementsStart", "");
   const [movementsEndDate, setMovementsEndDate] = useListFilter<string>("finance.movementsEnd", "");
   const [movementsSortOrder, setMovementsSortOrder] = useListFilter<"desc" | "asc">("finance.movementsSort", "desc");
-  const [movementsVisibleCount, setMovementsVisibleCount] = useState<number>(MOVEMENTS_PAGE_SIZE);
+  const projectsById = useMemo(() => buildProjectIndex(projects), [projects]);
+  const leadsById = useMemo(() => buildLeadIndex(leads), [leads]);
   // A filter seeded from the URL hash must not land hidden inside a collapsed
   // drawer — the user would see filtered results with no visible reason why.
   const [isMovementsAdvancedOpen, setIsMovementsAdvancedOpen] = useState<boolean>(
@@ -1352,9 +1380,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
   const [showFutureMovements, setShowFutureMovements] = useState<boolean>(false);
   const [futureHorizonMonths, setFutureHorizonMonths] = useState<number>(1);
 
-  // The ledger table's wrapper, and the row under it that asks for the next page.
+  // The ledger table's wrapper.
   const [movementsWrapRef, movementsWrapEl] = useStickyTableHead();
-  const movementsSentinelRef = useRef<HTMLDivElement | null>(null);
   const [recurringWrapRef, recurringWrapEl] = useStickyTableHead();
   const [periodWrapRef, periodWrapEl] = useStickyTableHead();
   const [breakdownWrapRef, breakdownWrapEl] = useStickyTableHead();
@@ -1439,10 +1466,9 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     return (rec: FinancialRecord, dateIso: string, amount: number): boolean => {
       // 1. Search Query
       if (query) {
-        const project = projects.find((p) => p.id === rec.projectId);
-        const projectLead = project ? leads.find((l) => l.id === project.clientId || l.id === project.leadId) : null;
-        const projectTitle = project ? (projectLead ? `${projectLead.name} (${project.id.slice(0, 8)})` : `Projekt ${project.id.slice(0, 8)}`) : "";
-        const client = leads.find((l) => l.id === rec.clientId || l.id === project?.clientId || l.id === project?.leadId);
+        const project = rec.projectId ? projectsById.get(rec.projectId) : undefined;
+        const projectTitle = project ? projectScopeLabel(project, leadsById) : "";
+        const client = resolveClientForRecord(rec, project, leadsById);
         const catBreadcrumbs = getCategoryBreadcrumbs(rec.categoryId).map((c) => c.name).join(" ");
         const hit =
           foldSearch(rec.title).includes(query) ||
@@ -1492,8 +1518,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     movementsStartDate,
     movementsEndDate,
     financialCategories,
-    projects,
-    leads
+    projectsById,
+    leadsById
   ]);
 
   // Movements Filter Hook
@@ -1627,8 +1653,8 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
    * both kinds of line draw them here.
    */
   const renderLedgerSourceCells = (rec: FinancialRecord) => {
-    const project = projects.find((p) => p.id === rec.projectId);
-    const client = leads.find((l) => l.id === rec.clientId || l.id === project?.clientId || l.id === project?.leadId);
+    const project = rec.projectId ? projectsById.get(rec.projectId) : undefined;
+    const client = resolveClientForRecord(rec, project, leadsById);
     const catBreadcrumbs = getCategoryBreadcrumbs(rec.categoryId);
     const rootCat = catBreadcrumbs[0];
     const isExpense = rec.type === "expense";
@@ -1705,7 +1731,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
         <td className="py-3 px-4">
           {rec.projectId ? (
             (() => {
-              const projectLead = project ? leads.find((l) => l.id === project.leadId || l.id === project.clientId) : null;
+              const projectLead = resolveLeadForProject(project, leadsById);
               const pName = projectLead ? `${projectLead.name}` : `Projekt ${rec.projectId.slice(0, 8)}`;
               return (
                 <EntityBadge
@@ -1903,30 +1929,17 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     };
   }, [groupedMovementsByMonth, forecastSummary, filteredFutureMovements.length]);
 
-  // The page scrolls, not the ledger, so the observer watches the page scroller
-  // (`main.workspace`). Re-arm after every page: the observer only reports a
-  // change in visibility, so a sentinel that stays on screen (the last short
-  // page) would otherwise spin forever.
-  useEffect(() => {
-    if (activeTab !== "movements") return;
-    if (movementsVisibleCount >= movementsSummary.rowCount) return;
-    const sentinel = movementsSentinelRef.current;
-    const root = sentinel?.closest<HTMLElement>(".workspace");
-    if (!root || !sentinel) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setMovementsVisibleCount((prev) =>
-          prev < movementsSummary.rowCount ? prev + MOVEMENTS_PAGE_SIZE : prev
-        );
-      },
-      { root, rootMargin: "300px" }
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [activeTab, movementsVisibleCount, movementsSummary.rowCount, movementsWrapEl]);
+  const movementsResetKey = `${movementsSearch}|${movementsType}|${movementsCategoryId}|${movementsScope}|${movementsProjectId}|${movementsClientId}|${movementsMinAmount}|${movementsMaxAmount}|${movementsDatePreset}|${movementsStartDate}|${movementsEndDate}|${movementsSortOrder}|${showFutureMovements}|${futureHorizonMonths}`;
+  const allMovementRows = useMemo(
+    () => groupedMovementsByMonth.flatMap((g) => g.rows),
+    [groupedMovementsByMonth],
+  );
+  const movementsSlice = useProgressiveSlice(allMovementRows, {
+    initial: MOVEMENTS_PAGE_SIZE,
+    step: MOVEMENTS_PAGE_SIZE,
+    resetKey: movementsResetKey,
+  });
+  const movementsVisibleCount = movementsSlice.visibleCount;
 
   // Drop a tick when its movement has been deleted.
   useEffect(() => {
@@ -2147,25 +2160,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
     });
   };
 
-  // Reset visible count when filters change
-  useEffect(() => {
-    setMovementsVisibleCount(MOVEMENTS_PAGE_SIZE);
-  }, [
-    movementsSearch,
-    movementsType,
-    movementsCategoryId,
-    movementsScope,
-    movementsProjectId,
-    movementsClientId,
-    movementsMinAmount,
-    movementsMaxAmount,
-    movementsDatePreset,
-    movementsStartDate,
-    movementsEndDate,
-    movementsSortOrder,
-    showFutureMovements,
-    futureHorizonMonths
-  ]);
+
 
   const hasActiveMovementsFilters =
     movementsSearch !== "" ||
@@ -4224,7 +4219,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
       recurringMaterializedThrough: formIsRecurring ? editingRecord?.recurringMaterializedThrough ?? null : null,
       recurringAmountHistory: amountHistory,
       projectId: formScope === "project" && formProjectId ? formProjectId : null,
-      clientId: formScope === "client" && formClientId ? formClientId : (formScope === "project" && formProjectId ? (projects.find(p => p.id === formProjectId)?.clientId || projects.find(p => p.id === formProjectId)?.leadId || null) : null),
+      clientId: formScope === "client" && formClientId ? formClientId : (formScope === "project" && formProjectId ? (projectsById.get(formProjectId)?.clientId || projectsById.get(formProjectId)?.leadId || null) : null),
       invoiceNumber: formInvoiceNumber.trim() || null,
       taxRate: formTaxRate,
       attachments: editingRecord?.attachments || [],
@@ -5235,7 +5230,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
               options={[
                 { value: "", label: t("-- Select Project --", "-- Vyberte projekt --", "-- Válasszon --") },
                 ...projects.map((p) => {
-                  const lead = leads.find((l) => l.id === p.leadId || l.id === p.clientId);
+                  const lead = resolveLeadForProject(p, leadsById);
                   return {
                     value: p.id,
                     label: lead ? (lead.city ? `${lead.name} (${lead.city})` : lead.name) : p.id,
@@ -7637,17 +7632,15 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                               if (row.kind === "forecast") {
                                 const forecast = row.forecast;
                                 const source = forecast.record;
-                                const forecastProject = projects.find((p) => p.id === source.projectId);
-                                const forecastClient = leads.find(
-                                  (l) => l.id === source.clientId || l.id === forecastProject?.clientId || l.id === forecastProject?.leadId
-                                );
+                                const forecastProject = source.projectId ? projectsById.get(source.projectId) : undefined;
+                                const forecastClient = resolveClientForRecord(source, forecastProject, leadsById);
                                 const forecastCrumbs = getCategoryBreadcrumbs(source.categoryId);
                                 const forecastRootCat = forecastCrumbs[0];
                                 const forecastIsExpense = forecast.type === "expense";
                                 const SourceIcon = FORECAST_SOURCE_ICON[forecast.source];
 
                                 return (
-                                  <tr key={row.key} data-forecast="true" className={FORECAST_ROW_CLASS}>
+                                  <tr key={row.key} data-forecast="true" className={`perf-cv-row ${FORECAST_ROW_CLASS}`}>
                                     {showMovementCheckboxes && (
                                       <td className="py-3 pl-4 pr-1 w-10">
                                         <input
@@ -7732,9 +7725,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                                     <td className="py-3 px-4">
                                       {source.projectId ? (
                                         (() => {
-                                          const projectLead = forecastProject
-                                            ? leads.find((l) => l.id === forecastProject.leadId || l.id === forecastProject.clientId)
-                                            : null;
+                                          const projectLead = resolveLeadForProject(forecastProject, leadsById);
                                           const pName = projectLead ? `${projectLead.name}` : `Projekt ${source.projectId!.slice(0, 8)}`;
                                           return (
                                             <EntityBadge
@@ -7830,7 +7821,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                                 const RecurringIcon = FORECAST_SOURCE_ICON.recurring;
 
                                 return (
-                                  <tr key={row.key} data-recurring-charge="true" className={RECURRING_CHARGE_ROW_CLASS}>
+                                  <tr key={row.key} data-recurring-charge="true" className={`perf-cv-row ${RECURRING_CHARGE_ROW_CLASS}`}>
                                     {showMovementCheckboxes && (
                                       <td className="py-3 pl-4 pr-1 w-10">
                                         <input
@@ -7922,7 +7913,7 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                               return (
                                 <tr
                                   key={row.key}
-                                  className={`transition-colors group ${
+                                  className={`perf-cv-row transition-colors group ${
                                     isMovementSelected ? "bg-entity-subtle" : "hover:bg-gray-50/80"
                                   }`}
                                 >
@@ -8050,20 +8041,24 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
               {/* Next page: reached by scrolling the page to the end of the ledger. */}
               {movementsSummary.rowCount > 0 && (
                 <div
-                  ref={movementsSentinelRef}
+                  ref={movementsSlice.sentinelRef}
                   className="py-6 border-t border-gray-100  flex items-center justify-center text-ui text-gray-400 font-medium"
                 >
-                  {movementsVisibleCount < movementsSummary.rowCount ? (
-                    <div className="flex items-center gap-2">
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-purple-600" />
+                  {movementsSlice.hasMore ? (
+                    <button
+                      type="button"
+                      onClick={movementsSlice.showMore}
+                      className="flex items-center gap-2 cursor-pointer hover:text-gray-700"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 text-purple-600" />
                       <span>
                         {t(
-                          `Loading more movements... (showing ${Math.min(movementsVisibleCount, movementsSummary.rowCount)} of ${movementsSummary.rowCount})`,
-                          `Načítavam ďalšie pohyby... (zobrazených ${Math.min(movementsVisibleCount, movementsSummary.rowCount)} z ${movementsSummary.rowCount})`,
-                          `További mozgások betöltése... (${Math.min(movementsVisibleCount, movementsSummary.rowCount)} / ${movementsSummary.rowCount})`
+                          `Show more movements (${Math.min(movementsVisibleCount, movementsSummary.rowCount)} of ${movementsSummary.rowCount})`,
+                          `Zobraziť ďalšie pohyby (${Math.min(movementsVisibleCount, movementsSummary.rowCount)} z ${movementsSummary.rowCount})`,
+                          `További mozgások betöltése (${Math.min(movementsVisibleCount, movementsSummary.rowCount)} / ${movementsSummary.rowCount})`
                         )}
                       </span>
-                    </div>
+                    </button>
                   ) : (
                     <span className="text-gray-400">
                       {t(
@@ -8566,10 +8561,10 @@ export const FinancialManagementView: React.FC<FinancialManagementViewProps> = (
                     </tr>
                   ) : (
                     filteredRecurringRecords.map((rec) => {
-                      const project = projects.find((p) => p.id === rec.projectId);
-                      const projectLead = project ? leads.find((l) => l.id === project.leadId || l.id === project.clientId) : null;
+                      const project = rec.projectId ? projectsById.get(rec.projectId) : undefined;
+                      const projectLead = resolveLeadForProject(project, leadsById);
                       const pName = projectLead ? `${projectLead.name}` : rec.projectId ? `Projekt ${rec.projectId.slice(0, 8)}` : null;
-                      const client = leads.find((l) => l.id === rec.clientId || l.id === project?.clientId || l.id === project?.leadId);
+                      const client = resolveClientForRecord(rec, project, leadsById);
                       const catBreadcrumbs = getCategoryBreadcrumbs(rec.categoryId);
                       const rootCat = catBreadcrumbs[0];
                       const isPaused = isRecurringPaused(rec);

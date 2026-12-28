@@ -10,165 +10,21 @@ import {
     CheckSquare,
 } from "lucide-react";
 import { entityAccentStyle } from "../utils/entityAccent";
+import {
+    extractTagsFromText,
+    parseTaskTokens,
+    type MentionEntity,
+    type MentionEntityType,
+    type ParsedTaskToken,
+} from "./taskPillTokens";
 
-export type MentionEntityType =
-    | "user"
-    | "employee"
-    | "project"
-    | "client"
-    | "lead"
-    | "ticket"
-    | "task";
-
-export interface MentionEntity {
-    id: string;
-    name: string;
-    type: MentionEntityType;
-    detail?: string;
-    subtitle?: string;
-}
-
-export type ParsedTaskToken =
-    | { kind: "newline"; text: string }
-    | { kind: "tag"; text: string; tag: string }
-    | { kind: "mention"; text: string; mentionName: string; entity?: MentionEntity }
-    | { kind: "text"; text: string };
-
-/**
- * Extracts all unique #tags from a text string.
- * Supports letters, numbers, underscores, and hyphens (e.g. #urgent, #client_review, #v1-release).
- */
-export function extractTagsFromText(text: string): string[] {
-    if (!text) return [];
-    const matches = text.match(/#([a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF-]+)/g);
-    if (!matches) return [];
-    const unique = new Set(matches.map((m) => m.slice(1).trim()).filter(Boolean));
-    return Array.from(unique);
-}
-
-const ENTITY_BOUNDARY_AFTER = /[\s,;:!?)\]}\n]/;
-const PRECEDING_IDENTIFIER_CHAR = /[a-zA-Z0-9_.\u00C0-\u024F\u1E00-\u1EFF]/;
-
-/**
- * Tokenizes card/task text into plain text, newlines, `#tag`s, and `@mention`s.
- * When `knownEntities` is provided, multi-word entity names (e.g. `@Novák Stavby s.r.o.`)
- * are matched longest-first alongside underscore-escaped `@Entity_Name` forms.
- */
-export function parseTaskTokens(
-    text: string,
-    knownEntities: MentionEntity[] = [],
-): ParsedTaskToken[] {
-    if (!text) return [];
-
-    const sortedEntities = [...knownEntities]
-        .filter((e) => Boolean(e.name && e.name.trim()))
-        .sort((a, b) => b.name.trim().length - a.name.trim().length);
-
-    const tokens: ParsedTaskToken[] = [];
-    let plainStart = 0;
-    let i = 0;
-
-    const flushPlain = (end: number) => {
-        if (end > plainStart) {
-            tokens.push({ kind: "text", text: text.slice(plainStart, end) });
-        }
-    };
-
-    while (i < text.length) {
-        const ch = text[i];
-
-        if (ch === "\n") {
-            flushPlain(i);
-            tokens.push({ kind: "newline", text: "\n" });
-            i += 1;
-            plainStart = i;
-            continue;
-        }
-
-        if (ch === "#") {
-            const match = text.slice(i).match(/^#([a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF-]+)/);
-            if (match) {
-                flushPlain(i);
-                tokens.push({ kind: "tag", text: match[0], tag: match[1] });
-                i += match[0].length;
-                plainStart = i;
-                continue;
-            }
-        }
-
-        if (ch === "@" && (i === 0 || !PRECEDING_IDENTIFIER_CHAR.test(text[i - 1]))) {
-            const afterAt = text.slice(i + 1);
-            const afterAtLower = afterAt.toLowerCase();
-
-            // 1. Try matching full entity names (longest-first, supports multi-word names)
-            let matchedEntity: MentionEntity | undefined;
-            let matchedLen = 0;
-
-            for (const entity of sortedEntities) {
-                const trimmedName = entity.name.trim();
-                const nameLower = trimmedName.toLowerCase();
-                const underscoreLower = nameLower.replace(/\s+/g, "_");
-
-                if (afterAtLower.startsWith(nameLower)) {
-                    const nextChar = afterAt[trimmedName.length];
-                    if (nextChar === undefined || ENTITY_BOUNDARY_AFTER.test(nextChar)) {
-                        matchedEntity = entity;
-                        matchedLen = trimmedName.length;
-                        break;
-                    }
-                } else if (underscoreLower !== nameLower && afterAtLower.startsWith(underscoreLower)) {
-                    const nextChar = afterAt[underscoreLower.length];
-                    if (nextChar === undefined || ENTITY_BOUNDARY_AFTER.test(nextChar)) {
-                        matchedEntity = entity;
-                        matchedLen = underscoreLower.length;
-                        break;
-                    }
-                }
-            }
-
-            if (matchedEntity && matchedLen > 0) {
-                flushPlain(i);
-                const fullToken = text.slice(i, i + 1 + matchedLen);
-                tokens.push({
-                    kind: "mention",
-                    text: fullToken,
-                    mentionName: matchedEntity.name.trim(),
-                    entity: matchedEntity,
-                });
-                i += fullToken.length;
-                plainStart = i;
-                continue;
-            }
-
-            // 2. Fallback: single-token @mention
-            const fallbackMatch = text.slice(i).match(/^@([\w\u00C0-\u024F\u1E00-\u1EFF.-]+)/);
-            if (fallbackMatch) {
-                flushPlain(i);
-                const rawName = fallbackMatch[1];
-                const rawLower = rawName.toLowerCase();
-                const found = knownEntities.find(
-                    (e) =>
-                        e.name.trim().toLowerCase() === rawLower ||
-                        e.name.trim().toLowerCase().replace(/\s+/g, "_") === rawLower,
-                );
-                tokens.push({
-                    kind: "mention",
-                    text: fallbackMatch[0],
-                    mentionName: found ? found.name.trim() : rawName,
-                    entity: found,
-                });
-                i += fallbackMatch[0].length;
-                plainStart = i;
-                continue;
-            }
-        }
-
-        i += 1;
-    }
-
-    flushPlain(text.length);
-    return tokens;
-}
+export {
+    extractTagsFromText,
+    parseTaskTokens,
+    type MentionEntity,
+    type MentionEntityType,
+    type ParsedTaskToken,
+};
 
 export const MENTION_STYLE_MAP: Record<
     MentionEntityType,

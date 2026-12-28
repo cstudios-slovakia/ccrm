@@ -458,17 +458,57 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   };
 
   const [activeRightTab, setActiveRightTab] = useState<RightTab>(getInitialRightTab);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const isSectionCollapsed = (key: string) =>
+    collapsedSections[key] ?? (layoutMode === "sidebar" && key !== activeRightTab);
+  const toggleSection = (key: string) =>
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [key]: !(prev[key] ?? (layoutMode === "sidebar" && key !== activeRightTab)),
+    }));
+  const [timelineSlice, setTimelineSlice] = useState<{ projectId: string; count: number }>(() => ({
+    projectId: project?.id ?? "",
+    count: 40,
+  }));
+  const visibleTimelineCount = timelineSlice.projectId === (project?.id ?? "") ? timelineSlice.count : 40;
+  useEffect(() => {
+    setCollapsedSections({});
+  }, [project?.id]);
+
+  const leadsById = useMemo(() => new Map(leads.map(l => [l.id, l])), [leads]);
+  const timelineEventTypeById = useMemo(
+    () => new Map((projectType?.timelineEventTypes ?? []).map(et => [et.id, et])),
+    [projectType?.timelineEventTypes],
+  );
 
   // GitHub pushes of a paired project: read-only items woven into the timeline (not part of the saved project).
-  const showsTimeline = layoutMode === "sidebar" || activeRightTab === "timeline";
+  const showsTimeline = layoutMode === "sidebar" ? !isSectionCollapsed("timeline") : activeRightTab === "timeline";
   const projectPushes = useProjectPushes(project?.id ?? "", showsTimeline && !isNew && !!project?.githubRepo && !!projectType?.hasTimeline);
   // The paired lead's history, read-only and live (never copied into the project); a switch hides it.
   const [showLeadHistory, setShowLeadHistory] = useState(true);
-  const leadHistory = useMemo(() => leadHistoryItems(leads.find(l => l.id === associatedLeadId)?.timeline), [leads, associatedLeadId]);
+  const leadHistory = useMemo(() => leadHistoryItems(associatedLeadId ? leadsById.get(associatedLeadId)?.timeline : undefined), [leadsById, associatedLeadId]);
   // The project's notes, one list for the Notes tab and the timeline; each change leaves its trace on the timeline.
   const projectNotes = useEntityNotes({ entityType: "project", entityId: isNew ? "" : (project?.id ?? ""), language: userLanguage, author: currentUser?.name, canEdit, canDelete, onActivity: trace => setTimeline(prev => [trace, ...prev]) });
-  const timelineEntries = useMemo(() => mergeLeadHistory(mergePushesIntoTimeline(projectTimelineWithNotes(timeline, projectNotes.status === "ready" ? projectNotes.notes : null, userLanguage), projectPushes.pushes), showLeadHistory ? leadHistory : []), [timeline, projectNotes.status, projectNotes.notes, userLanguage, projectPushes.pushes, showLeadHistory, leadHistory]);
-  const noteOnTimeline = (id: string) => projectNotes.notes.find(n => n.id === id);
+  const noteById = useMemo(() => new Map(projectNotes.notes.map(n => [n.id, n])), [projectNotes.notes]);
+  const timelineEntries = useMemo(() => {
+    const merged = mergeLeadHistory(
+      mergePushesIntoTimeline(
+        projectTimelineWithNotes(timeline, projectNotes.status === "ready" ? projectNotes.notes : null, userLanguage),
+        projectPushes.pushes,
+      ),
+      showLeadHistory ? leadHistory : [],
+    );
+    const stamp = (value: string) => (value || "").replace("T", " ").slice(0, 16);
+    return merged
+      .map((entry, index) => ({ entry, index, key: stamp(entry.timestamp) }))
+      .sort((a, b) => (b.key > a.key ? 1 : b.key < a.key ? -1 : a.index - b.index))
+      .map((item) => item.entry);
+  }, [timeline, projectNotes.status, projectNotes.notes, userLanguage, projectPushes.pushes, showLeadHistory, leadHistory]);
+  const visibleTimelineEntries = useMemo(
+    () => timelineEntries.slice(0, visibleTimelineCount),
+    [timelineEntries, visibleTimelineCount],
+  );
+  const hiddenTimelineCount = timelineEntries.length - visibleTimelineEntries.length;
 
   const handleRightTabChange = (tab: RightTab) => {
     setActiveRightTab(tab);
@@ -513,10 +553,6 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [layoutMode, isFinModalOpen, pickingClient]);
-
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-  const toggleSection = (key: string) =>
-    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
   // Project Financial Modal & Form
   const [finEditingRecord, setFinEditingRecord] = useState<FinancialRecord | null>(null);
@@ -745,7 +781,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     () => (project ? JSON.stringify(editableSnapshot(project)) : ""),
     [project],
   );
-  const currentSnapshotJson = JSON.stringify({
+  const currentSnapshotJson = useMemo(() => JSON.stringify({
     name: projectName,
     invoiceDate,
     completionDeadline,
@@ -769,7 +805,12 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     customFileFields,
     timeline,
     gantt,
-  });
+  }), [
+    projectName, invoiceDate, completionDeadline, delayReason, startDate, finishedAt,
+    status, division, contactPhone, contactEmail, referralLeadId, githubRepo, githubBranch,
+    clickupLists, rating, associatedLeadId, associatedClientId, selectedManagers,
+    selectedEmployees, dynamicData, customFileFields, timeline, gantt,
+  ]);
   // A finish before the start is the one value that is never written — the
   // card says so under the dates, and the save resumes once it is fixed. Only
   // where the dates are shown: a type without them still gets its finish date
@@ -1381,14 +1422,22 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   const newCustomFileTaken = fileSlots.some(s => s.name.toLowerCase() === newCustomFileName.trim().toLowerCase());
   const canAddCustomFile = canEdit && newCustomFileName.trim() !== "" && !newCustomFileTaken;
 
-  const openTasksCount = (setTasks && taskAccess.view)
+  const openTasksCount = useMemo(() => (setTasks && taskAccess.view)
     ? tasks.filter(tk =>
         tk.relatedProjectId === project?.id &&
         !tk.archived &&
         !isDoneTaskState(tk.status, taskStates) &&
         (taskAccess.viewAll || isOnPersonalDashboard(tk, currentUser ?? ""))
       ).length
-    : 0;
+    : 0, [setTasks, taskAccess.view, taskAccess.viewAll, tasks, project?.id, taskStates, currentUser]);
+
+  const openTicketsCount = useMemo(() =>
+    tickets.filter(tk =>
+      tk.projectId === project?.id &&
+      !tk.archived &&
+      tk.status !== "resolved" &&
+      tk.status !== "closed"
+    ).length, [tickets, project?.id]);
 
   /** Writes the file slots back into the state; the autosave takes it from there. */
   const commitFiles = (nextData: Record<string, any>, nextCustom: ProjectCustomFileField[]) => {
@@ -2030,7 +2079,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
     content: React.ReactNode,
   ) => {
     if (!isSidebar) return content;
-    const isCollapsed = collapsedSections[key] ?? false;
+    const isCollapsed = isSectionCollapsed(key);
     return (
       <div key={key} className="shrink-0 bg-white border border-gray-200 rounded-lg p-5 shadow-xs text-left">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100">
@@ -3318,13 +3367,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                   hidden: !(projectType.hasTickets || project.ticketWidgetEnabled),
                   icon: <Icons.Ticket />,
                   label: t("Tickets & Widget", "Tikety a widget", "Jegyek és widget"),
-                  count:
-                    tickets.filter(tk =>
-                      tk.projectId === project.id &&
-                      !tk.archived &&
-                      tk.status !== "resolved" &&
-                      tk.status !== "closed"
-                    ).length || undefined,
+                  count: openTicketsCount || undefined,
                 },
               ]}
             />
@@ -3679,12 +3722,12 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
               <div className="flex-1 ws-lg:overflow-y-auto space-y-3.5 ws-lg:pr-1 scrollbar-thin">
                 {canEdit && !isNew && projectNotes.status === "ready" && <TimelineNoteComposer store={projectNotes} language={userLanguage} users={users} />}
                 {leadHistory.length > 0 && <LeadHistoryToggle count={leadHistory.length} shown={showLeadHistory} onChange={setShowLeadHistory} language={userLanguage} />}
-                {timelineEntries.length === 0 ? (
+                {visibleTimelineEntries.length === 0 ? (
                   <div className="h-full min-h-50 flex items-center justify-center border border-dashed border-gray-200 rounded-lg p-6 text-gray-400 text-ui">
                     {t("No events logged for this project yet.", "Zatiaľ neboli zaznamenané žiadne udalosti.", "Még nincsenek események rögzítve.")}
                   </div>
                 ) : (
-                  timelineEntries.map(event => isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : isAttachmentDeletedTrace(event) ? <AttachmentDeletedRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : noteOnTimeline(event.id) ? <TimelineNoteCard key={event.id} note={noteOnTimeline(event.id)!} store={projectNotes} language={userLanguage} users={users} canEdit={canEdit} canDelete={canDelete} /> : (
+                  visibleTimelineEntries.map(event => { const noteItem = noteById.get(event.id); return isLeadHistoryItem(event) ? <LeadHistoryTimelineItem key={event.id} item={event} leadName={pairedLead?.name} language={userLanguage} /> : isPushItem(event) ? <ProjectPushTimelineItem key={event.id} item={event} language={userLanguage} /> : isNoteActivity(event) ? <NoteActivityRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : isAttachmentDeletedTrace(event) ? <AttachmentDeletedRow key={event.id} title={event.title} content={event.content} timestamp={event.timestamp} language={userLanguage} /> : noteItem ? <TimelineNoteCard key={event.id} note={noteItem} store={projectNotes} language={userLanguage} users={users} canEdit={canEdit} canDelete={canDelete} /> : (
                     <div key={event.id} className="p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-2xs text-ui font-medium relative group flex gap-3.5 animate-fade-in">
                       <div className="p-2 rounded-md bg-white border border-gray-200 shrink-0 self-start shadow-2xs">
                         {getTimelineIcon(event.type, event.eventType)}
@@ -3695,7 +3738,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                             <span className="text-gray-900 text-ui font-semibold">{event.title}</span>
                             {event.eventType && (
                               <span className="type-overline text-entity-text bg-entity-subtle border border-entity-border px-2 py-0.5 rounded-md">
-                                {projectType.timelineEventTypes?.find(t => t.id === event.eventType)?.name || event.eventType}
+                                {timelineEventTypeById.get(event.eventType)?.name || event.eventType}
                               </span>
                             )}
                           </div>
@@ -3712,7 +3755,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
 
                         {/* Timeline custom event attributes values */}
                         {event.data && Object.keys(event.data).length > 0 && (() => {
-                          const eventTypeObj = projectType.timelineEventTypes?.find(t => t.id === event.eventType);
+                          const eventTypeObj = event.eventType ? timelineEventTypeById.get(event.eventType) : undefined;
                           const eventTypeAttrs = eventTypeObj ? eventTypeObj.attributes : [];
                           if (eventTypeAttrs.length === 0) return null;
 
@@ -3731,7 +3774,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                                     maximumFractionDigits: 2,
                                   });
                                 } else if (attr.type === "contact") {
-                                  const c = leads.find(l => l.id === rawVal);
+                                  const c = typeof rawVal === "string" ? leadsById.get(rawVal) : undefined;
                                   renderedVal = c ? c.name : rawVal;
                                 } else if (attr.type === "files") {
                                   const filesList = asList(rawVal);
@@ -3775,7 +3818,20 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                         </HoldToConfirmButton>
                       )}
                     </div>
-                  ))
+                  ); })
+                )}
+                {hiddenTimelineCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTimelineSlice({ projectId: project?.id ?? "", count: visibleTimelineCount + 40 })}
+                    className="w-full py-2.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-ui font-semibold text-gray-600 transition-colors cursor-pointer"
+                  >
+                    {t(
+                      `Show older (${hiddenTimelineCount})`,
+                      `Zobraziť staršie (${hiddenTimelineCount})`,
+                      `Régebbiek megjelenítése (${hiddenTimelineCount})`,
+                    )}
+                  </button>
                 )}
                 {projectPushes.failed && <ProjectPushesFailedNote language={userLanguage} />}
               </div>
@@ -3788,6 +3844,9 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
 
           {/* TAB CONTENT: Gantt Chart */}
           {(isSidebar || activeRightTab === "gantt") && projectType.hasGantt && (() => {
+            if (isSidebar && isSectionCollapsed("gantt")) {
+              return wrapSection("gantt", <Icons.GanttChartSquare className="h-4 w-4 text-sky-600" />, t("Gantt Chart", "Ganttov diagram", "Gantt diagram"), undefined, null);
+            }
             const { weekdays, weekGroups, totalTimelineWidth } = getGanttTimelineData();
             return wrapSection(
               "gantt",

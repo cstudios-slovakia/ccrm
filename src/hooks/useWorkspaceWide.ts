@@ -23,8 +23,10 @@ const measureEl = (el: HTMLElement | null, minEm: number): boolean => {
   if (!el) {
     return typeof window !== "undefined" ? window.innerWidth >= minEm * 16 : true;
   }
-  const fontSize = parseFloat(getComputedStyle(el).fontSize) || 16;
-  return el.clientWidth / fontSize >= minEm;
+  const cs = getComputedStyle(el);
+  const contentWidth = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const fontSize = parseFloat(cs.fontSize) || 16;
+  return contentWidth / fontSize >= minEm;
 };
 
 const detachMountObserver = () => {

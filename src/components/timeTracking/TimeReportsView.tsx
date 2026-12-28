@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Download, FileText } from "lucide-react";
 import { StatGrid, StatTile, Surface } from "../layout";
 import { useTimeEntries } from "../../hooks/useTimeEntries";
+import { useProgressiveSlice } from "../../hooks/useProgressiveSlice";
 import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracking";
 import { addDays } from "../../utils/holidays.ts";
 import { isClientRecord } from "../../utils/clientRecord.ts";
@@ -35,10 +36,10 @@ type Mode = ReportMode;
 /** The chart draws at most this many bars; a longer range shows its first days and says so. */
 const CHART_DAY_CAP = 62;
 
-const clientIdOf = (project: Project, leads: Lead[]): string | null => {
+const clientIdOf = (project: Project, leadsById: ReadonlyMap<string, Lead>): string | null => {
   if (project.clientId) return project.clientId;
   if (!project.leadId) return null;
-  const lead = leads.find((l) => l.id === project.leadId);
+  const lead = leadsById.get(project.leadId);
   if (!lead) return null;
   if (isClientRecord(lead)) return lead.id ?? null;
   return lead.clientId || null;
@@ -97,20 +98,21 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   const clients = useMemo(() => {
     const names = new Map<string, string>();
     for (const p of deps.projects) {
-      const id = clientIdOf(p, deps.leads);
-      if (id) names.set(id, deps.leads.find((l) => l.id === id)?.name || id);
+      const id = clientIdOf(p, lookups.leadsById);
+      if (id) names.set(id, lookups.leadsById.get(id)?.name || id);
     }
     for (const e of entries) {
-      if (e.clientId) names.set(e.clientId, e.clientName || deps.leads.find((l) => l.id === e.clientId)?.name || e.clientId);
+      if (e.clientId) names.set(e.clientId, e.clientName || lookups.leadsById.get(e.clientId)?.name || e.clientId);
     }
     for (const tk of deps.tasks) {
       if (!tk.relatedLeadId) continue;
-      const lead = deps.leads.find((l) => l.id === tk.relatedLeadId);
+      const lead = lookups.leadsById.get(tk.relatedLeadId);
       const cid = lead ? (isClientRecord(lead) ? lead.id ?? null : lead.clientId || lead.id || null) : null;
-      if (cid && !names.has(cid)) names.set(cid, deps.leads.find((l) => l.id === cid)?.name || cid);
+      if (cid && !names.has(cid)) names.set(cid, lookups.leadsById.get(cid)?.name || cid);
     }
     return [...names.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [deps.leads, deps.projects, deps.tasks, entries]);
+  }, [deps.projects, deps.tasks, entries, lookups.leadsById]);
+  const clientNameById = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
 
   const workingDayList = useMemo(() => {
     const cal = tt.calendarFor(tt.workCountry);
@@ -120,18 +122,21 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
   }, [from, to, tt.calendarFor, tt.workCountry]);
   const workingDays = useMemo(() => tt.calendarFor(tt.workCountry).workingDaysInRange(from, to), [from, to, tt.calendarFor, tt.workCountry]);
 
-  const internalProjects = useMemo(
-    () =>
-      new Set(
-        deps.projects
-          .filter((p) => p.isInternal === true || deps.projectTypes.some((tp) => tp.id === p.projectTypeId && (tp as { isInternal?: boolean }).isInternal === true))
-          .map((p) => p.id),
-      ),
-    [deps.projectTypes, deps.projects],
-  );
+  const internalProjects = useMemo(() => {
+    const internalTypeIds = new Set(
+      deps.projectTypes
+        .filter((tp) => (tp as { isInternal?: boolean }).isInternal === true)
+        .map((tp) => tp.id),
+    );
+    return new Set(
+      deps.projects
+        .filter((p) => p.isInternal === true || (p.projectTypeId ? internalTypeIds.has(p.projectTypeId) : false))
+        .map((p) => p.id),
+    );
+  }, [deps.projectTypes, deps.projects]);
 
   const report = useMemo(() => {
-    const clientByProject = new Map(deps.projects.map((p) => [p.id, clientIdOf(p, deps.leads)]));
+    const clientByProject = new Map(deps.projects.map((p) => [p.id, clientIdOf(p, lookups.leadsById)]));
     const nowMs = clock || liveNowMs;
     const shares = entries.some((e) => e.running) ? liveWorkedShares(entries, nowMs) : undefined;
     return buildReport({
@@ -166,14 +171,20 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
       currency: deps.currency,
       workingDays,
     });
-  }, [billable, clientId, clock, deps, entries, from, groupBy, internalProjects, parallelOnly, projectId, liveNowMs, settings.rounding, to, tt.userId, userId, viewer.canCosts, workingDays]);
+  }, [billable, clientId, clock, deps, entries, from, groupBy, internalProjects, lookups.leadsById, parallelOnly, projectId, liveNowMs, settings.rounding, to, tt.userId, userId, viewer.canCosts, workingDays]);
 
-  const personName = (id: string) => deps.users.find((u) => u.id === id)?.name || id;
+  const detailedSlice = useProgressiveSlice(report.lines, {
+    initial: 80,
+    step: 80,
+    resetKey: `${mode}|${openSignature}`,
+  });
+
+  const personName = (id: string) => lookups.userById.get(id)?.name || id;
   const projectName = (id: string | null) => (id ? lookups.projectName(id) : t("Unallocated", "Nepriradené", "Nincs projekt"));
-  const clientName = (id: string | null) => (id ? clients.find((c) => c.id === id)?.name || id : t("No client", "Bez klienta", "Nincs ügyfél"));
+  const clientName = (id: string | null) => (id ? clientNameById.get(id) || id : t("No client", "Bez klienta", "Nincs ügyfél"));
   const clientOfProject = (id: string | null) => {
-    const project = id ? deps.projects.find((p) => p.id === id) : null;
-    const cid = project ? clientIdOf(project, deps.leads) : null;
+    const project = id ? lookups.projectById.get(id) : null;
+    const cid = project ? clientIdOf(project, lookups.leadsById) : null;
     return cid ? clientName(cid) : null;
   };
   const labelFor = (by: ReportGroupBy, key: string) => {
@@ -426,8 +437,8 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
               {report.lines.length === 0 && (
                 <tr><td colSpan={7} className="px-4 py-6 text-body text-gray-500">{emptyText}</td></tr>
               )}
-              {report.lines.map((line) => (
-                <tr key={line.id} className="border-b border-gray-100">
+              {detailedSlice.visibleItems.map((line) => (
+                <tr key={line.id} className="perf-cv-row border-b border-gray-100">
                   <td className="px-4 py-2.5 tabular-nums text-gray-600">{fmtDate(line.entryDate)}</td>
                   {viewer.canTeam && <td className="px-4 py-2.5">{personName(line.userId)}</td>}
                   <td className="px-4 py-2.5">{projectName(line.projectId)}</td>
@@ -437,6 +448,24 @@ export function TimeReportsView({ deps }: { deps: TimeDeps }) {
                   {hasCost && <td className={tdn}><MoneyText bag={line.cost} language={deps.language} /></td>}
                 </tr>
               ))}
+              {detailedSlice.hasMore && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-3 text-center">
+                    <button
+                      ref={detailedSlice.sentinelRef}
+                      type="button"
+                      onClick={detailedSlice.showMore}
+                      className="text-ui font-semibold text-entity-text hover:underline cursor-pointer"
+                    >
+                      {t(
+                        `Show more (${detailedSlice.visibleCount} of ${detailedSlice.totalCount})`,
+                        `Zobraziť ďalšie (${detailedSlice.visibleCount} z ${detailedSlice.totalCount})`,
+                        `Továbbiak mutatása (${detailedSlice.visibleCount} / ${detailedSlice.totalCount})`,
+                      )}
+                    </button>
+                  </td>
+                </tr>
+              )}
             </tbody>
             <tfoot>
               <tr className="bg-gray-50 font-semibold">

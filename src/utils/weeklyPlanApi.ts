@@ -78,6 +78,38 @@ const ENDPOINT = "/api/weekly_plan.php";
 const ENTITY_BOUNDARY_AFTER = /[\s,;:!?)\]}\n]/;
 const PRECEDING_IDENTIFIER_CHAR = /[a-zA-Z0-9_.\u00C0-\u024F\u1E00-\u1EFF]/;
 
+interface SortedWeeklyPlanEntityIndex {
+  sorted: WeeklyPlanEntity[];
+  byLower: Map<string, WeeklyPlanEntity>;
+}
+
+const weeklyPlanEntityCache = new WeakMap<readonly WeeklyPlanEntity[], SortedWeeklyPlanEntityIndex>();
+
+const getSortedWeeklyPlanEntities = (
+  entities: readonly WeeklyPlanEntity[],
+): SortedWeeklyPlanEntityIndex => {
+  const cached = weeklyPlanEntityCache.get(entities);
+  if (cached) return cached;
+
+  const sorted: WeeklyPlanEntity[] = [];
+  const byLower = new Map<string, WeeklyPlanEntity>();
+  for (const entity of entities) {
+    const trimmed = entity.name ? entity.name.trim() : "";
+    if (!trimmed) continue;
+    sorted.push(entity);
+    const nameLower = trimmed.toLowerCase();
+    if (!byLower.has(nameLower)) byLower.set(nameLower, entity);
+    const underscoreLower = nameLower.replace(/\s+/g, "_");
+    if (underscoreLower !== nameLower && !byLower.has(underscoreLower)) {
+      byLower.set(underscoreLower, entity);
+    }
+  }
+  sorted.sort((a, b) => b.name.trim().length - a.name.trim().length);
+  const index: SortedWeeklyPlanEntityIndex = { sorted, byLower };
+  weeklyPlanEntityCache.set(entities, index);
+  return index;
+};
+
 const KIND_ORDER: Record<WeeklyPlanRef["kind"], number> = {
   project: 1,
   client: 2,
@@ -152,7 +184,7 @@ export const weeklyPlanRefKey = (ref: Pick<WeeklyPlanRef, "kind" | "id" | "label
  */
 export const extractWeeklyPlanRefs = (
   content: string,
-  entities: WeeklyPlanEntity[] = [],
+  entities: readonly WeeklyPlanEntity[] = [],
   explicitRefs: WeeklyPlanRef[] = [],
 ): WeeklyPlanRef[] => {
   const byKey = new Map<string, WeeklyPlanRef>();
@@ -165,9 +197,9 @@ export const extractWeeklyPlanRefs = (
 
   if (!content) return [];
 
-  const sortedEntities = [...entities]
-    .filter((e) => Boolean(e.name && e.name.trim()))
-    .sort((a, b) => b.name.trim().length - a.name.trim().length);
+  const hasAt = content.includes("@");
+  const entityIndex = hasAt ? getSortedWeeklyPlanEntities(entities) : null;
+  const sortedEntities = entityIndex ? entityIndex.sorted : [];
 
   let i = 0;
   while (i < content.length) {
@@ -185,7 +217,7 @@ export const extractWeeklyPlanRefs = (
       }
     }
 
-    if (ch === "@" && (i === 0 || !PRECEDING_IDENTIFIER_CHAR.test(content[i - 1]))) {
+    if (hasAt && ch === "@" && (i === 0 || !PRECEDING_IDENTIFIER_CHAR.test(content[i - 1]))) {
       const afterAt = content.slice(i + 1);
       const afterAtLower = afterAt.toLowerCase();
 
@@ -228,11 +260,7 @@ export const extractWeeklyPlanRefs = (
       if (fallbackMatch) {
         const rawName = fallbackMatch[1];
         const rawLower = rawName.toLowerCase();
-        const found = entities.find(
-          (e) =>
-            e.name.trim().toLowerCase() === rawLower ||
-            e.name.trim().toLowerCase().replace(/\s+/g, "_") === rawLower,
-        );
+        const found = entityIndex?.byLower.get(rawLower);
         if (found) {
           addRef({ kind: found.type, id: found.id, label: found.name.trim() });
         } else {
@@ -247,12 +275,15 @@ export const extractWeeklyPlanRefs = (
   }
 
   // Keep any explicit refs whose @label is still literally present in content
-  const lowerContent = content.toLowerCase();
-  for (const ref of explicitRefs) {
-    if (!ref || !ref.label) continue;
-    const token = ref.kind === "tag" ? `#${ref.label}` : `@${ref.label}`;
-    if (lowerContent.includes(token.toLowerCase())) {
-      addRef(ref);
+  if (explicitRefs.length > 0) {
+    const lowerContent = content.toLowerCase();
+    for (const ref of explicitRefs) {
+      if (!ref || !ref.label) continue;
+      if (ref.kind !== "tag" && !hasAt) continue;
+      const token = ref.kind === "tag" ? `#${ref.label}` : `@${ref.label}`;
+      if (lowerContent.includes(token.toLowerCase())) {
+        addRef(ref);
+      }
     }
   }
 

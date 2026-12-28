@@ -194,13 +194,51 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
 
     const update = (patch: Partial<Task>) => setDraft((prev) => ({ ...prev, ...patch }));
 
+    const leadsById = useMemo(() => {
+        const map = new Map<string, Lead>();
+        for (const l of leads) map.set(String(l.id), l);
+        return map;
+    }, [leads]);
+
+    const projectsById = useMemo(() => {
+        const map = new Map<string, Project>();
+        for (const p of projects || []) map.set(String(p.id), p);
+        return map;
+    }, [projects]);
+
+    const ticketIndex = useMemo(() => {
+        const byId = new Map<string, Ticket>();
+        const byNumber = new Map<string, Ticket>();
+        const byTaskId = new Map<string, Ticket>();
+        for (const tk of tickets) {
+            byId.set(String(tk.id), tk);
+            if (tk.ticketNumber) {
+                const numKey = tk.ticketNumber.toLowerCase();
+                if (!byNumber.has(numKey)) byNumber.set(numKey, tk);
+            }
+            for (const link of tk.taskLinks || []) {
+                const taskId = String(link.taskId);
+                if (!byTaskId.has(taskId)) byTaskId.set(taskId, tk);
+            }
+        }
+        return { byId, byNumber, byTaskId };
+    }, [tickets]);
+
+    const untitledProjectLabel =
+        systemLanguage === "sk"
+            ? "Projekt bez názvu"
+            : systemLanguage === "hu"
+              ? "Névtelen projekt"
+              : "Untitled project";
+
     const mentionEntities: MentionEntity[] = useMemo(() => {
         const list: MentionEntity[] = [];
         users.forEach((u) => {
             list.push({ id: u.name, name: u.name, type: "user", detail: u.role || "Team member" });
         });
         (projects || []).forEach((p) => {
-            const name = projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
+            const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+            const name = projectDisplayName(p, lead ? [lead] : [], untitledProjectLabel);
             list.push({ id: p.id, name, type: "project", detail: p.status || "Project" });
         });
         leads.forEach((l) => {
@@ -211,7 +249,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
             }
         });
         return list;
-    }, [users, projects, leads, t]);
+    }, [users, projects, leads, leadsById, untitledProjectLabel]);
 
     const combinedTags = useMemo(() => {
         const fromTitle = extractTagsFromText(draft.title);
@@ -238,13 +276,26 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
 
     // A task can point at a project the viewer's list no longer has (deleted in
     // another session); keep it pickable rather than silently showing "None".
-    const projectOptions = taskProjectOptions(projects, leads, t);
-    if (draft.relatedProjectId && !projects.some((p) => p.id === draft.relatedProjectId)) {
-        projectOptions.push({
-            value: draft.relatedProjectId,
-            label: t("Removed project", "Odstránený projekt", "Törölt projekt"),
-        });
-    }
+    const projectOptions = useMemo(() => {
+        const opts: DropdownOption[] = [
+            { value: "", label: t("-- None --", "-- Žiadny --", "-- Nincs --") },
+            ...(projects || []).map((p) => {
+                const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+                return {
+                    value: p.id,
+                    label: projectDisplayName(p, lead ? [lead] : [], untitledProjectLabel),
+                };
+            }),
+        ];
+        if (draft.relatedProjectId && !projectsById.has(String(draft.relatedProjectId))) {
+            opts.push({
+                value: draft.relatedProjectId,
+                label: t("Removed project", "Odstránený projekt", "Törölt projekt"),
+            });
+        }
+        return opts;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [projects, projectsById, leadsById, draft.relatedProjectId, untitledProjectLabel, systemLanguage]);
 
     // Does saving this draft finish a task that still lacks its conclusion?
     // Judged against the stored task, so only a real move to a done state counts.
@@ -269,26 +320,24 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     const resolvedTicketId = useMemo(() => {
         if (draft.relatedTicketId !== undefined) return draft.relatedTicketId || "";
         if (task.relatedTicketId) return task.relatedTicketId;
-        const byLink = tickets.find((tk) =>
-            (tk.taskLinks || []).some((l) => String(l.taskId) === String(task.id)),
-        );
+        const byLink = ticketIndex.byTaskId.get(String(task.id));
         if (byLink) return byLink.id;
         const m = (task.title || "").match(/\[(TCK-[A-Za-z0-9_-]+)\]/i);
         if (m) {
             const num = m[1].toUpperCase();
-            const byNum = tickets.find((tk) => (tk.ticketNumber || "").toUpperCase() === num);
+            const byNum = ticketIndex.byNumber.get(num.toLowerCase());
             return byNum ? byNum.id : num;
         }
         return "";
-    }, [draft.relatedTicketId, task.relatedTicketId, task.id, task.title, tickets]);
+    }, [draft.relatedTicketId, task.relatedTicketId, task.id, task.title, ticketIndex]);
 
     const linkedTicket = useMemo(() => {
         if (!resolvedTicketId) return undefined;
-        const lower = resolvedTicketId.toLowerCase();
-        return tickets.find(
-            (tk) => String(tk.id) === String(resolvedTicketId) || (tk.ticketNumber || "").toLowerCase() === lower,
+        return (
+            ticketIndex.byId.get(String(resolvedTicketId)) ??
+            ticketIndex.byNumber.get(resolvedTicketId.toLowerCase())
         );
-    }, [resolvedTicketId, tickets]);
+    }, [resolvedTicketId, ticketIndex]);
 
     const ticketOptions: DropdownOption[] = useMemo(() => {
         const opts: DropdownOption[] = [
@@ -428,15 +477,16 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
         },
     };
 
-    const linkedLead = task.relatedLeadId ? leads.find((l) => String(l.id) === String(task.relatedLeadId)) : undefined;
-    const linkedProject = task.relatedProjectId ? projects.find((p) => String(p.id) === String(task.relatedProjectId)) : undefined;
+    const linkedLead = task.relatedLeadId ? leadsById.get(String(task.relatedLeadId)) : undefined;
+    const linkedProject = task.relatedProjectId ? projectsById.get(String(task.relatedProjectId)) : undefined;
+    const linkedProjectLead = linkedProject?.leadId ? leadsById.get(String(linkedProject.leadId)) : undefined;
     const linkedEntities: TaskPanelLinkedEntity[] = [
         ...(linkedLead ? [{ kind: isClientRecord(linkedLead) ? ("client" as const) : ("lead" as const), name: linkedLead.name, href: recordHref(linkedLead) }] : []),
         ...(linkedProject
             ? [
                   {
                       kind: "project" as const,
-                      name: projectDisplayName(linkedProject, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")),
+                      name: projectDisplayName(linkedProject, linkedProjectLead ? [linkedProjectLead] : [], untitledProjectLabel),
                       href: `#project-${encodeURIComponent(linkedProject.id)}`,
                   },
               ]

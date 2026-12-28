@@ -128,12 +128,16 @@ export function TimeTimesheetView({ deps, scope, recentProjectIds, secondsByProj
   });
   const mayEdit = scope !== "all" && (scopeUserId ? tt.viewer.canTeam : tt.viewer.canEdit);
 
-  const taskOptions = deps.tasks
-    .filter((task) => !task.archived && !deps.isTaskDone(task) && (!draftProject || task.relatedProjectId === draftProject))
-    .map((task) => ({
-      value: task.id,
-      label: !draftProject && task.relatedProjectId ? `${task.title} · ${lookups.projectName(task.relatedProjectId)}` : task.title,
-    }));
+  const taskOptions = useMemo(
+    () =>
+      deps.tasks
+        .filter((task) => !task.archived && !deps.isTaskDone(task) && (!draftProject || task.relatedProjectId === draftProject))
+        .map((task) => ({
+          value: task.id,
+          label: !draftProject && task.relatedProjectId ? `${task.title} · ${lookups.projectName(task.relatedProjectId)}` : task.title,
+        })),
+    [deps.tasks, deps.isTaskDone, draftProject, lookups.projectName],
+  );
 
   const fail = (e: unknown) => tt.notify(timeErrorMessage(e instanceof TimeApiError ? e.code : "save_failed", t), "error");
 

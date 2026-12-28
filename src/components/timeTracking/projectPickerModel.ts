@@ -7,14 +7,23 @@ import { formatDuration, type TFn } from "../../utils/timeTracking.ts";
 export const RECENT_LIMIT = 5;
 
 /** The client of a project, by id (its own client, or the client its lead is linked to), never by name. */
-export const clientOfProject = (project: Project, leads: readonly Lead[]): Lead | undefined => {
+export const clientOfProject = (
+  project: Project,
+  leads: readonly Lead[],
+  leadsById?: ReadonlyMap<string, Lead>,
+): Lead | undefined => {
+  const lookup = (id: string) => (leadsById ? leadsById.get(id) : leads.find((l) => l.id === id));
   if (project.clientId) {
-    const c = leads.find((l) => l.id === project.clientId);
+    const c = lookup(project.clientId);
     if (c) return c;
   }
-  const lead = project.leadId ? leads.find((l) => l.id === project.leadId) : undefined;
+  const lead = project.leadId ? lookup(project.leadId) : undefined;
   if (!lead) return undefined;
   if (isClientRecord(lead)) return lead;
+  if (lead.clientId) {
+    const linked = lookup(lead.clientId);
+    if (linked) return linked;
+  }
   return resolveLinkedClient(lead, leads as Lead[]) ?? lead;
 };
 
@@ -34,24 +43,38 @@ export function groupProjects(
   leads: readonly Lead[],
   recentIds: readonly string[],
   nameOf: (p: Project) => string,
+  leadsById?: ReadonlyMap<string, Lead>,
 ): PickerGroup[] {
+  const map = leadsById ?? new Map(leads.map((l) => [l.id, l]));
   const rank = new Map(recentIds.slice(0, RECENT_LIMIT).map((id, i) => [id, i]));
+  const labelById = new Map<string, string>();
   const byClient = new Map<string, PickerGroup>();
   for (const p of visible) {
-    const c = clientOfProject(p, leads);
+    labelById.set(p.id, nameOf(p));
+    const c = clientOfProject(p, leads, map);
     const key = c?.id ?? "_none";
     const group = byClient.get(key) ?? { key, clientName: c ? c.name ?? "" : null, items: [] };
     group.items.push(p);
     byClient.set(key, group);
   }
-  const best = (g: PickerGroup) => Math.min(...g.items.map((p) => rank.get(p.id) ?? Infinity));
+  const bestByKey = new Map<string, number>();
   for (const g of byClient.values()) {
-    g.items.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || nameOf(a).localeCompare(nameOf(b)));
+    let best = Infinity;
+    for (const p of g.items) {
+      const r = rank.get(p.id) ?? Infinity;
+      if (r < best) best = r;
+    }
+    bestByKey.set(g.key, best);
+    g.items.sort(
+      (a, b) =>
+        (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) ||
+        (labelById.get(a.id) ?? "").localeCompare(labelById.get(b.id) ?? ""),
+    );
   }
   return [...byClient.values()].sort((a, b) => {
     if (a.clientName === null) return 1;
     if (b.clientName === null) return -1;
-    const diff = best(a) - best(b);
+    const diff = (bestByKey.get(a.key) ?? Infinity) - (bestByKey.get(b.key) ?? Infinity);
     return (Number.isNaN(diff) ? 0 : diff) || (a.clientName ?? "").localeCompare(b.clientName ?? "");
   });
 }

@@ -4,7 +4,7 @@ import type { LockReasonCode } from "../../utils/timeLock";
 import type { Language } from "../../utils/translations";
 import { useProjectStatuses } from "../../hooks/useProjectStatuses";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
-import { isClosedProjectStatus, projectDisplayName } from "../../utils/projects";
+import { isClosedProjectStatus } from "../../utils/projects";
 import { resolveTaskProject } from "../../utils/timeLinks.ts";
 import { type TimeEntry } from "../../utils/timeTracking.ts";
 import { deleteEntry, restoreEntry, timeErrorMessage, TimeApiError } from "../../utils/timeTrackingApi.ts";
@@ -87,14 +87,34 @@ export const useTimeLookups = (deps: TimeDeps) => {
   const { t } = useTimeTracking();
   const fallback = t("Untitled project", "Projekt bez názvu", "Névtelen projekt");
   const projectById = useMemo(() => new Map(deps.projects.map((p) => [p.id, p])), [deps.projects]);
+  const leadsById = useMemo(() => new Map(deps.leads.map((l) => [l.id, l])), [deps.leads]);
+  const projectNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of deps.projects) {
+      const own = String(p.name ?? "").trim();
+      if (own) {
+        map.set(p.id, own);
+        continue;
+      }
+      const lead = p.leadId ? leadsById.get(p.leadId) : undefined;
+      map.set(p.id, String(lead?.name ?? "").trim() || fallback);
+    }
+    return map;
+  }, [deps.projects, leadsById, fallback]);
   const taskById = useMemo(() => new Map(deps.tasks.map((x) => [x.id, x])), [deps.tasks]);
   const userById = useMemo(() => new Map(deps.users.filter((u) => u.id).map((u) => [u.id as string, u])), [deps.users]);
-  return {
-    projectName: (id: string | null, serverName?: string | null): string => {
+  const projectLabelFallback = t("Project", "Projekt", "Projekt");
+  const projectName = useCallback(
+    (id: string | null, serverName?: string | null): string => {
       if (!id) return "";
-      const p = projectById.get(id);
-      return p ? projectDisplayName(p, deps.leads, fallback) : serverName || t("Project", "Projekt", "Projekt");
+      return projectNameById.get(id) ?? (serverName || projectLabelFallback);
     },
+    [projectNameById, projectLabelFallback],
+  );
+  return {
+    projectName,
+    projectNameById,
+    leadsById,
     projectById,
     taskById,
     userById,

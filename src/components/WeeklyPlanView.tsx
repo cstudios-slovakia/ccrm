@@ -203,6 +203,12 @@ export const WeeklyPlanView: React.FC<WeeklyPlanViewProps> = ({
         [calendarFor, holidayCountry],
     );
 
+    const leadsById = useMemo(() => {
+        const map = new Map<string, Lead>();
+        for (const l of leads || []) map.set(String(l.id), l);
+        return map;
+    }, [leads]);
+
     // Build unified mention entities list for @ autocomplete and pill rendering:
     // Users, Employees, Projects, Clients, Leads, Tickets, and Tasks
     const mentionEntities: MentionEntity[] = useMemo(() => {
@@ -228,12 +234,10 @@ export const WeeklyPlanView: React.FC<WeeklyPlanViewProps> = ({
             });
         });
 
+        const untitled = t("Untitled project", "Projekt bez názvu", "Névtelen projekt");
         (projects || []).forEach((p) => {
-            const name = projectDisplayName(
-                p,
-                leads,
-                t("Untitled project", "Projekt bez názvu", "Névtelen projekt"),
-            );
+            const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+            const name = projectDisplayName(p, lead ? [lead] : [], untitled);
             list.push({
                 id: p.id,
                 name,
@@ -285,7 +289,8 @@ export const WeeklyPlanView: React.FC<WeeklyPlanViewProps> = ({
         });
 
         return list;
-    }, [users, employees, projects, leads, tickets, tasks, t]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [users, employees, projects, leads, leadsById, tickets, tasks, systemLanguage]);
 
     const allTags = useMemo(() => {
         const set = new Set<string>(existingTags);

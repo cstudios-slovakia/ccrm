@@ -4,7 +4,6 @@ import type { Lead, Project, ProjectType } from "../../types";
 import { useProjectStatuses } from "../../hooks/useProjectStatuses";
 import {
   isClosedProjectStatus,
-  projectDisplayName,
   projectStatusColor,
   projectStatusLabel,
 } from "../../utils/projects";
@@ -96,27 +95,43 @@ export function ProjectPicker({
   }, [open, inline]);
 
   const fallbackName = t("Untitled project", "Projekt bez názvu", "Névtelen projekt");
-  const nameOf = (p: Project) => projectDisplayName(p, leads, fallbackName);
-  const clientOf = (p: Project): Lead | undefined => clientOfProject(p, leads);
-  const selected = projects.find((p) => p.id === value) ?? null;
+  const leadsById = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
+  const projectNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) {
+      const own = String(p.name ?? "").trim();
+      if (own) {
+        map.set(p.id, own);
+        continue;
+      }
+      const lead = p.leadId ? leadsById.get(p.leadId) : undefined;
+      map.set(p.id, String(lead?.name ?? "").trim() || fallbackName);
+    }
+    return map;
+  }, [projects, leadsById, fallbackName]);
+  const nameOf = (p: Project) => projectNameById.get(p.id) ?? fallbackName;
+  const clientOf = (p: Project): Lead | undefined => clientOfProject(p, leads, leadsById);
+  const selected = useMemo(
+    () => (value ? projects.find((p) => p.id === value) ?? null : null),
+    [projects, value],
+  );
 
   const q = foldQuery(query);
   const visible = useMemo(() => {
+    if (!open) return [];
     return projects.filter((p) => {
       if (p.archived) return false;
       if (!showFinished && isClosedProjectStatus(p.status, statuses) && p.id !== value) return false;
       if (!q) return true;
-      const hay = foldSearch(`${nameOf(p)} ${clientOf(p)?.name ?? ""} ${p.id}`);
+      const hay = foldSearch(`${projectNameById.get(p.id) ?? fallbackName} ${clientOfProject(p, leads, leadsById)?.name ?? ""} ${p.id}`);
       return hay.includes(q);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, leads, q, showFinished, statuses, value]);
+  }, [open, projects, leads, leadsById, projectNameById, fallbackName, q, showFinished, statuses, value]);
 
   const recentSet = useMemo(() => new Set(recentIds.slice(0, RECENT_LIMIT)), [recentIds]);
   const groups = useMemo(
-    () => groupProjects(visible, leads, recentIds, nameOf),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visible, recentIds, leads],
+    () => (open ? groupProjects(visible, leads, recentIds, (p) => projectNameById.get(p.id) ?? fallbackName, leadsById) : []),
+    [open, visible, leads, leadsById, recentIds, projectNameById, fallbackName],
   );
 
   const choose = (id: string | null) => {

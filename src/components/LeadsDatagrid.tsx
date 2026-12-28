@@ -3,12 +3,14 @@ import { returnLabel, useReturnRoute, withReturn } from "../utils/returnRoute";
 import { ContactNameFields } from "./ui/ContactNameFields";
 import { ListIcon } from "./ui/ListIcon";
 import { contactNameFieldsOf, contactNamePatch, type ContactNameParts } from "../utils/contactName";
-import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, useDeferredValue } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
 import { EntityBadge } from "./tremor/EntityBadge";
 import { entityAccentStyle } from "../utils/entityAccent";
 import { StickyHScrollbar } from "./ui/StickyHScrollbar";
 import { useStickyTableHead } from "../hooks/useStickyTableHead";
+import { useWorkspaceWide } from "../hooks/useWorkspaceWide";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
 import { leadHoverVars, markLeadHover } from "../utils/leadRowHover";
 import { projectManagerPickerNames } from "../utils/projectEmployees";
 import { ProjectEmployeesField } from "./projects/ProjectEmployeesField";
@@ -1580,6 +1582,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
     // Filters and Search
     const [searchQuery, setSearchQuery] = useState("");
+    const deferredSearchQuery = useDeferredValue(searchQuery);
     // Date filter states. The three "leads.offer…" keys keep their old names: until the date
     // could be chosen the filter only knew the last offer, and that is where a remembered range lives.
     const [filterDateStart, setFilterDateStart] = useListDateFilter("leads.offerStart");
@@ -1650,7 +1653,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         users: _users || [],
         leadAttributes,
         resolveContactName,
-        searchQuery,
+        searchQuery: deferredSearchQuery,
         favoritesOnly: filterFavoritesOnly,
         isFavorite,
         archive: selectedArchiveFilter,
@@ -2025,7 +2028,9 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         undefined,
     );
 
+    const isWide = useWorkspaceWide(72);
     const [leadDefaultTab, setLeadDefaultTab] = useUserPref("leadDefaultTab");
+    const [timelineLimit, setTimelineLimit] = useState({ key: "", count: 40 });
     const pinnedDetailTab: "timeline" | "notes" | "tasks" | "documents" =
         leadDefaultTab === "tasks" || leadDefaultTab === "documents" || leadDefaultTab === "notes" ? leadDefaultTab : "timeline";
     const [activeDetailTab, setActiveDetailTab] = useState<"timeline" | "notes" | "tasks" | "documents">(pinnedDetailTab);
@@ -2554,6 +2559,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         onActivity: (trace, leadId) =>
             setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, timeline: [trace, ...(l.timeline || [])] } : l))),
     });
+    const leadNotesById = useMemo(
+        () => new Map(leadNotes.notes.map((n) => [n.id, n])),
+        [leadNotes.notes],
+    );
 
     const activeLeadTimeline = useMemo(() => {
         if (!activeLead) return [];
@@ -2839,6 +2848,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         activeDetailTab === "documents"
             ? pastEvents.filter(isDocumentTimelineEvent)
             : pastEvents;
+    const timelineSliceKey = `${activeLead?.id ?? ""}:${activeDetailTab}`;
+    const curTimelineLimit = timelineLimit.key === timelineSliceKey ? timelineLimit.count : 40;
+    const visiblePastEvents =
+        shownPastEvents.length > curTimelineLimit
+            ? shownPastEvents.slice(0, curTimelineLimit)
+            : shownPastEvents;
+    const hiddenOlderEventsCount = shownPastEvents.length - visiblePastEvents.length;
 
     // Switching tabs drops a half-chosen event type that the new tab cannot log.
     useEffect(() => {
@@ -3402,7 +3418,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         const edited = activeLeadTimeline.find((e) => e.id === eventId);
         if (!edited || isInheritedMail(edited)) return;
         // A note is saved through the notes endpoint, not with the lead.
-        const note = leadNotes.notes.find((n) => n.id === eventId);
+        const note = leadNotesById.get(eventId);
         if (note) {
             const fields = noteFieldsFromBlocks(editingEventBlocks ?? [], systemLanguage, !!note.audioFile);
             if (!fields.content) return;
@@ -3517,7 +3533,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         if (!canDelete || !activeLead) return;
         const target = activeLeadTimeline.find((e) => e.id === eventId);
         if (!target || isInheritedMail(target)) return;
-        const note = leadNotes.notes.find((n) => n.id === eventId);
+        const note = leadNotesById.get(eventId);
         if (note) {
             if (editingEventId === eventId) handleCancelEditEvent();
             leadNotes.remove(note);
@@ -4447,6 +4463,33 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         moneyAmount,
         resolveContactName,
     ]);
+
+    // Cross-group continuous-scroll lead row budget: keeps initial DOM small across
+    // multiple expanded pipeline stages while group headers/totals reflect every lead.
+    const totalVisibleLeadSlots = useMemo(() => {
+        let total = 0;
+        for (const group of groupedLeads) {
+            if (collapsedGroups[group.state]) continue;
+            const cap = groupVisibleCount[group.state] ?? LEADS_PAGE_SIZE;
+            total += Math.min(group.leads.length, cap);
+        }
+        return total;
+    }, [groupedLeads, collapsedGroups, groupVisibleCount, LEADS_PAGE_SIZE]);
+    const leadsBudgetSlots = useMemo(
+        () => new Array<number>(totalVisibleLeadSlots),
+        [totalVisibleLeadSlots],
+    );
+    const leadsBudgetStep = compactMode ? 60 : 48;
+    const leadsBudgetResetKey = `${viewMode}|${compactMode}|${leadSort.key}|${leadSort.direction}|${deferredSearchQuery}|${selectedArchiveFilter}|${filterFavoritesOnly}|${datePresetName}|${filterDateStart}|${filterDateEnd}|${Object.keys(collapsedGroups).filter((k) => collapsedGroups[k]).join(",")}`;
+    const {
+        visibleCount: visibleLeadBudget,
+        hasMore: hasMoreLeadsBudget,
+        sentinelRef: leadsSentinelRef,
+    } = useProgressiveSlice(leadsBudgetSlots, {
+        initial: leadsBudgetStep,
+        step: leadsBudgetStep,
+        resetKey: leadsBudgetResetKey,
+    });
 
     // Kanban columns: the stages, with the favorites as a column of their own first.
     const kanbanColumns = useMemo(() => {
@@ -6676,7 +6719,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 transcription={event.transcription}
                                                                                 transcriptLabel={t("Transcript", "Prepis", "Átirat")}
                                                                                 className="mt-2"
-                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
+                                                                            /><NoteEditedMark note={leadNotesById.get(event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -6728,7 +6771,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         )}
 
                                         {/* PAST EVENTS */}
-                                        {shownPastEvents.map((event) => {
+                                        {visiblePastEvents.map((event) => {
                                             if (isNoteActivity(event)) return <div key={event.id} className="ws-md:ml-33"><NoteActivityRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
                                             if (isAttachmentDeletedTrace(event)) return <div key={event.id} className="ws-md:ml-33"><AttachmentDeletedRow title={event.title} content={event.content} timestamp={event.timestamp} author={event.author} language={systemLanguage} /></div>;
                                             const emptied = isEmptiedAttachmentEntry(event);
@@ -7075,7 +7118,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                 audioFile={event.audioFile}
                                                                                 transcription={event.transcription}
                                                                                 transcriptLabel={t("Transcript", "Prepis", "Átirat")}
-                                                                            /><NoteEditedMark note={leadNotes.notes.find((n) => n.id === event.id)} language={systemLanguage} /></>
+                                                                            /><NoteEditedMark note={leadNotesById.get(event.id)} language={systemLanguage} /></>
                                                                         );
                                                                     } catch (e) {
                                                                         console.error(
@@ -7108,6 +7151,26 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 </div>
                                             );
                                         })}
+                                        {hiddenOlderEventsCount > 0 && (
+                                            <div className="pt-2 text-center relative z-10">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setTimelineLimit({
+                                                            key: timelineSliceKey,
+                                                            count: curTimelineLimit + 40,
+                                                        })
+                                                    }
+                                                    className="px-4 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-micro font-semibold text-slate-700 cursor-pointer transition-colors shadow-2xs"
+                                                >
+                                                    {t(
+                                                        `Show older (${hiddenOlderEventsCount})`,
+                                                        `Zobraziť staršie (${hiddenOlderEventsCount})`,
+                                                        `Régebbiek mutatása (${hiddenOlderEventsCount})`,
+                                                    )}
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -7543,7 +7606,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     {getInitials(lead.name)}
                                 </div>
                                 <div className="flex flex-col justify-center">
-                                    <span className="line-clamp-1 border-b border-transparent hover:border-blue-400/50 transition-all text-body font-bold text-slate-900 leading-tight">
+                                    <span className="line-clamp-1 border-b border-transparent hover:border-blue-400/50 transition-colors text-body font-bold text-slate-900 leading-tight">
                                         {lead.name}
                                     </span>
                                     <LeadClientLabel name={clientLabelById.get(lead.id)} />
@@ -7619,7 +7682,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         ) : (
                             <div className="flex items-center gap-1">
                                 <MapPin className="h-3.5 w-3.5 text-blue-400 shrink-0" />
-                                <span className="border-b border-transparent hover:border-blue-400/50 transition-all text-slate-600">
+                                <span className="border-b border-transparent hover:border-blue-400/50 transition-colors text-slate-600">
                                     {lead.city}
                                 </span>
                             </div>
@@ -7771,7 +7834,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             <div className="flex items-center gap-1.5">
                                 {!lead.owner ||
                                 lead.owner.toLowerCase() === "unassigned" ? (
-                                    <span className="px-2.5 py-0.5 ws-lg:py-1 rounded-full border type-overline flex items-center gap-1 transition-all shadow-sm bg-rose-50 border-rose-300 text-rose-600">
+                                    <span className="px-2.5 py-0.5 ws-lg:py-1 rounded-full border type-overline flex items-center gap-1 transition-colors shadow-sm bg-rose-50 border-rose-300 text-rose-600">
                                         <User className="h-2.5 w-2.5 shrink-0" />
                                         {systemLanguage === "sk"
                                             ? "Nepriradený"
@@ -7781,7 +7844,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     </span>
                                 ) : (
                                     <span
-                                        className="px-2.5 py-0.5 ws-lg:py-1 rounded-full border type-overline flex items-center gap-1 transition-all shadow-sm"
+                                        className="px-2.5 py-0.5 ws-lg:py-1 rounded-full border type-overline flex items-center gap-1 transition-colors shadow-sm"
                                         style={{
                                             backgroundColor: `${getSafePMColor(lead.owner)}15`,
                                             color: liftAccent(
@@ -7849,7 +7912,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             />
                         ) : (
                             <div className="flex items-center gap-1">
-                                <span className="border-b border-transparent hover:border-blue-400/50 transition-all font-bold text-blue-700 whitespace-nowrap">
+                                <span className="border-b border-transparent hover:border-blue-400/50 transition-colors font-bold text-blue-700 whitespace-nowrap">
                                     {money(lead.value, {
                                         minimumFractionDigits: 2,
                                     })}
@@ -8747,26 +8810,36 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                             </thead>
 
                             <tbody className="divide-y-0 ws-lg:divide-y ws-lg:divide-blue-50 text-ui block ws-lg:table-row-group">
-                                {groupedLeads.map((group) => {
-                                    const isFavoritesGroup =
-                                        group.state === FAVORITES_GROUP;
-                                    const stateColor =
-                                        group.colorOverride ||
-                                        getSafeStateColor(group.state);
-                                    const stageTotalValue = group.leads.reduce(
-                                        (acc, curr) => acc + curr.value,
-                                        0,
-                                    );
-                                    const isCollapsed =
-                                        !!collapsedGroups[group.state];
-                                    const visibleCount = getGroupVisibleCount(
-                                        group.state,
-                                    );
-                                    const hasMore =
-                                        group.leads.length > visibleCount;
+                                {(() => {
+                                    let remainingBudget = visibleLeadBudget;
+                                    return groupedLeads.map((group) => {
+                                        const isFavoritesGroup =
+                                            group.state === FAVORITES_GROUP;
+                                        const stateColor =
+                                            group.colorOverride ||
+                                            getSafeStateColor(group.state);
+                                        const stageTotalValue = group.leads.reduce(
+                                            (acc, curr) => acc + curr.value,
+                                            0,
+                                        );
+                                        const isCollapsed =
+                                            !!collapsedGroups[group.state];
+                                        const visibleCount = getGroupVisibleCount(
+                                            group.state,
+                                        );
+                                        const renderCount = isCollapsed
+                                            ? 0
+                                            : Math.max(0, Math.min(group.leads.length, visibleCount, remainingBudget));
+                                        if (!isCollapsed) {
+                                            remainingBudget -= renderCount;
+                                        }
+                                        const hasMore =
+                                            !isCollapsed &&
+                                            renderCount >= Math.min(group.leads.length, visibleCount) &&
+                                            group.leads.length > visibleCount;
 
-                                    return (
-                                        <React.Fragment key={group.state}>
+                                        return (
+                                            <React.Fragment key={group.state}>
                                             {/* State/PM Group Header Row */}
                                             {(leadSort.key === "state" ||
                                                 leadSort.key === "pm" ||
@@ -8775,7 +8848,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                     onClick={() =>
                                                         toggleGroupCollapse(group.state)
                                                     }
-                                                    className="block ws-lg:table-row bg-transparent cursor-pointer hover:opacity-80 transition-all select-none"
+                                                    className="block ws-lg:table-row bg-transparent cursor-pointer hover:opacity-80 transition-opacity select-none"
                                                 >
                                                     <th
                                                         scope="colgroup"
@@ -8921,7 +8994,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         {group.leads
                                                             .slice(
                                                                 0,
-                                                                visibleCount,
+                                                                renderCount,
                                                             )
                                                             .map((lead) => {
                                                                 const isInlineEditing =
@@ -8937,15 +9010,16 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         <tr
                                                                             data-lead-id={lead.id} onMouseEnter={(e) => markLeadHover(e.currentTarget, true)}
                                                                             onMouseLeave={(e) => markLeadHover(e.currentTarget, false)}
-                                                                            className="lead-hover-row block ws-lg:table-row border-none ws-lg:border-b ws-lg:border-slate-100 p-0 ws-lg:p-0 transition-colors duration-150 group"
+                                                                            className="perf-cv-row lead-hover-row block ws-lg:table-row border-none ws-lg:border-b ws-lg:border-slate-100 p-0 ws-lg:p-0 transition-colors duration-150 group"
                                                                             style={leadHoverVars(isInlineEditing ? `${leadColor}15` : isFavoritesGroup ? `${stateColor}12` : `${leadColor}06`, isInlineEditing ? `${leadColor}15` : isFavoritesGroup ? `${stateColor}22` : `${leadColor}12`)}
                                                                         >
                                                                             {/* ============================================================ */}
                                                                             {/* --- MOBILE DEDICATED LIST VIEW (< lg) --- */}
                                                                             {/* ============================================================ */}
+                                                                            {!isWide && (
                                                                             <td
                                                                                 colSpan={activeColumns.length + 2}
-                                                                                className="block ws-lg:hidden p-0 border-none bg-transparent w-full"
+                                                                                className="block p-0 border-none bg-transparent w-full"
                                                                             >
                                                                                 {isInlineEditing ? (
                                                                                     <div
@@ -9217,13 +9291,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                     </div>
                                                                                 )}
                                                                             </td>
+                                                                            )}
 
                                                                             {/* ============================================================ */}
                                                                             {/* --- DESKTOP TABLE CELLS (>= lg) --- */}
                                                                             {/* ============================================================ */}
+                                                                            {isWide && (<>
                                                                             {/* --- SELECTION CHECKBOX CELL --- */}
                                                                             <td
-                                                                                className="hidden ws-lg:table-cell px-3 py-3 w-12 text-center align-middle"
+                                                                                className="px-3 py-3 w-12 text-center align-middle"
                                                                                 onClick={(e) => e.stopPropagation()}
                                                                             >
                                                                                 <button
@@ -9252,7 +9328,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                                                                             {/* --- COLUMN 8: ACTIONS --- */}
                                                                             <td
-                                                                                className={`lead-hover-actions hidden ws-lg:table-cell px-0 ws-lg:px-6 text-center pt-2.5 ws-lg:pt-3 sticky right-0 z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-slate-100/80 ${cellPy}`}
+                                                                                className={`lead-hover-actions px-0 ws-lg:px-6 text-center pt-2.5 ws-lg:pt-3 sticky right-0 z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-slate-100/80 ${cellPy}`}
                                                                                 style={{ backgroundColor: "rgb(var(--card))", ...leadHoverVars(isInlineEditing ? `${leadColor}15` : `${leadColor}06`, isInlineEditing ? `${leadColor}15` : `${leadColor}12`) }}
                                                                             >
                                                                                 {isInlineEditing ? (
@@ -9303,7 +9379,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                                 e.stopPropagation();
                                                                                                 window.location.hash = `lead-${lead.id}`;
                                                                                             }}
-                                                                                            className="h-7 w-7 rounded-lg hover:bg-blue-50 border border-transparent hover:border-blue-200 text-blue-500 flex items-center justify-center transition-all"
+                                                                                            className="h-7 w-7 rounded-lg hover:bg-blue-50 border border-transparent hover:border-blue-200 text-blue-500 flex items-center justify-center transition-colors"
                                                                                             title={t(
                                                                                                 "Open Edit Slideout",
                                                                                                 "Otvoriť panel úprav",
@@ -9323,7 +9399,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                                     lead.name,
                                                                                                 );
                                                                                             }}
-                                                                                            className="h-7 w-7 rounded-lg hover:bg-rose-50 border border-transparent hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-all"
+                                                                                            className="h-7 w-7 rounded-lg hover:bg-rose-50 border border-transparent hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors"
                                                                                             title={t(
                                                                                                 "Delete Lead",
                                                                                                 "Odstrániť lead",
@@ -9335,14 +9411,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                     </div>
                                                                                 )}
                                                                             </td>
+                                                                            </>)}
                                                                         </tr>
 
                                                                         {/* --- RESPONSIVE STATE & SUBSTATE PROGRESS BAR ROW --- */}
-                                                                        {!compactMode && (
+                                                                        {!compactMode && isWide && (
                                                                             <tr
                                                                                 data-lead-id={lead.id} onMouseEnter={(e) => markLeadHover(e.currentTarget, true)}
                                                                                 onMouseLeave={(e) => markLeadHover(e.currentTarget, false)}
-                                                                                className="hidden ws-lg:table-row border-none hover:bg-transparent"
+                                                                                className="perf-cv-row table-row border-none hover:bg-transparent"
                                                                             >
                                                                                 <td
                                                                                     colSpan={activeColumns.length + 2}
@@ -9356,7 +9433,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         {/* AI Summary Row (only in non-compact mode) */}
                                                                         {!compactMode && (
                                                                             <tr
-                                                                                className="lead-hover-row block ws-lg:table-row transition-colors duration-150 shadow-sm/5 border-b border-slate-100"
+                                                                                className="perf-cv-row lead-hover-row block ws-lg:table-row transition-colors duration-150 shadow-sm/5 border-b border-slate-100"
                                                                                 style={leadHoverVars(`${leadColor}06`, `${leadColor}12`)}
                                                                                 data-lead-id={lead.id} onMouseEnter={(e) => markLeadHover(e.currentTarget, true)}
                                                                                 onMouseLeave={(e) => markLeadHover(e.currentTarget, false)}
@@ -9424,7 +9501,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 ))}
                                         </React.Fragment>
                                     );
-                                })}
+                                    });
+                                })()}
+                                {hasMoreLeadsBudget && (
+                                    <tr ref={leadsSentinelRef} aria-hidden="true" className="block ws-lg:table-row">
+                                        <td colSpan={activeColumns.length + 2} className="h-1 p-0 border-none block ws-lg:table-cell" />
+                                    </tr>
+                                )}
                             </tbody>
                         </table>
                     </div>

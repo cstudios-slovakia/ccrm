@@ -1,5 +1,4 @@
 import { useLayoutEffect, useState } from "react";
-import { useHideOffscreenRows } from "./useHideOffscreenRows";
 
 /**
  * Keeps a list table's head pinned to the top of the page scroller
@@ -69,6 +68,14 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
     let footMirror: HTMLDivElement | null = null;
     let footCopy: HTMLTableElement | null = null;
     let footStale = true;
+    let lastWrapWidth = -1;
+    let lastScrollWidth = -1;
+    let lastTableWidth = -1;
+    let lastHeadHeight = -1;
+    let lastFootHeight = -1;
+    const resetPlacementCache = () => {
+      lastWrapWidth = lastScrollWidth = lastTableWidth = lastHeadHeight = lastFootHeight = -1;
+    };
 
     const source = () => {
       const table = wrap.querySelector("table");
@@ -140,6 +147,7 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
       footMirror?.remove();
       footMirror = null;
       footCopy = null;
+      lastFootHeight = -1;
     };
 
     const removeMirror = () => {
@@ -147,6 +155,7 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
       mirror = null;
       copy = null;
       removeFootMirror();
+      resetPlacementCache();
     };
 
     const clone = (table: HTMLTableElement, head: HTMLTableSectionElement) => {
@@ -284,14 +293,35 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
         removeMirror();
         return;
       }
-      if (stale || !mirror || !copy) {
+      const nextWrapWidth = wrap.clientWidth;
+      const nextScrollWidth = wrap.scrollWidth;
+      const nextTableWidth = src.table.offsetWidth;
+      const nextHeadHeight = src.head.offsetHeight;
+      const nextFootHeight = src.foot ? src.foot.offsetHeight : 0;
+      const needsHeadClone = stale || !mirror || !copy;
+      const needsFootClone = !!src.foot && (footStale || !footMirror || !footCopy);
+      const geometryUnchanged =
+        Math.abs(nextWrapWidth - lastWrapWidth) < 0.5 &&
+        Math.abs(nextScrollWidth - lastScrollWidth) < 0.5 &&
+        Math.abs(nextTableWidth - lastTableWidth) < 0.5 &&
+        Math.abs(nextHeadHeight - lastHeadHeight) < 0.5 &&
+        Math.abs(nextFootHeight - lastFootHeight) < 0.5;
+      if (!needsHeadClone && !needsFootClone && geometryUnchanged) {
+        return;
+      }
+      lastWrapWidth = nextWrapWidth;
+      lastScrollWidth = nextScrollWidth;
+      lastTableWidth = nextTableWidth;
+      lastHeadHeight = nextHeadHeight;
+      lastFootHeight = nextFootHeight;
+      if (needsHeadClone) {
         clone(src.table, src.head);
         stale = false;
         watchHead(src.head);
       }
       place(src.table, src.head);
       if (src.foot) {
-        if (footStale || !footMirror || !footCopy) {
+        if (needsFootClone) {
           cloneFoot(src.table, src.foot);
           footStale = false;
           watchFoot(src.foot);
@@ -310,7 +340,10 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
       // `visible`, so this reads the same in both modes and cannot flip-flop.
       const wide = wrap.scrollWidth > wrap.clientWidth + 1;
       const mode = wide ? "true" : "false";
-      if (wrap.dataset.hscroll !== mode) wrap.dataset.hscroll = mode;
+      if (wrap.dataset.hscroll !== mode) {
+        wrap.dataset.hscroll = mode;
+        resetPlacementCache();
+      }
       schedule();
     };
 
@@ -387,7 +420,5 @@ export function useStickyTableHead(): [(el: HTMLElement | null) => void, HTMLEle
       delete wrap.dataset.hscroll;
     };
   }, [wrap]);
-  // Every page list table also stops painting its far-off-screen rows.
-  useHideOffscreenRows(wrap);
   return [setWrap, wrap];
 }

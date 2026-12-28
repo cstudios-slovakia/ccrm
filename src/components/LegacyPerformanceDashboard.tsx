@@ -16,6 +16,13 @@ import type { Language } from "../utils/translations";
 import { resolveCurrencySymbol, resolveCurrencyPosition, formatMoney, currencyForRegion } from "../utils/currency";
 import { projectBilling, resolveProjectValue } from "../utils/projectBilling";
 import { formatDateLocalized, formatTimestampLocalized, localeCodeFor } from "../utils/localTime";
+import {
+  buildFinancialsByProjectId,
+  buildInvoicesByLeadId,
+  buildLeadIndex,
+  buildProjectTypesById,
+  formatDateFast,
+} from "../utils/financePerfIndex";
 import { liftAccent, readableOn } from "../utils/accentColor";
 import { isClosedLeadState } from "../utils/leadSla";
 import { openProjectStatuses, projectStatusColor, projectStatusLabel } from "../utils/projects";
@@ -147,24 +154,46 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const defaultCurrency = currencyCode || currencyForRegion(systemLanguage);
   const money = (value: number, opts?: Intl.NumberFormatOptions) => formatMoney(value, currencyCode, systemLanguage, opts);
 
+  // Sub-tabs active status inside Dashboard
+  const [activeTab, setActiveTab] = useState<"overview" | "campaigns" | "crm" | "clients">("overview");
+  const isOverviewTab = activeTab === "overview";
+
+  const leadsById = useMemo(() => (isOverviewTab ? buildLeadIndex(leads) : new Map<string, Lead>()), [isOverviewTab, leads]);
+  const projectTypesById = useMemo(
+    () => (isOverviewTab ? buildProjectTypesById(projectTypes) : new Map<string, ProjectType>()),
+    [isOverviewTab, projectTypes],
+  );
+  const financialsByProjectId = useMemo(
+    () => (isOverviewTab ? buildFinancialsByProjectId(financialRecords) : new Map<string, FinancialRecord[]>()),
+    [isOverviewTab, financialRecords],
+  );
+  const invoicesByLeadId = useMemo(
+    () => (isOverviewTab ? buildInvoicesByLeadId(invoicesOffers) : new Map<string, InvoiceOffer[]>()),
+    [isOverviewTab, invoicesOffers],
+  );
+
   // Active lead status items for equation breakdown
   const leadGroupItems = useMemo<StatusStatItem[]>(() => {
-    if (!leads || leads.length === 0) return [];
+    if (!isOverviewTab || !leads || leads.length === 0) return [];
     const stages = leadStates && leadStates.length > 0 ? leadStates : Array.from(new Set(leads.map(l => l.status || "new")));
     const activeStates = stages.filter(
       (s) => !leadStateParents[s.toLowerCase()] && !isClosedLeadState(s, leadStageGroups, leadStateParents)
     );
+    const byState = new Map<string, Lead[]>();
+    for (const l of leads) {
+      if (l.archived) continue;
+      if (l.id === "unassigned-docs" || (l.id || "").startsWith("client-")) continue;
+      const sKey = (l.status || "").toLowerCase();
+      const parent = leadStateParents[sKey];
+      const target = parent ? parent.toLowerCase() : sKey;
+      const bucket = byState.get(target);
+      if (bucket) bucket.push(l);
+      else byState.set(target, [l]);
+    }
 
     return activeStates.map((state) => {
       const stateLower = state.toLowerCase();
-      const leadsInState = leads.filter((l) => {
-        if (l.archived) return false;
-        if (l.id === "unassigned-docs" || (l.id || "").startsWith("client-")) return false;
-        const sKey = (l.status || "").toLowerCase();
-        const parent = leadStateParents[sKey];
-        const target = parent ? parent.toLowerCase() : sKey;
-        return target === stateLower;
-      });
+      const leadsInState = byState.get(stateLower) ?? [];
 
       const val = leadsInState.reduce((sum, l) => sum + (Number(l.value) || 0), 0);
       const col = leadStateColors?.[stateLower] || leadStateColors?.[state] || "#3b82f6";
@@ -177,7 +206,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           clientName: displayContactPerson(l) || l.name,
           manager: l.owner,
           division: l.division,
-          date: l.createdAt ? formatDateLocalized(l.createdAt, systemLanguage) : undefined,
+          date: l.createdAt ? formatDateFast(l.createdAt, systemLanguage) : undefined,
           totalBudget: lVal,
           invoiced: 0,
           invoicable: lVal,
@@ -195,48 +224,56 @@ export const Dashboard: React.FC<DashboardProps> = ({
         rows,
       };
     });
-  }, [leads, leadStates, leadStageGroups, leadStateParents, leadStateColors]);
+  }, [isOverviewTab, leads, leadStates, leadStageGroups, leadStateParents, leadStateColors, systemLanguage]);
 
   // Projects group items calculation
   const projectGroupItems: StatusStatItem[] = useMemo(() => {
-    if (!projects || projects.length === 0) {
+    if (!isOverviewTab || !projects || projects.length === 0) {
       return [];
     }
 
     const activeStatuses: ProjectStatus[] = openProjectStatuses(projectStatuses);
-
-    let totalProjectBudgetValue = 0;
-    let totalInvoicedValue = 0;
+    const byStatus = new Map<string, Project[]>();
+    for (const p of projects) {
+      if (p.archived) continue;
+      const bucket = byStatus.get(p.status);
+      if (bucket) bucket.push(p);
+      else byStatus.set(p.status, [p]);
+    }
+    const hasLedger = Boolean(financialRecords && financialRecords.length > 0);
 
     return activeStatuses.map((status) => {
-      const projectsInStatus = projects.filter((p) => !p.archived && p.status === status);
+      const projectsInStatus = byStatus.get(status) ?? [];
       let statusInvoicableVal = 0;
       let statusTotalBudgetValue = 0;
       let statusTotalInvoicedValue = 0;
       const statusRows: StatusStatDetailRow[] = [];
 
       projectsInStatus.forEach((p) => {
-        const pType = (projectTypes || []).find((t) => t.id === p.projectTypeId);
+        const pType = p.projectTypeId ? projectTypesById.get(p.projectTypeId) : undefined;
+        const lead = p.leadId ? leadsById.get(p.leadId) : undefined;
         /* Value and invoiced come from the same helpers as the project's Finances
            tab. Cancelled rows are not invoiced, a partly paid row counts in full,
            and `project.budget` (a cost ceiling) is never taken for revenue. */
         const pVal = resolveProjectValue(
           p,
           pType,
-          leads?.find((l) => l.id === p.leadId),
+          lead,
           defaultCurrency,
         ).value;
 
         let pInvoiced = 0;
         let pInvoicable = 0;
-        if (financialRecords && financialRecords.length > 0) {
-          const billing = projectBilling(pVal, financialRecords, p.id);
+        if (hasLedger) {
+          const own = financialsByProjectId.get(p.id) ?? [];
+          const billing = projectBilling(pVal, own, p.id);
           pInvoiced = billing.invoiced;
           pInvoicable = billing.notInvoiced;
         } else {
-          if (invoicesOffers && invoicesOffers.length > 0) {
-            const pInvoices = invoicesOffers.filter(
-              (io) => p.leadId && io.leadId === p.leadId && io.type === "invoice" && isLiveInvoiceStatus(io.status, invoiceStatuses)
+          const leadInvoices = p.leadId ? invoicesByLeadId.get(p.leadId) : undefined;
+          if (leadInvoices && leadInvoices.length > 0) {
+            const pInvoices = leadInvoices.filter(
+              (io) => io.type === "invoice" && isLiveInvoiceStatus(io.status, invoiceStatuses)
             );
             pInvoiced = pInvoices.reduce((sum, io) => sum + (Number(io.totalPrice) || 0), 0);
           }
@@ -247,10 +284,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         statusTotalBudgetValue += pVal;
         statusTotalInvoicedValue += pInvoiced;
 
-        totalProjectBudgetValue += pVal;
-        totalInvoicedValue += pInvoiced;
-
-        const leadName = p.leadId && leads ? leads.find((l) => l.id === p.leadId)?.name : undefined;
+        const leadName = lead?.name;
 
         statusRows.push({
           id: p.id,
@@ -258,7 +292,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           clientName: leadName || p.name || `Project #${p.id}`,
           manager: p.managers?.[0],
           division: p.division,
-          date: p.createdAt ? formatDateLocalized(p.createdAt, systemLanguage) : undefined,
+          date: p.createdAt ? formatDateFast(p.createdAt, systemLanguage) : undefined,
           totalBudget: pVal,
           invoiced: pInvoiced,
           invoicable: pInvoicable,
@@ -278,9 +312,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         rows: statusRows,
       };
     });
-  }, [projects, projectTypes, projectStatuses, leads, financialRecords, invoicesOffers, invoiceStatuses, defaultCurrency, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOverviewTab, projects, projectTypesById, projectStatuses, leadsById, financialRecords, financialsByProjectId, invoicesByLeadId, invoiceStatuses, defaultCurrency, systemLanguage]);
 
   const dashboardEquationGroups: StatusStatGroup[] = useMemo(() => {
+    if (!isOverviewTab) return [];
     const list: StatusStatGroup[] = [];
 
     if (leadGroupItems.length > 0) {
@@ -308,10 +344,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
 
     return list;
-  }, [leadGroupItems, projectGroupItems, t]);
-
-  // Sub-tabs active status inside Dashboard
-  const [activeTab, setActiveTab] = useState<"overview" | "campaigns" | "crm" | "clients">("overview");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOverviewTab, leadGroupItems, projectGroupItems, systemLanguage]);
 
   // Equation panel preferences
   const [storedEquationView, setEquationView] = useUserPref("dashboardEquationView");
@@ -587,7 +621,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
 
     return { startMs, endMs, series };
-  }, [pipelineLeads, pmLeaderboard, filterStartDate, filterEndDate, isWon]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pipelineLeads, pmLeaderboard, filterStartDate, filterEndDate, isWon, systemLanguage]);
 
   // Monthly revenue, lead counts, and client averages trends
   const monthlyTrends = useMemo(() => {

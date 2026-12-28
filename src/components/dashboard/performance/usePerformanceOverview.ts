@@ -26,8 +26,14 @@ import type { Language } from "../../../utils/translations";
 import type { StatusStatGroup } from "../../GroupedStatusValueEquationStats";
 import type { FinanceInput } from "../../../utils/marketingRoi";
 import { DEFAULT_INVOICE_STATUS_DEFS, DEFAULT_OFFER_STATUS_DEFS, type OfferStatusDef } from "../../../utils/offerStatuses";
+import {
+  buildActiveSiblingsByLeadId,
+  buildFinancialsByProjectId,
+  buildInvoicesByLeadId,
+  buildProjectTypesById,
+} from "../../../utils/financePerfIndex";
 import { resolveLinkedClient } from "../../../utils/leadClient";
-import { openProjectStatuses, projectDisplayName, type ProjectStatusDef } from "../../../utils/projects";
+import { openProjectStatuses, type ProjectStatusDef } from "../../../utils/projects";
 import { resolveTicketSlaTargetMinutes } from "../../../utils/tickets";
 import { useTimeTracking } from "../../../hooks/useTimeTracking";
 import { computeCashflow } from "../../../utils/performance/cashflow";
@@ -174,12 +180,23 @@ export const usePerformanceOverview = (input: PerformanceOverviewInput): Perform
   );
 
   const leadById = useMemo(() => new Map(leads.map((lead) => [lead.id, lead])), [leads]);
+  const projectTypesById = useMemo(() => buildProjectTypesById(projectTypes), [projectTypes]);
+  const activeSiblingsByLeadId = useMemo(() => buildActiveSiblingsByLeadId(projects), [projects]);
+  const invoicesByLeadId = useMemo(() => buildInvoicesByLeadId(invoicesOffers), [invoicesOffers]);
   const isActive = useMemo(() => {
     const open = openProjectStatuses(projectStatuses);
     return (project: Project) => open.includes(project.status);
   }, [projectStatuses]);
   /** What the widgets call a project: its own name, else the paired lead's, else its id. */
-  const nameOf = useMemo(() => (project: Project): string => projectDisplayName(project, leads as Lead[], project.id), [leads]);
+  const nameOf = useMemo(
+    () => (project: Project): string => {
+      const own = String(project.name ?? "").trim();
+      if (own) return own;
+      const lead = project.leadId ? leadById.get(project.leadId) : undefined;
+      return String(lead?.name ?? "").trim() || project.id;
+    },
+    [leadById],
+  );
   /** The project's client: its own `clientId`, else the client its lead is linked to, else the lead. */
   const clientNameOf = useMemo(
     () => (project: Project): string => {
@@ -187,6 +204,10 @@ export const usePerformanceOverview = (input: PerformanceOverviewInput): Perform
       if (direct) return direct.name;
       const lead = project.leadId ? leadById.get(project.leadId) : undefined;
       if (!lead) return "";
+      if (lead.clientId) {
+        const linked = leadById.get(lead.clientId);
+        if (linked) return linked.name;
+      }
       return (resolveLinkedClient(lead, leads as Lead[]) ?? lead).name;
     },
     [leadById, leads],
@@ -194,13 +215,8 @@ export const usePerformanceOverview = (input: PerformanceOverviewInput): Perform
 
   const profitability = useMemo(() => {
     if (!canSeeFinancials) return EMPTY_PROFITABILITY;
-    const recordsByProject = new Map<string, FinancialRecord[]>();
-    for (const record of financialRecords) {
-      if (!record.projectId) continue;
-      const list = recordsByProject.get(record.projectId);
-      if (list) list.push(record);
-      else recordsByProject.set(record.projectId, [record]);
-    }
+    const recordsByProject = buildFinancialsByProjectId(financialRecords);
+    const hasLedger = financialRecords.length > 0;
     const invoicedByProject = new Map<string, number>();
     const costsByProject = new Map<string, number>();
     const recentCostProjectIds = new Set<string>();
@@ -212,27 +228,30 @@ export const usePerformanceOverview = (input: PerformanceOverviewInput): Perform
         if (!projectHasRecentExpense(own, project.id, today) && !recentLabourProjectIds.has(project.id)) continue;
         recentCostProjectIds.add(project.id);
       }
+      const leadInvoices = project.leadId ? invoicesByLeadId.get(project.leadId) ?? [] : [];
       invoicedByProject.set(
         project.id,
-        projectInvoicedAmount({
-          project,
-          projectType: projectTypes.find((type) => type.id === project.projectTypeId),
-          lead: project.leadId ? leadById.get(project.leadId) : undefined,
-          defaultCurrency,
-          financialRecords,
-          invoicesOffers,
-          invoiceStatuses,
-          siblingProjects: projects,
-          projectTypes,
-          netMode,
-        }),
+        hasLedger && own.length === 0
+          ? 0
+          : projectInvoicedAmount({
+              project,
+              projectType: project.projectTypeId ? projectTypesById.get(project.projectTypeId) : undefined,
+              lead: project.leadId ? leadById.get(project.leadId) : undefined,
+              defaultCurrency,
+              financialRecords: own,
+              invoicesOffers: leadInvoices,
+              invoiceStatuses,
+              siblingProjects: project.leadId ? activeSiblingsByLeadId.get(project.leadId) : undefined,
+              projectTypes,
+              netMode,
+            }),
       );
       costsByProject.set(project.id, projectExpenseCosts(own, project.id, "real") + (labourByProject?.[project.id]?.cost ?? 0));
     }
     const hiddenCostProjectIds = labourCostHiddenProjectIds(projects.map((p) => p.id), labourByProject);
     return computeProfitability({ projects, isActive, invoicedByProject, costsByProject, recentCostProjectIds, clientNameOf, nameOf, hiddenCostProjectIds });
   }, [
-    canSeeFinancials, projects, projectTypes, isActive, financialRecords, invoicesOffers, invoiceStatuses,
+    canSeeFinancials, projects, projectTypes, projectTypesById, activeSiblingsByLeadId, isActive, financialRecords, invoicesByLeadId, invoiceStatuses,
     defaultCurrency, netMode, leadById, clientNameOf, nameOf, labourByProject, recentLabourProjectIds, today,
   ]);
 

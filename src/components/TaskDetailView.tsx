@@ -60,7 +60,6 @@ import { TaskTagMentionInput } from "./TaskTagMentionInput";
 import { conclusionHint } from "./TaskConclusionToggle";
 import { useTaskConclusionPrompt, type ConclusionTransition } from "./TaskConclusionDialog";
 import { TaskEmailReminderField } from "./TaskEmailReminderField";
-import { taskProjectOptions } from "../utils/taskProjectOptions";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
 import { ClickUpTaskBadge } from "./projects/ClickUpTaskBadge";
 import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
@@ -229,13 +228,46 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     setInsertFileSignal((prev) => (prev?.nonce === nonce ? null : prev));
   }, []);
 
+  const leadsById = useMemo(() => {
+    const map = new Map<string, Lead>();
+    for (const l of leads) map.set(String(l.id), l);
+    return map;
+  }, [leads]);
+
+  const projectsById = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const p of projects) map.set(String(p.id), p);
+    return map;
+  }, [projects]);
+
+  const ticketIndex = useMemo(() => {
+    const byId = new Map<string, Ticket>();
+    const byNumber = new Map<string, Ticket>();
+    for (const tk of tickets) {
+      byId.set(String(tk.id), tk);
+      if (tk.ticketNumber) {
+        const key = tk.ticketNumber.toLowerCase();
+        if (!byNumber.has(key)) byNumber.set(key, tk);
+      }
+    }
+    return { byId, byNumber };
+  }, [tickets]);
+
+  const untitledProjectLabel =
+    systemLanguage === "sk"
+      ? "Projekt bez názvu"
+      : systemLanguage === "hu"
+        ? "Névtelen projekt"
+        : "Untitled project";
+
   const mentionEntities: MentionEntity[] = useMemo(() => {
     const list: MentionEntity[] = [];
     users.forEach((u) => {
       list.push({ id: u.name, name: u.name, type: "user", detail: u.role || "Team member" });
     });
     projects.forEach((p) => {
-      const name = projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
+      const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+      const name = projectDisplayName(p, lead ? [lead] : [], untitledProjectLabel);
       list.push({ id: p.id, name, type: "project", detail: p.status || "Project" });
     });
     leads.forEach((l) => {
@@ -246,7 +278,41 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       }
     });
     return list;
-  }, [users, projects, leads, systemLanguage]);
+  }, [users, projects, leads, leadsById, untitledProjectLabel]);
+
+  const projectOptions = useMemo<DropdownOption[]>(() => {
+    const opts: DropdownOption[] = [
+      { value: "", label: t("-- None --", "-- Žiadny --", "-- Nincs --") },
+      ...projects.map((p) => {
+        const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+        return {
+          value: p.id,
+          label: projectDisplayName(p, lead ? [lead] : [], untitledProjectLabel),
+          group: "projects",
+        };
+      }),
+    ];
+    const selectedId = draft?.relatedProjectId;
+    if (selectedId && !projectsById.has(String(selectedId))) {
+      opts.push({
+        value: selectedId,
+        label: t("Removed project", "Odstránený projekt", "Törölt projekt"),
+        group: "projects",
+      });
+    }
+    return opts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, projectsById, leadsById, draft?.relatedProjectId, untitledProjectLabel, systemLanguage]);
+
+  const ticketOptions = useMemo<DropdownOption[]>(() => [
+    { value: "", label: t("-- None --", "-- Žiadny --", "-- Nincs --") },
+    ...tickets.map((tk) => ({
+      value: tk.id,
+      label: `${tk.ticketNumber} — ${tk.subject || tk.title || ""}`,
+      group: "tickets",
+    })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [tickets, systemLanguage]);
 
   if (!task || !draft || !isVisible) {
     return (
@@ -299,31 +365,12 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     to: { label: taskStateLabel(toStatus, t), color: stateColor(toStatus) },
   });
 
-  const projectOptions = taskProjectOptions(projects, leads, t);
-  if (draft.relatedProjectId && !projects.some((p) => p.id === draft.relatedProjectId)) {
-    projectOptions.push({
-      value: draft.relatedProjectId,
-      label: t("Removed project", "Odstránený projekt", "Törölt projekt"),
-    });
-  }
-
   const resolvedTicketId = draft.relatedTicketId ?? task.relatedTicketId ?? "";
   const linkedTicket = resolvedTicketId
-    ? tickets.find(
-        (tk) =>
-          String(tk.id) === String(resolvedTicketId) ||
-          (tk.ticketNumber || "").toLowerCase() === resolvedTicketId.toLowerCase(),
-      )
+    ? ticketIndex.byId.get(String(resolvedTicketId)) ?? ticketIndex.byNumber.get(resolvedTicketId.toLowerCase())
     : undefined;
-  const ticketOptions: DropdownOption[] = [
-    { value: "", label: t("-- None --", "-- Žiadny --", "-- Nincs --") },
-    ...tickets.map((tk) => ({
-      value: tk.id,
-      label: `${tk.ticketNumber} — ${tk.subject || tk.title || ""}`,
-    })),
-  ];
   const linkedLead = draft.relatedLeadId
-    ? leads.find((l) => String(l.id) === String(draft.relatedLeadId))
+    ? leadsById.get(String(draft.relatedLeadId))
     : undefined;
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(task) || repeat !== null;
@@ -413,7 +460,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const hashHref = `#task-${encodeURIComponent(task.id)}`;
   const createdOn = taskCreatedDate(task);
   const createdTime = parseCreatedStamp(task.createdAt)?.time ?? "";
-  const linkedProject = draft.relatedProjectId ? projects.find((p) => p.id === draft.relatedProjectId) : undefined;
+  const linkedProject = draft.relatedProjectId ? projectsById.get(String(draft.relatedProjectId)) : undefined;
+  const linkedProjectLead = linkedProject?.leadId ? leadsById.get(String(linkedProject.leadId)) : undefined;
   const copyLink = async () => {
     const fullUrl =
       typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}${hashHref}` : hashHref;
@@ -487,7 +535,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   style={entityAccentStyle("projects")}
                   className="inline-flex items-center gap-1.5 font-semibold text-entity-text hover:underline"
                 >
-                  {projectDisplayName(linkedProject, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"))}
+                  {projectDisplayName(linkedProject, linkedProjectLead ? [linkedProjectLead] : [], untitledProjectLabel)}
                   <span className="rounded-full border border-entity-border bg-entity-subtle px-1.5 text-micro font-semibold uppercase tracking-wider">
                     {t("Project", "Projekt", "Projekt")}
                   </span>
@@ -781,6 +829,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                   disabled={!canEdit}
                   onChange={(v) => update({ relatedProjectId: v || undefined })}
                   options={projectOptions}
+                  groups={[{ id: "projects", label: t("Projects", "Projekty", "Projektek"), pageSize: 50 }]}
                   className={SELECT_TRIGGER}
                 />
               </div>
@@ -803,6 +852,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
                     disabled={!canEdit}
                     onChange={(v) => update({ relatedTicketId: v || undefined })}
                     options={ticketOptions}
+                    groups={[{ id: "tickets", label: t("Support tickets", "Podporné tikety", "Támogatási jegyek"), pageSize: 50 }]}
                     className={SELECT_TRIGGER}
                   />
                 </div>

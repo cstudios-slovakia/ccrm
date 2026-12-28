@@ -671,13 +671,27 @@ export function buildProjectBreakdown(input: BuildProjectBreakdownInput): {
     }
   }
 
-  // Group direct expenses & tasks & tickets by project id in one linear pass each
+  // Pre-group financial records, direct expenses, active sibling projects, tasks & tickets in one linear pass each
+  const financialRecordsByProject = new Map<string, FinancialRecord[]>();
   const expensesByProject = new Map<string, number>();
   for (const r of financialRecords) {
-    if (!r.projectId || r.type !== "expense") continue;
-    const { real, estimated } = movementAmounts(r);
-    const amt = real + estimated;
-    if (amt > 0) expensesByProject.set(r.projectId, round2((expensesByProject.get(r.projectId) ?? 0) + amt));
+    if (!r.projectId) continue;
+    let recArr = financialRecordsByProject.get(r.projectId);
+    if (!recArr) { recArr = []; financialRecordsByProject.set(r.projectId, recArr); }
+    recArr.push(r);
+    if (r.type === "expense") {
+      const { real, estimated } = movementAmounts(r);
+      const amt = real + estimated;
+      if (amt > 0) expensesByProject.set(r.projectId, round2((expensesByProject.get(r.projectId) ?? 0) + amt));
+    }
+  }
+
+  const activeProjectsByLead = new Map<string, Project[]>();
+  for (const proj of projects) {
+    if (proj.archived || !proj.leadId) continue;
+    let arr = activeProjectsByLead.get(proj.leadId);
+    if (!arr) { arr = []; activeProjectsByLead.set(proj.leadId, arr); }
+    arr.push(proj);
   }
 
   const tasksByProject = new Map<string, Task[]>();
@@ -703,10 +717,10 @@ export function buildProjectBreakdown(input: BuildProjectBreakdownInput): {
     const pType = typesById.get(p.projectTypeId);
     const pairedLead = (p.leadId && leadsById.get(p.leadId)) || (p.clientId && leadsById.get(p.clientId)) || undefined;
     const contract = resolveProjectValue(p, pType, pairedLead, defaultCurrency, {
-      siblingProjects: projects,
+      siblingProjects: p.leadId ? (activeProjectsByLead.get(p.leadId) ?? []) : [],
       projectTypes,
     });
-    const billing = projectBilling(contract.value, financialRecords as FinancialRecord[], p.id);
+    const billing = projectBilling(contract.value, financialRecordsByProject.get(p.id) ?? [], p.id);
     const directExpenses = expensesByProject.get(p.id) ?? 0;
 
     const pTime = timeData.byProject[p.id];

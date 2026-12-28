@@ -52,6 +52,8 @@ import { CustomSelect } from "./ui/CustomSelect";
 import { FacetedMultiSelect } from "./ui/FacetedMultiSelect";
 import { PinnedFilterChips } from "./ui/PinnedFilterChips";
 import { taskFacetOptions, useTaskFacetSelection, type TaskFacetId } from "./tasks/useTaskFacets";
+import { useProgressiveSlice } from "../hooks/useProgressiveSlice";
+import type { FacetOption } from "../utils/facetedFilters";
 import { TaskEditDrawer } from "./TaskEditDrawer";
 import { useTaskConclusionPrompt } from "./TaskConclusionDialog";
 import { needsConclusionToFinish } from "../utils/taskConclusion";
@@ -389,6 +391,70 @@ interface TaskDashboardViewProps {
     hubData?: TaskHubData;
 };
 
+const TASK_BUCKET_INITIAL = 60;
+const TASK_BUCKET_STEP = 60;
+const EMPTY_FACET_OPTIONS: Record<TaskFacetId, FacetOption[]> = {
+    client: [], project: [], assignee: [], assigner: [], priority: [], state: [],
+};
+const ShowMoreFooter: React.FC<{
+    remaining: number;
+    onClick: () => void;
+    sentinelRef: (node: HTMLElement | null) => void;
+    t: (en: string, sk: string, hu: string) => string;
+    className?: string;
+}> = ({ remaining, onClick, sentinelRef, t, className }) => (
+    <div ref={sentinelRef} className={className ?? "px-4 py-2.5 flex justify-center border-t border-slate-100 bg-slate-50/40"}>
+        <button type="button" onClick={onClick} className="px-3 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-ui font-semibold text-slate-600 shadow-2xs cursor-pointer transition-colors">
+            {t(`Show more (${remaining})`, `Zobraziť ďalšie (${remaining})`, `Továbbiak mutatása (${remaining})`)}
+        </button>
+    </div>
+);
+const ProgressiveTaskList: React.FC<{
+    items: readonly Task[]; renderItem: (task: Task) => React.ReactNode; resetKey: string;
+    className: string; t: (en: string, sk: string, hu: string) => string; footerClassName?: string;
+}> = ({ items, renderItem, resetKey, className, t, footerClassName }) => {
+    const { visibleItems, hasMore, totalCount, visibleCount, showMore, sentinelRef } =
+        useProgressiveSlice(items, { initial: TASK_BUCKET_INITIAL, step: TASK_BUCKET_STEP, resetKey });
+    return (
+        <>
+            <div className={className}>
+                {visibleItems.map((task) => <div key={task.id} className="perf-cv-row">{renderItem(task)}</div>)}
+            </div>
+            {hasMore && <ShowMoreFooter remaining={totalCount - visibleCount} onClick={showMore} sentinelRef={sentinelRef} t={t} className={footerClassName} />}
+        </>
+    );
+};
+const ProgressiveGroupedTaskList: React.FC<{
+    groups: { date: string; tasks: Task[] }[]; renderHeader: (date: string) => React.ReactNode;
+    renderItem: (task: Task) => React.ReactNode; resetKey: string; t: (en: string, sk: string, hu: string) => string;
+}> = ({ groups, renderHeader, renderItem, resetKey, t }) => {
+    const flatItems = useMemo(() => groups.flatMap((g) => g.tasks.map((task) => ({ groupDate: g.date, task }))), [groups]);
+    const { visibleItems, hasMore, totalCount, visibleCount, showMore, sentinelRef } =
+        useProgressiveSlice(flatItems, { initial: TASK_BUCKET_INITIAL, step: TASK_BUCKET_STEP, resetKey });
+    const visibleGroups = useMemo(() => {
+        const out: { date: string; tasks: Task[] }[] = [];
+        for (const item of visibleItems) {
+            const last = out[out.length - 1];
+            if (last && last.date === item.groupDate) last.tasks.push(item.task);
+            else out.push({ date: item.groupDate, tasks: [item.task] });
+        }
+        return out;
+    }, [visibleItems]);
+    return (
+        <div className="space-y-6">
+            {visibleGroups.map((group) => (
+                <div key={group.date} className="space-y-2">
+                    {renderHeader(group.date)}
+                    <div className="space-y-2 pl-3">
+                        {group.tasks.map((task) => <div key={task.id} className="perf-cv-row">{renderItem(task)}</div>)}
+                    </div>
+                </div>
+            ))}
+            {hasMore && <ShowMoreFooter remaining={totalCount - visibleCount} onClick={showMore} sentinelRef={sentinelRef} t={t} className="py-2.5 flex justify-center" />}
+        </div>
+    );
+};
+
 /** Header bar with discreet toggle switch and configurable days number input to show closed tasks */
 const ClosedTasksToggleBar: React.FC<{
     showClosedTasks: boolean;
@@ -397,12 +463,15 @@ const ClosedTasksToggleBar: React.FC<{
     onChangeDays: (days: number) => void;
     t: (en: string, sk: string, hu: string) => string;
     /** The attribute filters (client, project, …). Folded away behind a "Filters" button. */
-    filters?: React.ReactNode;
+    filters?: React.ReactNode | (() => React.ReactNode);
     /** How many of those filters are set — shown on the button while it is folded. */
     filterCount?: number;
+    /** Optional controlled open state so the caller can skip computing closed facet options. */
+    open?: boolean;
+    onToggleOpen?: (next: boolean) => void;
     /** The "Group by" / "Sort" selects, shown beside the Filters button. */
     grouping?: React.ReactNode;
-}> = ({ showClosedTasks, onToggleShowClosed, days, onChangeDays, t, filters, filterCount = 0, grouping }) => {
+}> = ({ showClosedTasks, onToggleShowClosed, days, onChangeDays, t, filters, filterCount = 0, open, onToggleOpen, grouping }) => {
     const daysLabel = t(
         days === 1 ? "day)" : "days)",
         days === 1 ? "deň)" : (days >= 2 && days <= 4 ? "dni)" : "dní)"),
@@ -410,7 +479,13 @@ const ClosedTasksToggleBar: React.FC<{
     );
     // Folded by default; a filter already in force opens it, so a narrowed list
     // never hides why it is narrow. The chips row shows the same filters folded.
-    const [filtersOpen, setFiltersOpen] = useState(filterCount > 0);
+    const [localOpen, setLocalOpen] = useState(filterCount > 0);
+    const filtersOpen = open ?? localOpen;
+    const toggleFilters = () => {
+        const next = !filtersOpen;
+        if (onToggleOpen) onToggleOpen(next);
+        else setLocalOpen(next);
+    };
     const filtersLabel = t("Filters", "Filtre", "Szűrők");
 
     return (
@@ -420,7 +495,7 @@ const ClosedTasksToggleBar: React.FC<{
                 {filters ? (
                     <button
                         type="button"
-                        onClick={() => setFiltersOpen((o) => !o)}
+                        onClick={toggleFilters}
                         aria-expanded={filtersOpen}
                         data-testid="task-filters-toggle"
                         title={filtersOpen ? t("Hide filters", "Skryť filtre", "Szűrők elrejtése") : t("Show filters", "Zobraziť filtre", "Szűrők mutatása")}
@@ -503,17 +578,13 @@ const ClosedTasksToggleBar: React.FC<{
                     />
                 </div>
             </div>
-            {filters && (
-                <div
-                    className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
-                        filtersOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-                    }`}
-                >
-                    <div className={`min-h-0 overflow-hidden ${filtersOpen ? "" : "invisible"}`}>
-                        <div className="px-4 py-3 border-t border-slate-100">{filters}</div>
-                    </div>
+            {filters && (filtersOpen ? (
+                <div className="px-4 py-3 border-t border-slate-100">
+                    {typeof filters === "function" ? filters() : filters}
                 </div>
-            )}
+            ) : (
+                <div data-testid="task-client-filter" hidden />
+            ))}
         </div>
     );
 };
@@ -705,13 +776,60 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     const priorityLabel = (prio: string) => taskPriorityLabel(prio, t);
     const stateLabel = (st: string) => taskStateLabel(st, t);
 
+    const leadsById = useMemo(() => {
+        const map = new Map<string, Lead>();
+        for (const l of leads) map.set(String(l.id), l);
+        return map;
+    }, [leads]);
+
+    const projectsById = useMemo(() => {
+        const map = new Map<string, Project>();
+        for (const p of projects) map.set(String(p.id), p);
+        return map;
+    }, [projects]);
+
+    const untitledProjectLabel =
+        systemLanguage === "sk"
+            ? "Projekt bez názvu"
+            : systemLanguage === "hu"
+              ? "Névtelen projekt"
+              : "Untitled project";
+
+    const projectDisplayNameById = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const p of projects) {
+            const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+            map.set(String(p.id), projectDisplayName(p, lead ? [lead] : [], untitledProjectLabel));
+        }
+        return map;
+    }, [projects, leadsById, untitledProjectLabel]);
+
+    const ticketIndex = useMemo(() => {
+        const byId = new Map<string, Ticket>();
+        const byNumber = new Map<string, Ticket>();
+        const byTaskId = new Map<string, Ticket>();
+        for (const tk of tickets) {
+            byId.set(String(tk.id), tk);
+            if (tk.ticketNumber) {
+                const key = tk.ticketNumber.toLowerCase();
+                if (!byNumber.has(key)) byNumber.set(key, tk);
+            }
+            for (const link of tk.taskLinks || []) {
+                const taskId = String(link.taskId);
+                if (!byTaskId.has(taskId)) byTaskId.set(taskId, tk);
+            }
+        }
+        return { byId, byNumber, byTaskId };
+    }, [tickets]);
+
     // The name a task's project goes by on a card; empty when it has none.
     const projectNameFor = (task: Task) => {
         if (!task.relatedProjectId) return "";
-        const project = projects.find((p) => p.id === task.relatedProjectId);
-        return project
-            ? projectDisplayName(project, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"))
-            : referenceProjectName(readScope, task.relatedProjectId) ?? "";
+        return (
+            projectDisplayNameById.get(String(task.relatedProjectId)) ??
+            referenceProjectName(readScope, task.relatedProjectId) ??
+            ""
+        );
     };
 
     // Locale used to render dates in the region format configured in Settings.
@@ -990,8 +1108,18 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         if (known.length !== assigneeSel.length) facets.set("assignee", known);
     }, [allUsersList, assigneeSel]);
 
-    // All distinct tags collected from stored task.tags plus hashtags in titles/descriptions
+    const [myFiltersOpen, setMyFiltersOpen] = useState(
+        () => clientSel.length > 0 || projectSel.length > 0 || assigneeSel.length > 0 || assignerSel.length > 0,
+    );
+    const [globalFiltersOpen, setGlobalFiltersOpen] = useState(
+        () => clientSel.length > 0 || projectSel.length > 0 || assignerSel.length > 0,
+    );
+    const needsExistingTags = Boolean(editingTask || editingTemplate || viewMode === "weekly_plan");
+
+    // All distinct tags collected from stored task.tags plus hashtags in titles/descriptions.
+    // Deferred until a tag-editing drawer/composer/weekly plan is actually open.
     const allExistingTags = useMemo(() => {
+        if (!needsExistingTags) return [];
         const tagSet = new Set<string>();
         listTasks.forEach((tk) => {
             if (tk.tags && Array.isArray(tk.tags)) {
@@ -1001,7 +1129,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             extractTagsFromText(blockNotesToPlainText(tk.description || "")).forEach((t) => tagSet.add(t));
         });
         return Array.from(tagSet).sort();
-    }, [listTasks]);
+    }, [needsExistingTags, listTasks]);
 
     // Mentionable entities (users, projects, clients, leads) for @ mentions
     const mentionEntities: MentionEntity[] = useMemo(() => {
@@ -1019,10 +1147,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
         // Projects
         (projects || []).forEach((p) => {
-            const name = projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt"));
             list.push({
                 id: p.id,
-                name,
+                name: projectDisplayNameById.get(String(p.id)) ?? untitledProjectLabel,
                 type: "project",
                 detail: p.status || "Project",
             });
@@ -1048,7 +1175,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         });
 
         return list;
-    }, [users, projects, leads, t]);
+    }, [users, projects, leads, projectDisplayNameById, untitledProjectLabel]);
 
     // Clicking a tag anywhere filters the section you are in by it (clicking the
     // active tag again clears it). Until 1.11 this jumped to the Archive.
@@ -1521,6 +1648,43 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         );
         return activeTasks.filter(matchesGlobalFilters);
     }, [canSeeAllTasks, listTasks, myTasks, matchesGlobalFilters, showClosedTasks, closedTasksDays]);
+
+    const activeFacetOptions = useMemo<Record<TaskFacetId, FacetOption[]>>(() => {
+        const needed = viewMode === "global" || viewMode === "archive" || (viewMode === "calendar" && myFiltersOpen);
+        if (!needed) return EMPTY_FACET_OPTIONS;
+        const scope =
+            viewMode === "global"
+                ? (canSeeAllTasks ? listTasks : listTasks.filter(isMyTask)).filter(
+                      (task) => (isActiveTask(task, isDoneState) || (showClosedTasks && isClosedRecentTask(task))) && dateInRange(task.deadline, globalDateStart, globalDateEnd) && matchesTag(task),
+                  )
+                : viewMode === "archive"
+                  ? listTasks.filter((task) => (archiveTab === "done" ? isDoneState(task.status) && !task.archived : task.archived) && matchesTag(task))
+                  : listTasks.filter((task) => isMyTask(task) && !task.archived && matchesTag(task));
+        return taskFacetOptions(
+            scope,
+            { client: clientSel, project: projectSel, assignee: assigneeSel, assigner: assignerSel, priority: prioritySel, state: stateSel },
+            {
+                leads, projects,
+                projectLabel: (p: Project) => projectDisplayNameById.get(String(p.id)) ?? untitledProjectLabel,
+                userNames: allUsersList,
+                stateOptions: taskStates.filter((st) => !isDoneState(st)).map((st) => ({ value: st, label: stateLabel(st) })),
+                priorityOptions: [
+                    { value: "high", label: t("High", "Vysoká", "Magas") },
+                    { value: "medium", label: t("Medium", "Stredná", "Közepes") },
+                    { value: "low", label: t("Low", "Nízka", "Alacsony") },
+                ],
+                global: viewMode === "global",
+            },
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [viewMode, myFiltersOpen, canSeeAllTasks, listTasks, showClosedTasks, closedTasksDays, globalDateStart, globalDateEnd, archiveTab, tagFilter, clientSel, projectSel, assigneeSel, assignerSel, prioritySel, stateSel, leads, projects, projectDisplayNameById, untitledProjectLabel, allUsersList, taskStates, systemLanguage, myRef]);
+
+    const filterResetKey = [
+        viewMode, archiveTab, taskSort, clientSel.join(","), projectSel.join(","), assigneeSel.join(","), assignerSel.join(","),
+        prioritySel.join(","), stateSel.join(","), tagFilter ?? "", myDayFilter, archiveSearchQuery, archivePriorityFilter,
+        archiveUserFilter, archiveTimingFilter, globalDateStart?.getTime() ?? "", globalDateEnd?.getTime() ?? "",
+        archiveDateStart?.getTime() ?? "", archiveDateEnd?.getTime() ?? "",
+    ].join("|");
 
     const visibleTasksInCurrentView = useMemo(() => {
         if (viewMode === "calendar") {
@@ -2538,7 +2702,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // plain, unclickable badge.
     const renderLeadBadge = (task: Task, maxWidth: string) => {
         if (!task.relatedLeadId) return null;
-        const lead = leads.find((l) => String(l.id) === String(task.relatedLeadId));
+        const lead = leadsById.get(String(task.relatedLeadId));
         if (!lead) {
             return (
                 <span className={`text-micro font-semibold text-gray-500 flex items-center gap-1 bg-gray-100 px-1.5 py-0.5 rounded-md truncate ${maxWidth}`}>
@@ -2665,26 +2829,15 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     // Resolve the support ticket linked to a task (by relatedTicketId, ticket.taskLinks, or [TCK-...] prefix).
     const ticketForTask = (task: Task): Ticket | null => {
         if (task.relatedTicketId) {
-            const lower = String(task.relatedTicketId).toLowerCase();
-            const direct = tickets.find(
-                (tk) =>
-                    String(tk.id) === String(task.relatedTicketId) ||
-                    (tk.ticketNumber || "").toLowerCase() === lower,
-            );
+            const direct =
+                ticketIndex.byId.get(String(task.relatedTicketId)) ??
+                ticketIndex.byNumber.get(String(task.relatedTicketId).toLowerCase());
             if (direct) return direct;
         }
-        const byLink = tickets.find((tk) =>
-            (tk.taskLinks || []).some((l) => String(l.taskId) === String(task.id)),
-        );
+        const byLink = ticketIndex.byTaskId.get(String(task.id));
         if (byLink) return byLink;
         const m = (task.title || "").match(/\[(TCK-[A-Za-z0-9_-]+)\]/i);
-        if (m) {
-            const num = m[1].toLowerCase();
-            const byNum = tickets.find(
-                (tk) => (tk.ticketNumber || "").toLowerCase() === num,
-            );
-            if (byNum) return byNum;
-        }
+        if (m) return ticketIndex.byNumber.get(m[1].toLowerCase()) ?? null;
         return null;
     };
 
@@ -3189,9 +3342,13 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 </span>
                             </div>
                         ) : (
-                            <div className="divide-y divide-slate-100 bg-white">
-                                {opts.tasks.map(renderTaskCard)}
-                            </div>
+                            <ProgressiveTaskList
+                                items={opts.tasks}
+                                renderItem={renderTaskCard}
+                                resetKey={`${filterResetKey}|bucket:${opts.title}`}
+                                className="divide-y divide-slate-100 bg-white"
+                                t={t}
+                            />
                         )}
                     </div>
                 )}
@@ -3328,9 +3485,13 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                         </span>
                     </button>
                     {isOpen && (
-                        <div className="p-4 space-y-3 animate-in fade-in duration-200">
-                            {memberTasks.map(renderTaskCard)}
-                        </div>
+                        <ProgressiveTaskList
+                            items={memberTasks}
+                            renderItem={renderTaskCard}
+                            resetKey={`${filterResetKey}|member:${userName}`}
+                            className="p-4 space-y-3 animate-in fade-in duration-200"
+                            t={t}
+                        />
                     )}
                 </div>
             );
@@ -3358,7 +3519,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         return (
             <div className="flex-1 min-h-0 flex flex-col gap-6 animate-in fade-in slide-in-from-top-4 duration-300">
                 <PinnedFilterChips
-                    options={taskFacetOptions(facetScope(), facets.selection, facetCtx()).state}
+                    options={activeFacetOptions.state}
                     pinned={facets.pinnedStates}
                     selected={stateSel}
                     onChange={(next) => facets.set("state", next)}
@@ -3444,7 +3605,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                 days={closedTasksDays}
                                 onChangeDays={handleClosedTasksDaysChange}
                                 t={t}
-                                filters={renderTaskAttrFilters({ assignee: false, assigner: true, grid: true })}
+                                open={globalFiltersOpen}
+                                onToggleOpen={setGlobalFiltersOpen}
+                                filters={() => renderTaskAttrFilters({ assignee: false, assigner: true, grid: true })}
                                 filterCount={attrFilterCount({ assignee: false, assigner: true })}
                                 grouping={groupingControls}
                             />
@@ -3646,9 +3809,13 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                                         </span>
                                     </button>
                                     {!isUnassignedCollapsed && (
-                                        <div className="p-4 space-y-3 animate-in fade-in duration-200">
-                                            {unassignedTasks.map(renderTaskCard)}
-                                        </div>
+                                        <ProgressiveTaskList
+                                            items={unassignedTasks}
+                                            renderItem={renderTaskCard}
+                                            resetKey={`${filterResetKey}|unassigned`}
+                                            className="p-4 space-y-3 animate-in fade-in duration-200"
+                                            t={t}
+                                        />
                                     )}
                                 </div>
                             )}
@@ -3670,20 +3837,6 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
     const filterControlClass = (stacked: boolean, inlineWidth: string) =>
         `min-w-0 ${stacked ? "w-full" : inlineWidth}`;
 
-    // The listTasks the open section lists before any facet filter, so each option's count is
-    // what picking it would leave with the other facets (and the tag, date range) applied.
-    const facetScope = () => {
-        if (viewMode === "global")
-            return (canSeeAllTasks ? listTasks : listTasks.filter(isMyTask)).filter(
-                (task) =>
-                    (isActiveTask(task, isDoneState) || (showClosedTasks && isClosedRecentTask(task))) &&
-                    dateInRange(task.deadline, globalDateStart, globalDateEnd) &&
-                    matchesTag(task),
-            );
-        if (viewMode === "archive")
-            return listTasks.filter((task) => (archiveTab === "done" ? isDoneState(task.status) && !task.archived : task.archived) && matchesTag(task));
-        return listTasks.filter((task) => isMyTask(task) && !task.archived && matchesTag(task));
-    };
     const facetSelectCopy: Record<TaskFacetId, string> = {
         client: t("All clients & leads", "Všetci klienti a leady", "Minden ügyfél és lead"),
         project: t("All projects", "Všetky projekty", "Minden projekt"),
@@ -3692,22 +3845,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         priority: t("All Priorities", "Všetky priority", "Minden prioritás"),
         state: t("All Statuses", "Všetky stavy", "Minden státusz"),
     };
-    const facetCtx = () => ({
-        leads,
-        projects,
-        projectLabel: (p: Project) => projectDisplayName(p, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")),
-        userNames: allUsersList,
-        stateOptions: taskStates.filter((st) => !isDoneState(st)).map((st) => ({ value: st, label: stateLabel(st) })),
-        priorityOptions: [
-            { value: "high", label: t("High", "Vysoká", "Magas") },
-            { value: "medium", label: t("Medium", "Stredná", "Közepes") },
-            { value: "low", label: t("Low", "Nízka", "Alacsony") },
-        ],
-        global: viewMode === "global",
-    });
     // One faceted multi-select filter (the status one can pin options as chips above the board).
     const renderFacet = (id: TaskFacetId, label: string, className = "", opts: { pin?: boolean; stacked?: boolean } = {}) => {
-        const options = taskFacetOptions(facetScope(), facets.selection, facetCtx())[id];
+        const options = activeFacetOptions[id];
         if ((id === "client" || id === "project") && options.length === 0) return null;
         return (
             <div className={filterFieldClass(Boolean(opts.stacked), className)} data-testid={`task-${id}-filter`}>
@@ -3763,8 +3903,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
         const chips: { key: string; label: string; tone: string; icon: React.ReactNode; onClear: () => void }[] = [];
         if (projectSel.length) {
             const projectName = (id: string) => {
-                const project = projects.find((p) => String(p.id) === id);
-                return project ? projectDisplayName(project, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")) : id;
+                const project = projectsById.get(id);
+                return project ? (projectDisplayNameById.get(id) ?? untitledProjectLabel) : id;
             };
             chips.push({
                 key: "project",
@@ -3917,7 +4057,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     days={closedTasksDays}
                     onChangeDays={handleClosedTasksDaysChange}
                     t={t}
-                    filters={renderTaskAttrFilters({ assignee: true, assigner: true, grid: true })}
+                    open={myFiltersOpen}
+                    onToggleOpen={setMyFiltersOpen}
+                    filters={() => renderTaskAttrFilters({ assignee: true, assigner: true, grid: true })}
                     filterCount={attrFilterCount({ assignee: true, assigner: true })}
                     grouping={groupingControls}
                 />
@@ -5292,49 +5434,55 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             {archiveTab === "done" &&
                                 filteredArchivedTasks.length > 0 &&
                                 isFlatList && (
-                                <div className="space-y-2">
-                                    {sortTasks(filteredArchivedTasks, taskSort).map(
-                                        renderArchivedTaskRow,
-                                    )}
-                                </div>
+                                <ProgressiveTaskList
+                                    items={sortTasks(filteredArchivedTasks, taskSort)}
+                                    renderItem={renderArchivedTaskRow}
+                                    resetKey={`${filterResetKey}|archive:done:flat`}
+                                    className="space-y-2"
+                                    footerClassName="py-2.5 flex justify-center"
+                                    t={t}
+                                />
                             )}
 
                             {archiveTab === "done" &&
                                 filteredArchivedTasks.length > 0 &&
                                 !isFlatList && (
-                                <div className="space-y-6">
-                                    {archivedTasksGroupedByDate.map((group) => (
-                                        <div key={group.date} className="space-y-2">
-                                            <div className="type-overline text-gray-500 pl-1 pt-1 flex items-center gap-1.5 border-l-2 border-entity-solid">
-                                                <CalendarIcon className="h-3.5 w-3.5 text-entity-text" />
-                                                {group.date === "no-date"
-                                                    ? t(
-                                                          "No Due Date",
-                                                          "Bez termínu",
-                                                          "Nincs határidő",
-                                                      )
-                                                    : renderDayChip(
-                                                          group.date,
-                                                          "hover:text-entity-text",
-                                                          formatTaskDate(group.date),
-                                                      )}
-                                            </div>
-                                            <div className="space-y-2 pl-3">
-                                                {group.tasks.map(renderArchivedTaskRow)}
-                                            </div>
+                                <ProgressiveGroupedTaskList
+                                    groups={archivedTasksGroupedByDate}
+                                    renderHeader={(date) => (
+                                        <div className="type-overline text-gray-500 pl-1 pt-1 flex items-center gap-1.5 border-l-2 border-entity-solid">
+                                            <CalendarIcon className="h-3.5 w-3.5 text-entity-text" />
+                                            {date === "no-date"
+                                                ? t(
+                                                      "No Due Date",
+                                                      "Bez termínu",
+                                                      "Nincs határidő",
+                                                  )
+                                                : renderDayChip(
+                                                      date,
+                                                      "hover:text-entity-text",
+                                                      formatTaskDate(date),
+                                                  )}
                                         </div>
-                                    ))}
-                                </div>
+                                    )}
+                                    renderItem={renderArchivedTaskRow}
+                                    resetKey={`${filterResetKey}|archive:done:grouped`}
+                                    t={t}
+                                />
                             )}
 
                             {archiveTab === "archived" &&
                                 filteredManuallyArchivedTasks.length > 0 && (
-                                <div className="space-y-2">
-                                    {(isFlatList
+                                <ProgressiveTaskList
+                                    items={isFlatList
                                         ? sortTasks(filteredManuallyArchivedTasks, taskSort)
-                                        : filteredManuallyArchivedTasks
-                                    ).map(renderManuallyArchivedTaskRow)}
-                                </div>
+                                        : filteredManuallyArchivedTasks}
+                                    renderItem={renderManuallyArchivedTaskRow}
+                                    resetKey={`${filterResetKey}|archive:archived`}
+                                    className="space-y-2"
+                                    footerClassName="py-2.5 flex justify-center"
+                                    t={t}
+                                />
                             )}
 
                             {(archiveTab === "done"
