@@ -328,7 +328,7 @@ test.describe('Security Center, Sudo Step-Up, 2FA & Sessions', () => {
     await page.getByTestId('sudo-submit-btn').click();
 
     await expect(page.getByTestId('sudo-modal')).toBeHidden();
-    await expect(page.getByTestId('security-lockdown-banner')).toContainText('LOCKDOWN ACTIVE');
+    await expect(page.getByTestId('security-lockdown-banner')).toContainText(/LOCKDOWN ACTIVE|UZAMKNUTIE AKTÍVNE|ZÁROLÁS AKTÍV/);
     await expect(page.getByTestId('security-lockdown-banner')).toContainText('Incident drill');
     await expect(page.getByTestId('header-lockdown-banner')).toBeVisible();
 
@@ -344,7 +344,7 @@ test.describe('Security Center, Sudo Step-Up, 2FA & Sessions', () => {
 
     // Lift lockdown -> header lockdown banner clears cleanly
     await page.getByTestId('security-lockdown-toggle-btn').click();
-    await expect(page.getByTestId('security-lockdown-banner')).toContainText('Normal operations');
+    await expect(page.getByTestId('security-lockdown-banner')).toContainText(/Normal operations|Normálna prevádzka|Normál működés/);
     await expect(page.getByTestId('header-lockdown-banner')).toHaveCount(0);
     await expect(page.getByTestId('header-backup-alert-badge')).toHaveCount(0);
 
@@ -372,7 +372,7 @@ test.describe('Security Center, Sudo Step-Up, 2FA & Sessions', () => {
     await expect(page.getByTestId('totp-recovery-codes')).toContainText('AAAA-1111');
     await expect(page.getByTestId('totp-recovery-codes')).toContainText('HHHH-8888');
     await page.getByTestId('totp-recovery-done-btn').click();
-    await expect(page.getByTestId('totp-status-badge')).toContainText('Enabled');
+    await expect(page.getByTestId('totp-status-badge')).toContainText(/Enabled|Zapnuté|Bekapcsolva/);
 
     // Revoke other session
     await expect(page.getByTestId('session-row-sess-other')).toBeVisible();
