@@ -1546,7 +1546,7 @@ dialog[open]::backdrop {
   box-shadow: 4px 4px 0px #000000 !important;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 679px) {
   [data-theme="retro"] header {
     background: #00aaaa !important;
     color: #000000 !important;
@@ -1918,6 +1918,24 @@ dialog[open]::backdrop {
    it without changing the window width, so viewport breakpoints cannot see it. */
 .app-header { container: app-header / inline-size; }
 @custom-variant hdr-narrow { @container app-header (width < 52rem) { @slot; } }
+
+/* 680px (42.5rem): unfolded book-style foldables (Z Fold, Pixel Fold, Open) & tablets */
+@custom-variant shell-rail { @media (width >= 42.5rem) { @slot; } }
+
+.mobile-bottom-bar-safe {
+  bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 679px) and (horizontal-viewport-segments: 2) {
+  .mobile-bottom-bar-safe {
+    left: env(viewport-segment-left 1 0, 0.5rem);
+    right: 0.5rem;
+  }
+}
+@media (max-width: 679px) {
+  [data-agentation-toolbar="true"] {
+    bottom: 5rem !important;
+  }
+}
 
 @custom-variant compact (&:where([data-view-size="compact"], [data-view-size="compact"] *));
 @custom-variant normal (&:where([data-view-size="normal"], [data-view-size="normal"] *));

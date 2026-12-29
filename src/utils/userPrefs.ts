@@ -213,6 +213,8 @@ export interface UserPrefs {
   sidebarGroups: Array<{ id: string; title: string; items: string[] }> | null;
   /** Ordered items (Shell Widgets & nav shortcuts) placed on the desktop top-right bar. `null` = stock defaults. */
   topBarItems: Array<{ id: string; display?: "icon" | "icon-label" }> | null;
+  /** Ordered nav module IDs (icon-only, never `widget:*`) shown in the mobile floating bottom bar (`< 680px`). `null` = curated defaults. */
+  mobileNavItems: string[] | null;
   /** Default startup screen / landing page route id. */
   defaultPage: string | null;
   /**
@@ -334,6 +336,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
   sidebarUnpinnedStyle: "overlay",
   sidebarGroups: null,
   topBarItems: null,
+  mobileNavItems: null,
   defaultPage: null,
   projectDefaultTab: null,
   leadDefaultTab: null,

@@ -5027,7 +5027,7 @@ ${log.payload || ''}
             />
         
         {/* Workspace Area - Add pb-20 on mobile viewports so that the bottom navigation bar never overlaps content */}
-        <EntityScope color={activeEntityHex} className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0 relative">
+        <EntityScope color={activeEntityHex} className="flex-1 flex flex-col min-w-0 relative">
           <Header
             systemName={systemName}
             currentUser={displayUser}
@@ -5062,9 +5062,9 @@ ${log.payload || ''}
             /></Suspense>
           )}
           
-          <main className="workspace flex-1 overflow-y-auto [scrollbar-gutter:stable] relative flex flex-col justify-between">
+          <main className="workspace flex-1 overflow-y-auto [scrollbar-gutter:stable] relative flex flex-col justify-between pb-20 shell-rail:pb-0">
             <div className="shrink-0 w-full">
-              <div className="hidden lg:block h-14 shrink-0" aria-hidden="true" />
+              <div className="hidden shell-rail:block h-14 shrink-0" aria-hidden="true" />
               {currentUser && <PwaInstallBanner language={userLanguage} userKey={currentUser.email || currentUser.name || "anon"} />}
               {showNotifBanner && currentUser && getBrowserNotificationPermission() === "default" && (
                 <div className="mb-4 rounded-lg border border-entity-border bg-white px-4 py-3 flex items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-200">

@@ -76,6 +76,7 @@ export const MenuPopover: React.FC<MenuPopoverProps> = ({
 
   useEffect(() => {
     if (!anchor) return;
+    const openRect = anchor.getBoundingClientRect();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (ref.current?.contains(t) || anchor.contains(t)) return;
@@ -91,6 +92,11 @@ export const MenuPopover: React.FC<MenuPopoverProps> = ({
     };
     const onScroll = (e: Event) => {
       if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
+      // Ignore horizontal scroll from unrelated floating bars (TopBarScrollTrack, MobileBottomBar, edit tracks)
+      const target = e.target instanceof Element ? e.target : null;
+      if (target && !target.contains(anchor)) return;
+      const rect = anchor.getBoundingClientRect();
+      if (Math.abs(rect.top - openRect.top) < 2 && Math.abs(rect.left - openRect.left) < 2) return;
       onClose();
     };
     document.addEventListener("mousedown", onDown, true);

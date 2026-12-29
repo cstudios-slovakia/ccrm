@@ -1,6 +1,7 @@
 import React, { useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
+import { Ban, Plus } from "lucide-react";
+import { getShellDragPayload, isShellWidgetId } from "../../utils/shellWidgets";
 import { Grip, MENU_EDIT_LAYER_ATTR } from "./primitives";
 
 /**
@@ -34,9 +35,10 @@ interface GhostState {
   y: number;
   overSidebar: boolean;
   overTopBar: boolean;
+  overMobileBar: boolean;
 }
 
-let state: GhostState = { item: null, x: 0, y: 0, overSidebar: false, overTopBar: false };
+let state: GhostState = { item: null, x: 0, y: 0, overSidebar: false, overTopBar: false, overMobileBar: false };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const set = (next: Partial<GhostState>) => {
@@ -56,11 +58,11 @@ export function startDragGhost(e: React.DragEvent, item: DragGhostItem): void {
   } catch {
     /* some browsers refuse setDragImage outside dragstart; the native image is then shown */
   }
-  set({ item, x: e.clientX, y: e.clientY, overSidebar: false, overTopBar: false });
+  set({ item, x: e.clientX, y: e.clientY, overSidebar: false, overTopBar: false, overMobileBar: false });
 }
 
 export function endDragGhost(): void {
-  if (state.item) set({ item: null, overSidebar: false, overTopBar: false });
+  if (state.item) set({ item: null, overSidebar: false, overTopBar: false, overMobileBar: false });
 }
 
 export function isDragGhostActive(): boolean {
@@ -74,10 +76,12 @@ const subscribe = (l: () => void) => {
 const getSnapshot = () => state;
 
 /** Mount once. Draws the ghost while a drag started with startDragGhost is in flight. */
-export const DragGhostLayer: React.FC<{ pinLabel: string; topBarLabel?: string }> = ({
-  pinLabel,
-  topBarLabel,
-}) => {
+export const DragGhostLayer: React.FC<{
+  pinLabel: string;
+  topBarLabel?: string;
+  mobileBarLabel?: string;
+  noWidgetsLabel?: string;
+}> = ({ pinLabel, topBarLabel, mobileBarLabel, noWidgetsLabel }) => {
   const s = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
@@ -88,7 +92,8 @@ export const DragGhostLayer: React.FC<{ pinLabel: string; topBarLabel?: string }
       const target = e.target instanceof Element ? e.target : null;
       const overSidebar = Boolean(target?.closest("[data-sidebar]"));
       const overTopBar = Boolean(target?.closest("[data-topbar]"));
-      set({ x: e.clientX, y: e.clientY, overSidebar, overTopBar });
+      const overMobileBar = Boolean(target?.closest("[data-mobilebar]"));
+      set({ x: e.clientX, y: e.clientY, overSidebar, overTopBar, overMobileBar });
     };
     const onEnd = () => endDragGhost();
     document.addEventListener("dragover", onOver, true);
@@ -103,8 +108,11 @@ export const DragGhostLayer: React.FC<{ pinLabel: string; topBarLabel?: string }
 
   if (!s.item) return null;
   const Icon = s.item.icon;
-  const showPin = s.overSidebar && !s.item.pinned;
+  const draggingWidget = isShellWidgetId(getShellDragPayload()?.id || "");
+  const rejectMobile = s.overMobileBar && draggingWidget;
+  const showMobileBar = s.overMobileBar && !draggingWidget;
   const showTopBar = s.overTopBar;
+  const showPin = s.overSidebar && !s.item.pinned;
 
   return createPortal(
     <div
@@ -116,12 +124,17 @@ export const DragGhostLayer: React.FC<{ pinLabel: string; topBarLabel?: string }
       <Grip active />
       <Icon className="size-4 shrink-0" style={{ color: s.item.color }} />
       <span className="flex-1 min-w-0 truncate text-ui font-medium text-slate-800">{s.item.label}</span>
-      {(showTopBar || showPin) && (
+      {rejectMobile ? (
+        <span className="inline-flex items-center gap-1 h-5.5 px-2 rounded-full bg-rose-50 text-rose-700 text-micro font-semibold shrink-0">
+          <Ban className="size-3" aria-hidden="true" />
+          {noWidgetsLabel || "No widgets"}
+        </span>
+      ) : (showMobileBar || showTopBar || showPin) ? (
         <span className="inline-flex items-center gap-1 h-5.5 px-2 rounded-full bg-indigo-50 text-indigo-700 text-micro font-semibold shrink-0">
           <Plus className="size-3" aria-hidden="true" />
-          {showTopBar ? topBarLabel || pinLabel : pinLabel}
+          {showMobileBar ? mobileBarLabel || pinLabel : showTopBar ? topBarLabel || pinLabel : pinLabel}
         </span>
-      )}
+      ) : null}
     </div>,
     document.body
   );

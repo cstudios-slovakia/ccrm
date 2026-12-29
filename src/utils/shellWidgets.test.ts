@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_MOBILE_NAV_ITEMS,
   DEFAULT_TOP_BAR_ITEMS,
   isShellWidgetId,
+  normalizeMobileNavItems,
   normalizeTopBarEntries,
   normalizeTopBarItems,
+  removeMobileNavItem,
   removeTopBarItem,
+  reorderMobileNavItems,
   reorderTopBarItems,
   setTopBarItemDisplay,
+  upsertMobileNavItem,
   upsertTopBarItem,
 } from "./shellWidgets.ts";
 import { normalizeSidebarGroups } from "./sidebarLayout.ts";
@@ -115,4 +120,46 @@ test("normalizeSidebarGroups keeps allowed widget ids in their group without for
     { id: "g1", title: "Work", items: ["dashboard", "widget:timer", "tasks"] },
     { id: "g2", title: "CRM", items: ["leads"] },
   ]);
+});
+
+test("normalizeMobileNavItems handles defaults, role fallback, empty array and rejects widgets", () => {
+  assert.deepEqual(
+    normalizeMobileNavItems(null, () => true),
+    [...DEFAULT_MOBILE_NAV_ITEMS]
+  );
+  // Restricted role where none of the 5 defaults are visible
+  assert.deepEqual(
+    normalizeMobileNavItems(null, (id) => ["employees", "updates"].includes(id), [
+      "widget:favorites",
+      "employees",
+      "updates",
+    ]),
+    ["employees", "updates"]
+  );
+  // Explicit empty array stays empty (Start-only pill)
+  assert.deepEqual(normalizeMobileNavItems([], () => true, ["tasks"]), []);
+  // Strips widget ids and deduplicates
+  assert.deepEqual(
+    normalizeMobileNavItems(["tasks", "widget:favorites", "leads", "tasks"], () => true),
+    ["tasks", "leads"]
+  );
+});
+
+test("upsertMobileNavItem, removeMobileNavItem and reorderMobileNavItems behave purely and reject widgets", () => {
+  const base = ["dashboard", "tasks", "leads"];
+  assert.deepEqual(upsertMobileNavItem(base, "widget:timer", 0), base);
+  assert.deepEqual(upsertMobileNavItem(base, "clients", 1), [
+    "dashboard",
+    "clients",
+    "tasks",
+    "leads",
+  ]);
+  assert.deepEqual(upsertMobileNavItem(base, "leads", 0), [
+    "leads",
+    "dashboard",
+    "tasks",
+  ]);
+  assert.deepEqual(removeMobileNavItem(base, "tasks"), ["dashboard", "leads"]);
+  assert.deepEqual(reorderMobileNavItems(base, 0, 2), ["tasks", "leads", "dashboard"]);
+  assert.deepEqual(base, ["dashboard", "tasks", "leads"]);
 });

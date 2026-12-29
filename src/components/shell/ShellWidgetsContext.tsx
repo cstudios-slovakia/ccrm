@@ -13,12 +13,18 @@ import { useUserPref } from "../../utils/userPrefs";
 import { useTimeTracking } from "../../hooks/useTimeTracking";
 import { runUndoable } from "../../utils/undoable";
 import {
+  DEFAULT_MOBILE_NAV_ITEMS,
   DEFAULT_TOP_BAR_ITEMS,
   isShellWidgetId,
+  normalizeMobileNavEntries,
+  normalizeMobileNavItems,
   normalizeTopBarEntries,
+  removeMobileNavItem,
   removeTopBarItem,
+  reorderMobileNavItems,
   reorderTopBarItems,
   setTopBarItemDisplay,
+  upsertMobileNavItem,
   upsertTopBarItem,
   type ShellWidgetId,
   type TopBarEntry,
@@ -137,6 +143,15 @@ interface ShellWidgetsContextValue {
   setTopBarDisplay: (id: string, display: TopBarItemDisplay) => void;
   resetTopBar: () => void;
 
+  // Mobile bottom bar state & mutations (icon-only nav modules, never `widget:*`)
+  rawMobileNavItems: string[];
+  resolvedMobileNavItems: string[];
+  mobileNavIdSet: Set<string>;
+  pinToMobileNav: (id: string, index?: number) => void;
+  removeFromMobileNav: (id: string) => void;
+  reorderMobileNav: (fromIndex: number, toIndex: number) => void;
+  resetMobileNav: () => void;
+
   // Bridge registered by Sidebar so Top Bar & Dialog share live nav metadata
   registerSidebarBridge: (bridge: SidebarBridge) => void;
   sidebarItemIds: string[];
@@ -189,6 +204,7 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
   const [isShellEditOpen, setIsShellEditOpen] = useState(false);
 
   const [storedTopBarItems, setStoredTopBarItems] = useUserPref("topBarItems");
+  const [storedMobileNavItems, setStoredMobileNavItems] = useUserPref("mobileNavItems");
 
   // Manual workflows state (shared by Top Bar & Sidebar copies of widget:workflows)
   const [manualWorkflows, setManualWorkflows] = useState<any[]>([]);
@@ -320,6 +336,7 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
   const isShellItemVisible = useCallback(
     (id: string): boolean => {
       if (isShellWidgetId(id)) return isWidgetVisible(id);
+      if (id === "settings") return navItemsById.has("settings");
       return canOpenRoute(id) && (navItemsById.size === 0 || navItemsById.has(id));
     },
     [isWidgetVisible, canOpenRoute, navItemsById]
@@ -397,6 +414,62 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
       revert: () => setStoredTopBarItems(prev),
     });
   }, [storedTopBarItems, setStoredTopBarItems, systemLanguage]);
+
+  const rawMobileNavItems = useMemo(
+    () => normalizeMobileNavEntries(storedMobileNavItems),
+    [storedMobileNavItems]
+  );
+
+  const fallbackMobileIds = useMemo(
+    () => sidebarItemIds.filter((id) => !isShellWidgetId(id)),
+    [sidebarItemIds]
+  );
+
+  const resolvedMobileNavItems = useMemo(
+    () =>
+      normalizeMobileNavItems(
+        storedMobileNavItems,
+        (id) => !isShellWidgetId(id) && isShellItemVisible(id),
+        fallbackMobileIds
+      ),
+    [storedMobileNavItems, isShellItemVisible, fallbackMobileIds]
+  );
+
+  const mobileNavIdSet = useMemo(() => new Set(rawMobileNavItems), [rawMobileNavItems]);
+
+  const pinToMobileNav = useCallback(
+    (id: string, index?: number) => {
+      if (!id || isShellWidgetId(id)) return;
+      setStoredMobileNavItems(upsertMobileNavItem(rawMobileNavItems, id, index));
+    },
+    [rawMobileNavItems, setStoredMobileNavItems]
+  );
+
+  const removeFromMobileNav = useCallback(
+    (id: string) => {
+      setStoredMobileNavItems(removeMobileNavItem(rawMobileNavItems, id));
+    },
+    [rawMobileNavItems, setStoredMobileNavItems]
+  );
+
+  const reorderMobileNav = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setStoredMobileNavItems(reorderMobileNavItems(rawMobileNavItems, fromIndex, toIndex));
+    },
+    [rawMobileNavItems, setStoredMobileNavItems]
+  );
+
+  const resetMobileNav = useCallback(() => {
+    const prev = storedMobileNavItems;
+    const next = [...DEFAULT_MOBILE_NAV_ITEMS];
+    const s = menuEditStrings(systemLanguage);
+    runUndoable({
+      message: s.mobileBarReset,
+      undoLabel: s.undo,
+      apply: () => setStoredMobileNavItems(next),
+      revert: () => setStoredMobileNavItems(prev),
+    });
+  }, [storedMobileNavItems, setStoredMobileNavItems, systemLanguage]);
 
   const openShellEdit = useCallback(() => {
     setIsShellEditOpen(true);
@@ -487,6 +560,13 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
       reorderTopBar,
       setTopBarDisplay,
       resetTopBar,
+      rawMobileNavItems,
+      resolvedMobileNavItems,
+      mobileNavIdSet,
+      pinToMobileNav,
+      removeFromMobileNav,
+      reorderMobileNav,
+      resetMobileNav,
       registerSidebarBridge,
       sidebarItemIds,
     }),
@@ -537,6 +617,13 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
       reorderTopBar,
       setTopBarDisplay,
       resetTopBar,
+      rawMobileNavItems,
+      resolvedMobileNavItems,
+      mobileNavIdSet,
+      pinToMobileNav,
+      removeFromMobileNav,
+      reorderMobileNav,
+      resetMobileNav,
       registerSidebarBridge,
       sidebarItemIds,
     ]

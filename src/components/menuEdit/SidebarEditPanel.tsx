@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowRightLeft, ArrowUp, Check, Home, PanelTop, Pencil, Pin, PinOff, Plus, Trash, X } from "lucide-react";
 import { PRODUCT_NAME } from "../../utils/brand";
 import { cn } from "../../utils/cn";
-import { getShellDragPayload, isShellWidgetId, setShellDragPayload } from "../../utils/shellWidgets";
+import { getShellDragPayload, isShellWidgetId, setShellDragPayload, type ShellDragSource } from "../../utils/shellWidgets";
 import type { SidebarGroup } from "../../utils/sidebarLayout";
 import { getTranslation } from "../../utils/translations";
 import type { Language } from "../../utils/translations";
@@ -41,7 +41,7 @@ export interface SidebarEditPanelProps {
   onCreateDashboard: () => void;
   onItemDragStart: (e: React.DragEvent, itemId: string, groupId: string) => void;
   onItemDragEnd: () => void;
-  onDrop: (e: React.DragEvent, groupId?: string, index?: number, source?: "topbar" | "sidebar" | "gallery") => void;
+  onDrop: (e: React.DragEvent, groupId?: string, index?: number, source?: ShellDragSource) => void;
 }
 
 type Menu =

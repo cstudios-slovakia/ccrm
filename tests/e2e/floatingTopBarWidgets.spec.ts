@@ -176,21 +176,22 @@ test.describe('Floating Top-Right Bar & Bidirectional Shell Widgets', () => {
     await page.goto('/');
     await waitForAppReady(page);
 
-    const track = page.locator('[data-topbar-track="true"]');
+    const topBar = page.locator('[data-topbar="true"]');
+    const track = topBar.locator('[data-topbar-track="true"]');
     await expect(track).toBeVisible();
     const isOverflowing = await track.evaluate((el) => el.scrollWidth > el.clientWidth + 4);
     expect(isOverflowing).toBe(true);
 
     // At scrollLeft=0, Favorites (at the far right) is off-screen -> right glow is active
-    await expect(page.locator('[data-topbar-glow-right]')).toHaveAttribute('data-topbar-glow-right', 'rose');
+    await expect(topBar.locator('[data-topbar-glow-right]')).toHaveAttribute('data-topbar-glow-right', 'rose');
 
     // Scroll all the way right -> right glow disappears as Favorites comes into view
     await track.evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
       el.dispatchEvent(new Event('scroll'));
     });
-    await expect(page.locator('[data-topbar-glow-right]')).toHaveCount(0);
+    await expect(topBar.locator('[data-topbar-glow-right]')).toHaveCount(0);
     // And Tasks (with unread badge) is now off-screen left -> left indigo glow lights up
-    await expect(page.locator('[data-topbar-glow-left]')).toHaveAttribute('data-topbar-glow-left', 'indigo');
+    await expect(topBar.locator('[data-topbar-glow-left]')).toHaveAttribute('data-topbar-glow-left', 'indigo');
   });
 });

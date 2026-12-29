@@ -99,7 +99,10 @@ export const Header: React.FC<HeaderProps> = ({
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
 
     const [isClosing, setIsClosing] = React.useState(false);
-    const [isDesktop, setIsDesktop] = React.useState(() =>
+    const [isFloatingLane, setIsFloatingLane] = React.useState(() =>
+        typeof window !== "undefined" ? window.matchMedia("(min-width: 680px)").matches : true
+    );
+    const [isFullDesktop, setIsFullDesktop] = React.useState(() =>
         typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true
     );
     const [isTabletOrUp, setIsTabletOrUp] = React.useState(() =>
@@ -111,16 +114,20 @@ export const Header: React.FC<HeaderProps> = ({
 
     React.useEffect(() => {
         if (typeof window === "undefined") return;
+        const mqRail = window.matchMedia("(min-width: 680px)");
         const mqLg = window.matchMedia("(min-width: 1024px)");
         const mqSm = window.matchMedia("(min-width: 640px)");
         const sync = () => {
-            setIsDesktop(mqLg.matches);
+            setIsFloatingLane(mqRail.matches);
+            setIsFullDesktop(mqLg.matches);
             setIsTabletOrUp(mqSm.matches);
         };
         sync();
+        mqRail.addEventListener("change", sync);
         mqLg.addEventListener("change", sync);
         mqSm.addEventListener("change", sync);
         return () => {
+            mqRail.removeEventListener("change", sync);
             mqLg.removeEventListener("change", sync);
             mqSm.removeEventListener("change", sync);
         };
@@ -177,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
 
     const showCustomTitle = Boolean(systemName && systemName.trim() && systemName.trim() !== PRODUCT_NAME);
     const hasFixedAlerts = Boolean(isDemoMode || (shell.isAdminUser && shell.backupHealth.lockdownActive));
-    const isDesktopEditing = shell.isShellEditOpen && shell.canEditNav;
+    const isDesktopEditing = shell.isShellEditOpen && shell.canEditNav && isFullDesktop;
 
     const topBarTrackItems = React.useMemo(
         () =>
@@ -200,11 +207,11 @@ export const Header: React.FC<HeaderProps> = ({
     return (
         <header
             className={cn(
-                "app-header sticky top-0 lg:absolute lg:top-0 lg:inset-x-0 select-none transition-all",
+                "app-header sticky top-0 shell-rail:absolute shell-rail:top-0 shell-rail:inset-x-0 select-none transition-all",
                 isDesktopEditing ? "z-[100001]" : "z-50",
-                // Mobile: solid full-width header bar. Desktop: transparent floating lane overlaid above main.workspace.
+                // Phone/cover (<680px): solid header. Unfolded foldable & desktop (>=680px): transparent floating lane.
                 "h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between",
-                "lg:h-auto lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none lg:px-2 lg:pt-2 lg:pb-1 lg:pointer-events-none"
+                "shell-rail:h-auto shell-rail:border-b-0 shell-rail:bg-transparent shell-rail:backdrop-blur-none shell-rail:px-2 shell-rail:pt-2 shell-rail:pb-1 shell-rail:pointer-events-none"
             )}
         >
             <style>{`
@@ -217,10 +224,10 @@ export const Header: React.FC<HeaderProps> = ({
                 }
             `}</style>
 
-            {/* ==================== DESKTOP FLOATING LANE (>= lg) ==================== */}
-            {isDesktop ? (
-            <div className="flex w-full items-center justify-between gap-3 min-w-0">
-                {/* Top-Left: Floating Search Trigger Pill + optional custom systemName */}
+            {/* ==================== FLOATING LANE (unfolded foldable & desktop >= 680px) ==================== */}
+            {isFloatingLane ? (
+            <div className="flex w-full items-center justify-between gap-2 lg:gap-3 min-w-0">
+                {/* Top-Left: Floating Search Trigger Pill (compact icon-only on foldables 680-1023px) + optional custom systemName */}
                 <div className="pointer-events-auto flex items-center gap-2.5 shrink-0">
                     <button
                         type="button"
@@ -228,16 +235,23 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={shell.openSearch}
                         aria-label={t("Search", "Hľadať", "Keresés")}
                         title={t("Search (Cmd + K)", "Hľadať (Cmd + K)", "Keresés (Cmd + K)")}
-                        className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-600 hover:text-gray-900 hover:bg-white/70 dark:hover:bg-slate-900/70 transition-all cursor-pointer"
+                        className={cn(
+                            "floating-shell-card h-12 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-600 hover:text-gray-900 hover:bg-white/70 dark:hover:bg-slate-900/70 transition-all cursor-pointer",
+                            isFullDesktop ? "px-3.5" : "w-12 px-0 justify-center"
+                        )}
                     >
                         <Search className="h-4.5 w-4.5 shrink-0" />
-                        <span className="text-ui font-medium">{editStrings.searchLabel}</span>
-                        <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200/80 bg-white/70 dark:bg-slate-800/70 text-micro font-semibold text-gray-600 dark:text-gray-300 shrink-0">
-                            ⌘K
-                        </kbd>
+                        {isFullDesktop && (
+                            <>
+                                <span className="text-ui font-medium">{editStrings.searchLabel}</span>
+                                <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200/80 bg-white/70 dark:bg-slate-800/70 text-micro font-semibold text-gray-600 dark:text-gray-300 shrink-0">
+                                    ⌘K
+                                </kbd>
+                            </>
+                        )}
                     </button>
 
-                    {showCustomTitle && (
+                    {showCustomTitle && isFullDesktop && (
                         <h1 className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.08)] flex items-center text-body font-heading font-extrabold text-slate-900 leading-none truncate max-w-48">
                             {systemName}
                         </h1>
@@ -245,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 {/* Top-Right: Content-sized Editable Floating Widget Bar */}
-                <div className="pointer-events-auto flex items-center justify-end min-w-0 max-w-[calc(100%-15rem)]">
+                <div className="pointer-events-auto flex items-center justify-end min-w-0 max-w-[calc(100%-3.75rem)] lg:max-w-[calc(100%-15rem)]">
                     <div
                         data-topbar="true"
                         className={cn(
@@ -449,7 +463,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <>
                     {createPortal(
                         <div
-                            className={`fixed inset-0 top-20 bg-slate-950/40 backdrop-blur-xs z-30 lg:hidden ${
+                            className={`fixed inset-0 top-20 bg-slate-950/40 backdrop-blur-xs z-30 shell-rail:hidden ${
                                 isMobileSliderClosing ? "animate-fade-out" : "animate-fade-in"
                             }`}
                             onClick={handleCloseMobileSlider}
@@ -460,7 +474,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {createPortal(
                         <div
                             ref={mobileSliderRef}
-                            className={`fixed top-20 left-0 right-0 z-40 lg:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
+                            className={`fixed top-20 left-0 right-0 z-40 shell-rail:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
                                 isMobileSliderClosing ? "animate-slide-out-top" : "animate-slide-in-top"
                             }`}
                         >

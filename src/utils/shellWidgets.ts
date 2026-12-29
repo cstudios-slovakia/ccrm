@@ -294,7 +294,109 @@ export function setTopBarItemDisplay(
   return items.map((e) => (e.id === id ? { ...e, display } : e));
 }
 
-export type ShellDragSource = "topbar" | "sidebar" | "gallery";
+export type ShellDragSource = "topbar" | "sidebar" | "gallery" | "mobilebar";
+
+/**
+ * Curated 5-icon starter set for the floating Mobile Bottom Bar (`< 680px`).
+ * Strictly module route IDs (never `widget:*`).
+ */
+export const DEFAULT_MOBILE_NAV_ITEMS: readonly string[] = [
+  "dashboard",
+  "tasks",
+  "leads",
+  "clients",
+  "projects",
+];
+
+/**
+ * Normalizes raw stored mobile bottom bar IDs without mutating input.
+ * - `null` / `undefined` -> `DEFAULT_MOBILE_NAV_ITEMS`
+ * - explicit `[]` -> `[]` (Start-only pill)
+ * - strips any `widget:*` ID and deduplicates while preserving order
+ */
+export function normalizeMobileNavEntries(
+  stored: ReadonlyArray<string> | null | undefined
+): string[] {
+  const source: ReadonlyArray<string> =
+    stored === null || stored === undefined ? DEFAULT_MOBILE_NAV_ITEMS : stored;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of source) {
+    if (typeof raw !== "string" || !raw || isShellWidgetId(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    out.push(raw);
+  }
+  return out;
+}
+
+/**
+ * Resolves visible mobile bottom bar module IDs.
+ * When `stored` is `null`/`undefined` and none of the curated defaults are
+ * visible (e.g. a restricted Employee role), falls back to the first 5 visible
+ * non-widget modules from `fallbackVisible`.
+ */
+export function normalizeMobileNavItems(
+  stored: ReadonlyArray<string> | null | undefined,
+  isVisible: (id: string) => boolean,
+  fallbackVisible?: ReadonlyArray<string>
+): string[] {
+  const entries = normalizeMobileNavEntries(stored).filter((id) => isVisible(id));
+  if (entries.length === 0 && (stored === null || stored === undefined) && fallbackVisible) {
+    const seen = new Set<string>();
+    const fb: string[] = [];
+    for (const id of fallbackVisible) {
+      if (!id || isShellWidgetId(id) || seen.has(id) || !isVisible(id)) continue;
+      seen.add(id);
+      fb.push(id);
+      if (fb.length >= 5) break;
+    }
+    return fb;
+  }
+  return entries;
+}
+
+/** Inserts or moves a module ID in the mobile bottom bar (ignores `widget:*`). */
+export function upsertMobileNavItem(
+  items: ReadonlyArray<string>,
+  id: string,
+  index?: number
+): string[] {
+  if (!id || isShellWidgetId(id)) return [...items];
+  const without = items.filter((x) => x !== id);
+  if (index === undefined || index < 0 || index >= without.length) {
+    return [...without, id];
+  }
+  const copy = [...without];
+  copy.splice(index, 0, id);
+  return copy;
+}
+
+export function removeMobileNavItem(
+  items: ReadonlyArray<string>,
+  id: string
+): string[] {
+  return items.filter((x) => x !== id);
+}
+
+export function reorderMobileNavItems(
+  items: ReadonlyArray<string>,
+  fromIndex: number,
+  toIndex: number
+): string[] {
+  if (
+    fromIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex < 0 ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return [...items];
+  }
+  const copy = [...items];
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy;
+}
 
 export interface ShellDragPayload {
   id: string;

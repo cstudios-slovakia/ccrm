@@ -68,9 +68,11 @@ import {
   getShellDragPayload,
   isShellWidgetId,
   setShellDragPayload,
+  type ShellDragSource,
 } from "../utils/shellWidgets";
 import { useShellWidgets } from "./shell/ShellWidgetsContext";
 import { ShellWidgetItem } from "./shell/ShellWidgetItem";
+import { MobileBottomBar } from "./shell/MobileBottomBar";
 
 /**
  * `dashboard` used to BE the task panel — the tasks section was split out of it
@@ -458,7 +460,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const [storedDefaultPage, setStoredDefaultPage] = useUserPref("defaultPage");
 
   const [isCollapsed, setIsCollapsed] = useState(true);
+  const [isFoldableMid, setIsFoldableMid] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 680px) and (max-width: 1023px)").matches : false
+  );
   const [isStartMenuOpen, setIsStartMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 680px) and (max-width: 1023px)");
+    const onChange = (e: MediaQueryListEvent) => setIsFoldableMid(e.matches);
+    setIsFoldableMid(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [startMenuEditMode, setStartMenuEditMode] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupTitle, setEditingGroupTitle] = useState<string>("");
@@ -473,9 +487,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   // Drag states
   const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-
-  // Mobile Drawer states
-  const [startY, setStartY] = useState(0);
 
   // Custom Dashboard Modal
   const [isDashModalOpen, setIsDashModalOpen] = useState(false);
@@ -685,13 +696,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     onSaveUserLayout(modules, explicitHidden, nextGroups);
   };
 
-  // Dimensions & Density Tokens
-  const compactness = sidebarCompactness || "comfortable";
-  const isPinned = sidebarPinned === true;
+  // Dimensions & Density Tokens (unfolded foldables 680-1023px always use compacted overlay-expandable rail)
+  const compactness = isFoldableMid ? "compact" : (sidebarCompactness || "comfortable");
+  const isPinned = isFoldableMid ? false : sidebarPinned === true;
   const isPinnedRail = isPinned && sidebarPinnedCollapsed === true;
-  const isDockMode = !isPinned && sidebarUnpinnedStyle === "dock";
+  const isDockMode = !isFoldableMid && !isPinned && sidebarUnpinnedStyle === "dock";
 
-  const isEditing = isStartMenuOpen && startMenuEditMode;
+  const isEditing = isStartMenuOpen && startMenuEditMode && !isFoldableMid;
 
   useEffect(() => {
     shell.setIsShellEditOpen(isEditing);
@@ -702,7 +713,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   }, [isEditing]);
 
   // When pinned (and not narrowed to a rail) or editing navigation, sidebar stays expanded
-  const isExpanded = (isPinned && !isPinnedRail) || (!isPinned && !isCollapsed) || (isStartMenuOpen && startMenuEditMode);
+  const isExpanded = (isPinned && !isPinnedRail) || (!isPinned && !isCollapsed) || isEditing;
 
   // The dock label follows the magnified icon on the animation frame, without
   // re-rendering the sidebar on every mouse move and without fading in again
@@ -765,7 +776,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       if (isPinned) return;
       if (isStartMenuOpen && startMenuEditMode) return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.closest("[data-start-menu]") || target.closest("[data-module-picker]") || target.closest("[data-shell-popover]") || target.closest("[data-topbar]"))) return;
+      if (target && (target.closest("[data-start-menu]") || target.closest("[data-module-picker]") || target.closest("[data-shell-popover]") || target.closest("[data-topbar]") || target.closest("[data-mobilebar]"))) return;
       if (isInsideMenuEditLayer(event.target)) return;
       if (!isCollapsed && sidebarRef.current && !sidebarRef.current.contains(event.target as Node)) {
         setIsCollapsed(true);
@@ -776,20 +787,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [isCollapsed, isPinned, isStartMenuOpen, startMenuEditMode]);
-
-  // Touch Swipe for Mobile Menu / Start Menu
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setStartY(e.touches[0].clientY);
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    const endY = e.changedTouches[0].clientY;
-    // Swipe up on mobile bottom bar opens Start Menu
-    if (startY - endY > 30) {
-      setStartMenuEditMode(false);
-      setIsStartMenuOpen(true);
-    }
-  };
 
   // Toggle Pin item to Sidebar (for `widget:*` items, removes from groups without touching navHidden)
   const handleTogglePinItem = (itemId: string) => {
@@ -937,7 +934,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     e: React.DragEvent,
     targetGroupId?: string,
     targetIndex?: number,
-    explicitSource?: "topbar" | "sidebar" | "gallery"
+    explicitSource?: ShellDragSource
   ) => {
     e.preventDefault();
     const payload = getShellDragPayload();
@@ -1001,14 +998,20 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   };
 
   useEffect(() => {
+    const bridgeItems = showSettings
+      ? [
+          ...(allPossibleItems as any[]),
+          { id: "settings", label: getTranslation(systemLanguage, "sidebar.settings"), icon: Settings, color: "#4f46e5" },
+        ]
+      : (allPossibleItems as any[]);
     shell.registerSidebarBridge({
-      allNavItems: allPossibleItems as any[],
+      allNavItems: bridgeItems,
       sidebarItemIds: sidebarGroups.flatMap((g) => g.items),
       pinToSidebar: (id, groupId, index) => sidebarBridgeRef.current.pinToSidebar(id, groupId, index),
       removeFromSidebar: (id) => sidebarBridgeRef.current.removeFromSidebar(id),
       openEditFromShell: () => sidebarBridgeRef.current.openEditFromShell(),
     });
-  }, [shell.registerSidebarBridge, allPossibleItems, sidebarGroups]);
+  }, [shell.registerSidebarBridge, allPossibleItems, sidebarGroups, showSettings, systemLanguage]);
 
   const handleStartClick = () => {
     if (isStartMenuOpen) {
@@ -1166,7 +1169,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           - box-content px-2 reserves 8px outer left margin + card width + 8px right gap. */}
       <div
         className={cn(
-          "view-size-fixed relative box-content px-2 h-screen shrink-0 select-none hidden lg:block transition-all duration-300",
+          "view-size-fixed relative box-content px-2 h-screen shrink-0 select-none hidden shell-rail:block transition-all duration-300",
           isPinned && !isPinnedRail ? widthClasses.expanded : widthClasses.collapsed
         )}
       />
@@ -1201,7 +1204,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           e.dataTransfer.dropEffect = "move";
         }}
         className={cn(
-          "view-size-fixed fixed left-2 top-2 bottom-2 bg-white flex flex-col transition-all duration-300 select-none shrink-0 hidden lg:flex",
+          "view-size-fixed fixed left-2 top-2 bottom-2 bg-white flex flex-col transition-all duration-300 select-none shrink-0 hidden shell-rail:flex",
           "rounded-2xl border border-gray-200/90",
           isStartMenuOpen ? "z-[100001]" : "z-[1000]",
           isDockMode && !isExpanded ? "overflow-visible" : "overflow-hidden",
@@ -1561,94 +1564,17 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         )}
       </aside>
 
-      {/* MOBILE BOTTOM DOCK */}
-      <div
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className="view-size-fixed lg:hidden fixed left-0 right-0 bottom-0 h-16 w-full px-2 sm:px-4 py-2 bg-white/95 backdrop-blur-md z-[20000] border-t border-slate-200/80 shadow-[0_-15px_42px_rgba(0,0,0,0.18)] select-none shrink-0 flex flex-col justify-center"
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setStartMenuEditMode(false);
-            setIsStartMenuOpen(true);
-          }}
-          className="w-12 h-1 bg-slate-300 hover:bg-slate-400 active:bg-indigo-500 rounded-full mx-auto mb-1.5 outline-none cursor-pointer transition-all shrink-0 active:scale-95"
-          aria-label={t("Open Start Menu", "Otvoriť Štart menu", "Start menü megnyitása")}
-          title={t("Swipe up or tap to open Start Menu", "Potiahnutím nahor alebo klepnutím otvoríte Štart menu", "Húzza fel vagy kattintson a Start menü megnyitásához")}
-        />
-
-        <div className="flex flex-row items-center justify-between gap-1 w-full">
-          <div className="flex flex-row items-center gap-1.5 sm:gap-2 flex-1 pr-1 sm:pr-2 overflow-x-auto scrollbar-none">
-            {activeVisibleLayout.map((id) => {
-              const item = allPossibleItems.find((i) => i.id === id);
-              if (!item) return null;
-              const Icon = item.icon;
-              const isActive =
-                isNavItemActive(item.id, activeTab);
-
-              const colorInfo = getSidebarItemColors(item, isActive);
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                  }}
-                  style={colorInfo.style}
-                  aria-current={isActive ? "page" : undefined}
-                  data-nav-id={item.id}
-                  className={cn(
-                    "transition-all duration-300 flex items-center shrink-0 border select-none h-10 w-10 sm:h-11 sm:w-11 rounded-xl justify-center active:scale-95",
-                    colorInfo.className
-                  )}
-                  title={item.label}
-                >
-                  <Icon
-                    className="h-4.5 w-4.5 shrink-0 transition-transform"
-                    style={!isActive ? { color: colorInfo.iconColor } : undefined}
-                  />
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Bottom Actions for Mobile */}
-          <div className="flex flex-row items-center gap-1 sm:gap-2 shrink-0">
-            {showSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("settings");
-                }}
-                aria-current={isNavItemActive("settings", activeTab) ? "page" : undefined}
-                data-nav-id="settings"
-                className={cn(
-                  "transition-all duration-300 flex items-center shrink-0 border select-none h-10 w-10 sm:h-11 sm:w-11 rounded-xl justify-center active:scale-95",
-                  isNavItemActive("settings", activeTab)
-                    ? "bg-indigo-600 border-indigo-700 text-white shadow-md shadow-indigo-600/30"
-                    : "bg-slate-50/70 border-slate-200/90 text-slate-500 hover:text-slate-700 hover:bg-slate-100"
-                )}
-                title={getTranslation(systemLanguage, "sidebar.settings")}
-              >
-                <Settings className={cn("h-4.5 w-4.5 shrink-0", !isNavItemActive("settings", activeTab) && "text-slate-500")} />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (onLogout) onLogout();
-              }}
-              className="transition-all duration-300 flex items-center shrink-0 border select-none h-10 w-10 sm:h-11 sm:w-11 rounded-xl justify-center bg-slate-50/70 border-slate-200/90 text-slate-500 hover:text-rose-600 hover:bg-rose-50/50 active:scale-95"
-              title={getTranslation(systemLanguage, "sidebar.logout")}
-            >
-              <LogOut className="h-4.5 w-4.5 shrink-0 text-slate-500 hover:text-rose-500 transition-colors" />
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* FLOATING MOBILE BOTTOM BAR (< 680px: phones & fold cover screens) */}
+      <MobileBottomBar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onOpenStartMenu={() => {
+          setStartMenuEditMode(false);
+          setIsStartMenuOpen(true);
+        }}
+        systemLanguage={systemLanguage}
+        badges={badges}
+      />
 
       {/* Mobile "Upraviť menu" (below lg): edits the sidebar / bottom bar groups */}
       <MobileMenuEditor
@@ -1689,6 +1615,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       <DragGhostLayer
         pinLabel={menuEditStrings(systemLanguage).pin}
         topBarLabel={menuEditStrings(systemLanguage).topBarDropChip}
+        mobileBarLabel={menuEditStrings(systemLanguage).mobileBarDropChip}
+        noWidgetsLabel={menuEditStrings(systemLanguage).noWidgetsChip}
       />
 
       {/* Start Menu Modal Launcher */}

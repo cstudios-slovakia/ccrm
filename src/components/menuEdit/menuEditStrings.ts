@@ -222,6 +222,23 @@ export function menuEditStrings(language: Language | string) {
     ),
     topBarDropChip: p("Top bar", "Horná lišta", "Felső sáv"),
     searchLabel: p("Search", "Hľadať", "Keresés"),
+
+    // Mobile floating bottom bar editor (desktop Edit Mode)
+    mobileBar: p("Mobile bar", "Mobilná lišta", "Mobil sáv"),
+    inMobileBar: p("In mobile bar", "V mobilnej lište", "A mobil sávban"),
+    pinToMobileBar: p("Pin to mobile bar", "Pripnúť do mobilnej lišty", "Kitűzés a mobil sávba"),
+    removeFromMobileBar: p("Remove from mobile bar", "Odstrániť z mobilnej lišty", "Eltávolítás a mobil sávból"),
+    dropModulesOnly: p("Drop menu icons here", "Pustite sem ikony menu", "Engedjen ide menüikonokat"),
+    noWidgetsOnMobile: p("Menu items only (no widgets)", "Iba položky menu (bez widgetov)", "Csak menüelemek (widgetek nélkül)"),
+    startFixed: p(
+      "Start menu is always fixed on the mobile bar",
+      "Štart menu je na mobilnej lište vždy napevno",
+      "A Start menü mindig rögzítve marad a mobil sávban"
+    ),
+    resetMobileBar: p("Reset mobile bar", "Obnoviť mobilnú lištu", "Mobil sáv visszaállítása"),
+    mobileBarReset: p("Mobile bar restored to defaults", "Mobilná lišta obnovená na predvolené", "A mobil sáv visszaállt alapértelmezettre"),
+    mobileBarDropChip: p("Mobile bar", "Mobilná lišta", "Mobil sáv"),
+    noWidgetsChip: p("No widgets", "Bez widgetov", "Widget nélkül"),
   };
 }
 

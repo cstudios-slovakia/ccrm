@@ -21,6 +21,7 @@ import { foldQuery, foldSearch } from "../../utils/searchText";
 import { setShellDragPayload } from "../../utils/shellWidgets";
 import { useShellWidgets } from "../shell/ShellWidgetsContext";
 import { WidgetGallerySection } from "./WidgetGallerySection";
+import { MobileNavEditSurface } from "./MobileNavEditSurface";
 
 /**
  * Desktop "Upraviť menu" dialog of the Start menu (Main / ItemMenu / GroupDelete /
@@ -425,7 +426,7 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
         data-start-menu="true"
         role="dialog"
         aria-label={s.title}
-        style={{ top: 84, right: 24, bottom: 24, left: 296 }}
+        style={{ top: 84, right: 24, bottom: 76, left: 296 }}
         className={cn(
           "fixed z-[99999] bg-white rounded-3xl flex flex-col overflow-hidden select-none",
           "shadow-[0_25px_50px_-12px_rgb(15_23_42/0.3)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]",
@@ -550,6 +551,8 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
           canPin={p.canPin}
           inTopBar={shell.topBarIdSet.has(menuItemData.item.id)}
           onPinToTopBar={() => shell.pinToTopBar(menuItemData.item.id)}
+          inMobileBar={shell.mobileNavIdSet.has(menuItemData.item.id)}
+          onPinToMobileBar={() => shell.pinToMobileNav(menuItemData.item.id)}
           onClose={() => setItemMenu(null)}
           onSetDefault={() => p.onSetDefaultPage(menuItemData.item.id)}
           onTogglePin={() => p.onTogglePin(menuItemData.item.id)}
@@ -618,6 +621,7 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
           setDeleteId(null);
         }}
       />
+      {p.visible && <MobileNavEditSurface />}
       {confirmNode}
     </div>
   );

@@ -15,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Smartphone,
   Trash,
   Check,
 } from "lucide-react";
@@ -52,6 +53,8 @@ interface ItemMenuProps {
   canPin: boolean;
   inTopBar?: boolean;
   onPinToTopBar?: () => void;
+  inMobileBar?: boolean;
+  onPinToMobileBar?: () => void;
   onClose: () => void;
   onSetDefault: () => void;
   onTogglePin: () => void;
@@ -72,6 +75,8 @@ export const ItemMenu: React.FC<ItemMenuProps> = ({
   canPin,
   inTopBar = false,
   onPinToTopBar,
+  inMobileBar = false,
+  onPinToMobileBar,
   onClose,
   onSetDefault,
   onTogglePin,
@@ -99,6 +104,13 @@ export const ItemMenu: React.FC<ItemMenuProps> = ({
           icon={PanelTop}
           label={inTopBar ? strings.inTopBar : strings.pinToTopBar}
           onClick={run(onPinToTopBar)}
+        />
+      )}
+      {canPin && onPinToMobileBar && (
+        <MenuItem
+          icon={Smartphone}
+          label={inMobileBar ? strings.inMobileBar : strings.pinToMobileBar}
+          onClick={run(onPinToMobileBar)}
         />
       )}
       <MenuDivider />
