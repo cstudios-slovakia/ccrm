@@ -410,6 +410,28 @@ function ccrm_extract_text_from_file($filePath, $fileName) {
 }
 
 /**
+ * Read a single ZIP archive entry with per-entry and cumulative byte caps (zip-bomb guard).
+ */
+if (!function_exists('ccrm_zip_read_entry_bounded')) {
+    function ccrm_zip_read_entry_bounded(\ZipArchive $zip, string $entryName, int &$totalBytes, int $maxEntryBytes = 4194304, int $maxTotalBytes = 10485760): string {
+        $stat = $zip->statName($entryName);
+        if (!is_array($stat)) {
+            return '';
+        }
+        $size = (int)($stat['size'] ?? 0);
+        if ($size <= 0 || $size > $maxEntryBytes || ($totalBytes + $size) > $maxTotalBytes) {
+            return '';
+        }
+        $content = $zip->getFromName($entryName, $maxEntryBytes);
+        if (!is_string($content) || $content === '') {
+            return '';
+        }
+        $totalBytes += strlen($content);
+        return $content;
+    }
+}
+
+/**
  * Native Word Document (.docx) text extractor via unzipping word/document.xml.
  */
 function ccrm_extract_docx_text($filePath) {
@@ -418,7 +440,8 @@ function ccrm_extract_docx_text($filePath) {
     }
     $zip = new ZipArchive();
     if ($zip->open($filePath) === true) {
-        $xmlContent = $zip->getFromName('word/document.xml');
+        $totalBytes = 0;
+        $xmlContent = ccrm_zip_read_entry_bounded($zip, 'word/document.xml', $totalBytes);
         $zip->close();
         if ($xmlContent) {
             $text = strip_tags($xmlContent);
@@ -438,9 +461,10 @@ function ccrm_extract_pptx_text($filePath) {
     $zip = new ZipArchive();
     if ($zip->open($filePath) === true) {
         $text = '';
+        $totalBytes = 0;
         // Loop through slides slide1.xml, slide2.xml, etc. (up to a reasonable limit, e.g. 50 slides)
         for ($i = 1; $i <= 50; $i++) {
-            $slideXml = $zip->getFromName("ppt/slides/slide{$i}.xml");
+            $slideXml = ccrm_zip_read_entry_bounded($zip, "ppt/slides/slide{$i}.xml", $totalBytes);
             if (!$slideXml) break;
             $text .= strip_tags($slideXml) . " ";
         }
@@ -464,10 +488,11 @@ function ccrm_extract_xlsx_text($filePath) {
     }
 
     $text = '';
+    $totalBytes = 0;
 
     // Cell values that repeat across the workbook are stored once here and
     // referenced by index from the sheets, so this is where most real text lives.
-    $sharedStrings = $zip->getFromName('xl/sharedStrings.xml');
+    $sharedStrings = ccrm_zip_read_entry_bounded($zip, 'xl/sharedStrings.xml', $totalBytes);
     if ($sharedStrings) {
         $text .= strip_tags($sharedStrings) . ' ';
     }
@@ -475,7 +500,7 @@ function ccrm_extract_xlsx_text($filePath) {
     // Inline strings (t="inlineStr") and raw cell values live directly in each
     // sheet; loop through a reasonable number of sheets.
     for ($i = 1; $i <= 50; $i++) {
-        $sheetXml = $zip->getFromName("xl/worksheets/sheet{$i}.xml");
+        $sheetXml = ccrm_zip_read_entry_bounded($zip, "xl/worksheets/sheet{$i}.xml", $totalBytes);
         if (!$sheetXml) break;
         $text .= strip_tags($sheetXml) . ' ';
     }

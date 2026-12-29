@@ -41,8 +41,8 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
   
-  --font-sans: "Google Sans", "Product Sans", sans-serif;
-  --font-heading: "Google Sans", "Product Sans", sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   /* Quotations only — the login screen's quote of the day. */
   --font-quote: "Newsreader", Georgia, "Times New Roman", serif;
   
@@ -270,7 +270,7 @@
 body {
   background: linear-gradient(135deg, #f2f6fc 0%, #f0f2fa 50%, #faf5f0 100%);
   color: rgb(var(--foreground));
-  font-family: "Google Sans", "Product Sans", sans-serif;
+  font-family: var(--font-sans);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11", "calt" 0, "liga" 0;
   font-variant-ligatures: none; /* Google Sans renders "(1)" as a circled digit */
   min-height: 100vh;

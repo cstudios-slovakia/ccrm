@@ -1270,7 +1270,7 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                 ? (ccrm_marveen_resolve_gemini_api_key($connectorId, $token) ?? (!str_starts_with($token, 'gemini-oauth:') ? $token : ''))
                 : '';
             if ($provider === 'antigravity') {
-                $cmd = [$bin, '-p', $fullPrompt, '--yolo'];
+                $cmd = [$bin, '-p', $fullPrompt];
                 if ($model !== '') {
                     $cmd[] = '-m';
                     $cmd[] = $model;
@@ -1282,7 +1282,7 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                     $cmd[] = $model;
                 }
             } else {
-                $cmd = [$bin, '-p', $fullPrompt, '--mcp-config', $ctx['mcpPath'], '--dangerously-skip-permissions'];
+                $cmd = [$bin, '-p', $fullPrompt, '--mcp-config', $ctx['mcpPath'], '--allowedTools', 'mcp__*'];
                 if ($model !== '') {
                     $cmd[] = '--model';
                     $cmd[] = $model;
@@ -1294,7 +1294,6 @@ if (!function_exists('ccrm_marveen_run_agent')) {
                 'CLAUDE_CONFIG_DIR' => $ctx['configDir'],
                 'CLAUDE_CODE_OAUTH_TOKEN' => $token,
                 'OPENAI_API_KEY' => $token,
-                'GEMINI_CLI_TRUST_WORKSPACE' => 'true',
                 'DISABLE_AUTOUPDATER' => '1',
             ];
             if ($resolvedGeminiKey !== '') {

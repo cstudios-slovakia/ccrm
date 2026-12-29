@@ -103,7 +103,7 @@ export const FinancialReportView: React.FC<FinancialReportViewProps> = ({ summar
             position: 'top',
             labels: {
               font: {
-                family: 'Google Sans, sans-serif',
+                family: 'Inter, sans-serif',
                 weight: 'bold',
                 size: fonts.label
               },
@@ -112,11 +112,11 @@ export const FinancialReportView: React.FC<FinancialReportViewProps> = ({ summar
           },
           tooltip: {
             titleFont: {
-              family: 'Google Sans, sans-serif',
+              family: 'Inter, sans-serif',
               weight: 'bold'
             },
             bodyFont: {
-              family: 'Google Sans, sans-serif'
+              family: 'Inter, sans-serif'
             }
           }
         },
@@ -126,7 +126,7 @@ export const FinancialReportView: React.FC<FinancialReportViewProps> = ({ summar
             ticks: {
               color: chart.tick,
               font: {
-                family: 'Google Sans, sans-serif',
+                family: 'Inter, sans-serif',
                 size: fonts.tick,
                 weight: 'bold'
               },
@@ -140,7 +140,7 @@ export const FinancialReportView: React.FC<FinancialReportViewProps> = ({ summar
             ticks: {
               color: chart.tick,
               font: {
-                family: 'Google Sans, sans-serif',
+                family: 'Inter, sans-serif',
                 size: fonts.tick,
                 weight: 'bold'
               }

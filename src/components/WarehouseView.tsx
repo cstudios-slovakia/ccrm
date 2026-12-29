@@ -3163,7 +3163,9 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
                           alt={itemForm.name || "Product"}
                           className="w-full h-full object-cover"
                           onError={(e) => {
-                            (e.target as any).src = "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=200&h=200&fit=crop";
+                            const img = e.currentTarget;
+                            img.onerror = null;
+                            img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' viewBox='0 0 200 200'%3E%3Crect width='200' height='200' fill='%23f1f5f9'/%3E%3Cpath d='M60 130l28-32 22 24 18-20 12 28H60z' fill='%23cbd5e1'/%3E%3Ccircle cx='78' cy='76' r='12' fill='%23cbd5e1'/%3E%3C/svg%3E";
                           }}
                         />
                         {/* Hover Overlay only when unlocked */}

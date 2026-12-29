@@ -60,23 +60,9 @@ if (!function_exists('ccrm_waai_storage_root')) {
         if (is_dir($localMods)) {
             return ['ok' => true, 'path' => $root . '/node_modules'];
         }
-        $pkgJson = $root . '/package.json';
-        if (!is_file($pkgJson)) {
-            @file_put_contents($pkgJson, json_encode([
-                'name' => 'ccrm-waai-worker',
-                'private' => true,
-            ], JSON_PRETTY_PRINT));
-        }
-        $cmd = 'cd ' . escapeshellarg($root) . ' && npm install @whiskeysockets/baileys qrcode pino --no-audit --no-fund 2>&1';
-        $out = [];
-        $code = 0;
-        @exec($cmd, $out, $code);
-        if (is_dir($localMods)) {
-            return ['ok' => true, 'path' => $root . '/node_modules'];
-        }
         return [
             'ok' => false,
-            'error' => 'Failed to initialize WAAI Baileys QR worker dependencies: ' . implode("\n", array_slice($out, -5)),
+            'error' => 'WAAI runtime dependencies are not pre-installed. Pre-install docker/waai/ via npm ci --omit=dev --ignore-scripts during container build.',
         ];
     }
 

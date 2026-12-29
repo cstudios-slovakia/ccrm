@@ -31,11 +31,10 @@ RUN chmod +x /usr/local/bin/install-php-extensions && \
     apt-get update && \
     apt-get upgrade -y && \
     apt-get install -y --no-install-recommends python3 nodejs npm ca-certificates curl fonts-dejavu-core && \
-    rm -rf /var/lib/apt/lists/* && \
-    mkdir -p /opt/ccrm-waai && \
-    cd /opt/ccrm-waai && \
-    npm init -y >/dev/null 2>&1 && \
-    npm install @whiskeysockets/baileys qrcode pino --no-audit --no-fund
+    rm -rf /var/lib/apt/lists/*
+
+COPY docker/waai/package.json docker/waai/package-lock.json /opt/ccrm-waai/
+RUN cd /opt/ccrm-waai && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 # Enable apache rewrite and headers modules, and let the checked-in .htaccess
 # files actually take effect. Without AllowOverride the container ignores both

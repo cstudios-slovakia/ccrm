@@ -2247,9 +2247,11 @@ function ccrm_store_mail_attachment_upload($data, string $safeName, string $even
             if (class_exists('ZipArchive')) {
                 $zip = new ZipArchive();
                 if ($zip->open($targetPath) === true) {
-                    $xmlContent = $zip->getFromName('word/document.xml');
+                    $entryStat = $zip->statName('word/document.xml');
+                    $entrySize = is_array($entryStat) ? (int)($entryStat['size'] ?? 0) : 0;
+                    $xmlContent = ($entrySize > 0 && $entrySize <= 4194304) ? $zip->getFromName('word/document.xml', 4194304) : '';
                     $zip->close();
-                    if ($xmlContent) {
+                    if (is_string($xmlContent) && $xmlContent !== '') {
                         $extractedText = html_entity_decode(strip_tags($xmlContent), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     }
                 }
