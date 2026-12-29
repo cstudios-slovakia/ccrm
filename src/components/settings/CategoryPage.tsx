@@ -112,7 +112,7 @@ export const CategoryPage: React.FC<{
       <div className="flex flex-col" data-testid="settings-category" data-category={def.id}>
         <div
           data-testid="settings-sticky-bar"
-          className="sticky top-[calc(var(--gutter)*-1)] z-20 flex flex-col gap-3 border-b border-gray-200 bg-gray-50 pb-2.5 pt-3.5"
+          className="sticky top-[calc(var(--header-sticky-offset)_-_var(--gutter))] z-20 flex flex-col gap-3 border-b border-gray-200 bg-gray-50 pb-2.5 pt-3.5"
         >
           <div className="flex items-center gap-2.5">
             <a
@@ -192,7 +192,7 @@ export const CategoryPage: React.FC<{
 
       <div className="flex flex-wrap items-start gap-6">
         <SectionPanel lang={lang} categoryId={def.id} sectionId={activeId} className="flex-[999_1_40rem]">{body}</SectionPanel>
-        <aside className="flex min-w-0 flex-[1_1_18rem] flex-col gap-4.5 ws-lg:sticky ws-lg:top-[calc(5rem_-_var(--gutter))]">
+        <aside className="flex min-w-0 flex-[1_1_18rem] flex-col gap-4.5 ws-lg:sticky ws-lg:top-[calc(var(--header-sticky-offset)_+_5rem_-_var(--gutter))]">
           <RelatedList lang={lang} category={category} canSee={canSee} onOpen={onOpenRef} variant="card" />
           <HelpCard lang={lang} categoryId={def.id} />
         </aside>

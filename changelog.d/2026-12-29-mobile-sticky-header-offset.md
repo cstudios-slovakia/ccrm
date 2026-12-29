@@ -1,0 +1,1 @@
+- Added `--header-sticky-offset` (`4rem` below `680px`, `0px` from `680px` up) so sticky toolbars, settings headers, offer editor bars, and table heads sit directly below the floating mobile top bar instead of behind it.

@@ -114,7 +114,7 @@ export const SectionTabs: React.FC<{
     <nav
       aria-label={t("settings.nav.ui.sections")}
       data-testid="settings-section-tabs"
-      className="sticky top-[calc(0.5rem_-_var(--gutter))] z-10 rounded-lg border border-gray-200 bg-white p-1.5 shadow-xs"
+      className="sticky top-[calc(var(--header-sticky-offset)_+_0.5rem_-_var(--gutter))] z-10 rounded-lg border border-gray-200 bg-white p-1.5 shadow-xs"
     >
       <ScrollFade axis="x">
         <ul ref={listRef} role="tablist" aria-orientation="horizontal" onKeyDown={onKeyDown} className="flex gap-1">

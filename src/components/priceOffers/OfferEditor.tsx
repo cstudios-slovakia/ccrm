@@ -553,7 +553,7 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
       className="space-y-3 animate-fade-in scroll-mt-2"
     >
       {/* Toolbar — sticks to the top of the workspace while the document scrolls */}
-      <div className="sticky top-[calc(var(--gutter)*-1)] z-30 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white px-4 py-3 shadow-xs">
+      <div className="sticky top-[calc(var(--header-sticky-offset)_-_var(--gutter))] z-30 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white px-4 py-3 shadow-xs">
         <div className="mr-auto flex min-w-0 items-center gap-2.5">
           {modeIcon}
           <div className="min-w-0">

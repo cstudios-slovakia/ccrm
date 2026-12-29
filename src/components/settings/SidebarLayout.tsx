@@ -99,7 +99,7 @@ export const SidebarLayout: React.FC<{
         <nav
           aria-label={t("settings.nav.ui.categories_nav")}
           data-testid="settings-nav"
-          className="flex min-w-60 max-w-75 flex-[1_1_16.5rem] flex-col rounded-lg border border-gray-200 bg-white p-3.5 shadow-xs ws-lg:sticky ws-lg:top-[calc(0.5rem_-_var(--gutter))]"
+          className="flex min-w-60 max-w-75 flex-[1_1_16.5rem] flex-col rounded-lg border border-gray-200 bg-white p-3.5 shadow-xs ws-lg:sticky ws-lg:top-[calc(var(--header-sticky-offset)_+_0.5rem_-_var(--gutter))]"
         >
           <SettingsNavSearch lang={lang} catalog={catalog} query={query} setQuery={setQuery} inputRef={searchRef} onOpen={onOpenSearchHit}>
             <ScrollFade axis="y" className="max-h-[calc(100vh_-_14rem)]">

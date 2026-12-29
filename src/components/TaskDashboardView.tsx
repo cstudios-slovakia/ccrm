@@ -4004,7 +4004,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             }`}
         >
             {/* Create New Task Section: Sticky action bar matching column width */}
-            <div className={`w-full shrink-0 ${isAddDrawerOpen ? "relative" : "sticky top-[calc(var(--gutter)*-1)] z-20"}`}>
+            <div className={`w-full shrink-0 ${isAddDrawerOpen ? "relative" : "sticky top-[calc(var(--header-sticky-offset)_-_var(--gutter))] z-20"}`}>
                 {isAddDrawerOpen && taskAccess.create ? (
                     <QuickTaskModal
                         inline
@@ -5541,7 +5541,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                             {renderTimelineView()}
                         </div>
                     ) : (
-                        <div className={`flex flex-col h-auto self-start ws-lg:sticky ws-lg:top-[calc(1rem-var(--gutter))] bg-white rounded-lg border border-gray-200 shadow-xs ws-lg:overflow-hidden overflow-visible ${calendarHub.expanded ? "ws-lg:col-span-2 ws-lg:order-first" : ""}`}>
+                        <div className={`flex flex-col h-auto self-start ws-lg:sticky ws-lg:top-[calc(var(--header-sticky-offset)_+_1rem_-_var(--gutter))] bg-white rounded-lg border border-gray-200 shadow-xs ws-lg:overflow-hidden overflow-visible ${calendarHub.expanded ? "ws-lg:col-span-2 ws-lg:order-first" : ""}`}>
                             {renderCalendarPanel({
                                 anchor: currentDate,
                                 scope: calendarScope,
