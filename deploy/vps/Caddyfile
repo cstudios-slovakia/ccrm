@@ -4,6 +4,15 @@
 {$CCRM_DOMAIN} {
 	encode zstd gzip
 
+	header {
+		-Server
+		-X-Powered-By
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "SAMEORIGIN"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+
 	# Uploads of up to 128M (php.ini) plus multipart overhead.
 	request_body {
 		max_size 150MB

@@ -115,7 +115,8 @@ function startAlert(
   }, 550);
 }
 
-chrome.runtime.onMessage.addListener((message: any, _sender: unknown, sendResponse: (res: unknown) => void) => {
+chrome.runtime.onMessage.addListener((message: any, sender: { id?: string } | undefined, sendResponse: (res: unknown) => void) => {
+  if (sender?.id !== chrome.runtime.id) return false;
   if (message?.type === "offscreen-alert-start") {
     startAlert(message, message.playNow !== false);
     sendResponse({ ok: true });

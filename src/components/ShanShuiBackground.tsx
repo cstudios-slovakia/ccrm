@@ -22,6 +22,7 @@ export const ShanShuiBackground: React.FC<ShanShuiBackgroundProps> = ({ classNam
       <iframe
         title="Shan Shui Infinite Scroll"
         src="/shanshui.html"
+        sandbox="allow-scripts"
         tabIndex={-1}
         className={`absolute inset-0 w-full h-full border-0 pointer-events-none select-none transition-opacity duration-1000 ease-out ${
           isLoaded ? "opacity-100" : "opacity-0"

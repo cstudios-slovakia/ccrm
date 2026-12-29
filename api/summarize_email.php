@@ -65,6 +65,7 @@ try {
 // read (a BODY[] fetch without FT_PEEK) after the broker had been fixed. The
 // broker returns early when included from another endpoint, so only its helpers
 // are picked up here.
+require_once __DIR__ . '/imap_client.php';
 require_once __DIR__ . '/mail_broker.php';
 require_once __DIR__ . '/graph_mail.php';
 
@@ -72,16 +73,16 @@ require_once __DIR__ . '/graph_mail.php';
 function ccrm_summary_body_from_mailbox($settings, $folder, $uid) {
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
         return '';
     }
     // Never fall back to treating the UID as a sequence number - that reads
     // (and summarises) a different message once the mailbox has had a deletion.
-    $msgNo = @imap_msgno($imapStream, (int)$uid);
+    $msgNo = @ccrm_imap_msgno($imapStream, (int)$uid);
     $text = $msgNo ? fetch_email_body_text($imapStream, $msgNo) : '';
-    @imap_close($imapStream);
-    @imap_errors();
+    @ccrm_imap_close($imapStream);
+    @ccrm_imap_errors();
     return $text;
 }
 

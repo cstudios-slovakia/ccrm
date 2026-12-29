@@ -26,6 +26,7 @@ require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/read_scope.php';
 require_once __DIR__ . '/schema.php';
+require_once __DIR__ . '/imap_client.php';
 require_once __DIR__ . '/mail_filing.php';
 require_once __DIR__ . '/botman/botman_lib.php';
 require_once __DIR__ . '/marveen/marveen_lib.php';
@@ -534,7 +535,7 @@ try {
             'success' => true,
             'mailboxes' => $boxes,
             'userMailboxes' => $users,
-            'imapAvailable' => function_exists('imap_open') || !$needsImap,
+            'imapAvailable' => ccrm_imap_available() || !$needsImap,
             'environment' => ccrm_marveen_detect_env(),
             'skills' => ccrm_marveen_list_skills($pdo),
             'starterTemplates' => ccrm_marveen_skill_starter_templates(),

@@ -6,6 +6,10 @@
 # Mounted into the CRM's site block by docker-compose.waai.yml. Without that overlay this file is not
 # read, and a CRM without WAAI starts as before (waai-web does not resolve there).
 handle_path /waai-api/* {
+	header {
+		-Server
+		-X-Powered-By
+	}
 	rewrite * /api/ccrm/v1{path}
 	reverse_proxy waai-web:3000 {
 		# The QR / link-status stream is Server-Sent Events; do not buffer it.

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/imap_client.php';
 require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/brand.php';
 require_once __DIR__ . '/schema.php';
@@ -303,8 +304,8 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
     if (empty($settings['imapHost']) || empty($settings['imapUser']) || empty($settings['imapPassword'])) {
         return ['success' => false, 'polled' => false, 'message' => 'IMAP credentials are not configured.'];
     }
-    if (!function_exists('imap_open')) {
-        return ['success' => false, 'polled' => false, 'message' => 'PHP IMAP extension is not available.'];
+    if (!ccrm_imap_available()) {
+        return ['success' => false, 'polled' => false, 'message' => 'PHP IMAP client is not available.'];
     }
 
     $folder = !empty($settings['imapFolder']) ? (string)$settings['imapFolder'] : 'INBOX';
@@ -315,18 +316,18 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
         return ['success' => false, 'polled' => false, 'message' => 'IMAP settings are incomplete.'];
     }
 
-    $inbox = @imap_open($mailbox, (string)$settings['imapUser'], (string)$settings['imapPassword']);
+    $inbox = @ccrm_imap_open($mailbox, (string)$settings['imapUser'], (string)$settings['imapPassword']);
     if (!$inbox) {
-        $err = imap_last_error() ?: 'Could not connect to IMAP server.';
-        imap_errors();
+        $err = ccrm_imap_last_error() ?: 'Could not connect to IMAP server.';
+        ccrm_imap_errors();
         return ['success' => false, 'polled' => false, 'message' => $err];
     }
 
-    $unseenUids = @imap_search($inbox, 'UNSEEN', SE_UID);
+    $unseenUids = @ccrm_imap_search($inbox, 'UNSEEN', CCRM_IMAP_SE_UID);
     if (!$unseenUids || !is_array($unseenUids)) {
-        imap_errors();
-        imap_alerts();
-        imap_close($inbox);
+        ccrm_imap_errors();
+        ccrm_imap_alerts();
+        ccrm_imap_close($inbox);
         return ['success' => true, 'polled' => true, 'created' => 0, 'replied' => 0, 'skippedWhitelist' => 0];
     }
 
@@ -369,10 +370,10 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
 
     $sliceUids = array_slice($unseenUids, 0, 25);
     foreach ($sliceUids as $uid) {
-        $msgNo = @imap_msgno($inbox, (int)$uid);
+        $msgNo = @ccrm_imap_msgno($inbox, (int)$uid);
         if (!$msgNo) continue;
 
-        $header = @imap_headerinfo($inbox, $msgNo);
+        $header = @ccrm_imap_headerinfo($inbox, $msgNo);
         if (!$header) continue;
 
         $fromEmail = '';
@@ -390,12 +391,12 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
         $dupStmt = $pdo->prepare("SELECT `id` FROM `tickets` WHERE `email_message_id` = ? UNION SELECT `id` FROM `ticket_messages` WHERE `email_message_id` = ? LIMIT 1");
         $dupStmt->execute([$messageId, $messageId]);
         if ($dupStmt->fetchColumn()) {
-            @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
+            @ccrm_imap_setflag_full($inbox, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
             continue;
         }
 
         // Fetch body and save any safe email attachments to uploads/tickets/
-        $structure = @imap_fetchstructure($inbox, (int)$uid, FT_UID);
+        $structure = @ccrm_imap_fetchstructure($inbox, (int)$uid, CCRM_IMAP_FT_UID);
         $bodies = ['html' => '', 'plain' => ''];
         $attachments = [];
         $savedAttachments = [];
@@ -416,7 +417,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
                     $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
                     $allowedExt = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx'];
                     if (!in_array($ext, $allowedExt, true)) continue;
-                    $rawPart = @imap_fetchbody($inbox, (int)$uid, $partNum, FT_UID | FT_PEEK);
+                    $rawPart = @ccrm_imap_fetchbody($inbox, (int)$uid, $partNum, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
                     if ($rawPart === false || $rawPart === '') continue;
                     $enc = (int)($att['encoding'] ?? 0);
                     if ($enc === 3) $rawPart = base64_decode($rawPart);
@@ -445,7 +446,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
         $savedAttsJson = json_encode($savedAttachments, JSON_UNESCAPED_UNICODE);
         $bodyText = trim($bodies['plain'] !== '' ? $bodies['plain'] : strip_tags($bodies['html']));
         if ($bodyText === '') {
-            $rawBody = @imap_body($inbox, (int)$uid, FT_UID | FT_PEEK);
+            $rawBody = @ccrm_imap_body($inbox, (int)$uid, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
             $bodyText = trim(strip_tags((string)$rawBody));
         }
 
@@ -483,7 +484,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
                 // rv-exempt: a client reply is an append (see docs/SYNC-SAFETY.md, phase 6): no bump, or the agent typing a reply is refused
                 $pdo->prepare("UPDATE `tickets` SET `status` = ?, `reopened_count` = `reopened_count` + ?, `updated_at` = NOW() WHERE `id` = ?")->execute([$newStatus, $reopenInc, $existingTicket['id']]);
             }
-            @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
+            @ccrm_imap_setflag_full($inbox, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
             $repliedCount++;
             ccrm_bump_data_version($pdo);
             continue;
@@ -556,7 +557,7 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
         $combinedWhitelist = array_values(array_unique(array_merge($projectWhitelist, $clientWhitelist)));
 
         if (!empty($combinedWhitelist) && !ccrm_email_matches_whitelist($fromEmail, $combinedWhitelist)) {
-            @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
+            @ccrm_imap_setflag_full($inbox, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
             $skippedWhitelist++;
             continue;
         }
@@ -603,14 +604,14 @@ function ccrm_poll_ticket_imap(PDO $pdo, bool $force = false): array {
             VALUES (?, ?, 'client', ?, ?, 0, ?, ?, ?, NOW())
         ")->execute([$msgId, $tckId, $fromName ?: $fromEmail, $fromEmail, $bodyText, $savedAttsJson, $messageId]);
 
-        @imap_setflag_full($inbox, (string)$uid, "\\Seen", ST_UID);
+        @ccrm_imap_setflag_full($inbox, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
         $createdCount++;
         ccrm_bump_data_version($pdo);
     }
 
-    imap_errors();
-    imap_alerts();
-    imap_close($inbox);
+    ccrm_imap_errors();
+    ccrm_imap_alerts();
+    ccrm_imap_close($inbox);
 
     return [
         'success' => true,
@@ -803,8 +804,8 @@ if ($action === 'test_imap') {
         echo json_encode(['success' => false, 'message' => 'Missing IMAP host, user, or password.']);
         exit;
     }
-    if (!function_exists('imap_open')) {
-        echo json_encode(['success' => false, 'message' => 'PHP IMAP extension is not installed.']);
+    if (!ccrm_imap_available()) {
+        echo json_encode(['success' => false, 'message' => 'PHP IMAP client is not available.']);
         exit;
     }
 
@@ -826,15 +827,15 @@ if ($action === 'test_imap') {
         echo json_encode(['success' => false, 'message' => 'IMAP settings are incomplete.']);
         exit;
     }
-    $conn = @imap_open($mailbox, $user, $pass, OP_HALFOPEN, 1);
+    $conn = @ccrm_imap_open($mailbox, $user, $pass, CCRM_IMAP_OP_HALFOPEN, 1);
     if ($conn) {
-        imap_errors();
-        imap_alerts();
-        imap_close($conn);
+        ccrm_imap_errors();
+        ccrm_imap_alerts();
+        ccrm_imap_close($conn);
         echo json_encode(['success' => true, 'message' => 'IMAP connection verified successfully.']);
     } else {
-        $err = imap_last_error() ?: 'IMAP connection failed.';
-        imap_errors();
+        $err = ccrm_imap_last_error() ?: 'IMAP connection failed.';
+        ccrm_imap_errors();
         echo json_encode(['success' => false, 'message' => $err]);
     }
     exit;

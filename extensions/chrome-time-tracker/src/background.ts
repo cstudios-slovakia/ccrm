@@ -667,7 +667,8 @@ chrome.commands?.onCommand?.addListener(async (command: string) => {
   await openConfirmationWidget();
 });
 
-chrome.runtime.onMessage.addListener((message: any, _sender: unknown, sendResponse: (value: unknown) => void) => {
+chrome.runtime.onMessage.addListener((message: any, sender: { id?: string } | undefined, sendResponse: (value: unknown) => void) => {
+  if (sender?.id !== chrome.runtime.id) return false;
   if (message?.type === "refresh") {
     void saveLocal({ testAlertUntil: null }).then(() => tick()).then(() => sendResponse({ ok: true }));
     return true;

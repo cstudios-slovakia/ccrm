@@ -97,8 +97,11 @@ function header(todaySeconds: number | null, paired = true): string {
 function originOf(input: string): string | null {
   try {
     const url = new URL(input.includes("://") ? input : `https://${input}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    return url.origin;
+    if (url.protocol === "https:") return url.origin;
+    if (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+      return url.origin;
+    }
+    return null;
   } catch {
     return null;
   }

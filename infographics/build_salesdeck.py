@@ -8,10 +8,10 @@ import os
 import sys
 import base64
 import subprocess
+import tempfile
 import pypdf
 
 INFOGRAPHICS_DIR = "/Users/erik/Documents/vibe coding/crm/infographics"
-OUTPUT_HTML = "/tmp/ccrm_salesdeck.html"
 OUTPUT_PDF = "/Users/erik/Documents/vibe coding/crm/infographics/CCRM_Enterprise_Salesdeck.pdf"
 
 def get_base64_image(filename):
@@ -1482,23 +1482,35 @@ html_content = f"""<!DOCTYPE html>
 </html>
 """
 
-with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
-    f.write(html_content)
+tmp_html_path = None
+try:
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        suffix=".html",
+        prefix="ccrm_salesdeck_",
+        encoding="utf-8",
+        delete=False,
+    ) as f:
+        f.write(html_content)
+        tmp_html_path = f.name
 
-print(f"HTML saved to {OUTPUT_HTML} ({len(html_content)} bytes).")
-print(f"Executing Google Chrome headless PDF export...")
+    print(f"HTML saved to {tmp_html_path} ({len(html_content)} bytes).")
+    print("Executing Google Chrome headless PDF export...")
 
-cmd = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "--headless",
-    "--disable-gpu",
-    "--no-pdf-header-footer",
-    f"--print-to-pdf={OUTPUT_PDF}",
-    OUTPUT_HTML
-]
+    cmd = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "--headless",
+        "--disable-gpu",
+        "--no-pdf-header-footer",
+        f"--print-to-pdf={OUTPUT_PDF}",
+        tmp_html_path,
+    ]
 
-res = subprocess.run(cmd, capture_output=True, text=True)
-print("Chrome return code:", res.returncode)
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    print("Chrome return code:", res.returncode)
+finally:
+    if tmp_html_path and os.path.exists(tmp_html_path):
+        os.unlink(tmp_html_path)
 
 if os.path.exists(OUTPUT_PDF):
     size = os.path.getsize(OUTPUT_PDF)

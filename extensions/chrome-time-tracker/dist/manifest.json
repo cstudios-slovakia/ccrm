@@ -21,7 +21,7 @@
   },
   "permissions": ["storage", "alarms", "idle", "notifications", "offscreen", "contextMenus", "sidePanel"],
   "optional_permissions": ["tabs"],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "commands": {
     "_execute_action": {
       "suggested_key": {

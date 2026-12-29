@@ -17,6 +17,7 @@
  */
 $api = getenv('CCRM_API_DIR') ?: __DIR__ . '/../public/api';
 require_once $api . '/auth.php';
+require_once $api . '/imap_client.php';
 require_once $api . '/mail_filing.php';
 
 $fails = 0;
@@ -110,18 +111,18 @@ $profile = fn($user, $password = null) => [
 $append = function (string $user, string $folder, string $from, string $to, string $subject, string $body, ?string $messageId = null, ?string $date = null) use ($profile) {
     $settings = $profile($user);
     $mailbox = get_imap_mailbox_string($settings, $folder === 'INBOX' ? 'INBOX' : $folder);
-    $stream = @imap_open(get_imap_mailbox_string($settings, ''), $user, $settings['imapPassword'], OP_HALFOPEN);
-    if (!$stream) throw new RuntimeException('cannot open the test IMAP server: ' . imap_last_error());
+    $stream = @ccrm_imap_open(get_imap_mailbox_string($settings, ''), $user, $settings['imapPassword'], CCRM_IMAP_OP_HALFOPEN);
+    if (!$stream) throw new RuntimeException('cannot open the test IMAP server: ' . ccrm_imap_last_error());
     $when = $date ? date('r', strtotime($date)) : date('r');
     $raw = "From: $from\r\nTo: $to\r\nSubject: $subject\r\nDate: $when\r\n" . ($messageId ? "Message-ID: <$messageId>\r\n" : '')
         . "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n$body\r\n";
-    $ok = @imap_append($stream, $mailbox, $raw, '', $date ? date('d-M-Y H:i:s O', strtotime($date)) : null);
-    if (!$ok) throw new RuntimeException('append failed: ' . imap_last_error());
-    @imap_close($stream);
-    $check = @imap_open($mailbox, $user, $settings['imapPassword']);
-    $uids = imap_search($check, 'ALL', SE_UID);
+    $ok = @ccrm_imap_append($stream, $mailbox, $raw, '', $date ? date('d-M-Y H:i:s O', strtotime($date)) : null);
+    if (!$ok) throw new RuntimeException('append failed: ' . ccrm_imap_last_error());
+    @ccrm_imap_close($stream);
+    $check = @ccrm_imap_open($mailbox, $user, $settings['imapPassword']);
+    $uids = ccrm_imap_search($check, 'ALL', CCRM_IMAP_SE_UID);
     $uid = max($uids);
-    @imap_close($check);
+    @ccrm_imap_close($check);
     return (int)$uid;
 };
 try {
@@ -233,8 +234,8 @@ $check('a removed entry stays removed when the mailbox is read again', (int)$hid
 $appendMime = function (string $user, string $from, string $to, string $subject, string $body, array $files, string $messageId) use ($profile) {
     $settings = $profile($user);
     $mailbox = get_imap_mailbox_string($settings, 'INBOX');
-    $stream = @imap_open(get_imap_mailbox_string($settings, ''), $user, $settings['imapPassword'], OP_HALFOPEN);
-    if (!$stream) throw new RuntimeException('cannot open the test IMAP server: ' . imap_last_error());
+    $stream = @ccrm_imap_open(get_imap_mailbox_string($settings, ''), $user, $settings['imapPassword'], CCRM_IMAP_OP_HALFOPEN);
+    if (!$stream) throw new RuntimeException('cannot open the test IMAP server: ' . ccrm_imap_last_error());
     $b = 'bnd' . bin2hex(random_bytes(6));
     $raw = "From: $from\r\nTo: $to\r\nSubject: $subject\r\nDate: " . date('r') . "\r\nMessage-ID: <$messageId>\r\nMIME-Version: 1.0\r\n"
         . "Content-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n--$b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n$body\r\n";
@@ -243,11 +244,11 @@ $appendMime = function (string $user, string $from, string $to, string $subject,
             . "Content-Disposition: attachment; filename=\"$name\"\r\n\r\n" . chunk_split(base64_encode($bytes)) . "\r\n";
     }
     $raw .= "--$b--\r\n";
-    if (!@imap_append($stream, $mailbox, $raw)) throw new RuntimeException('append failed: ' . imap_last_error());
-    @imap_close($stream);
-    $c = @imap_open($mailbox, $user, $settings['imapPassword']);
-    $uid = max(imap_search($c, 'ALL', SE_UID));
-    @imap_close($c);
+    if (!@ccrm_imap_append($stream, $mailbox, $raw)) throw new RuntimeException('append failed: ' . ccrm_imap_last_error());
+    @ccrm_imap_close($stream);
+    $c = @ccrm_imap_open($mailbox, $user, $settings['imapPassword']);
+    $uid = max(ccrm_imap_search($c, 'ALL', CCRM_IMAP_SE_UID));
+    @ccrm_imap_close($c);
     return (int)$uid;
 };
 $pdfBytes = "%PDF-1.4\n" . str_repeat("1 0 obj << /Type /Catalog >> endobj\n", 3) . "%%EOF\n";

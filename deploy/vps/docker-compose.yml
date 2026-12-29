@@ -1,7 +1,7 @@
 # CCRM production stack for a VPS.  Usage: see README.md in this folder.
 #
 #   Internet :80/:443 -> caddy (TLS, HTTP/2+3, compression)
-#                          -> web (Apache + PHP 8.3, docroot = git checkout)
+#                          -> web (Apache + PHP 8.4, docroot = git checkout)
 #                               -> db (MySQL 8.4)   -> vector_db (MariaDB 11.8)
 #
 # Only caddy publishes ports. The databases are reachable from the web container
@@ -17,7 +17,7 @@ x-logging: &logging
 
 services:
   caddy:
-    image: caddy:2
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     logging: *logging
     ports:

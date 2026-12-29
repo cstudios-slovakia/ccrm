@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/imap_client.php';
 require_once __DIR__ . '/record_versions.php';
 /**
  * Background mail filing: read the company mailboxes and every user's mailbox over
@@ -238,10 +239,10 @@ function ccrm_mail_store_event(PDO $pdo, array $m): string {
  */
 function ccrm_mail_process_uid(PDO $pdo, $stream, int $uid, array $ctx, ?int $msgNo = null): string {
     if ($msgNo === null || $msgNo <= 0) {
-        $msgNo = (int)@imap_msgno($stream, $uid);
+        $msgNo = (int)@ccrm_imap_msgno($stream, $uid);
     }
     if (!$msgNo) return 'skipped';
-    $h = @imap_headerinfo($stream, $msgNo);
+    $h = @ccrm_imap_headerinfo($stream, $msgNo);
     if (!$h) return 'skipped';
     $timestamp = !empty($h->udate) ? (int)$h->udate : (isset($h->date) ? (int)strtotime($h->date) : time());
     if (!empty($ctx['cutoff']) && $timestamp < $ctx['cutoff']) return 'old';
@@ -267,7 +268,7 @@ function ccrm_mail_process_uid(PDO $pdo, $stream, int $uid, array $ctx, ?int $ms
     $structure = null;
     try {
         $bodyRaw = fetch_email_body_text($stream, $msgNo);
-        $structure = @imap_fetchstructure($stream, $msgNo);
+        $structure = @ccrm_imap_fetchstructure($stream, $msgNo);
     } catch (\Throwable $e) {
         // A message whose body cannot be read is still worth a timeline entry.
     }
@@ -391,16 +392,16 @@ function ccrm_mail_run_folder(PDO $pdo, array $source, string $folder, array $ct
     $settings = $source['settings'];
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $stream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $stream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$stream) {
-        $err = imap_last_error() ?: 'could not open the folder';
-        @imap_errors();
+        $err = ccrm_imap_last_error() ?: 'could not open the folder';
+        @ccrm_imap_errors();
         throw new \RuntimeException('IMAP "' . $folder . '": ' . $err);
     }
     $ctx = $ctxBase + ['folder' => $folder, 'imap_user' => $imapUser];
     $st = ccrm_mail_state_load($pdo, $source['key'], $folder);
     try {
-        $status = @imap_status($stream, $mailbox, SA_UIDVALIDITY | SA_UIDNEXT);
+        $status = @ccrm_imap_status($stream, $mailbox, CCRM_IMAP_SA_UIDVALIDITY | CCRM_IMAP_SA_UIDNEXT);
         $validity = $status ? (int)$status->uidvalidity : null;
         $nextUid = $status ? (int)$status->uidnext : 0;
 
@@ -424,7 +425,7 @@ function ccrm_mail_run_folder(PDO $pdo, array $source, string $folder, array $ct
 
         // 1. New mail (UIDs above the high-water mark), oldest first so the mark only moves up.
         if ($nextUid - 1 > (int)$st['last_uid']) {
-            $overview = @imap_fetch_overview($stream, ((int)$st['last_uid'] + 1) . ':' . ($nextUid - 1), FT_UID);
+            $overview = @ccrm_imap_fetch_overview($stream, ((int)$st['last_uid'] + 1) . ':' . ($nextUid - 1), CCRM_IMAP_FT_UID);
             $newItems = [];
             foreach (is_array($overview) ? $overview : [] as $o) {
                 if ((int)$o->uid > (int)$st['last_uid']) {
@@ -448,17 +449,17 @@ function ccrm_mail_run_folder(PDO $pdo, array $source, string $folder, array $ct
         if (empty($st['backfill_done']) && $budget['left'] > 0 && microtime(true) < $budget['deadline']) {
             $criteria = !empty($ctx['cutoff']) ? 'SINCE "' . date('d-M-Y', (int)$ctx['cutoff']) . '"' : 'ALL';
             if ($criteria === 'ALL') {
-                $numMsg = (int)@imap_num_msg($stream);
+                $numMsg = (int)@ccrm_imap_num_msg($stream);
                 $foundSeqs = $numMsg > 0 ? range(1, $numMsg) : [];
             } else {
-                $found = @imap_search($stream, $criteria);
+                $found = @ccrm_imap_search($stream, $criteria);
                 $foundSeqs = is_array($found) ? array_map('intval', $found) : [];
             }
             rsort($foundSeqs, SORT_NUMERIC);
             $upper = (int)($st['backfill_upper_uid'] ?? 0);
             $stoppedEarly = false;
             foreach (array_chunk($foundSeqs, 50) as $seqChunk) {
-                $ovChunk = @imap_fetch_overview($stream, implode(',', $seqChunk), 0);
+                $ovChunk = @ccrm_imap_fetch_overview($stream, implode(',', $seqChunk), 0);
                 if (!is_array($ovChunk)) continue;
                 usort($ovChunk, fn($a, $b) => ((int)($b->uid ?? 0)) <=> ((int)($a->uid ?? 0)));
                 foreach ($ovChunk as $o) {
@@ -478,13 +479,13 @@ function ccrm_mail_run_folder(PDO $pdo, array $source, string $folder, array $ct
     } catch (\Throwable $e) {
         $st['last_error'] = mb_substr($e->getMessage(), 0, 500, 'UTF-8');
         ccrm_mail_state_save($pdo, $source['key'], $folder, $st);
-        @imap_close($stream);
-        @imap_errors();
+        @ccrm_imap_close($stream);
+        @ccrm_imap_errors();
         throw $e;
     }
     ccrm_mail_state_save($pdo, $source['key'], $folder, $st);
-    @imap_close($stream);
-    @imap_errors();
+    @ccrm_imap_close($stream);
+    @ccrm_imap_errors();
     return $counts;
 }
 
@@ -499,8 +500,8 @@ function ccrm_mail_run_source_imap(PDO $pdo, array $source, array $index, array 
     ];
     $total = ['seen' => 0, 'filed' => 0, 'updated' => 0, 'duplicate' => 0, 'hidden' => 0];
     $errors = [];
-    if (!function_exists('imap_open')) {
-        return [$total, ['PHP IMAP extension is not available.']];
+    if (!ccrm_imap_available()) {
+        return [$total, ['PHP IMAP client is not available.']];
     }
     $folders = ['INBOX'];
     try {
@@ -545,13 +546,13 @@ function ccrm_mail_run_source(PDO $pdo, array $source, array $index, array $inte
 function ccrm_run_mail_filing(PDO $pdo, array $opts = []): array {
     // Without the IMAP extension only the Microsoft 365 mailboxes can be read. With none of
     // those either there is nothing to do, which is said as it always was.
-    if (!function_exists('imap_open')) {
+    if (!ccrm_imap_available()) {
         $hasGraph = false;
         foreach (ccrm_mail_filing_sources($pdo) as $s) {
             if (($s['backend'] ?? 'imap') === 'graph') { $hasGraph = true; break; }
         }
         if (!$hasGraph) {
-            return ['success' => false, 'ran' => false, 'message' => 'PHP IMAP extension is not available.'];
+            return ['success' => false, 'ran' => false, 'message' => 'PHP IMAP client is not available.'];
         }
     }
     $lock = (int)$pdo->query("SELECT GET_LOCK('ccrm_mail_filing', 0)")->fetchColumn();

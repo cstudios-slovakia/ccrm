@@ -6,7 +6,7 @@ only provide the runtime it needs.
 
 ```
 Internet :80/:443 → caddy (auto TLS, HTTP/2+3, zstd/gzip)
-   → web (Apache + PHP 8.3, docroot = /srv/ccrm git checkout)
+   → web (Apache + PHP 8.4, docroot = /srv/ccrm git checkout)
         → db (MySQL 8.4)  → vector_db (MariaDB 11.8, RAG)
 host crontab → cron-tick.sh every minute, backup.sh daily
 ```
@@ -32,8 +32,8 @@ chmod +x *.sh
 # 3. Start the databases, then clone as www-data and publish. (A private
 #    repo needs a read-only deploy key in /srv/ccrm-ssh and an ssh:// URL.)
 docker compose up -d --build db vector_db web
-docker compose exec -u www-data web git clone --depth 1 -b 1.12-mango https://github.com/cstudios-slovakia/ccrm.git .
-docker compose exec -u www-data web composer install --no-dev
+docker compose exec -u www-data web git clone --depth 1 -b main https://github.com/cstudios-slovakia/ccrm.git .
+docker compose exec -u www-data web composer install --no-dev --no-scripts --no-plugins
 docker compose exec -u www-data web php kprnq update
 docker compose up -d caddy
 ```
@@ -99,3 +99,7 @@ docker compose -f docker-compose.yml -f docker-compose.waai.yml up -d
 - **Logs:** `docker compose logs -f web caddy`.
 - **Restart policy** is `unless-stopped`, so the stack returns after a reboot
   as long as the Docker service is enabled at boot.
+- **Base image digest refreshes:** base images in `Dockerfile` and
+  `docker-compose.yml` are digest-pinned for reproducible builds. Periodically
+  refresh those digests (e.g. monthly) and run `docker compose build --pull`
+  to pick up upstream Debian/PHP/Caddy security patches.

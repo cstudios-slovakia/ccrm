@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/imap_client.php';
 /**
  * Attachments of mail the background job filed onto a timeline (api/mail_filing.php).
  *
@@ -123,7 +124,7 @@ function ccrm_mail_keep_attachments($stream, int $msgNo, $structure, array $prev
             && (int)$a['size'] <= CCRM_MAIL_ATTACHMENT_MAX_BYTES * 1.4
             && $left > 0;
         if ($keepable) {
-            $data = @imap_fetchbody($stream, $msgNo, $part, FT_PEEK);
+            $data = @ccrm_imap_fetchbody($stream, $msgNo, $part, CCRM_IMAP_FT_PEEK);
             $data = is_string($data) ? decode_imap_body($data, $node->encoding ?? 0) : '';
             if (is_string($data) && $data !== '' && strlen($data) <= CCRM_MAIL_ATTACHMENT_MAX_BYTES && strlen($data) <= $left) {
                 $key = ccrm_employee_private_new_name($safeName);

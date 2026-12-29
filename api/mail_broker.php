@@ -3,6 +3,7 @@ require_once __DIR__ . '/brand.php';
 ini_set('display_errors', '0');
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/mail_guard.php';
+require_once __DIR__ . '/imap_client.php';
 
 // This file is both the mailbox endpoint and the home of send_smtp_email(),
 // which the workflow engine includes to deliver a "Send e-mail" action. When it
@@ -25,12 +26,10 @@ ccrm_require_auth();
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
-if (function_exists('imap_timeout')) {
-    @imap_timeout(IMAP_OPENTIMEOUT, 8);
-    @imap_timeout(IMAP_READTIMEOUT, 8);
-    @imap_timeout(IMAP_WRITETIMEOUT, 8);
-    @imap_timeout(IMAP_CLOSETIMEOUT, 4);
-}
+ccrm_imap_timeout(CCRM_IMAP_OPENTIMEOUT, 8);
+ccrm_imap_timeout(CCRM_IMAP_READTIMEOUT, 8);
+ccrm_imap_timeout(CCRM_IMAP_WRITETIMEOUT, 8);
+ccrm_imap_timeout(CCRM_IMAP_CLOSETIMEOUT, 4);
 
 $configFile = dirname(__DIR__) . '/config.php';
 if (!file_exists($configFile)) {
@@ -994,9 +993,9 @@ function ccrm_resolve_sent_folder($settings) {
     }
 
     $resolved = 'Sent';
-    $stream = @imap_open($root, $imapUser, $imapPass, OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $stream = @ccrm_imap_open($root, $imapUser, $imapPass, CCRM_IMAP_OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if ($stream) {
-        $list = @imap_getmailboxes($stream, $root, '*');
+        $list = @ccrm_imap_getmailboxes($stream, $root, '*');
         if (is_array($list)) {
             $names = [];
             foreach ($list as $box) {
@@ -1012,16 +1011,16 @@ function ccrm_resolve_sent_folder($settings) {
             ];
             foreach ($candidates as $candidate) {
                 foreach ($names as $n) {
-                    if (strcasecmp($n, $candidate) === 0 || strcasecmp(@imap_utf8($n), $candidate) === 0) {
+                    if (strcasecmp($n, $candidate) === 0 || strcasecmp(@ccrm_imap_utf8($n), $candidate) === 0) {
                         $resolved = $n;
                         break 2;
                     }
                 }
             }
         }
-        @imap_close($stream);
+        @ccrm_imap_close($stream);
     }
-    @imap_errors();
+    @ccrm_imap_errors();
 
     @file_put_contents($cacheFile, $resolved);
     $cache[$root] = $resolved;
@@ -1058,19 +1057,19 @@ function ccrm_append_to_sent($settings, $rawMessage) {
         $mailbox = get_imap_mailbox_string($settings, $folder);
         list($imapUser, $imapPass) = get_imap_credentials($settings);
 
-        $stream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+        $stream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
         if (!$stream) {
-            error_log('CCRM: cannot open "' . $folder . '" to file a sent message: ' . imap_last_error());
-            @imap_errors();
+            error_log('CCRM: cannot open "' . $folder . '" to file a sent message: ' . ccrm_imap_last_error());
+            @ccrm_imap_errors();
             return false;
         }
 
-        $ok = @imap_append($stream, $mailbox, $rawMessage, "\\Seen");
+        $ok = @ccrm_imap_append($stream, $mailbox, $rawMessage, "\\Seen");
         if (!$ok) {
-            error_log('CCRM: IMAP APPEND to "' . $folder . '" failed: ' . imap_last_error());
+            error_log('CCRM: IMAP APPEND to "' . $folder . '" failed: ' . ccrm_imap_last_error());
         }
-        @imap_close($stream);
-        @imap_errors();
+        @ccrm_imap_close($stream);
+        @ccrm_imap_errors();
         return (bool) $ok;
     } catch (\Throwable $e) {
         error_log('CCRM: could not file sent message: ' . $e->getMessage());
@@ -1138,12 +1137,12 @@ function test_mail_connections($settings) {
     // 1. Test IMAP
     $mailbox = get_imap_mailbox_string($settings);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, CCRM_IMAP_OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     
     if (!$imapStream) {
-        return ['success' => false, 'error' => 'IMAP connection failed: ' . imap_last_error()];
+        return ['success' => false, 'error' => 'IMAP connection failed: ' . ccrm_imap_last_error()];
     }
-    @imap_close($imapStream);
+    @ccrm_imap_close($imapStream);
     
     // 2. Test SMTP socket
     $host = ccrm_resolve_mail_host($settings, 'smtp');
@@ -1171,12 +1170,12 @@ function test_mail_connections($settings) {
 function fetch_imap_folders($settings) {
     $mailbox = get_imap_mailbox_string($settings);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, CCRM_IMAP_OP_HALFOPEN, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
-        throw new Exception('IMAP connection failed: ' . imap_last_error());
+        throw new Exception('IMAP connection failed: ' . ccrm_imap_last_error());
     }
     
-    $list = imap_getmailboxes($imapStream, $mailbox, "*");
+    $list = ccrm_imap_getmailboxes($imapStream, $mailbox, "*");
     $folders = [];
     if ($list) {
         foreach ($list as $key => $val) {
@@ -1189,7 +1188,7 @@ function fetch_imap_folders($settings) {
         }
     }
     
-    @imap_close($imapStream);
+    @ccrm_imap_close($imapStream);
     return $folders;
 }
 
@@ -1197,9 +1196,9 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
     $mailboxAddresses = ccrm_mailbox_addresses($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
-        throw new Exception('IMAP Connection failed: ' . imap_last_error());
+        throw new Exception('IMAP Connection failed: ' . ccrm_imap_last_error());
     }
 
     // Respect `backfillSince` ("Earliest mail to file" / earliest date to load emails from)
@@ -1225,8 +1224,8 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
     if (!empty($searchEmail)) {
         $qFrom = 'FROM "' . $searchEmail . '"' . ($sinceCriterion !== '' ? ' ' . $sinceCriterion : '');
         $qTo = 'TO "' . $searchEmail . '"' . ($sinceCriterion !== '' ? ' ' . $sinceCriterion : '');
-        $seqsFrom = @imap_search($imapStream, $qFrom);
-        $seqsTo = @imap_search($imapStream, $qTo);
+        $seqsFrom = @ccrm_imap_search($imapStream, $qFrom);
+        $seqsTo = @ccrm_imap_search($imapStream, $qTo);
         $combined = [];
         if (is_array($seqsFrom)) {
             $combined = array_merge($combined, $seqsFrom);
@@ -1245,10 +1244,10 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
         }
         $criteria = !empty($parts) ? implode(' ', $parts) : 'ALL';
         if ($criteria === 'ALL') {
-            $numMsg = (int)@imap_num_msg($imapStream);
+            $numMsg = (int)@ccrm_imap_num_msg($imapStream);
             $seqNums = $numMsg > 0 ? range(1, $numMsg) : [];
         } else {
-            $found = @imap_search($imapStream, $criteria);
+            $found = @ccrm_imap_search($imapStream, $criteria);
             $seqNums = is_array($found) ? array_map('intval', $found) : [];
         }
     }
@@ -1261,11 +1260,11 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
         if ($filter === 'unread' && empty($searchEmail)) {
             $unseen = count($seqNums);
         } else {
-            $unseenFound = @imap_search($imapStream, 'UNSEEN ' . $sinceCriterion);
+            $unseenFound = @ccrm_imap_search($imapStream, 'UNSEEN ' . $sinceCriterion);
             $unseen = is_array($unseenFound) ? count($unseenFound) : 0;
         }
     } else {
-        $status = @imap_status($imapStream, $mailbox, SA_UNSEEN);
+        $status = @ccrm_imap_status($imapStream, $mailbox, CCRM_IMAP_SA_UNSEEN);
         if ($status) {
             $unseen = (int)$status->unseen;
         }
@@ -1281,7 +1280,7 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
         if (!empty($sliceSeqs)) {
             // Fetch overviews by sequence number (0) so c-client never scans 1:N UIDs.
             // Every returned $o object includes $o->uid and $o->msgno.
-            $overview = @imap_fetch_overview($imapStream, implode(',', $sliceSeqs), 0);
+            $overview = @ccrm_imap_fetch_overview($imapStream, implode(',', $sliceSeqs), 0);
             if (!is_array($overview)) {
                 $overview = [];
             }
@@ -1443,7 +1442,7 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
         }
     }
     
-    @imap_close($imapStream);
+    @ccrm_imap_close($imapStream);
     
     return [
         'emails' => $emails,
@@ -1460,18 +1459,18 @@ function fetch_imap_emails($settings, $folder, $page, $limit, $filter, $searchEm
 function fetch_imap_email_detail($settings, $folder, $uid) {
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
-        throw new Exception('IMAP Detail Connection failed: ' . imap_last_error());
+        throw new Exception('IMAP Detail Connection failed: ' . ccrm_imap_last_error());
     }
 
     $uidInt = (int)$uid;
-    // Use FT_UID directly so c-client sends `UID FETCH <uid> ...` without
-    // executing `FETCH 1:N (UID)` across the entire mailbox via imap_msgno().
-    $structure = @imap_fetchstructure($imapStream, $uidInt, FT_UID);
+    // Use CCRM_IMAP_FT_UID directly so the server receives `UID FETCH <uid> ...`
+    // without executing `FETCH 1:N (UID)` across the entire mailbox.
+    $structure = @ccrm_imap_fetchstructure($imapStream, $uidInt, CCRM_IMAP_FT_UID);
     if (!$structure) {
-        @imap_close($imapStream);
-        @imap_errors();
+        @ccrm_imap_close($imapStream);
+        @ccrm_imap_errors();
         throw new Exception('This message is no longer in ' . $folder . ' (it may have been moved or deleted).');
     }
 
@@ -1484,7 +1483,7 @@ function fetch_imap_email_detail($settings, $folder, $uid) {
             if (isset($part->parts)) {
                 foreach ($part->parts as $nestedPartNo => $nestedPart) {
                     $partStr = ($partNo + 1) . '.' . ($nestedPartNo + 1);
-                    $body = @imap_fetchbody($imapStream, $uidInt, $partStr, FT_UID | FT_PEEK);
+                    $body = @ccrm_imap_fetchbody($imapStream, $uidInt, $partStr, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
                     $body = decode_imap_body($body, $nestedPart->encoding, get_part_charset($nestedPart));
                     if (isset($nestedPart->subtype) && $nestedPart->subtype === 'HTML') {
                         $html = $body;
@@ -1493,7 +1492,7 @@ function fetch_imap_email_detail($settings, $folder, $uid) {
                     }
                 }
             } else {
-                $body = @imap_fetchbody($imapStream, $uidInt, (string)($partNo + 1), FT_UID | FT_PEEK);
+                $body = @ccrm_imap_fetchbody($imapStream, $uidInt, (string)($partNo + 1), CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
                 $body = decode_imap_body($body, $part->encoding, get_part_charset($part));
                 if (isset($part->subtype) && $part->subtype === 'HTML') {
                     $html = $body;
@@ -1503,7 +1502,7 @@ function fetch_imap_email_detail($settings, $folder, $uid) {
             }
         }
     } else {
-        $body = @imap_body($imapStream, $uidInt, FT_UID | FT_PEEK);
+        $body = @ccrm_imap_body($imapStream, $uidInt, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
         $body = decode_imap_body($body, $structure->encoding, get_part_charset($structure));
         if (isset($structure->subtype) && $structure->subtype === 'HTML') {
             $html = $body;
@@ -1513,23 +1512,22 @@ function fetch_imap_email_detail($settings, $folder, $uid) {
     }
 
     // Read the current seen state without altering it when the mailbox is small;
-    // on huge mailboxes (>2000 messages) imap_fetch_overview(..., FT_UID) scans 1:N,
-    // so let the client keep its envelope seen flag.
+    // on huge mailboxes (>2000 messages) skip the extra overview round trip.
     $out = [
         'uid' => $uid,
         'html' => safe_utf8($html),
         'text' => safe_utf8($text),
         'attachments' => $attachments,
     ];
-    if ((int)@imap_num_msg($imapStream) <= 2000) {
-        $overview = @imap_fetch_overview($imapStream, (string)$uidInt, FT_UID);
+    if ((int)@ccrm_imap_num_msg($imapStream) <= 2000) {
+        $overview = @ccrm_imap_fetch_overview($imapStream, (string)$uidInt, CCRM_IMAP_FT_UID);
         $out['seen'] = (is_array($overview) && !empty($overview) && is_object($overview[0]) && isset($overview[0]->seen))
             ? (bool)$overview[0]->seen
             : false;
     }
 
-    @imap_close($imapStream);
-    @imap_errors();
+    @ccrm_imap_close($imapStream);
+    @ccrm_imap_errors();
 
     return $out;
 }
@@ -1555,11 +1553,11 @@ function ccrm_set_seen_flag($imapStream, $uid, $seen) {
         return null;
     }
     if ($seen) {
-        @imap_setflag_full($imapStream, (string)$uid, "\\Seen", ST_UID);
+        @ccrm_imap_setflag_full($imapStream, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
     } else {
-        @imap_clearflag_full($imapStream, (string)$uid, "\\Seen", ST_UID);
+        @ccrm_imap_clearflag_full($imapStream, (string)$uid, "\\Seen", CCRM_IMAP_ST_UID);
     }
-    $overview = @imap_fetch_overview($imapStream, (string)$uid, FT_UID);
+    $overview = @ccrm_imap_fetch_overview($imapStream, (string)$uid, CCRM_IMAP_FT_UID);
     if (!is_array($overview) || empty($overview) || !is_object($overview[0])) {
         return null;
     }
@@ -1569,13 +1567,13 @@ function ccrm_set_seen_flag($imapStream, $uid, $seen) {
 function set_imap_email_seen($settings, $folder, $uid, $seen) {
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
-        throw new Exception('IMAP connection failed: ' . imap_last_error());
+        throw new Exception('IMAP connection failed: ' . ccrm_imap_last_error());
     }
     $result = ccrm_set_seen_flag($imapStream, $uid, $seen);
-    @imap_close($imapStream);
-    @imap_errors();
+    @ccrm_imap_close($imapStream);
+    @ccrm_imap_errors();
     if ($result === null) {
         throw new Exception('This message is no longer in ' . $folder . ' (it may have been moved or deleted).');
     }
@@ -1617,15 +1615,15 @@ function decode_imap_body($body, $encoding, $charset = null) {
 function delete_imap_email($settings, $folder, $uid) {
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
         throw new Exception('IMAP connection failed.');
     }
     
     // Move to Trash or delete
-    @imap_mail_move($imapStream, $uid, 'Trash', CP_UID);
-    @imap_expunge($imapStream);
-    @imap_close($imapStream);
+    @ccrm_imap_mail_move($imapStream, (string)$uid, 'Trash', CCRM_IMAP_CP_UID);
+    @ccrm_imap_expunge($imapStream);
+    @ccrm_imap_close($imapStream);
 }
 
 function send_smtp_email($settings, $to, $subject, $html) {
@@ -1999,15 +1997,15 @@ function get_part_attachment($part, $partNum) {
 function serve_imap_attachment($settings, $folder, $uid, $partNum, $name) {
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
         throw new Exception('IMAP connection failed.');
     }
 
     $uidInt = (int)$uid;
-    $structure = @imap_fetchstructure($imapStream, $uidInt, FT_UID);
+    $structure = @ccrm_imap_fetchstructure($imapStream, $uidInt, CCRM_IMAP_FT_UID);
     if (!$structure) {
-        @imap_close($imapStream);
+        @ccrm_imap_close($imapStream);
         throw new Exception('This message is no longer in ' . $folder . ' (it may have been moved or deleted).');
     }
     // Find the part encoding
@@ -2019,10 +2017,10 @@ function serve_imap_attachment($settings, $folder, $uid, $partNum, $name) {
         $encoding = $part->encoding;
     }
     
-    $data = @imap_fetchbody($imapStream, $uidInt, $partNum, FT_UID | FT_PEEK);
+    $data = @ccrm_imap_fetchbody($imapStream, $uidInt, $partNum, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
     $data = decode_imap_body($data, $encoding);
     
-    @imap_close($imapStream);
+    @ccrm_imap_close($imapStream);
     
     header('Content-Description: File Transfer');
     header('Content-Type: application/octet-stream');
@@ -2057,7 +2055,7 @@ function find_structure_part($structure, $partNum) {
 }
 
 function fetch_email_body_text($imapStream, $msgNo) {
-    $structure = @imap_fetchstructure($imapStream, $msgNo);
+    $structure = @ccrm_imap_fetchstructure($imapStream, $msgNo);
     $html = '';
     $text = '';
     if ($structure) {
@@ -2066,7 +2064,7 @@ function fetch_email_body_text($imapStream, $msgNo) {
                 if (isset($part->parts)) {
                     foreach ($part->parts as $nestedPartNo => $nestedPart) {
                         $partStr = ($partNo + 1) . '.' . ($nestedPartNo + 1);
-                        $body = @imap_fetchbody($imapStream, $msgNo, $partStr, FT_PEEK);
+                        $body = @ccrm_imap_fetchbody($imapStream, $msgNo, $partStr, CCRM_IMAP_FT_PEEK);
                         $body = decode_imap_body($body, $nestedPart->encoding, get_part_charset($nestedPart));
                         if (isset($nestedPart->subtype) && $nestedPart->subtype === 'HTML') {
                             $html = $body;
@@ -2075,7 +2073,7 @@ function fetch_email_body_text($imapStream, $msgNo) {
                         }
                     }
                 } else {
-                    $body = @imap_fetchbody($imapStream, $msgNo, (string)($partNo + 1), FT_PEEK);
+                    $body = @ccrm_imap_fetchbody($imapStream, $msgNo, (string)($partNo + 1), CCRM_IMAP_FT_PEEK);
                     $body = decode_imap_body($body, $part->encoding, get_part_charset($part));
                     if (isset($part->subtype) && $part->subtype === 'HTML') {
                         $html = $body;
@@ -2085,7 +2083,7 @@ function fetch_email_body_text($imapStream, $msgNo) {
                 }
             }
         } else {
-            $body = @imap_body($imapStream, $msgNo, FT_PEEK);
+            $body = @ccrm_imap_body($imapStream, $msgNo, CCRM_IMAP_FT_PEEK);
             $body = decode_imap_body($body, $structure->encoding, get_part_charset($structure));
             if (isset($structure->subtype) && $structure->subtype === 'HTML') {
                 $html = $body;
@@ -2114,7 +2112,7 @@ function fetch_list_preview($imapStream, $uid) {
     if ($uidInt <= 0) {
         return $result;
     }
-    $structure = @imap_fetchstructure($imapStream, $uidInt, FT_UID);
+    $structure = @ccrm_imap_fetchstructure($imapStream, $uidInt, CCRM_IMAP_FT_UID);
     if (!$structure) {
         return $result;
     }
@@ -2147,8 +2145,8 @@ function fetch_list_preview($imapStream, $uid) {
     }
     list($part, $partNum) = $pick;
     $raw = $partNum === ''
-        ? @imap_body($imapStream, $uidInt, FT_UID | FT_PEEK)
-        : @imap_fetchbody($imapStream, $uidInt, $partNum, FT_UID | FT_PEEK);
+        ? @ccrm_imap_body($imapStream, $uidInt, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK)
+        : @ccrm_imap_fetchbody($imapStream, $uidInt, $partNum, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
     $text = decode_imap_body($raw, $part->encoding, get_part_charset($part));
     if ($pick === $html) {
         $text = preg_replace('#<(style|script|head)\b[^>]*>.*?</\1>#is', ' ', $text);
@@ -2188,15 +2186,15 @@ function save_imap_attachment_to_uploads($settings, $folder, $uid, $partNum, $na
 
     $mailbox = get_imap_mailbox_string($settings, $folder);
     list($imapUser, $imapPass) = get_imap_credentials($settings);
-    $imapStream = @imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
+    $imapStream = @ccrm_imap_open($mailbox, $imapUser, $imapPass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
     if (!$imapStream) {
         return ['success' => false, 'error' => 'IMAP connection failed.'];
     }
     
     $uidInt = (int)$uid;
-    $structure = @imap_fetchstructure($imapStream, $uidInt, FT_UID);
+    $structure = @ccrm_imap_fetchstructure($imapStream, $uidInt, CCRM_IMAP_FT_UID);
     if (!$structure) {
-        @imap_close($imapStream);
+        @ccrm_imap_close($imapStream);
         return ['success' => false, 'error' => 'This message is no longer in ' . $folder . ' (it may have been moved or deleted).'];
     }
 
@@ -2206,15 +2204,15 @@ function save_imap_attachment_to_uploads($settings, $folder, $uid, $partNum, $na
         // fallback (assume 7BIT) wrote the raw base64 text to disk under a .pdf
         // name. That file downloads and previews as a black page days later with
         // nothing to explain it, so refuse the save instead.
-        @imap_close($imapStream);
+        @ccrm_imap_close($imapStream);
         return ['success' => false, 'error' => 'This attachment could not be read from the message (its structure did not match).'];
     }
     $encoding = isset($part->encoding) ? $part->encoding : 0;
 
-    $data = @imap_fetchbody($imapStream, $uidInt, $partNum, FT_UID | FT_PEEK);
+    $data = @ccrm_imap_fetchbody($imapStream, $uidInt, $partNum, CCRM_IMAP_FT_UID | CCRM_IMAP_FT_PEEK);
     $data = decode_imap_body($data, $encoding);
 
-    @imap_close($imapStream);
+    @ccrm_imap_close($imapStream);
 
     return ccrm_store_mail_attachment_upload($data, $safeName, $eventId);
 }
