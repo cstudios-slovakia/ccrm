@@ -207,11 +207,10 @@ export const Header: React.FC<HeaderProps> = ({
     return (
         <header
             className={cn(
-                "app-header sticky top-0 shell-rail:absolute shell-rail:top-0 shell-rail:inset-x-0 select-none transition-all",
+                "app-header absolute top-0 inset-x-0 select-none transition-all pointer-events-none",
                 isDesktopEditing ? "z-[100001]" : "z-50",
-                // Phone/cover (<680px): solid header. Unfolded foldable & desktop (>=680px): transparent floating lane.
-                "h-20 border-b border-gray-200 bg-white/90 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between",
-                "shell-rail:h-auto shell-rail:border-b-0 shell-rail:bg-transparent shell-rail:backdrop-blur-none shell-rail:px-2 shell-rail:pt-2 shell-rail:pb-1 shell-rail:pointer-events-none"
+                // All viewports: transparent floating lane so content scrolls and blurs underneath.
+                "h-auto border-b-0 bg-transparent backdrop-blur-none px-2 pt-2 pb-1 flex items-center justify-between"
             )}
         >
             <style>{`
@@ -328,15 +327,17 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
             </div>
             ) : (
-            /* ==================== MOBILE & TABLET HEADER (< lg, preserved) ==================== */
+            /* ==================== MOBILE & TABLET FLOATING LANE (< 680px) ==================== */
             <div className="flex w-full items-center justify-between gap-2 min-w-0">
-                <div className="flex flex-col min-w-0 shrink-0 max-w-44">
+                {/* Left: Title on its own frosted floating pill */}
+                <div className="pointer-events-auto floating-shell-card h-12 px-3.5 rounded-2xl bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.5)] flex items-center min-w-0 shrink max-w-44">
                     <span className="text-body font-heading font-extrabold text-slate-900 leading-none truncate">
                         {systemName}
                     </span>
                 </div>
 
-                <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2 min-w-0 shrink">
+                {/* Right: Icons on a matching right-aligned frosted floating rail */}
+                <div className="pointer-events-auto floating-shell-card h-12 rounded-2xl bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.5)] px-1.5 flex items-center justify-end gap-1 min-w-0 w-fit max-w-full shrink-0">
                     {roomsEnabled && (
                         <div className="hidden sm:block w-48 shrink hdr-narrow:hidden">
                             <RoomsHeaderWidget lang={systemLanguage} onBook={shell.openRoomBooking} today={shell.roomsToday} />
@@ -351,7 +352,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                         type="button"
                         onClick={shell.openSearch}
-                        className="h-8.5 w-8.5 xs:h-9 xs:w-9 rounded-xl border bg-white/80 border-slate-200 text-slate-900 hover:border-slate-300 hover:bg-slate-50 flex items-center justify-center transition-colors shadow-sm cursor-pointer shrink-0"
+                        className="h-9 w-9 rounded-xl border bg-white/75 border-gray-200/80 text-slate-900 hover:bg-white/95 flex items-center justify-center transition-all active:scale-95 shadow-2xs cursor-pointer shrink-0"
                         title={t("Search", "Hľadať", "Keresés")}
                     >
                         <Search className="h-4 w-4 text-slate-600" />
@@ -360,7 +361,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {isDemoMode && (
                         <a
                             href="#settings/system/reset"
-                            className="px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 border border-amber-600 text-white type-overline shadow-md shadow-amber-500/25 flex items-center gap-1 shrink-0"
+                            className="px-2 h-9 rounded-xl bg-amber-500 hover:bg-amber-600 border border-amber-600 text-white type-overline shadow-xs flex items-center gap-1 shrink-0"
                         >
                             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                             <span>DEMO</span>
@@ -378,10 +379,10 @@ export const Header: React.FC<HeaderProps> = ({
                             aria-label={t("Notifications", "Upozornenia", "Értesítések")}
                             data-testid="notification-sidebar-toggle-mobile"
                             className={cn(
-                                "h-8.5 w-8.5 xs:h-9 xs:w-9 rounded-xl border flex items-center justify-center transition-all shadow-sm cursor-pointer relative shrink-0",
+                                "h-9 w-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 shadow-2xs cursor-pointer relative shrink-0",
                                 isNotificationSidebarOpen
                                     ? "bg-slate-900 border-slate-900 text-white"
-                                    : "bg-white/80 border-slate-200 text-slate-900 hover:bg-slate-50"
+                                    : "bg-white/75 border-gray-200/80 text-slate-900 hover:bg-white/95"
                             )}
                             title={t("Notifications", "Upozornenia", "Értesítések")}
                         >
@@ -403,10 +404,10 @@ export const Header: React.FC<HeaderProps> = ({
                         aria-expanded={shell.isFavoritesOpen}
                         aria-label={t("Favorites", "Obľúbené položky", "Kedvencek")}
                         className={cn(
-                            "h-8.5 w-8.5 xs:h-9 xs:w-9 rounded-xl border flex items-center justify-center transition-all shadow-sm cursor-pointer relative shrink-0",
+                            "h-9 w-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 shadow-2xs cursor-pointer relative shrink-0",
                             shell.isFavoritesOpen
                                 ? "bg-slate-900 border-slate-900 text-rose-500"
-                                : "bg-white/80 border-slate-200 text-slate-900 hover:bg-rose-50/50"
+                                : "bg-white/75 border-gray-200/80 text-slate-900 hover:bg-white/95"
                         )}
                         title={t("Favorites", "Obľúbené položky", "Kedvencek")}
                     >
@@ -443,10 +444,10 @@ export const Header: React.FC<HeaderProps> = ({
                         data-mobile-slider-trigger="true"
                         onClick={handleToggleMobileSlider}
                         className={cn(
-                            "h-8.5 w-8.5 xs:h-9 xs:w-9 rounded-xl border flex items-center justify-center transition-all shadow-sm cursor-pointer relative shrink-0",
+                            "h-9 w-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 shadow-2xs cursor-pointer relative shrink-0",
                             isMobileSliderOpen
                                 ? "bg-slate-900 border-slate-900 text-white"
-                                : "bg-white/80 border-slate-200 text-slate-700 hover:bg-slate-50"
+                                : "bg-white/75 border-gray-200/80 text-slate-700 hover:bg-white/95"
                         )}
                         aria-expanded={isMobileSliderOpen}
                         aria-label={t("Toggle quick options", "Prepnúť rýchle možnosti", "Gyors beállítások váltása")}
@@ -463,7 +464,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <>
                     {createPortal(
                         <div
-                            className={`fixed inset-0 top-20 bg-slate-950/40 backdrop-blur-xs z-30 shell-rail:hidden ${
+                            className={`fixed inset-0 top-16 bg-slate-950/40 backdrop-blur-xs z-30 shell-rail:hidden ${
                                 isMobileSliderClosing ? "animate-fade-out" : "animate-fade-in"
                             }`}
                             onClick={handleCloseMobileSlider}
@@ -474,7 +475,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {createPortal(
                         <div
                             ref={mobileSliderRef}
-                            className={`fixed top-20 left-0 right-0 z-40 shell-rail:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
+                            className={`fixed top-16 left-0 right-0 z-40 shell-rail:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
                                 isMobileSliderClosing ? "animate-slide-out-top" : "animate-slide-in-top"
                             }`}
                         >
