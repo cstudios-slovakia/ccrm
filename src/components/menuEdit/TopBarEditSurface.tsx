@@ -160,7 +160,7 @@ export const TopBarEditSurface: React.FC = () => {
                     } catch {
                       /* noop */
                     }
-                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.effectAllowed = "copyMove";
                     startDragGhost(e, { label, icon: Icon, color, pinned: false });
                   }}
                   onDragEnd={() => {

@@ -54,7 +54,7 @@ export const MobileNavEditSurface: React.FC = () => {
       setDragging(false);
       return;
     }
-    e.dataTransfer.dropEffect = payload.source === "mobilebar" ? "move" : "copy";
+    e.dataTransfer.dropEffect = "move";
     setRejectingWidget(false);
     if (!dragging) setDragging(true);
   };
@@ -63,12 +63,13 @@ export const MobileNavEditSurface: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     const payload = getShellDragPayload();
+    const dragId = payload?.id || e.dataTransfer.getData("text/plain") || (window as any).__draggedModuleId || "";
     const targetVisIdx = dropIndex ?? fallbackIndex ?? items.length;
     resetDrag();
     setShellDragPayload(null);
 
-    if (!payload?.id || isShellWidgetId(payload.id)) return;
-    if (!shell.isShellItemVisible(payload.id)) return;
+    if (!dragId || isShellWidgetId(dragId)) return;
+    if (!shell.isShellItemVisible(dragId)) return;
 
     const rawList = shell.rawMobileNavItems;
     let rawInsertAt = rawList.length;
@@ -78,14 +79,14 @@ export const MobileNavEditSurface: React.FC = () => {
       if (found !== -1) rawInsertAt = found;
     }
 
-    if (payload.source === "mobilebar") {
-      const fromRaw = rawList.indexOf(payload.id);
+    if (payload?.source === "mobilebar") {
+      const fromRaw = rawList.indexOf(dragId);
       if (fromRaw === -1) return;
       const adjusted = fromRaw < rawInsertAt ? rawInsertAt - 1 : rawInsertAt;
       shell.reorderMobileNav(fromRaw, Math.max(0, Math.min(rawList.length - 1, adjusted)));
     } else {
       // Independent copy/pin: never removes from desktop Sidebar or Top Bar.
-      shell.pinToMobileNav(payload.id, rawInsertAt);
+      shell.pinToMobileNav(dragId, rawInsertAt);
     }
   };
 

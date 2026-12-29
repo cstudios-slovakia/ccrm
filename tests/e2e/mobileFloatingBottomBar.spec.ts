@@ -139,32 +139,28 @@ test.describe('Foldable-aware Floating Mobile Bottom Bar & Desktop Mobile-Bar Ed
     await expect(mobileBar).toBeVisible();
     await expect(mobileBar.locator('[data-mobilebar-start-locked="true"]')).toBeVisible();
 
-    // Drag `leads` from Sidebar -> bottom Mobile Bar (independent copy: stays in Sidebar!)
+    // Real pointer drag `leads` from Sidebar -> bottom Mobile Bar (independent copy: stays in Sidebar!)
     const leadsRow = sidebar.locator('[data-sidebar-edit-item="leads"]');
-    const dtMod = await page.evaluateHandle(() => new DataTransfer());
-    await leadsRow.dispatchEvent('dragstart', { dataTransfer: dtMod });
-    await mobileBar.dispatchEvent('dragenter', { dataTransfer: dtMod });
-    await mobileBar.dispatchEvent('dragover', { dataTransfer: dtMod });
-    await mobileBar.dispatchEvent('drop', { dataTransfer: dtMod });
-    await leadsRow.dispatchEvent('dragend', { dataTransfer: dtMod });
+    await leadsRow.dragTo(mobileBar);
 
     await expect(mobileBar.locator('[data-mobilebar-edit-item="leads"]')).toBeVisible();
     await expect(sidebar.locator('[data-sidebar-edit-item="leads"]')).toBeVisible();
 
-    // Attempt to drag a widget (`widget:favorites`) from Widget Gallery -> Mobile Bar (must be rejected)
+    // Real pointer drag `personal-settings` from Start Menu Edit Dialog -> bottom Mobile Bar
+    const personalRow = page.getByRole('dialog').locator('[data-row-id="personal-settings"]');
+    await personalRow.dragTo(mobileBar);
+    await expect(mobileBar.locator('[data-mobilebar-edit-item="personal-settings"]')).toBeVisible();
+
+    // Real pointer drag a widget (`widget:favorites`) from Widget Gallery -> Mobile Bar (must be rejected)
     const favWidget = page.locator('[data-gallery-widget="widget:favorites"]');
-    const dtW = await page.evaluateHandle(() => new DataTransfer());
-    await favWidget.dispatchEvent('dragstart', { dataTransfer: dtW });
-    await mobileBar.dispatchEvent('dragenter', { dataTransfer: dtW });
-    await mobileBar.dispatchEvent('dragover', { dataTransfer: dtW });
-    await mobileBar.dispatchEvent('drop', { dataTransfer: dtW });
-    await favWidget.dispatchEvent('dragend', { dataTransfer: dtW });
+    await favWidget.dragTo(mobileBar);
 
     await expect(mobileBar.locator('[data-mobilebar-edit-item="widget:favorites"]')).toHaveCount(0);
 
-    // Close edit mode, fold down to phone width, and confirm `leads` appears on the mobile pill
+    // Close edit mode, fold down to phone width, and confirm `leads` and `personal-settings` appear on the mobile pill
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('[data-mobile-bottom-bar="true"] [data-nav-id="leads"]')).toBeVisible();
+    await expect(page.locator('[data-mobile-bottom-bar="true"] [data-nav-id="personal-settings"]')).toBeVisible();
   });
 });

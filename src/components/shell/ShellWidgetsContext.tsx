@@ -336,7 +336,7 @@ export const ShellWidgetsProvider: React.FC<ShellWidgetsProviderProps> = ({
   const isShellItemVisible = useCallback(
     (id: string): boolean => {
       if (isShellWidgetId(id)) return isWidgetVisible(id);
-      if (id === "settings") return navItemsById.has("settings");
+      if (id === "settings" || id === "personal-settings") return navItemsById.has(id);
       return canOpenRoute(id) && (navItemsById.size === 0 || navItemsById.has(id));
     },
     [isWidgetVisible, canOpenRoute, navItemsById]

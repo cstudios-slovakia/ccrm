@@ -163,7 +163,7 @@ export const StartMenuEditDialog: React.FC<StartMenuEditDialogProps> = (p) => {
       /* some browsers refuse custom types */
     }
     e.dataTransfer.setData("text/plain", item.id);
-    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.effectAllowed = "copyMove";
     startDragGhost(e, { label: item.label, icon: item.icon, color: item.color, pinned: p.pinnedIds.includes(item.id) });
     setDrag({ id: item.id, from });
   };

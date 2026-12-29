@@ -9,6 +9,7 @@ import {
   Settings,
   LogOut,
   TableProperties,
+  User,
   Users,
   FolderOpen,
   BarChart3,
@@ -891,7 +892,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       e.dataTransfer.setData("application/json", JSON.stringify({ type: "module", id, fromGroup: fromGroupId }));
     } catch (err) {}
     e.dataTransfer.setData("text/plain", id);
-    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.effectAllowed = "copyMove";
   };
 
   const handleItemDragEnd = () => {
@@ -998,12 +999,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   };
 
   useEffect(() => {
-    const bridgeItems = showSettings
-      ? [
-          ...(allPossibleItems as any[]),
-          { id: "settings", label: getTranslation(systemLanguage, "sidebar.settings"), icon: Settings, color: "#4f46e5" },
-        ]
-      : (allPossibleItems as any[]);
+    const bridgeItems = [
+      ...(allPossibleItems as any[]),
+      {
+        id: "personal-settings",
+        label: t("Personal Settings", "Osobné nastavenia", "Személyes beállítások"),
+        icon: User,
+        color: "var(--color-sky-600)",
+      },
+      ...(showSettings
+        ? [{ id: "settings", label: getTranslation(systemLanguage, "sidebar.settings"), icon: Settings, color: "#4f46e5" }]
+        : []),
+    ];
     shell.registerSidebarBridge({
       allNavItems: bridgeItems,
       sidebarItemIds: sidebarGroups.flatMap((g) => g.items),
