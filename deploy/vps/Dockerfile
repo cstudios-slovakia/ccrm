@@ -7,13 +7,14 @@
 # and migrates. The image only supplies the runtime that command needs.
 FROM php:8.3-apache
 
-ADD https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+COPY --from=mlocati/php-extension-installer:2.12.0@sha256:1afade3e29cfc97362cf5885e5ac333bf2faab1146cb28ebbb59b17e68f87e88 /usr/bin/install-php-extensions /usr/local/bin/
 RUN chmod +x /usr/local/bin/install-php-extensions \
  && install-php-extensions imap pdo_mysql zip intl gmp bcmath opcache
 
 # git + ssh: `php ccrm update` shells out to git. mysqldump: scripts/backup/db_backup.php.
 # curl: the container-side cron tick. unzip: composer prefers it for dist archives.
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends git openssh-client unzip curl default-mysql-client \
  && rm -rf /var/lib/apt/lists/*
 

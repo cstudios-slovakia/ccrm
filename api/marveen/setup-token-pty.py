@@ -38,7 +38,7 @@ def write_all(fd, data):
 
 
 def run_session_daemon(state_dir, argv):
-    os.makedirs(state_dir, exist_ok=True)
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
     out_path = os.path.join(state_dir, 'out.raw')
     code_path = os.path.join(state_dir, 'code.in')
     keys_path = os.path.join(state_dir, 'keys.in')

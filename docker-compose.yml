@@ -5,9 +5,8 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      # Override per-machine via CCRM_DEV_BACKEND_PORT in a local .env file
-      # (gitignored) when 8085 is already taken by another project.
-      - "${CCRM_DEV_BACKEND_PORT:-8085}:80"
+      # Default localhost-only; set CCRM_DEV_BIND_HOST=0.0.0.0 in .env for LAN phone testing.
+      - "${CCRM_DEV_BIND_HOST:-127.0.0.1}:${CCRM_DEV_BACKEND_PORT:-8085}:80"
     environment:
       - VIRTUAL_HOST=crm.docker
       - VIRTUAL_PORT=80
@@ -31,7 +30,7 @@ services:
     ports:
       # Override per-machine via CCRM_DEV_DB_PORT in a local .env file
       # (gitignored) when 3308 is already taken by another project/worktree.
-      - "${CCRM_DEV_DB_PORT:-3308}:3306"
+      - "127.0.0.1:${CCRM_DEV_DB_PORT:-3308}:3306"
     environment:
       MYSQL_DATABASE: ccrm
       MYSQL_USER: ccrm_user
@@ -46,7 +45,7 @@ services:
     ports:
       # Override per-machine via CCRM_DEV_VECTOR_DB_PORT in a local .env file
       # (gitignored) when 3309 is already taken by another project/worktree.
-      - "${CCRM_DEV_VECTOR_DB_PORT:-3309}:3306"
+      - "127.0.0.1:${CCRM_DEV_VECTOR_DB_PORT:-3309}:3306"
     environment:
       MARIADB_DATABASE: vector_db
       MARIADB_USER: vector_user

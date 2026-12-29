@@ -38,8 +38,9 @@ if (!function_exists('ccrm_marveen_storage_root')) {
             @mkdir($root, 0700, true);
         }
         $htaccess = $root . '/.htaccess';
-        if (!file_exists($htaccess)) {
-            @file_put_contents($htaccess, "Order deny,allow\nDeny from all\n");
+        $existing = is_file($htaccess) ? (string)@file_get_contents($htaccess) : '';
+        if (!str_contains($existing, 'Require all denied')) {
+            @file_put_contents($htaccess, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
         }
         return $root;
     }

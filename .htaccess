@@ -16,12 +16,12 @@ DirectoryIndex index.html index.php
 # requests. (These files are still readable by PHP's include/require server-side.)
 # manifest.json / asset *.json are intentionally NOT blocked so the PWA works.
 <IfModule mod_authz_core.c>
-    <FilesMatch "(^config\.php$|^api_key\.txt$|^composer\.(json|lock)$|^package(-lock)?\.json$|^tsconfig.*\.json$|^(Dockerfile|skills-lock\.json|presentation\.zip|graphiql_dump\.html|graphql_settings\.html|\.dockerignore|\.gitignore|\.gitattributes)$|\.(md|sample\.php|txt|lock|yml|yaml|sql|env)$)">
+    <FilesMatch "(^config\.php$|^api_key\.txt$|^composer\.(json|lock)$|^package(-lock)?\.json$|^tsconfig.*\.json$|^(Dockerfile|skills-lock\.json|presentation\.zip|graphiql_dump\.html|graphql_settings\.html|\.dockerignore|\.gitignore|\.gitattributes)$|\.(md|sample\.php|txt|lock|yml|yaml|sql|env|py|cjs|mjs|sh)$)">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "(^config\.php$|^api_key\.txt$|^composer\.(json|lock)$|^package(-lock)?\.json$|^tsconfig.*\.json$|^(Dockerfile|skills-lock\.json|presentation\.zip|graphiql_dump\.html|graphql_settings\.html|\.dockerignore|\.gitignore|\.gitattributes)$|\.(md|sample\.php|txt|lock|yml|yaml|sql|env)$)">
+    <FilesMatch "(^config\.php$|^api_key\.txt$|^composer\.(json|lock)$|^package(-lock)?\.json$|^tsconfig.*\.json$|^(Dockerfile|skills-lock\.json|presentation\.zip|graphiql_dump\.html|graphql_settings\.html|\.dockerignore|\.gitignore|\.gitattributes)$|\.(md|sample\.php|txt|lock|yml|yaml|sql|env|py|cjs|mjs|sh)$)">
         Order allow,deny
         Deny from all
     </FilesMatch>
@@ -58,7 +58,7 @@ DirectoryIndex index.html index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
     # Every dot-directory the repo carries: git history, agent/IDE/CI configuration.
-    RewriteRule (^|/)\.(git|agents?|claude|cursor|github|vscode|docs|release-notes)(/|$) - [F,L]
+    RewriteRule (^|/)\.(git|agents?|claude|cursor|github|vscode|docs|release-notes|waai|marveen)(/|$) - [F,L]
     # scripts/ and tests/ hold CLI seeders, importers and test harnesses; the repo
     # root is the docroot on git-clone deploys, so they were web-reachable. So were
     # the unminified TypeScript sources (src/), the MCP server sources, QA run output

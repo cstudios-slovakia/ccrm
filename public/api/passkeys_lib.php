@@ -381,10 +381,35 @@ function ccrm_passkey_consume_challenge(string $expectedPurpose, string $expecte
 
 /**
  * Deserialize and validate credential array to PublicKeyCredential.
+ * Enforces strict payload field lengths and expected ceremony type before CBOR decoding.
  */
-function ccrm_passkey_deserialize_credential(mixed $credData): PublicKeyCredential {
+function ccrm_passkey_deserialize_credential(mixed $credData, string $expectedType = ''): PublicKeyCredential {
     if (!is_array($credData) || empty($credData) || !isset($credData['response']) || !is_array($credData['response'])) {
         throw new \InvalidArgumentException('Invalid credential payload');
+    }
+    $response = $credData['response'];
+    foreach ([$credData, $response] as $bag) {
+        foreach ($bag as $key => $val) {
+            if (is_string($val) && strlen($val) > 8192) {
+                throw new \InvalidArgumentException('Credential field exceeds maximum length');
+            }
+        }
+    }
+    if ($expectedType === 'assertion') {
+        if (array_key_exists('attestationObject', $response)) {
+            throw new \InvalidArgumentException('Unexpected attestationObject in assertion response');
+        }
+        foreach (['authenticatorData', 'signature', 'clientDataJSON'] as $req) {
+            if (!isset($response[$req]) || !is_string($response[$req]) || $response[$req] === '') {
+                throw new \InvalidArgumentException("Missing {$req} in assertion response");
+            }
+        }
+    } elseif ($expectedType === 'attestation') {
+        foreach (['attestationObject', 'clientDataJSON'] as $req) {
+            if (!isset($response[$req]) || !is_string($response[$req]) || $response[$req] === '') {
+                throw new \InvalidArgumentException("Missing {$req} in attestation response");
+            }
+        }
     }
     $credential = CcrmWebAuthn::serializer()->denormalize($credData, PublicKeyCredential::class, 'json');
     if (!$credential instanceof PublicKeyCredential) {

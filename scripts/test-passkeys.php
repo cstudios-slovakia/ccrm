@@ -33,7 +33,7 @@ function assert_test(bool $condition, string $description): void {
 $rp = ccrm_passkey_rp('localhost:5173', 'http');
 assert_test($rp['id'] === 'localhost', 'RP id strips port');
 assert_test($rp['origin'] === 'http://localhost:5173', 'RP origin preserves port and scheme');
-assert_test($rp['name'] === 'CCRM', 'RP name is CCRM');
+assert_test($rp['name'] === 'Koperniq', 'RP name is Koperniq');
 
 $invalidRpFailed = false;
 try {
@@ -117,6 +117,82 @@ foreach ($garbageCases as $desc => $garbage) {
         $threw = true;
     }
     assert_test($threw, "Deserializing {$desc} throws");
+}
+
+// 4b. Pre-CBOR ceremony type & field length guards (defense against GHSA-38w6-mw8w-m6fx)
+$preCborRejectCases = [
+    'attestationObject in assertion' => [
+        [
+            'id' => 'YWJj',
+            'rawId' => 'YWJj',
+            'type' => 'public-key',
+            'response' => [
+                'clientDataJSON' => 'e30',
+                'authenticatorData' => 'e30',
+                'signature' => 'e30',
+                'attestationObject' => 'e30',
+            ],
+        ],
+        'assertion',
+    ],
+    'missing authenticatorData in assertion' => [
+        [
+            'id' => 'YWJj',
+            'rawId' => 'YWJj',
+            'type' => 'public-key',
+            'response' => [
+                'clientDataJSON' => 'e30',
+                'signature' => 'e30',
+            ],
+        ],
+        'assertion',
+    ],
+    'missing signature in assertion' => [
+        [
+            'id' => 'YWJj',
+            'rawId' => 'YWJj',
+            'type' => 'public-key',
+            'response' => [
+                'clientDataJSON' => 'e30',
+                'authenticatorData' => 'e30',
+            ],
+        ],
+        'assertion',
+    ],
+    'oversized authenticatorData (>8192B)' => [
+        [
+            'id' => 'YWJj',
+            'rawId' => 'YWJj',
+            'type' => 'public-key',
+            'response' => [
+                'clientDataJSON' => 'e30',
+                'authenticatorData' => str_repeat('A', 8193),
+                'signature' => 'e30',
+            ],
+        ],
+        'assertion',
+    ],
+    'oversized attestationObject (>8192B)' => [
+        [
+            'id' => 'YWJj',
+            'rawId' => 'YWJj',
+            'type' => 'public-key',
+            'response' => [
+                'clientDataJSON' => 'e30',
+                'attestationObject' => str_repeat('A', 8193),
+            ],
+        ],
+        'attestation',
+    ],
+];
+foreach ($preCborRejectCases as $desc => [$payload, $expectedType]) {
+    $threw = false;
+    try {
+        ccrm_passkey_deserialize_credential($payload, $expectedType);
+    } catch (\InvalidArgumentException $e) {
+        $threw = true;
+    }
+    assert_test($threw, "Pre-CBOR guard rejects {$desc}");
 }
 
 // 5. Challenge handling & lifecycle tests

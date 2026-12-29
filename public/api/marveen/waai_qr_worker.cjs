@@ -51,7 +51,7 @@ if (!accountDir) {
   process.exit(1);
 }
 
-fs.mkdirSync(accountDir, { recursive: true });
+fs.mkdirSync(accountDir, { recursive: true, mode: 0o700 });
 const authDir = path.join(accountDir, "auth");
 const outboxDir = path.join(accountDir, "outbox");
 const mediaDir = path.join(accountDir, "media");
@@ -70,7 +70,7 @@ if (fs.existsSync(pidFile)) {
     // Old process already exited
   }
 }
-fs.writeFileSync(pidFile, String(process.pid), "utf8");
+fs.writeFileSync(pidFile, String(process.pid), { encoding: "utf8", mode: 0o600 });
 
 // On reset, only clear authDir so a fresh QR code is generated; keep store.json & mediaDir
 // so existing contacts, LID mappings, and cached messages remain available and merge with new history sync!
@@ -83,9 +83,9 @@ if (mode === "reset") {
     }
   }
 }
-fs.mkdirSync(authDir, { recursive: true });
-fs.mkdirSync(outboxDir, { recursive: true });
-fs.mkdirSync(mediaDir, { recursive: true });
+fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+fs.mkdirSync(outboxDir, { recursive: true, mode: 0o700 });
+fs.mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
 
 // Persistent in-memory maps synced to `<accountDir>/store.json`
 const contactsMap = new Map(); // canonicalJid -> { id, name, phone, lid }
@@ -363,7 +363,7 @@ function flushStoreToDisk() {
       messages: messagesObj,
     };
     const tmp = `${storeFile}.tmp.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(payload), "utf8");
+    fs.writeFileSync(tmp, JSON.stringify(payload), { encoding: "utf8", mode: 0o600 });
     fs.renameSync(tmp, storeFile);
   } catch {
     // ignore
@@ -560,7 +560,7 @@ async function maybeDownloadMediaForMessage(rawMsg, item) {
             ? rawDocExt
             : "bin";
   const filePath = path.join(mediaDir, `${safeId}.${ext}`);
-  const publicUrl = `/uploads/.waai/accounts/${accountId}/media/${safeId}.${ext}`;
+  const publicUrl = `/api/waai_media.php?account=${encodeURIComponent(accountId)}&file=${encodeURIComponent(`${safeId}.${ext}`)}`;
 
   if (fs.existsSync(filePath) && fs.statSync(filePath).size > 50) {
     item.mediaUrl = publicUrl;
@@ -570,7 +570,7 @@ async function maybeDownloadMediaForMessage(rawMsg, item) {
   try {
     const buf = await downloadMediaMessage(rawMsg, "buffer", {});
     if (buf && buf.length > 50) {
-      fs.writeFileSync(filePath, buf);
+      fs.writeFileSync(filePath, buf, { mode: 0o600 });
       item.mediaUrl = publicUrl;
       scheduleSaveStore();
     }
@@ -696,7 +696,7 @@ function writeStatus(patch) {
     updatedAt: new Date().toISOString(),
   };
   const tmp = `${statusFile}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(currentState, null, 2), "utf8");
+  fs.writeFileSync(tmp, JSON.stringify(currentState, null, 2), { encoding: "utf8", mode: 0o600 });
   fs.renameSync(tmp, statusFile);
 }
 
@@ -842,6 +842,7 @@ async function startSocket() {
         if (fs.existsSync(credsPath) && fs.statSync(credsPath).size >= 50) {
           const tmp = `${credsBackupPath}.tmp`;
           fs.copyFileSync(credsPath, tmp);
+          try { fs.chmodSync(tmp, 0o600); } catch { /* ignore */ }
           fs.renameSync(tmp, credsBackupPath);
         }
       } catch {

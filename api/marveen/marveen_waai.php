@@ -9,12 +9,40 @@
 // -----------------------------------------------------------------------------
 
 if (!function_exists('ccrm_waai_storage_root')) {
+    function ccrm_waai_deny_htaccess_content(): string {
+        return "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n";
+    }
+
     function ccrm_waai_storage_root(): string {
         $root = dirname(__DIR__, 2) . '/uploads/.waai';
         if (!is_dir($root)) {
-            @mkdir($root, 0775, true);
+            @mkdir($root, 0700, true);
+        }
+        $htaccess = $root . '/.htaccess';
+        $existing = is_file($htaccess) ? (string)@file_get_contents($htaccess) : '';
+        if (!str_contains($existing, 'Require all denied')) {
+            @file_put_contents($htaccess, ccrm_waai_deny_htaccess_content());
         }
         return $root;
+    }
+
+    function ccrm_waai_rewrite_media_url(string $url): string {
+        if (preg_match('#^/uploads/\.waai/accounts/([a-zA-Z0-9_-]+)/media/([a-zA-Z0-9_.-]+)$#', $url, $m)) {
+            return '/api/waai_media.php?account=' . rawurlencode($m[1]) . '&file=' . rawurlencode($m[2]);
+        }
+        return $url;
+    }
+
+    function ccrm_waai_rewrite_messages_media(array $messages): array {
+        foreach ($messages as $chatId => $thread) {
+            if (!is_array($thread)) continue;
+            foreach ($thread as $idx => $item) {
+                if (is_array($item) && isset($item['mediaUrl']) && is_string($item['mediaUrl'])) {
+                    $messages[$chatId][$idx]['mediaUrl'] = ccrm_waai_rewrite_media_url($item['mediaUrl']);
+                }
+            }
+        }
+        return $messages;
     }
 
     function ccrm_waai_sanitize_account_id(string $raw): string {
@@ -64,7 +92,7 @@ if (!function_exists('ccrm_waai_storage_root')) {
         $accountId = ccrm_waai_sanitize_account_id($rawAccountId);
         $accountDir = ccrm_waai_storage_root() . '/accounts/' . $accountId;
         if (!is_dir($accountDir)) {
-            @mkdir($accountDir, 0775, true);
+            @mkdir($accountDir, 0700, true);
         }
 
         // Remove stale status file before starting fresh worker
@@ -402,7 +430,7 @@ if (!function_exists('ccrm_waai_storage_root')) {
 
         $accountDir = ccrm_waai_storage_root() . '/accounts/' . $accountId;
         if (!is_dir($accountDir)) {
-            @mkdir($accountDir, 0775, true);
+            @mkdir($accountDir, 0700, true);
         }
         $tkLockFp = @fopen($accountDir . '/.takeover.lock', 'c+');
         if ($tkLockFp) {
@@ -569,7 +597,7 @@ if (!function_exists('ccrm_waai_storage_root')) {
             'historySyncChunks' => (int)($status['historySyncChunks'] ?? 0),
             'lastHistorySyncAt' => $status['lastHistorySyncAt'] ?? null,
             'chats' => is_array($store['chats'] ?? null) ? $store['chats'] : [],
-            'messages' => is_array($store['messages'] ?? null) ? $store['messages'] : new \stdClass(),
+            'messages' => is_array($store['messages'] ?? null) ? ccrm_waai_rewrite_messages_media($store['messages']) : new \stdClass(),
             'agentTakeover' => !empty($takeoverMap) ? $takeoverMap : new \stdClass(),
             'updatedAt' => $store['updatedAt'] ?? ($status['updatedAt'] ?? null),
         ];
@@ -589,7 +617,7 @@ if (!function_exists('ccrm_waai_storage_root')) {
         $accountDir = ccrm_waai_storage_root() . '/accounts/' . $accountId;
         $outboxDir = $accountDir . '/outbox';
         if (!is_dir($outboxDir)) {
-            @mkdir($outboxDir, 0775, true);
+            @mkdir($outboxDir, 0700, true);
         }
 
         $cmdId = 'send-' . bin2hex(random_bytes(5));
@@ -637,7 +665,7 @@ if (!function_exists('ccrm_waai_storage_root')) {
         $accountDir = ccrm_waai_storage_root() . '/accounts/' . $accountId;
         $outboxDir = $accountDir . '/outbox';
         if (!is_dir($outboxDir)) {
-            @mkdir($outboxDir, 0775, true);
+            @mkdir($outboxDir, 0700, true);
         }
         $cmdId = 'resync-' . bin2hex(random_bytes(4));
         @file_put_contents($outboxDir . '/' . $cmdId . '.json', json_encode([

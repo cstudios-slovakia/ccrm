@@ -26,6 +26,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 }
 
 $rawInput = file_get_contents('php://input');
+if (is_string($rawInput) && strlen($rawInput) > 16384) {
+    http_response_code(413);
+    echo json_encode(['success' => false, 'message' => 'Payload too large.']);
+    exit;
+}
 $data = json_decode($rawInput, true) ?: [];
 $action = (string)($data['action'] ?? '');
 
@@ -114,7 +119,7 @@ try {
             $rp = ccrm_passkey_rp();
 
             /** @var PublicKeyCredential $credential */
-            $credential = ccrm_passkey_deserialize_credential($credData);
+            $credential = ccrm_passkey_deserialize_credential($credData, 'assertion');
             if (!$credential->response instanceof AuthenticatorAssertionResponse) {
                 throw new \InvalidArgumentException('Expected AuthenticatorAssertionResponse');
             }
@@ -319,7 +324,7 @@ try {
             $rp = ccrm_passkey_rp();
 
             /** @var PublicKeyCredential $credential */
-            $credential = ccrm_passkey_deserialize_credential($credData);
+            $credential = ccrm_passkey_deserialize_credential($credData, 'attestation');
             if (!$credential->response instanceof AuthenticatorAttestationResponse) {
                 throw new \InvalidArgumentException('Expected AuthenticatorAttestationResponse');
             }
