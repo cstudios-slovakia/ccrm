@@ -20,7 +20,7 @@
  * Pure: no database, no globals.
  */
 
-const MCP_READ_VERBS = ['list', 'get', 'search', 'lookup', 'validate', 'preview', 'calculate', 'read'];
+const MCP_READ_VERBS = ['list', 'get', 'search', 'lookup', 'validate', 'preview', 'calculate', 'read', 'download'];
 /** Writing verbs that only add a record; every other writing verb changes existing ones. */
 const MCP_ADDITIVE_VERBS = ['create', 'add', 'log', 'record', 'schedule'];
 /** Words a title does not get from plain capitalisation. */

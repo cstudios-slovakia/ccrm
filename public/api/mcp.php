@@ -57,6 +57,7 @@ require_once __DIR__ . '/mcp_ext_newsletter.php';
 require_once __DIR__ . '/mcp_ext_comms.php';
 require_once __DIR__ . '/mcp_ext_deletes.php';
 require_once __DIR__ . '/mcp_lists_notes_calendars.php';
+require_once __DIR__ . '/mcp_ext_dev_specs.php';
 
 try {
     $pdo = function_exists('get_db_connection') ? get_db_connection() : ccrm_auth_pdo();
@@ -235,6 +236,7 @@ function mcp_tool_permissions(): array {
     $map += mcp_ext_comms_permissions();
     $map += mcp_ext_deletes_permissions();
     $map += mcp_lists_notes_calendars_permissions();
+    $map += mcp_ext_dev_specs_permissions();
     return $map;
 }
 
@@ -517,7 +519,8 @@ function mcp_get_tool_definitions(): array {
         mcp_get_newsletter_tool_definitions(),
         mcp_get_comms_tool_definitions(),
         mcp_ext_deletes_tool_definitions(),
-        mcp_lists_notes_calendars_tool_definitions()
+        mcp_lists_notes_calendars_tool_definitions(),
+        mcp_ext_dev_specs_tool_definitions()
     );
 }
 
@@ -1687,6 +1690,7 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
 
         case 'create_project':
             $id = mcp_create_project_row($pdo, $args);
+            if (!empty($args['dev_spec_ids']) && is_array($args['dev_spec_ids'])) mcp_ds_link_entity_specs($pdo, $user, 'project', $id, $args['dev_spec_ids']);
             $created = $pdo->prepare("SELECT name, status, budget, value FROM projects WHERE id = ?");
             $created->execute([$id]);
             $row = $created->fetch(\PDO::FETCH_ASSOC);
@@ -2170,6 +2174,8 @@ function mcp_execute_tool(\PDO $pdo, array $user, string $tool, array $args): mi
             $extResult = mcp_ext_deletes_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             $extResult = mcp_lists_notes_calendars_execute($pdo, $user, $tool, $args);
+            if ($extResult !== MCP_NOT_MINE) return $extResult;
+            $extResult = mcp_ext_dev_specs_execute($pdo, $user, $tool, $args);
             if ($extResult !== MCP_NOT_MINE) return $extResult;
             throw new \Exception("Unrecognized tool name: " . htmlspecialchars($tool));
     }

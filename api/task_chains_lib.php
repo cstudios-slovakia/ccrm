@@ -1439,6 +1439,29 @@ if (!function_exists('ccrm_advanced_task_save')) {
     }
 }
 
+if (!function_exists('ccrm_task_dep_remove')) {
+    function ccrm_task_dep_remove(\PDO $pdo, string $taskId, string $prereqId): void {
+        $pdo->prepare("DELETE FROM `task_dependencies` WHERE `task_id` = ? AND `prerequisite_task_id` = ?")
+            ->execute([trim($taskId), trim($prereqId)]);
+        ccrm_tc_bump_data_version($pdo);
+    }
+}
+
+if (!function_exists('ccrm_task_chain_rule_delete')) {
+    /** @return array{ok:bool,status?:int,error?:string,id?:string} */
+    function ccrm_task_chain_rule_delete(\PDO $pdo, string $ruleId): array {
+        $ruleId = trim($ruleId);
+        $chk = $pdo->prepare("SELECT `fired_at` FROM `task_chain_rules` WHERE `id` = ? LIMIT 1");
+        $chk->execute([$ruleId]);
+        if ($chk->fetchColumn()) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Cannot delete a chain rule that has already fired.'];
+        }
+        $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `id` = ? AND `fired_at` IS NULL")->execute([$ruleId]);
+        ccrm_tc_bump_data_version($pdo);
+        return ['ok' => true, 'id' => $ruleId];
+    }
+}
+
 if (!function_exists('ccrm_task_complete_with_subtasks')) {
     function ccrm_task_complete_with_subtasks(\PDO $pdo, array $scope, array $user, string $taskId, bool $includeSubtasks = false): array {
         if (empty($scope['isAdmin']) && !ccrm_can($scope, 'tasks', 'edit')) {

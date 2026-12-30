@@ -859,6 +859,7 @@ function mcp_get_task(\PDO $pdo, array $user, array $args): array {
     $tfStmt = $pdo->prepare("SELECT * FROM `task_files` WHERE `task_id` = ? AND `deleted_at` IS NULL ORDER BY `created_at` DESC, `id` DESC LIMIT 200");
     $tfStmt->execute([(string)$args['id']]);
     $task['files'] = array_map('ccrm_task_file_to_json', $tfStmt->fetchAll(\PDO::FETCH_ASSOC) ?: []);
+    if (function_exists('mcp_ds_enrich_task')) $task = mcp_ds_enrich_task($pdo, $user, $task);
     return $task;
 }
 

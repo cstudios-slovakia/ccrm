@@ -370,6 +370,7 @@ function mcp_get_project(\PDO $pdo, array $user, array $args): array {
         }
     }
     $proj['milestones'] = mcp_project_milestones($pdo, $user, $proj);
+    if (function_exists('mcp_ds_enrich_entity_specs')) $proj['dev_specs'] = mcp_ds_enrich_entity_specs($pdo, $user, 'project', (string)$proj['id']);
     if (function_exists('mcp_crm_plus_load_project_extras')) {
         $extras = mcp_crm_plus_load_project_extras($pdo, $proj);
         $proj['managers'] = $extras['managers'];

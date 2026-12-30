@@ -145,7 +145,7 @@ export async function protocolChecks({ endpoint, tokens, check, section }) {
 
   // The two sides of "read-only" are checked separately, so a wrong label cannot hide behind the
   // rule that produced it: by name here, by the permission table through a view-only key below.
-  const READS = /^(list|get|search|lookup|validate|preview|calculate)_|^whatsapp_(list|read)_/;
+  const READS = /^(list|get|search|lookup|validate|preview|calculate|download)_|^whatsapp_(list|read)_/;
   const readsNotMarked = tools.filter((t) => READS.test(t.name) && t.annotations?.readOnlyHint !== true).map((t) => t.name);
   const writesMarkedRead = tools.filter((t) => !READS.test(t.name) && t.annotations?.readOnlyHint !== false).map((t) => t.name);
   check('every reading tool is marked read-only', readsNotMarked.length === 0, readsNotMarked.join(', '));

@@ -54,6 +54,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const justSavedIdRef = React.useRef<string | null>(null);
 
   const [root, setRoot] = useState<AdvancedTaskNode>(() => ({
     id: makeTmpId("root"),
@@ -98,6 +99,11 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       return;
     }
 
+    if (justSavedIdRef.current && justSavedIdRef.current === taskIdParam) {
+      justSavedIdRef.current = null;
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     getTaskGraph(taskIdParam)
@@ -274,6 +280,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       setNotice(t("Advanced task flow saved.", "Pokročilá úloha a reťazec boli uložené.", "A haladó feladatfolyam mentve."));
       onSaved(res.saved_task_id);
       if (isNew) {
+        justSavedIdRef.current = res.saved_task_id;
         onNavigate(`tasks/advanced/${encodeURIComponent(res.saved_task_id)}`);
       }
     } catch (e: any) {

@@ -92,7 +92,7 @@ const isErr = (r, re) => !!(r && r.__error && (!re || re.test(r.__error)));
 const forbidden = (r) => !!(r && r.__rpc && r.__rpc.code === -32003);
 
 // ----------------------------------------------------------------------------- setup / teardown
-const MODULES = ['dashboard', 'tasks', 'tasks.weekly_plan', 'leads', 'clients', 'projects', 'invoices', 'orders', 'warehouse', 'financial', 'employees', 'meetings', 'tickets', 'time_tracking', 'whatsapp', 'files', 'email', 'unified_entries', 'automation', 'social_media', 'agency', 'newsletter', 'rooms'];
+const MODULES = ['dashboard', 'tasks', 'tasks.weekly_plan', 'leads', 'clients', 'projects', 'invoices', 'orders', 'warehouse', 'financial', 'employees', 'meetings', 'tickets', 'time_tracking', 'whatsapp', 'files', 'files.dev_specs', 'email', 'unified_entries', 'automation', 'social_media', 'agency', 'newsletter', 'rooms'];
 const SETTINGS_KEYS = ['general_config', 'pm_managers', 'pipeline_stages', 'traffic_sources', 'ai_config', 'system_reset', 'nav_edit'];
 const role = (name, level) => ({
   name,
@@ -109,7 +109,7 @@ const role = (name, level) => ({
     'employees.personal': 'nothing', 'employees.files': 'nothing', 'employees.vacations': level === 'edit' ? 'edit' : 'nothing',
     'leads.delete': 'nothing', 'clients.delete': 'nothing', 'projects.delete': 'nothing', 'invoices.delete': 'nothing', 'orders.delete': 'nothing',
     'warehouse.delete': 'nothing', 'financial.delete': 'nothing', 'employees.delete': 'nothing', 'meetings.delete': 'nothing', 'tickets.delete': 'nothing',
-    'files.delete': 'nothing', 'unified_entries.delete': 'nothing', 'tasks.delete': 'nothing',
+    'files.delete': 'nothing', 'files.dev_specs.delete': 'nothing', 'unified_entries.delete': 'nothing', 'tasks.delete': 'nothing',
   },
 });
 const sq = (v) => "'" + String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
@@ -2024,6 +2024,86 @@ async function wpExpansionChecks() {
   cleanup();
 }
 
+async function devSpecsAndChainsChecks() {
+  section('dev specs & task chains (CRUD, PDF, IDOR, fan-in spawn)');
+  // Admin creates spec 1 (linked to task) + spec 2 (unlinked secret)
+  const s1 = await call(TOKENS.admin, 'create_dev_spec', { title: 'MCP Probe Spec ľščťž', content: '# Goal\nVerify **UTF-8** PDF.', status: 'active', change_note: 'Initial' });
+  check('create_dev_spec returns SPEC-YYYY-NNNN v1', s1?.ok && /^SPEC-\d{4}-\d{4}$/.test(s1?.spec?.code || '') && s1?.spec?.current_version === 1, JSON.stringify(s1));
+  const s2 = await call(TOKENS.admin, 'create_dev_spec', { title: 'Unlinked Secret Spec', content: 'Private', status: 'active' });
+  const spec1Id = s1?.spec?.id;
+  const spec2Id = s2?.spec?.id;
+  if (!spec1Id || !spec2Id) return;
+
+  // Version bump + attachment + exports
+  const s1v2 = await call(TOKENS.admin, 'update_dev_spec', { id: spec1Id, content: '# Goal\nUpdated v2 body.', change_note: 'Added v2' });
+  check('update_dev_spec bumps version to 2', s1v2?.ok && s1v2?.spec?.current_version === 2, '');
+  const vers = await call(TOKENS.admin, 'list_dev_spec_versions', { id: spec1Id });
+  check('list_dev_spec_versions returns v2 and v1', vers?.ok && vers?.versions?.length === 2, '');
+  const md = await call(TOKENS.admin, 'download_dev_spec', { id: spec1Id, format: 'md' });
+  check('download_dev_spec md returns text', md?.ok && md?.format === 'md' && (md?.content || '').includes('SPEC-'), '');
+  const pdf = await call(TOKENS.admin, 'download_dev_spec', { id: spec1Id, format: 'pdf' });
+  check('download_dev_spec pdf returns base64 PDF', pdf?.ok && pdf?.format === 'pdf' && Buffer.from(pdf?.content_base64 || '', 'base64').toString('ascii', 0, 5) === '%PDF-', '');
+  const att = await call(TOKENS.admin, 'add_dev_spec_attachment', { spec_id: spec1Id, file_name: 'notes.md', content_base64: Buffer.from('# Attachment').toString('base64') });
+  check('add_dev_spec_attachment accepts valid .md', att?.ok && !!att?.attachment?.id, JSON.stringify(att));
+  const attDl = await call(TOKENS.admin, 'download_dev_spec_attachment', { id: att?.attachment?.id });
+  check('download_dev_spec_attachment returns bytes', attDl?.ok && Buffer.from(attDl?.content_base64 || '', 'base64').toString() === '# Attachment', '');
+
+  // Create root task owned by Probe Editor + subtask + follow-up rule on Done + linked spec1
+  const root = await call(TOKENS.admin, 'create_task', {
+    title: 'Probe Chain Root', deadline: '2030-05-01', owner: 'Probe Editor', assignees: ['Probe Editor'],
+    dev_spec_ids: [spec1Id],
+    followup_tasks: [{ title: 'Probe Auto QA', deadline_mode: 'after_completion_workdays', deadline_offset_days: 3, inherit_links: true }],
+  });
+  check('create_task with dev_spec_ids & followup_tasks succeeds', root?.success && !!root?.id, JSON.stringify(root));
+  const rootId = root?.id;
+  if (!rootId) return;
+
+  const sub = await call(TOKENS.admin, 'create_task', { title: 'Probe Subtask', deadline: '2030-05-01', owner: 'Probe Editor', parent_task_id: rootId });
+  check('create_task with parent_task_id attaches subtask', sub?.success && !!sub?.id, '');
+  const gt = await call(TOKENS.admin, 'get_task', { id: rootId });
+  check('get_task includes subtasks, queued_followups & dev_specs', Array.isArray(gt?.subtasks) && gt.subtasks.length === 1 && Array.isArray(gt?.queued_followups) && gt.queued_followups.length === 1 && Array.isArray(gt?.dev_specs) && gt.dev_specs.length === 1, '');
+  const chain = await call(TOKENS.admin, 'get_task_chain', { task_id: rootId });
+  check('get_task_chain returns graph', chain?.ok && chain?.subtasks?.length === 1 && chain?.queued_followups?.length === 1, '');
+
+  // Complete root task -> follow-up spawns once
+  const comp = await call(TOKENS.admin, 'complete_task', { id: rootId });
+  check('complete_task spawns queued follow-up task', comp?.success && Array.isArray(comp?.spawned_tasks) && comp.spawned_tasks.length === 1 && comp.spawned_tasks[0]?.title === 'Probe Auto QA', JSON.stringify(comp));
+
+  // Employee IDOR: temporary Employee role entry + user
+  const prevRbac = cell("SELECT `value` FROM system_settings WHERE `key` = 'ROLES_RBAC'");
+  const parsedRbac = JSON.parse(prevRbac || '[]');
+  const empRole = { name: 'Employee', permissions: { tasks: 'edit', 'tasks.view_all': 'nothing', files: 'nothing', 'files.dev_specs': 'nothing', 'files.dev_specs.delete': 'nothing', leads: 'nothing', clients: 'nothing' } };
+  sql(`REPLACE INTO system_settings (\`key\`, \`value\`) VALUES ('ROLES_RBAC', ${sq(JSON.stringify([...parsedRbac.filter((r) => r.name !== 'Employee'), empRole]))})`);
+  const empId = 'probe-emp-ds';
+  const empToken = 'ccrm_mcp_probe_emp_ds_' + 'a'.repeat(40);
+  const cryptoMod = await import('node:crypto');
+  const empHash = cryptoMod.createHash('sha256').update(empToken).digest('hex');
+  sql(`INSERT INTO users (id, name, email, password_hash, role) VALUES (${sq(empId)}, 'Probe Emp DS', 'probe-emp-ds@test.local', 'x', 'Employee')`);
+  sql(`INSERT INTO mcp_keys (id, user_id, key_hash, key_prefix, name, created_at) VALUES ('probe-mk-empds', ${sq(empId)}, ${sq(empHash)}, 'ccrm_mcp_p...', 'probe', NOW() - INTERVAL 1 DAY)`);
+  try {
+    check('Employee list_dev_specs denied (-32003)', forbidden(await call(empToken, 'list_dev_specs', {})), '');
+    const unlRes = await call(empToken, 'get_dev_spec', { id: spec2Id });
+    check('Employee unlinked get_dev_spec denied', forbidden(unlRes) || isErr(unlRes, /Forbidden/i), JSON.stringify(unlRes));
+    const tEmp = await call(TOKENS.admin, 'create_task', { title: 'Emp Assigned Task', deadline: '2030-05-02', owner: 'Probe Emp DS', assignees: ['Probe Emp DS'], dev_spec_ids: [spec1Id] });
+    const empRead = await call(empToken, 'get_dev_spec', { id: spec1Id });
+    check('Employee reads own-task-linked spec with client_id stripped', empRead?.ok && !('client_id' in (empRead?.spec || {})) && !('client_name' in (empRead?.spec || {})), JSON.stringify(empRead));
+    if (tEmp?.id) sql(`DELETE FROM dev_spec_links WHERE entity_type='task' AND entity_id=${sq(tEmp.id)}; DELETE FROM tasks WHERE id=${sq(tEmp.id)};`);
+  } finally {
+    sql(`DELETE FROM mcp_keys WHERE user_id=${sq(empId)}; DELETE FROM users WHERE id=${sq(empId)}; REPLACE INTO system_settings (\`key\`, \`value\`) VALUES ('ROLES_RBAC', ${sq(prevRbac || '[]')});`);
+  }
+
+  // Cleanup probe artifacts
+  if (att?.attachment?.id) await call(TOKENS.admin, 'delete_dev_spec_attachment', { id: att.attachment.id });
+  const spawnedId = comp?.spawned_tasks?.[0]?.task_id;
+  for (const tid of [spawnedId, sub?.id, rootId].filter(Boolean)) {
+    sql(`DELETE FROM dev_spec_links WHERE entity_type='task' AND entity_id=${sq(tid)}; DELETE FROM task_dependencies WHERE task_id=${sq(tid)} OR prerequisite_task_id=${sq(tid)}; DELETE FROM task_chain_rules WHERE trigger_task_id=${sq(tid)}; DELETE FROM task_assignees WHERE task_id=${sq(tid)}; DELETE FROM tasks WHERE id=${sq(tid)};`);
+  }
+  sql(`DELETE FROM dev_spec_links WHERE spec_id IN (${sq(spec1Id)}, ${sq(spec2Id)});`);
+  const del1 = await call(TOKENS.admin, 'delete_dev_spec', { id: spec1Id, hard_delete: true });
+  const del2 = await call(TOKENS.admin, 'delete_dev_spec', { id: spec2Id, hard_delete: true });
+  check('hard delete unlinked probe specs succeeds', del1?.deleted === true && del2?.deleted === true, '');
+}
+
 // ----------------------------------------------------------------------------- main
 // `--only=protocol` runs one group (the names below); without it everything runs.
 const GROUPS = {
@@ -2040,6 +2120,7 @@ const GROUPS = {
   changeSync: changeSyncChecks,
   changeReviewFix: changeReviewFixChecks,
   wpExpansion: wpExpansionChecks,
+  devSpecsAndChains: devSpecsAndChainsChecks,
   deletes: () => deleteChecks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_tasks: () => deleteChecksTasks({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),
   deletes_modules: () => deleteChecksModules({ tokens: TOKENS, call, listTools, check, section, sql, cell, rows, sq, isErr, forbidden, apiDir }),

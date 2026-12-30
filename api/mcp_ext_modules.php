@@ -1181,6 +1181,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             );
             $ltStmt->execute([$row['id']]);
             $row['linked_tasks'] = $ltStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            if (function_exists('mcp_ds_enrich_entity_specs')) $row['dev_specs'] = mcp_ds_enrich_entity_specs($pdo, $user, 'ticket', (string)$row['id']);
             return $row;
         }
 
@@ -1229,6 +1230,9 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             });
 
             mcp_audit($pdo, $user, 'ticket_create', "Created ticket {$tckNumber} ({$id}): {$title}");
+            if (!empty($args['dev_spec_ids']) && is_array($args['dev_spec_ids']) && function_exists('mcp_ds_link_entity_specs')) {
+                mcp_ds_link_entity_specs($pdo, $user, 'ticket', $id, $args['dev_spec_ids']);
+            }
             return ['success' => true, 'id' => $id, 'ticket_number' => $tckNumber, 'status' => $status, 'priority' => $priority];
         }
 

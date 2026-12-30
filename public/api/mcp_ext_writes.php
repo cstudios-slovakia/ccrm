@@ -460,6 +460,7 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     ccrm_migrate_task_activities($pdo);
     ccrm_record_task_created($pdo, $id, $user['name']);
     // After the commit, so a rolled-back create never mails anyone.
+    if (function_exists('mcp_ds_apply_task_extensions')) mcp_ds_apply_task_extensions($pdo, $user, $id, $args);
     require_once __DIR__ . '/task_reminders.php';
     ccrm_notify_new_task_assignees($pdo, $id, $user['name']);
     return ['success' => true, 'id' => $id, 'title' => $title, 'status' => $status, 'deadline' => $deadline, 'assignees' => array_values(array_unique($assignees)), 'owner' => $owner, 'owner_id' => $ownerP['id'], 'assignee_ids' => array_map(static fn($p) => $p['id'], $people), 'category' => $catWrite ? $category : null];
@@ -663,7 +664,8 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
     if ($catWrite) $add('category', $category);
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
-    if (!$sets && $ticketId === null && !$hasTags && !$unassignOwner) return ['success' => true, 'message' => 'No fields updated'];
+    $hasChainExt = array_key_exists('parent_task_id', $args) || !empty($args['prerequisite_task_ids']) || !empty($args['followup_tasks']) || !empty($args['dev_spec_ids']);
+    if (!$sets && $ticketId === null && !$hasTags && !$unassignOwner && !$hasChainExt) return ['success' => true, 'message' => 'No fields updated'];
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
@@ -719,9 +721,16 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
         if ($becameDone && function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);
     });
     mcp_audit($pdo, $user, 'task_update', "Updated task $id");
+    if (function_exists('mcp_ds_apply_task_extensions')) mcp_ds_apply_task_extensions($pdo, $user, $id, $args);
+    $spawnedChain = [];
+    if ($becameDone && function_exists('ccrm_task_chain_on_done')) {
+        $chainRes = ccrm_task_chain_on_done($pdo, $id, $user);
+        $spawnedChain = $chainRes['spawned'] ?? [];
+    }
     if ($becameDone) mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssMcp, $oldTagsMcp, array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : trim((string)($row['conclusion'] ?? '')));
     $out = ['success' => true, 'id' => $id] + mcp_task_people_now($pdo, $id);
+    if ($spawnedChain) $out['spawned_tasks'] = $spawnedChain;
     // The stored conclusion goes back whenever this call wrote one or finished the task, so the
     // assistant has the exact text to show the user.
     if (array_key_exists('conclusion', $args) || $becameDone) {
@@ -776,11 +785,17 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     if (function_exists('mcp_crm_plus_bump_locking_projects')) mcp_crm_plus_bump_locking_projects($pdo, $id);
     if (function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);
     mcp_audit($pdo, $user, 'task_complete', "Marked task $id as done");
+    $spawnedChain = [];
+    if (function_exists('ccrm_task_chain_on_done')) {
+        $chainRes = ccrm_task_chain_on_done($pdo, $id, $user);
+        $spawnedChain = $chainRes['spawned'] ?? [];
+    }
     mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssC, $oldTagsC, $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? '')));
     // The stored conclusion goes back so the assistant has the exact text to show the user.
     $storedConc = $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? ''));
     $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name'], 'completed_by_id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null, 'conclusion' => $storedConc === '' ? null : $storedConc];
+    if ($spawnedChain) $out['spawned_tasks'] = $spawnedChain;
     $timer = mcp_task_status_timer($pdo, $user, $id, (string)($row['status'] ?? ''), $done);
     if ($timer !== null) $out['timer'] = $timer;
     return $out;
