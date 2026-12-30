@@ -200,14 +200,17 @@ function ccrm_ensure_project_type_tables(PDO $pdo, $ragPdo, array $pt): void {
     while($col = $currentColsStmt->fetch(PDO::FETCH_ASSOC)) {
         $existingCols[] = $col['Field'];
     }
+    $addedDataCols = false;
     foreach ($attributes as $attr) {
         $colName = ccrm_attr_column($attr['id']);
         if (!in_array($colName, $existingCols)) {
             $addCol = "ALTER TABLE `{$dataTable}` ADD COLUMN `{$colName}` LONGTEXT NULL";
             $pdo->exec($addCol);
             if ($ragPdo) try { $ragPdo->exec($addCol); } catch(\Exception $e) {}
+            $addedDataCols = true;
         }
     }
+    if ($addedDataCols && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $dataTable);
 
     // Create Timeline Table
     $createTimeline = "CREATE TABLE IF NOT EXISTS `{$timelineTable}` (
@@ -253,14 +256,17 @@ function ccrm_ensure_project_type_tables(PDO $pdo, $ragPdo, array $pt): void {
     while($col = $currentTcolsStmt->fetch(PDO::FETCH_ASSOC)) {
         $existingTcols[] = $col['Field'];
     }
+    $addedTimelineCols = false;
     foreach ($timelineAttributes as $attr) {
         $colName = ccrm_attr_column($attr['id']);
         if (!in_array($colName, $existingTcols)) {
             $addCol = "ALTER TABLE `{$timelineTable}` ADD COLUMN `{$colName}` LONGTEXT NULL";
             $pdo->exec($addCol);
             if ($ragPdo) try { $ragPdo->exec($addCol); } catch(\Exception $e) {}
+            $addedTimelineCols = true;
         }
     }
+    if ($addedTimelineCols && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, $timelineTable);
 
     // Create Gantt Table
     $createGantt = "CREATE TABLE IF NOT EXISTS `{$ganttTable}` (
@@ -1267,12 +1273,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $invoicingIntegrations = ccrm_mask_invoicing_secrets($invoicingIntegrations);
     }
 
-    // Ticket workflow configuration (statuses, mailbox, canned replies) is edited
-    // on Settings → Tickets, which general_config opens, and it is also part of
-    // the ticket module. Withheld from everyone else: null is what the client
-    // reads as "use defaults", and a settings save would then write those
-    // defaults over the real configuration.
-    $canSeeTicketConfig = $canTickets || ccrm_can($scope, 'general_config');
+    // Ticket workflow configuration (statuses, mailbox, canned replies) is gated
+    // on the tickets permission so roles without ticket access never receive
+    // ticketStatuses or ticketSettings (such as imapHost) and cannot overwrite
+    // them with client defaults.
+    $canSeeTicketConfig = $canTickets;
     $ticketStatuses = ($canSeeTicketConfig && isset($settings['TICKET_STATUSES'])) ? json_decode($settings['TICKET_STATUSES'], true) : null;
     if (!is_array($ticketStatuses)) {
         $ticketStatuses = null;
@@ -3517,10 +3522,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $existingTicketSettings = ($existingTicketSettingsRaw !== false && $existingTicketSettingsRaw !== null) ? json_decode($existingTicketSettingsRaw, true) : [];
             if (!is_array($existingTicketSettings)) { $existingTicketSettings = []; }
             $ticketSettingsValue = ($existingTicketSettingsRaw !== false && $existingTicketSettingsRaw !== null) ? $existingTicketSettingsRaw : null;
-            // Settings → Tickets is gated on general_config. $canEditTickets stays
-            // on the ticket columns that ride along on projects, leads and tasks,
-            // so a project save cannot overwrite a mailbox the caller never saw.
-            $canWriteTicketSettings = $canSettingsGeneral || $canEditTickets;
+            // Settings → Tickets requires both general_config and tickets edit
+            // permission so a user without tickets edit rights cannot change
+            // ticket statuses or mailbox settings, and a project/ticket save
+            // cannot overwrite a mailbox the caller never saw.
+            $canWriteTicketSettings = $canEditTickets && $canSettingsGeneral;
             if ($canWriteTicketSettings && array_key_exists('ticketSettings', $s) && is_array($s['ticketSettings'])) {
                 $mergedTicketSettings = ccrm_merge_secrets($s['ticketSettings'], $existingTicketSettings, ['imapPassword', 'openAiKey']);
                 $mergedTicketSettings = ccrm_encrypt_config_secrets($mergedTicketSettings, ['imapPassword', 'openAiKey']);
@@ -6565,6 +6571,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // 4.18. Synchronize Employee Salaries & Auto-Expense Linkage
+        $newlyClosedPayrollMonths = [];
         if (!empty($payload['employeeSalaries']) && is_array($payload['employeeSalaries']) && !$ccrm_skip_writes('employees', 'employeeSalaries') && !$ccrm_skip_unless('employees.salaries', 'employeeSalaries')) {
             // Stored status and close stamp per id: `closed_at` is server-owned (stamped when the month
             // first becomes paid, cleared only by an admin reopen), so the payload never sets it.
@@ -6688,6 +6695,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($salClosedAt === null && !$salReopened && $salStatus === 'paid' && ($storedSal['status'] ?? null) !== 'paid') {
                     $salClosedAt = date('Y-m-d H:i:s');
                     $salClosedBy = $sessionEmail;
+                    if (($sal['periodType'] ?? 'monthly') === 'monthly' && preg_match('/^\d{4}-\d{2}$/', (string)$salPeriodKey)) {
+                        $newlyClosedPayrollMonths[$empId . '|' . $salPeriodKey] = [$empId, (string)$salPeriodKey];
+                    }
                 }
 
                 // Compute due date if not provided
@@ -7382,6 +7392,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // the transaction already; committing nothing must not turn into a 500.
         if ($pdo->inTransaction()) {
             $pdo->commit(); ccrm_task_notify_mark_committed(); // deferred task pushes may go out at shutdown
+        }
+
+        // Freeze the rate card immediately on payroll close (post-commit so
+        // ccrm_tt_settle runs safely in its own transaction). Applies the final
+        // Cena práce / labor_cost once and stamps frozen_at so later leave never
+        // mutates the closed month.
+        if (!empty($newlyClosedPayrollMonths)) {
+            try {
+                require_once __DIR__ . '/api/time_rate_card.php';
+                if (function_exists('ccrm_trc_freeze_on_close')) {
+                    foreach ($newlyClosedPayrollMonths as [$closedEmpId, $closedMonth]) {
+                        ccrm_trc_freeze_on_close($pdo, (string)$closedEmpId, (string)$closedMonth);
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log('[ccrm sync] rate card freeze on payroll close failed: ' . $e->getMessage());
+            }
         }
 
         // Bump the O(1) monotonic DATA_VERSION token right after commit so the

@@ -795,7 +795,7 @@ if (!function_exists('ccrm_int_handle_task_push')) {
         }
 
         $stmt = $pdo->prepare(
-            "SELECT " . CCRM_INT_TASK_COLUMNS . " FROM `tasks` t /* recurring-template: filtered via $where ccrm_sql_real_tasks */ WHERE " . implode(' AND ', $where)
+            "SELECT " . CCRM_INT_TASK_COLUMNS . " FROM `tasks` t /* recurring-template: filtered via where ccrm_sql_real_tasks */ WHERE " . implode(' AND ', $where)
             . " ORDER BY `_ts` ASC, t.`id` ASC LIMIT " . ($limit + 1)
         );
         $stmt->execute($params);

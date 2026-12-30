@@ -349,8 +349,38 @@ export const SecuritySettings: React.FC<{ language: Language }> = ({ language })
     );
   }
 
-  const { policies, adminMfaCoverage, currentAdminHasMfa, auditChain, fileIntegrity, latestCanary, recentExports } =
-    status;
+  const policies: SecurityPolicies = status.policies ?? {
+    requireAdminMfa: false,
+    lockdownActive: false,
+    lockdownReason: null,
+    lockdownByEmail: null,
+    lockdownAt: null,
+    ssrfBlockPrivate: true,
+    exportAlarmEnabled: false,
+    exportAlarmThreshold: 1000,
+    fileWatchdogEnabled: true,
+  };
+  const adminMfaCoverage = Array.isArray(status.adminMfaCoverage) ? status.adminMfaCoverage : [];
+  const currentAdminHasMfa = Boolean(status.currentAdminHasMfa);
+  const auditChain: AuditChainStatus = status.auditChain ?? {
+    ok: true,
+    checkedCount: 0,
+    legacyUnchainedCount: 0,
+    firstBrokenId: null,
+    reason: null,
+  };
+  const fileIntegrity: FileIntegrityStatus = status.fileIntegrity ?? {
+    ok: true,
+    status: "ok",
+    checkedCount: 0,
+    modified: [],
+    added: [],
+    missing: [],
+    uploadsSuspect: [],
+    scannedAt: null,
+  };
+  const latestCanary = status.latestCanary ?? null;
+  const recentExports = Array.isArray(status.recentExports) ? status.recentExports : [];
   const isLockedDown = policies.lockdownActive;
   const fileIssueCount =
     (fileIntegrity.modified?.length || 0) +

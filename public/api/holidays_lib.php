@@ -160,6 +160,10 @@ if (!function_exists('ccrm_holidays_builtin')) {
             if (($h['global'] ?? false) !== true || !in_array('Public', (array)($h['types'] ?? []), true)) {
                 continue;
             }
+            // Nager.Date marks Dec 24 (Christmas Eve) as Public in Hungary, though it is not a statutory public holiday.
+            if ($country === 'HU' && str_ends_with((string)$h['date'], '-12-24')) {
+                continue;
+            }
             $out[] = [
                 'date' => (string)$h['date'],
                 'localName' => mb_substr((string)($h['localName'] ?? ''), 0, 200),

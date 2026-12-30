@@ -421,6 +421,18 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
   }
 
   const health = data.health || { overall: "unconfigured", lastOkAt: null, lastRowCount: 0, lastTableCount: 0, lastBytes: 0 };
+  const destinations = Array.isArray(data.destinations) ? data.destinations : [];
+  const runs = Array.isArray(data.runs) ? data.runs : [];
+  const capabilities: BackupCapabilities = data.capabilities ?? {
+    pdoSqlite: false,
+    zlib: false,
+    openssl: false,
+    sodium: false,
+    sftp: false,
+    ftps: false,
+    m365AppConfigured: false,
+    oauthRedirectUri: "",
+  };
   const healthBadge =
     health.overall === "ok"
       ? { label: t("Healthy", "V poriadku", "Rendben"), cls: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: CheckCircle2 }
@@ -460,7 +472,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
               </span>
               <span>
                 <strong className="text-gray-800">{t("Tables / rows:", "Tabuľky / riadky:", "Táblák / sorok:")}</strong>{" "}
-                {health.lastTableCount} / {health.lastRowCount.toLocaleString()}
+                {health.lastTableCount} / {Number(health.lastRowCount || 0).toLocaleString()}
               </span>
               <span>
                 <strong className="text-gray-800">{t("Size:", "Veľkosť:", "Méret:")}</strong>{" "}
@@ -611,7 +623,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
           </button>
         }
       >
-        {data.destinations.length === 0 ? (
+        {destinations.length === 0 ? (
           <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50/50 px-6 py-8 text-center">
             <p className="text-ui font-semibold text-gray-700">
               {t("No backup targets configured yet.", "Zatiaľ nie sú nastavené žiadne ciele záloh.", "Még nincs beállított mentési célpont.")}
@@ -626,7 +638,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {data.destinations.map((dest) => {
+            {destinations.map((dest) => {
               const encBadge =
                 dest.encryptionMode === "public_key"
                   ? { label: t("Sealed", "Pečatené", "Lezárt"), cls: "bg-emerald-50 text-emerald-700" }
@@ -753,7 +765,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
           "A legutóbbi 30 mentési futás ellenőrző összegekkel és fájlszinkron statisztikákkal.",
         )}
       >
-        {data.runs.length === 0 ? (
+        {runs.length === 0 ? (
           <p className="text-caption text-gray-500">
             {t("No backup runs recorded yet.", "Zatiaľ neboli zaznamenané žiadne behy zálohy.", "Még nincs rögzített mentési futás.")}
           </p>
@@ -774,7 +786,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white">
-                {data.runs.slice(0, 30).map((run) => {
+                {runs.slice(0, 30).map((run) => {
                   const ok = run.status === "ok" || run.status === "success";
                   const skipped = run.status === "skipped";
                   const expanded = expandedRunId === run.id;
@@ -806,7 +818,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
                           </span>
                         </td>
                         <td className="px-3 py-2.5 tabular-nums text-gray-700">
-                          {run.tableCount} / {run.rowCount.toLocaleString()}
+                          {run.tableCount} / {Number(run.rowCount || 0).toLocaleString()}
                         </td>
                         <td className="px-3 py-2.5 tabular-nums text-gray-700">
                           {run.filesSynced > 0 ? `${run.filesSynced} (${formatBytes(run.filesBytes)})` : "—"}
@@ -875,7 +887,7 @@ export const BackupSettings: React.FC<{ language: Language }> = ({ language }) =
       <BackupDestinationModal
         open={modalOpen}
         language={language}
-        capabilities={data.capabilities}
+        capabilities={capabilities}
         initial={editing}
         onClose={() => setModalOpen(false)}
         onSaved={async (savedDest, generatedPullToken) => {

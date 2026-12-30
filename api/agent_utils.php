@@ -425,7 +425,7 @@ function build_comprehensive_crm_rag_context($pdo, $chatDb, $userQuery = '', $sy
     // 1. PIPELINE & LEADS / CLIENTS
     // =========================================================================
     if ($allow('leads') || $allow('clients')) try {
-        $leads_stmt = $pdo->query("SELECT `id`, `name`, `city`, `client_type`, `status`, `source`, `owner`, `value`, `contact_person`, `financial_summary`, `company_id`, `tax_id`, `vat_id`, `ai_summary`, `interest_note`, `country`, `adjustment` FROM `leads` LIMIT 150");
+        $leads_stmt = $pdo->query("SELECT `id`, `name`, `city`, `client_type`, `status`, `source`, `owner`, `value`, `contact_person`, `financial_summary`, `company_id`, `tax_id`, `vat_id`, `ai_summary`, `interest_note`, `country`, `adjustment` FROM `leads` ORDER BY `created_at` DESC LIMIT 150");
         $leads_all = $leads_stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($scope !== null) {
             $leads_all = array_values(array_filter($leads_all, function ($row) use ($scope) {

@@ -178,8 +178,8 @@ export const SETTINGS_CATEGORIES: SettingsCategoryDef[] = [
   {
     id: "tickets", group: "work", icon: LifeBuoy, tint: "purple",
     sections: [
-      S("statuses", CircleDot, "general_config"),
-      S("intake", Inbox, "general_config"),
+      S("statuses", CircleDot, "tickets"),
+      S("intake", Inbox, "tickets"),
     ],
     related: [rel("email/outgoing", "outgoing_server"), rel("email/mailboxes", "company_mailboxes")],
   },

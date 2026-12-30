@@ -192,7 +192,8 @@ if (!is_array($data)) {
 $pdfText = trim((string)($data['pdfText'] ?? ''));
 $pdfName = mb_substr(trim((string)($data['pdfName'] ?? 'Sample Template')), 0, 255);
 $pdfUrl = trim((string)($data['pdfUrl'] ?? ''));
-$systemLanguage = in_array(($data['systemLanguage'] ?? 'sk'), ['sk', 'hu', 'en'], true) ? $data['systemLanguage'] : 'sk';
+$rawLang = $data['systemLanguage'] ?? 'sk';
+$systemLanguage = in_array($rawLang, ['sk', 'hu', 'en'], true) ? $rawLang : 'sk';
 $langName = ['sk' => 'Slovak', 'hu' => 'Hungarian', 'en' => 'English'][$systemLanguage];
 
 try {

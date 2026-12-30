@@ -30,7 +30,7 @@ const UiGallery = import.meta.env.DEV && window.location.hash.startsWith('#ui-ga
   ? lazy(() => import('./dev/UiGallery.tsx'))
   : null
 
-const DevAgentation = import.meta.env.DEV
+const DevAgentation = import.meta.env.DEV && !(typeof navigator !== 'undefined' && navigator.webdriver)
   ? lazy(() => import('agentation').then((m) => ({ default: m.Agentation })))
   : null
 

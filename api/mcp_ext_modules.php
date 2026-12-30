@@ -1218,7 +1218,7 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
                     $projectId, $clientId,
                     $assigneeUser['id'] ?? null, $assigneeUser['name'] ?? null,
                     $args['reporter_name'] ?? $user['name'], $args['reporter_email'] ?? null, $args['reporter_phone'] ?? null,
-                    $sla['first_response_due_at'], $sla['resolve_due_at'],
+                    $sla['firstResponseDueAt'] ?? null, $sla['resolutionDueAt'] ?? null,
                 ]);
                 if (trim($desc) !== '') {
                     $pdo->prepare(
@@ -1297,8 +1297,8 @@ function mcp_ext_modules_execute(\PDO $pdo, array $user, string $tool, array $ar
             }
             if (!empty($args['priority']) || !empty($args['contract_id'])) {
                 $sla = ccrm_compute_ticket_sla($pdo, (string)$newPriority, $contractId);
-                $sets[] = 'first_response_due_at = ?'; $params[] = $sla['first_response_due_at'];
-                $sets[] = 'resolve_due_at = ?'; $params[] = $sla['resolve_due_at'];
+                $sets[] = 'first_response_due_at = ?'; $params[] = $sla['firstResponseDueAt'] ?? null;
+                $sets[] = 'resolve_due_at = ?'; $params[] = $sla['resolutionDueAt'] ?? null;
             }
             if (array_key_exists('archived', $args)) { $sets[] = 'archived = ?'; $params[] = $args['archived'] ? 1 : 0; }
 

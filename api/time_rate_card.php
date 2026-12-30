@@ -369,15 +369,6 @@ if (!function_exists('ccrm_tt_rate_for')) {
                 return ccrm_trc_result($c, true, true);
             }
             if ($row['frozen_at'] === null) {
-                if ($row['inputs_hash'] !== $c['inputsHash']) {
-                    $active[$key] = true;
-                    try {
-                        ccrm_trc_store_and_reprice($pdo, $c, $month, $settings, true);
-                    } finally {
-                        unset($active[$key]);
-                    }
-                    return ccrm_trc_result($c, true, true);
-                }
                 $pdo->prepare("UPDATE `time_rate_months` SET `frozen_at` = UTC_TIMESTAMP() WHERE `employee_id` = ? AND `month` = ? AND `frozen_at` IS NULL")
                     ->execute([$employeeId, $month]);
                 $row['frozen_at'] = gmdate('Y-m-d H:i:s');
@@ -406,6 +397,39 @@ if (!function_exists('ccrm_tt_rate_for')) {
                 . " (WD {$c['workingDays']}, paid leave {$c['paidLeaveDays']}, unpaid {$c['unpaidLeaveDays']}); re-priced {$count} time entries");
         }
         return ccrm_trc_result($c, false, true);
+    }
+
+    /**
+     * Freeze a payroll month immediately when employee_salaries.closed_at is stamped.
+     * Applies any pending Cena práce (labor_cost) update once, settles entries, and
+     * stamps time_rate_months.frozen_at so later leave never mutates the closed month.
+     */
+    function ccrm_trc_freeze_on_close(\PDO $pdo, string $employeeId, string $month): void {
+        if ($employeeId === '' || !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+            return;
+        }
+        if (!function_exists('ccrm_tt_load_settings')) {
+            require_once __DIR__ . '/time_entries_lib.php';
+        }
+        $settings = ccrm_tt_load_settings($pdo);
+        $c = ccrm_trc_compute($pdo, $employeeId, $month, $settings, false);
+        if ($c === null || !$c['monthly']) {
+            return;
+        }
+        $row = ccrm_trc_row($pdo, $employeeId, $month);
+        if ($row === false) {
+            return;
+        }
+        // Already frozen: never mutate again automatically (admin re-price handles overrides).
+        if ($row !== null && $row['frozen_at'] !== null) {
+            return;
+        }
+        if ($row === null || $row['inputs_hash'] !== $c['inputsHash']) {
+            ccrm_trc_store_and_reprice($pdo, $c, $month, $settings, true);
+            return;
+        }
+        $pdo->prepare("UPDATE `time_rate_months` SET `frozen_at` = UTC_TIMESTAMP() WHERE `employee_id` = ? AND `month` = ? AND `frozen_at` IS NULL")
+            ->execute([$employeeId, $month]);
     }
 
     function ccrm_tt_rate_card_cron(\PDO $pdo, bool $force = false): array {
