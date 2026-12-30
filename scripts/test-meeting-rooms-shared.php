@@ -39,7 +39,7 @@ $check('other schemes are refused', !$u('file:///etc/passwd')['ok'] && !$u('goph
 $pin = fn(string $url) => ccrm_rooms_remote_pin($u($url));
 $check('cloud metadata address is refused', $pin('https://169.254.169.254/api/rooms_share.php?room=rm-abc')['code'] === 'invalid_url');
 $check('loopback is refused on a production host name', $pin('https://127.0.0.1/api/rooms_share.php?room=rm-abc')['code'] === 'invalid_url');
-$check('an address on the office network is allowed', $pin('https://192.168.1.20/api/rooms_share.php?room=rm-abc')['ok']);
+$check('an address on the office network is refused (SSRF guard)', $pin('https://192.168.1.20/api/rooms_share.php?room=rm-abc')['code'] === 'invalid_url');
 
 $dsn = getenv('CCRM_TEST_DSN');
 if (!$dsn) {

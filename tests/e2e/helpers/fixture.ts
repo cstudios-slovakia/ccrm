@@ -1314,6 +1314,60 @@ export async function installBackendMocks(
     }),
   );
 
+  await page.route('**/api/backups.php**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        capabilities: {
+          pdoSqlite: true,
+          zlib: true,
+          openssl: true,
+          sodium: true,
+          sftp: false,
+          ftps: true,
+          m365AppConfigured: false,
+          oauthRedirectUri: 'http://localhost:5173/api/backups.php?action=oauth_callback',
+        },
+        alerts: { enabled: false, emails: '' },
+        health: { overall: 'unconfigured', lastOkAt: null, lastRowCount: 0, lastTableCount: 0, lastBytes: 0 },
+        destinations: [],
+        runs: [],
+      }),
+    }),
+  );
+
+  await page.route('**/api/security.php**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        sudoActive: false,
+        sudoUntil: null,
+        policies: {
+          requireAdminMfa: false,
+          lockdownActive: false,
+          lockdownReason: null,
+          lockdownByEmail: null,
+          lockdownAt: null,
+          ssrfBlockPrivate: true,
+          exportAlarmEnabled: false,
+          exportAlarmThreshold: 1000,
+          fileWatchdogEnabled: true,
+        },
+        adminMfaCoverage: [],
+        currentAdminHasMfa: false,
+        auditChain: { ok: true, checkedCount: 0, legacyUnchainedCount: 0, firstBrokenId: null, reason: null },
+        fileIntegrity: { ok: true, status: 'ok', checkedCount: 0, modified: [], added: [], missing: [], uploadsSuspect: [], scannedAt: null },
+        latestCanary: null,
+        recentExports: [],
+        sessions: [],
+      }),
+    }),
+  );
+
   // After the catch-all above, which would otherwise shadow it: the sign-in
   // screen needs `user` in the answer, not the catch-all's empty lists.
   await page.route('**/api/clickup.php**', (route) => {

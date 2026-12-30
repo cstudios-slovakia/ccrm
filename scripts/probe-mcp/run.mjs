@@ -950,25 +950,25 @@ async function intelChecks() {
        REPLACE INTO system_settings (\`key\`, \`value\`) VALUES ('INVOICING_INTEGRATIONS', '{}');
        DELETE FROM timeline_events WHERE lead_id IN ('pv-lead','client-9000000001','client-9000000002','pv-kav');
        DELETE FROM leads WHERE id IN ('pv-lead','client-9000000001','client-9000000002','pv-kav');
-       INSERT INTO leads (id,name,status,owner,value,email,company_id,tax_id,interest_note,created_at) VALUES ('pv-lead','Villatesta','offer sent','Erik',8000,'info@villatesta.sk','51999123','2120999123','Rekonštrukcia vily Pribylina77','2026-01-02');
-       INSERT INTO leads (id,name,status,owner,value,contact_person,created_at) VALUES ('client-9000000001','Villatesta','accepted','Erik',0,'Ignác Probenák','2026-02-01');
-       INSERT INTO leads (id,name,status,owner,value,created_at) VALUES ('client-9000000002','Villa Rosa','accepted','Erik',0,'2026-02-01');
+       INSERT INTO leads (id,name,status,owner,value,email,company_id,tax_id,interest_note,created_at) VALUES ('pv-lead','Mcpprobetest','offer sent','Erik',8000,'info@mcpprobetest.sk','51999123','2120999123','Rekonštrukcia vily Pribylina77','2026-01-02');
+       INSERT INTO leads (id,name,status,owner,value,contact_person,created_at) VALUES ('client-9000000001','Mcpprobetest','accepted','Erik',0,'Ignác Probenák','2026-02-01');
+       INSERT INTO leads (id,name,status,owner,value,created_at) VALUES ('client-9000000002','Mcpprobe Rosa','accepted','Erik',0,'2026-02-01');
        INSERT INTO leads (id,name,status,owner,value,created_at) VALUES ('pv-kav','Kávička Bar','new','Erik',0,'2026-02-01');
        INSERT INTO timeline_events (id,lead_id,type,timestamp,title,content) VALUES ${events};
        DELETE FROM projects WHERE id IN ('pv1','pv2','pv3');
        INSERT INTO projects (id,project_type_id,name,lead_id,client_id,status,value) VALUES
          ('pv1','pt-parity','Web','pv-lead',NULL,'active',6000),
-         ('pv2','pt-parity','Villatesta – e-shop',NULL,NULL,'completed',1500),
-         ('pv3','pt-parity','Villatestament',NULL,NULL,'active',900);
+         ('pv2','pt-parity','Mcpprobetest – e-shop',NULL,NULL,'completed',1500),
+         ('pv3','pt-parity','Mcpprobetestment',NULL,NULL,'active',900);
        DELETE FROM financial_records WHERE id LIKE 'pvf%' OR id = 'fr-inv-pv-inv';
        INSERT INTO financial_records (id,type,subtype,title,amount_planned,amount_real,currency,status,issue_date,due_date,paid_date,project_id,invoice_number) VALUES
          ('pvf1','income','invoice','Splátka 1',2000,2000,'EUR','paid','2026-01-10','2026-01-15','2026-01-20','pv1','2026001'),
          ('pvf2','income','invoice','Splátka 2',2000,0,'EUR','pending','2020-01-10','2020-02-01',NULL,'pv1','2026002'),
          ('pvf3','income','regular','Splátka 3',2000,0,'EUR','planned','2031-06-01','2031-06-30',NULL,'pv1',NULL),
-         ('fr-inv-pv-inv','income','invoice','FA-2026-900 — Villatesta',1210,1210,'EUR','paid','2026-03-01','2026-03-15','2026-03-10',NULL,'FA-2026-900');
+         ('fr-inv-pv-inv','income','invoice','FA-2026-900 — Mcpprobetest',1210,1210,'EUR','paid','2026-03-01','2026-03-15','2026-03-10',NULL,'FA-2026-900');
        DELETE FROM invoices_offers WHERE id = 'pv-inv';
        INSERT INTO invoices_offers (id,document_number,type,lead_id,client_id,client_name,title,subject,subtotal,vat_amount,total_price,status,issued_at,due_date) VALUES
-         ('pv-inv','FA-2026-900','invoice','client-9000000001','client-9000000001','Villatesta','Záloha','Záloha',1000,210,1210,'sent','2026-03-01','2026-03-15');
+         ('pv-inv','FA-2026-900','invoice','client-9000000001','client-9000000001','Mcpprobetest','Záloha','Záloha',1000,210,1210,'sent','2026-03-01','2026-03-15');
        CREATE TABLE IF NOT EXISTS proj_gantt_ptparity (id VARCHAR(50) PRIMARY KEY, project_id VARCHAR(50) NOT NULL, title VARCHAR(255) NOT NULL, contact_id VARCHAR(50) NULL, start_date DATE NULL, end_date DATE NULL, progress INT NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
        DELETE FROM proj_gantt_ptparity WHERE project_id = 'pv1';
        INSERT INTO proj_gantt_ptparity (id,project_id,title,start_date,end_date,progress) VALUES ('pvg1','pv1','Design phase','2026-01-01','2026-02-01',100),('pvg2','pv1','Build','2026-02-01','2031-03-01',40);
@@ -976,33 +976,33 @@ async function intelChecks() {
   const ids = (rs) => (rs || []).map((r) => r.id).sort().join();
 
   // 1. search
-  let s = await call(A, 'search_entities', { query: 'villa testa' });
-  check('search: "villa testa" finds the Villatesta records (every word, any field)', ids(s.leads_and_clients) === 'client-9000000001,pv-lead', JSON.stringify(s.leads_and_clients));
-  s = await call(A, 'search_entities', { query: 'VILLATESTA' });
+  let s = await call(A, 'search_entities', { query: 'mcpprobe test' });
+  check('search: "mcpprobe test" finds the Mcpprobetest records (every word, any field)', ids(s.leads_and_clients) === 'client-9000000001,pv-lead', JSON.stringify(s.leads_and_clients));
+  s = await call(A, 'search_entities', { query: 'MCPPROBETEST' });
   check('search: case-insensitive', ids(s.leads_and_clients) === 'client-9000000001,pv-lead', JSON.stringify(s.leads_and_clients));
   s = await call(A, 'search_entities', { query: 'kavicka bar', entity_types: ['leads', 'clients'] });
   check('search: accent-insensitive ("kavicka bar" finds "Kávička Bar")', ids(s.leads_and_clients) === 'pv-kav', JSON.stringify(s));
   s = await call(A, 'search_entities', { query: 'kavickabar', entity_types: ['leads'] });
   check('search: a name run together finds the spaced name ("kavickabar")', ids(s.leads_and_clients) === 'pv-kav', JSON.stringify(s));
-  s = await call(A, 'search_entities', { query: 'villa bar', entity_types: ['leads', 'clients'] });
-  check('search: words are ANDed ("villa bar" matches neither)', (s.leads_and_clients || []).length === 0, JSON.stringify(s));
-  for (const [q, want] of [['51999123', 'pv-lead'], ['2120999123', 'pv-lead'], ['Probenák', 'client-9000000001'], ['pribylina77', 'pv-lead'], ['villatesta.sk', 'pv-lead']]) {
+  s = await call(A, 'search_entities', { query: 'mcpprobe bar', entity_types: ['leads', 'clients'] });
+  check('search: words are ANDed ("mcpprobe bar" matches neither)', (s.leads_and_clients || []).length === 0, JSON.stringify(s));
+  for (const [q, want] of [['51999123', 'pv-lead'], ['2120999123', 'pv-lead'], ['Probenák', 'client-9000000001'], ['pribylina77', 'pv-lead'], ['mcpprobetest.sk', 'pv-lead']]) {
     s = await call(A, 'search_entities', { query: q, entity_types: ['leads', 'clients'] });
     check(`search: "${q}" finds ${want} (IČO / DIČ / contact person / notes / email)`, ids(s.leads_and_clients) === want, JSON.stringify(s.leads_and_clients));
   }
-  s = await call(A, 'search_entities', { query: 'villatesta', entity_types: ['clients'] });
+  s = await call(A, 'search_entities', { query: 'mcpprobetest', entity_types: ['clients'] });
   check('search: entity_types=clients returns only client records', ids(s.leads_and_clients) === 'client-9000000001', JSON.stringify(s.leads_and_clients));
   const cRow = s.leads_and_clients?.[0];
-  check('search: client rows carry kind and a #client- url', cRow?.kind === 'client' && /#client-Villatesta$/.test(cRow?.url || ''), JSON.stringify(cRow));
-  s = await call(A, 'search_entities', { query: 'villatesta', entity_types: ['projects'] });
+  check('search: client rows carry kind and a #client- url', cRow?.kind === 'client' && /#client-Mcpprobetest$/.test(cRow?.url || ''), JSON.stringify(cRow));
+  s = await call(A, 'search_entities', { query: 'mcpprobetest', entity_types: ['projects'] });
   check('search: projects match their client\'s name and their own, with a url', ['pv1', 'pv2', 'pv3'].every((id) => s.projects?.some((p) => p.id === id)) && s.projects.every((p) => /#projects\//.test(p.url)), JSON.stringify(s.projects));
 
   // 2. get_client resolves the whole client
   const gc = await call(A, 'get_client', { id: 'client-9000000001' });
-  check('get_client: projects of every record with the name, plus name-only ones (not "Villatestament")', ids(gc.projects) === 'pv1,pv2', JSON.stringify(gc.projects));
+  check('get_client: projects of every record with the name, plus name-only ones (not "Mcpprobetestment")', ids(gc.projects) === 'pv1,pv2', JSON.stringify(gc.projects));
   check('get_client: projects say how they are linked', gc.projects?.find((p) => p.id === 'pv1')?.linked_by === 'lead_id' && gc.projects?.find((p) => p.id === 'pv2')?.linked_by === 'name_match', JSON.stringify(gc.projects));
   check('get_client: invoices with payment status', gc.invoices?.some((d) => d.document_number === 'FA-2026-900' && d.payment_status === 'paid'), JSON.stringify(gc.invoices));
-  check('get_client: url to the client page', /#client-Villatesta$/.test(gc.url || '') && gc.kind === 'client', JSON.stringify({ url: gc.url, kind: gc.kind }));
+  check('get_client: url to the client page', /#client-Mcpprobetest$/.test(gc.url || '') && gc.kind === 'client', JSON.stringify({ url: gc.url, kind: gc.kind }));
   const gl = await call(A, 'get_client', { id: 'pv-lead' });
   check('get_client by the lead record finds the same projects', ids(gl.projects) === 'pv1,pv2', JSON.stringify(gl.projects));
 
@@ -1030,7 +1030,7 @@ async function intelChecks() {
   check('list_milestones: unknown project', isErr(await call(A, 'list_milestones', { project_id: 'nope' }), /not found/), '');
 
   // 5. invoices of a client
-  const ci = await call(A, 'get_client_invoices', { identifier: 'Villatesta' });
+  const ci = await call(A, 'get_client_invoices', { identifier: 'Mcpprobetest' });
   const nums = (ci.invoices || []).map((i) => `${i.document_number}:${i.payment_status}`).sort().join();
   check('get_client_invoices: Invoicing documents and ledger invoices/installments of the client\'s projects', nums === '2026001:paid,2026002:overdue,FA-2026-900:paid,null:planned', nums);
   check('get_client_invoices: totals (invoiced 5210, paid 3210, overdue 2000; plans excluded)', ci.totals?.invoiced === 5210 && ci.totals?.paid === 3210 && ci.totals?.overdue === 2000, JSON.stringify(ci.totals));
@@ -1040,19 +1040,19 @@ async function intelChecks() {
 
   // 6. dossier
   const d1 = await call(A, 'get_client_dossier', { identifier: '51 999 123' });
-  const d2 = await call(A, 'get_client_dossier', { identifier: 'villa testa' });
+  const d2 = await call(A, 'get_client_dossier', { identifier: 'mcpprobe test' });
   check('get_client_dossier: found by IČO and by name, as the same client', d1.profile?.id === 'client-9000000001' && d2.profile?.id === 'client-9000000001', JSON.stringify([d1.profile?.id, d2.profile?.id, d1.__error, d2.__error]));
   check('get_client_dossier: profile carries IČO, DIČ, contacts, owner, notes', d1.profile?.company_id === '51999123' && d1.profile?.tax_id === '2120999123' && d1.profile?.contacts?.length === 2 && d1.profile?.owner === 'Erik' && /Pribylina77/.test(d1.profile?.interest_note || ''), JSON.stringify(d1.profile));
   check('get_client_dossier: active and past projects', ids(d1.projects?.active) === 'pv1' && ids(d1.projects?.past) === 'pv2', JSON.stringify(d1.projects));
   check('get_client_dossier: financial summary over the projects (7500 contracted, 2000 paid)', d1.financial_summary?.contract_value === 7500 && d1.financial_summary?.paid_total === 2000 && d1.financial_summary?.invoices?.paid === 1210, JSON.stringify(d1.financial_summary));
   check('get_client_dossier: open milestones and open tasks', d1.open_milestones?.some((m) => m.id === 'pvg2') && !d1.open_milestones?.some((m) => m.id === 'pvg1') && d1.open_tasks?.some((t) => t.id === ms.id), JSON.stringify([d1.open_milestones, d1.open_tasks]).slice(0, 300));
   check('get_client_dossier: last 5 timeline entries', d1.latest_timeline?.length === 5 && d1.latest_timeline[0].id === 'pv-ev5', JSON.stringify(d1.latest_timeline?.map((e) => e.id)));
-  check('get_client_dossier: several clients matching a name is an error that lists them', isErr(await call(A, 'get_client_dossier', { identifier: 'villa' }), /Several clients match/), '');
+  check('get_client_dossier: several clients matching a name is an error that lists them', isErr(await call(A, 'get_client_dossier', { identifier: 'mcpprobe' }), /Several clients match/), '');
   check('get_client_dossier: nothing matching is an error', isErr(await call(A, 'get_client_dossier', { identifier: 'zzzz nothing' }), /No client or lead matches/), '');
 
   // 7. urls on list rows
-  check('list_projects rows carry a url', (await call(A, 'list_projects', { search: 'Villatesta' })).every?.((p) => /#projects\//.test(p.url)), '');
-  check('list_clients rows carry a url', (await call(A, 'list_clients', { search: 'Villatesta' })).some?.((c) => /#client-Villatesta$/.test(c.url)), '');
+  check('list_projects rows carry a url', (await call(A, 'list_projects', { search: 'Mcpprobetest' })).every?.((p) => /#projects\//.test(p.url)), '');
+  check('list_clients rows carry a url', (await call(A, 'list_clients', { search: 'Mcpprobetest' })).some?.((c) => /#client-Mcpprobetest$/.test(c.url)), '');
 }
 
 // ----------------------------------------------------------------------------- change visibility (audit 2026-11-10)
@@ -1452,7 +1452,7 @@ async function changeMoneyChecks() {
   const gi = await call(A, 'get_invoice', { id: 'cm-inv3' });
   check('get_invoice: payment state, ISO moments, last_activity_at, items', gi.payment_status === 'paid' && gi.paid === 360 && gi.open === 0 && gi.paid_date === yesterday && unix(gi.updated_at) === 1590998400 && isoRe.test(gi.created_at) && unix(gi.last_activity_at) > 1590998400 && Array.isArray(gi.items), JSON.stringify(gi).slice(0, 400));
   check('get_invoice: derived overdue and status_changed_at', (await call(A, 'get_invoice', { id: 'cm-inv1' })).payment_status === 'overdue' && (await call(A, 'get_invoice', { id: 'cm-inv1' })).status_changed_at === '2026-11-01', '');
-  check('get_client_invoices says whether it was truncated', (await call(A, 'get_client_invoices', { identifier: 'Villatesta' })).truncated === false, '');
+  check('get_client_invoices says whether it was truncated', (await call(A, 'get_client_invoices', { identifier: 'Mcpprobetest' })).truncated === false, '');
 
   // ---- expenses
   const ex = (n, issue, due, status = 'pending') => `('cm-ex${n}','expense','expense','CMProbe expense ${n}',${n * 10},0,'EUR','${status}','${issue}',${due ? `'${due}'` : 'NULL'})`;
@@ -1975,10 +1975,11 @@ async function wpExpansionChecks() {
   const hols = await call(A, 'list_public_holidays', { country: 'SK', year: 2026 });
   check('WP4 list_public_holidays returns array for SK 2026', Array.isArray(hols?.days) && hols.days.length > 0, JSON.stringify(hols).slice(0, 200));
 
-  const te = await call(A, 'log_time_entry', { entry_date: '2026-11-18', duration_minutes: 30, description: 'WP TT2 entry', tags: ['wp-tag', 'mcp'] });
+  const teDate = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+  const te = await call(A, 'log_time_entry', { entry_date: teDate, duration_minutes: 30, description: 'WP TT2 entry', tags: ['wp-tag', 'mcp'] });
   const teId = te?.entry?.id;
   const teArch = teId ? await call(A, 'update_time_entry', { id: teId, archived: true }) : null;
-  const teListHidden = await call(A, 'list_time_entries', { from: '2026-11-18', to: '2026-11-18' });
+  const teListHidden = await call(A, 'list_time_entries', { from: teDate, to: teDate });
   const teRest = teId ? await call(A, 'update_time_entry', { id: teId, archived: false, tags: ['restored-tag'] }) : null;
   check('WP4 time_entry tags + archive/restore via deleted_at', !!teId && teArch?.archived === true && Array.isArray(teListHidden) && !teListHidden.some((x) => x.id === teId) && teRest?.archived === false && teRest?.entry?.tags?.[0] === 'restored-tag', JSON.stringify([teArch, teRest]));
 

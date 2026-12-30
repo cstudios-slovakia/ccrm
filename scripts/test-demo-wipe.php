@@ -356,14 +356,14 @@ $check('a second re-seed in the same edition leaves the same rows (idempotent)',
                 if (isset($cols[$c])) $cols[$c] = '<random>';
             }
         }
-        foreach (['created_at', 'updated_at'] as $c) {
+        foreach (['created_at', 'updated_at', 'written_at'] as $c) {
             if (isset($cols[$c]) && is_string($cols[$c]) && ($ts = strtotime($cols[$c])) !== false && abs($ts - time()) <= 120) {
                 $cols[$c] = '<clock>';
             }
         }
         return $table . '|' . json_encode($cols);
     };
-    $strip = static fn(array $rows): array => array_values(array_map($clock, array_filter($rows, static fn($r) => strpos($r, 'system_settings|{"key":"DEMO_DATASET"') !== 0 && strpos($r, 'users|') !== 0)));
+    $strip = static fn(array $rows): array => array_values(array_map($clock, array_filter($rows, static fn($r) => strpos($r, 'system_settings|{"key":"DEMO_DATASET"') !== 0 && strpos($r, 'system_settings|{"key":"DATA_VERSION"') !== 0 && strpos($r, 'users|') !== 0)));
     $a = $strip($first);
     $b = $strip($second);
     // Name the columns that differ, not the whole row: a row is "table|{json}".
@@ -563,11 +563,12 @@ $check('keep configs: no demo- id is left anywhere, no demo project type, simula
 $check('keep configs: the result reports what the demo wipe removed (demo WhatsApp numbers yes, logins none: they stay)',
     ($res['wiped']['whatsapp_numbers'] ?? 0) >= 1 && ($res['wiped']['users'] ?? 0) === 0, json_encode($res['wiped']));
 
-// A second call on the emptied install changes nothing and does not fail; it refuses to run inside a transaction.
-$snapshot = $allRows($ld);
+// A second call on the emptied install changes nothing (DATA_VERSION token aside) and does not fail; it refuses to run inside a transaction.
+$stripDV = static fn(array $rows): array => array_values(array_filter($rows, static fn($r) => strpos($r, 'system_settings|{"key":"DATA_VERSION"') !== 0));
+$snapshot = $stripDV($allRows($ld));
 $again = null;
 try { $again = demo_leave_demo_mode($ld, true); } catch (\Throwable $e) { $again = $e->getMessage(); }
-$check('idempotent: calling it again on the emptied install changes nothing', is_array($again) && $allRows($ld) === $snapshot, is_string($again) ? $again : '');
+$check('idempotent: calling it again on the emptied install changes nothing', is_array($again) && $stripDV($allRows($ld)) === $snapshot, is_string($again) ? $again : '');
 $ld->beginTransaction();
 $check('refuses to run inside a transaction (it drops tables afterwards)', $throws(fn() => demo_leave_demo_mode($ld, true), 'outside a transaction'));
 $ld->rollBack();

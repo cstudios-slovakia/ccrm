@@ -33,10 +33,11 @@ export async function deleteChecksTasks({ tokens, call, listTools, check, sectio
   { const rv = await call(V, 'delete_time_entry', { id: 'x' }); check('a viewer is refused a call', forbidden(rv), JSON.stringify(rv)); }
 
   // ---- time entries
-  let r = await call(E, 'log_time_entry', { entry_date: '2026-12-01', duration_minutes: 20, description: 'D editor entry' });
+  const teDate = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+  let r = await call(E, 'log_time_entry', { entry_date: teDate, duration_minutes: 20, description: 'D editor entry' });
   const te1 = r.entry?.id;
   check('setup: the editor logs a time entry', Boolean(te1), JSON.stringify(r).slice(0, 200));
-  r = await call(A, 'log_time_entry', { entry_date: '2026-12-01', duration_minutes: 10, description: 'D admin entry' });
+  r = await call(A, 'log_time_entry', { entry_date: teDate, duration_minutes: 10, description: 'D admin entry' });
   const te2 = r.entry?.id;
   r = await call(E, 'delete_time_entry', { id: te2 });
   check("the editor cannot delete someone else's entry (no time_tracking_team)", isErr(r, /time_tracking_team/) && cell(`SELECT deleted_at IS NULL FROM time_entries WHERE id=${sq(te2)}`) === '1', JSON.stringify(r));
@@ -48,13 +49,14 @@ export async function deleteChecksTasks({ tokens, call, listTools, check, sectio
   r = await call(E, 'delete_time_entry', { id: te1 });
   check('the owner deletes their own entry (soft delete)', r.success === true && cell(`SELECT deleted_at IS NOT NULL FROM time_entries WHERE id=${sq(te1)}`) === '1', JSON.stringify(r));
   check('…and an audit line names the MCP key', audit('time_entry.delete', te1), '');
-  check('…the entry is gone from list_time_entries', !(await call(A, 'list_time_entries', { from: '2026-12-01', to: '2026-12-01' })).some?.((x) => x.id === te1), '');
+  check('…the entry is gone from list_time_entries', !(await call(A, 'list_time_entries', { from: teDate, to: teDate })).some?.((x) => x.id === te1), '');
   // Admin: the locked override goes through and is audited; another user's entry is audited.
   sql(`UPDATE time_entries SET approval_status='approved' WHERE id=${sq(te2)};`);
   r = await call(A, 'delete_time_entry', { id: te2 });
   check('an Admin deletes a locked entry', r.success === true && cell(`SELECT deleted_at IS NOT NULL FROM time_entries WHERE id=${sq(te2)}`) === '1', JSON.stringify(r));
   check('…the lock override is audited', cell(`SELECT COUNT(*) FROM audit_log WHERE action='time_entry.lock_override' AND detail LIKE ${sq('%' + te2 + '%')}`) === '1', '');
-  r = await call(E, 'log_time_entry', { entry_date: '2026-12-02', duration_minutes: 5, description: 'D editor entry 2' });
+  const teDate2 = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
+  r = await call(E, 'log_time_entry', { entry_date: teDate2, duration_minutes: 5, description: 'D editor entry 2' });
   const te3 = r.entry?.id;
   r = await call(A, 'delete_time_entry', { id: te3 });
   check("an Admin deleting another user's entry is audited with who it belonged to", r.success === true && audit('time_entry.delete', 'of user'), JSON.stringify(r));

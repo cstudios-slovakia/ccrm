@@ -103,7 +103,7 @@ test.describe('Project type attributes', () => {
     await page.getByRole('button', { name: TEXT_TYPE }).click();
     const search = page.getByPlaceholder(/Search|Hľadať|Keresés/);
     if (await search.isVisible().catch(() => false)) {
-      await search.fill('Check');
+      await search.fill('');
     }
     await page.getByRole('option', { name: /Checkbox|Zaškrtávacie pole|Jelölőnégyzet/ }).click();
     const newOption = page.getByPlaceholder(/New option|Nová možnosť|Új opció/);
@@ -142,7 +142,7 @@ test.describe('Project type attributes', () => {
     await page.getByRole('button', { name: TEXT_TYPE }).click();
     const search = page.getByPlaceholder(/Search|Hľadať|Keresés/);
     if (await search.isVisible().catch(() => false)) {
-      await search.fill('Check');
+      await search.fill('');
     }
     await page.getByRole('option', { name: /Checkbox|Zaškrtávacie pole|Jelölőnégyzet/ }).click();
 

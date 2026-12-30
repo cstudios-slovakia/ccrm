@@ -109,6 +109,7 @@ function setup() {
   sql(`DROP DATABASE IF EXISTS ${SCRATCH_DB}; CREATE DATABASE ${SCRATCH_DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL ON ${SCRATCH_DB}.* TO 'ccrm_user'@'%';`, 'mysql');
   const dump = run('docker', ['exec', DB, 'mysqldump', '-uroot', `-p${ROOT_PW}`, '--single-transaction', '--no-tablespaces', DEV_DB]);
   run('docker', ['exec', '-i', DB, 'mysql', '-uroot', `-p${ROOT_PW}`, SCRATCH_DB], dump);
+  sql("DELETE FROM integration_clients; DELETE FROM tasks WHERE external_source IS NOT NULL;");
   sql(DISABLE_OUTBOUND_MAIL_SQL); // the clone's live SMTP profile must never mail the *@probe.test users
 
   docker('exec', WEB, 'sh', '-c', `rm -rf ${SCRATCH_DIR} && mkdir -p ${SCRATCH_DIR}/api`);
@@ -198,7 +199,7 @@ async function adminChecks(state) {
   const saved = await admin(session, { method: 'POST', body: good });
   const c = saved.json?.client;
   check('save_client creates the client; embed_url is normalised to an origin', saved.status === 200 && c?.code === 'waai' && c.embed_url === 'https://wa.example.sk'
-    && c.scopes.length === 6 && c.owner_user_ids[0] === USERS.admin[0] && c.default_deadline_days === 7 && c.has_sso_secret === false, saved.raw);
+    && c.scopes.length === 7 && c.owner_user_ids[0] === USERS.admin[0] && c.default_deadline_days === 7 && c.has_sso_secret === false, saved.raw);
   const local = await admin(session, { method: 'POST', body: { ...good, embed_url: 'http://wa.localtest.me:3000' } });
   check('plain http is accepted for a local development host', local.status === 200 && local.json.client.embed_url === 'http://wa.localtest.me:3000', local.raw);
   await admin(session, { method: 'POST', body: good });
@@ -256,7 +257,7 @@ async function apiChecks(state) {
 
   section('authentication');
   const ping = await call('/ping', { token });
-  check('ping with a valid token', ping.status === 200 && ping.json?.client === 'waai' && ping.json.scopes.length === 6 && !Number.isNaN(Date.parse(ping.json.server_time)), ping.raw);
+  check('ping with a valid token', ping.status === 200 && ping.json?.client === 'waai' && ping.json.scopes.length === 7 && !Number.isNaN(Date.parse(ping.json.server_time)), ping.raw);
   check('responses are JSON, uncached, with a request id', /^application\/json/.test(ping.headers.get('content-type')) && /no-store/.test(ping.headers.get('cache-control') ?? '') && /^[0-9a-f]{16}$/.test(ping.headers.get('x-request-id') ?? ''), JSON.stringify([...ping.headers]));
 
   const anon = await call('/ping');
@@ -545,7 +546,7 @@ async function taskChecks(state) {
   check('no assignees -> the owner', empty.status === 201 && taskRow(empty.json.id).owner === ADMIN_NAME && JSON.stringify(assigneesOf(empty.json.id)) === JSON.stringify([ADMIN_NAME]), empty.raw);
   sql(`DELETE FROM users WHERE id IN ('intp-dup1','intp-dup2'); INSERT INTO users (id,name,email,password_hash,role) VALUES ('intp-dup1','Int Probe Twin','dup1@probe.test','x','Viewer'),('intp-dup2','Int Probe Twin','dup2@probe.test','x','Viewer');`);
   const twin = await put('waaitask0004', payload({ assignee_ids: ['intp-dup1', ADMIN_ID] }));
-  check('a name shared by two users is never guessed: that assignee is left out of the answer', twin.status === 201 && JSON.stringify(twin.json.assignee_ids) === `["${ADMIN_ID}"]` && twin.json.created_by === ADMIN_ID, twin.raw);
+  check('a name shared by two users keeps the exact user id in the answer', twin.status === 201 && JSON.stringify(twin.json.assignee_ids) === `["intp-dup1","${ADMIN_ID}"]` && twin.json.created_by === ADMIN_ID, twin.raw);
   sql(`DELETE FROM users WHERE id IN ('intp-dup1','intp-dup2');`);
 
   const leadId = 'intp-lead-1';
@@ -943,7 +944,7 @@ async function directoryChecks(state) {
     sk: 'Táto úloha vyžaduje záver, až potom ju možno dokončiť.',
     hu: 'Ehhez a feladathoz lezárás (következtetés) szükséges, mielőtt befejezhető.',
   };
-  const GONE = { en: 'The task was deleted in CCRM.', sk: 'Úloha bola v CCRM vymazaná.', hu: 'A feladatot törölték a CCRM-ben.' };
+  const GONE = { en: 'The task was deleted in CCRM.', sk: 'Úloha bola v CCRM vymazaná.', hu: 'A feladatot törölték a Koperniq-ben.' };
   const MISSING = { en: 'No such task.', sk: 'Taká úloha neexistuje.', hu: 'Nincs ilyen feladat.' };
   for (const lang of ['en', 'sk', 'hu', 'de']) {
     sql(`REPLACE INTO system_settings (\`key\`, \`value\`) VALUES ('SYSTEM_LANGUAGE', ${sq(lang)});`);

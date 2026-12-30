@@ -46,8 +46,9 @@ export const ticketRecord = (id, subject, over = {}) => ({ id, ticketNumber: `E2
 /** Creates the users, installs the schema (the first request does) and seeds one record of each kind. Returns the clients and the ids. */
 export async function seed(stack, log) {
   const hash = stack.php('e2e-hash.php', `<?php echo password_hash(${JSON.stringify(PASSWORD)}, PASSWORD_DEFAULT);`);
-  const rows = Object.values(USERS).map((u) => `('${u.id}', '${u.name}', '${u.email}', '${hash.replace(/'/g, "''")}', '${u.role}')`).join(',');
-  stack.sql(`INSERT INTO users (id, name, email, password_hash, role) VALUES ${rows}`);
+  const adminMeta = JSON.stringify({ preferences: { themeMode: 'system', theme: 'basic', moduleWizardCompletedAt: '2026-01-01T00:00:00.000Z' } }).replace(/'/g, "''");
+  const rows = Object.values(USERS).map((u) => `('${u.id}', '${u.name}', '${u.email}', '${hash.replace(/'/g, "''")}', '${u.role}', '${adminMeta}')`).join(',');
+  stack.sql(`INSERT INTO users (id, name, email, password_hash, role, metadata_json) VALUES ${rows}`);
   // No outgoing mail from a scratch install (the same rule as the probes).
   stack.sql(`UPDATE system_settings SET \`value\` = JSON_SET(\`value\`, '$.smtpHost', '', '$.exchMailbox', '', '$.exchPassword', '') WHERE \`key\` IN ('INTEGRATIONS_CONFIG', 'TICKET_SETTINGS') AND JSON_VALID(\`value\`)`);
 

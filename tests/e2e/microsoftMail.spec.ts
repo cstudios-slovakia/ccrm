@@ -150,19 +150,20 @@ test.describe('Microsoft 365 mailboxes', () => {
     await panel.getByTestId('microsoft-app-settings').getByRole('button').first().click();
     await expect(panel.getByTestId('microsoft-redirect-uri')).toHaveText('https://crm.example.sk/api/graph_oauth.php');
 
-    await panel.getByRole('button', { name: 'Pridať schránku' }).click();
-    const form = panel.getByTestId('company-mailbox-form');
+    await panel.getByRole('button', { name: 'Pridať schránku' }).first().click();
+    const form = page.getByTestId('company-mailbox-form');
+    await form.getByRole('button', { name: /SMTP \/ IMAP|IMAP \/ SMTP/ }).click();
+    await form.getByRole('button', { name: 'MS Exchange' }).click();
+    await form.getByTestId('exchange-mode-signin').click();
     await form.getByLabel('Názov', { exact: true }).fill('Info');
     await form.getByLabel('Adresa').fill('Info@Laminam.sk');
-    await form.getByRole('button', { name: /IMAP \/ SMTP/ }).click();
-    await page.getByRole('option', { name: /Microsoft 365/ }).click();
     await expect(form.getByTestId('company-mailbox-microsoft-hint')).toBeVisible();
     await expect(form.getByLabel('Server IMAP')).toHaveCount(0);
     await expect(form.getByLabel('Heslo')).toHaveCount(0);
     await form.getByRole('button', { name: 'Uložiť schránku' }).click();
 
     await expect.poll(() => saved[0], { timeout: 10_000 }).toMatchObject({ name: 'Info', address: 'info@laminam.sk', settings: { provider: 'microsoft365' } });
-    expect(Object.keys(saved[0].settings as object)).toEqual(['provider']);
+    expect(Object.keys(saved[0].settings as object).sort()).toEqual(['connectorType', 'provider', 'userIds']);
 
     // saved, not signed in yet: the row says so and offers the button
     const row = panel.getByTestId('company-mailbox-cmb-m365');

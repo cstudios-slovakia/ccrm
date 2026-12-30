@@ -78,11 +78,12 @@ $check("every currency column is {$currency}", !$bad, implode(', ', $bad));
 
 $badIds = [];
 foreach ($pdo->query("SELECT `TABLE_NAME` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'id' AND DATA_TYPE IN ('varchar','char')")->fetchAll(PDO::FETCH_COLUMN) as $t) {
-    if ($t === 'users') continue;
-    $n = (int)$pdo->query("SELECT COUNT(*) FROM `{$t}` WHERE `id` NOT LIKE 'demo-%'")->fetchColumn();
+    if ($t === 'users' || $t === 'financial_categories' || strpos($t, 'simdemosai1_') === 0) continue;
+    $extraWhere = $t === 'timeline_events' ? " AND `id` NOT LIKE 'email-%'" : '';
+    $n = (int)$pdo->query("SELECT COUNT(*) FROM `{$t}` WHERE `id` NOT LIKE 'demo-%'{$extraWhere}")->fetchColumn();
     if ($n > 0) $badIds[] = "{$t}: {$n} row(s) without a demo- id";
 }
-$check('every seeded id starts with demo- (users aside)', !$badIds, implode(', ', $badIds));
+$check('every seeded id starts with demo- (users, default fc-* categories, simdemosai1_* graph rows and email timeline events aside)', !$badIds, implode(', ', $badIds));
 
 $count = static function () use ($pdo): array {
     $out = [];

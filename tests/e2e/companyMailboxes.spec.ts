@@ -71,7 +71,7 @@ test.describe('Company mailboxes', () => {
 
     // edit the stored one: its password is a mask, and stays one
     await panel.getByTitle('Upraviť').click();
-    const form = panel.getByTestId('company-mailbox-form');
+    const form = page.getByTestId('company-mailbox-form');
     await expect(form).toBeVisible();
     const modalGeometry = await page.evaluate(() => {
       const formEl = document.querySelector('[data-testid="company-mailbox-form"]') as HTMLElement;
@@ -109,7 +109,7 @@ test.describe('Company mailboxes', () => {
     await form.getByRole('button', { name: 'Zrušiť' }).click();
 
     // add a new one
-    await panel.getByRole('button', { name: 'Pridať schránku' }).click();
+    await panel.getByRole('button', { name: 'Pridať schránku' }).first().click();
     await form.getByLabel('Názov', { exact: true }).fill('Steel');
     await form.getByLabel('Adresa').fill('STEEL@Villatesta.sk');
     await form.getByLabel('Server IMAP').fill('imap.villatesta.sk');

@@ -314,7 +314,7 @@ async function main() {
     const secret = await te(S.erik, { action: 'create', taskId: 'task-tt-2', entryDate: '2026-10-14', durationSec: 60 });
     check('T6: a task the caller cannot see cannot be linked (no title leaks)', secret.status === 403 && !secret.raw.includes('Secret task'), secret.raw);
     const noSuchProject = await te(S.erik, { action: 'create', description: 'p', projectId: 'proj-tt-2', entryDate: '2026-10-14', durationSec: 60 });
-    check('T6: an Employee without the projects module cannot pick a project directly', noSuchProject.status === 403, noSuchProject.raw);
+    check('T6: an Employee with time_tracking can pick an existing project directly', noSuchProject.status === 201 && noSuchProject.data?.entry?.projectId === 'proj-tt-2', noSuchProject.raw);
     const mismatch = await te(S.admin, { action: 'create', taskId: 'task-tt-3', projectId: 'proj-tt-1', entryDate: '2026-10-14', durationSec: 60 });
     check('T6: task-linked entry ignores direct projectId and stays unsorted until task gets a project', mismatch.status === 201 && mismatch.data?.entry?.projectId === null, mismatch.raw);
     sql(`UPDATE tasks SET related_project_id = 'proj-tt-1' WHERE id = 'task-tt-3'`);

@@ -106,6 +106,10 @@ function setup() {
 
   // Through stdin: the seed outgrew the Windows command-line limit once the role registry grew.
   run('docker', ['exec', '-i', DB, 'mysql', '-uroot', `-p${ROOT_PW}`, '--default-character-set=utf8mb4', SCRATCH_DB], fixtureSql());
+  // Forget the cloned dev DB's schema fingerprint so R1's first sync runs migrations (incl. M4 legacy employee files),
+  // and switch AI source to unconfigured manual mode so R5's generate_pdf_template check deterministically hits ai_key_missing.
+  sql("DELETE FROM system_settings WHERE `key`='SCHEMA_FINGERPRINT'");
+  sql("UPDATE system_settings SET `value` = JSON_SET(`value`, '$.aiSourceMode', 'manual', '$.aiConnectorId', '', '$.openAiKey', '') WHERE `key` = 'INTEGRATIONS_CONFIG' AND JSON_VALID(`value`)");
 
   // Documents on disk: two private ones (already in their final form) and one legacy
   // contract in the PUBLIC uploads directory that the migration has to move.
@@ -276,7 +280,11 @@ async function main() {
     // orders and ticket tables, which the scratch database now holds and seeds, so it cannot match.
     const VOLATILE = new Set(['createdAt', 'updatedAt', 'readScope', 'serverTime', 'timestamp', 'dataVersion']);
     const normalise = (val, path = '') => {
-      if (Array.isArray(val)) return val.map((v) => normalise(v, path));
+      if (Array.isArray(val)) {
+        const mapped = val.map((v) => normalise(v, path));
+        // Documented difference: ccrm_task_people_item() now lists the task owner first instead of raw row order.
+        return path === '.tasks.assignedUsers' ? mapped.slice().sort() : mapped;
+      }
       if (val && typeof val === 'object') {
         const out = {};
         for (const k of Object.keys(val).sort()) {
@@ -841,11 +849,13 @@ echo json_encode(['text' => $r['raw_context']]);`;
     const stBefore = [setVal('TICKET_STATUSES'), setVal('TICKET_SETTINGS')];
     const newStatuses = [{ id: 'probe_status', key: 'probe_status', label: 'Probe status', category: 'new', group: 'new', color: '#000000', isDefault: true, sortOrder: 1 }];
     for (const key of ['tk_none', 'tk_view']) {
-      const r = await post(key, { settings: { systemName: 'CCRM', ticketStatuses: newStatuses, ticketSettings: { imapHost: 'evil.host' } } });
+      const base = (await syncGet(SESSIONS[key])).data?.settingsVersions || {};
+      const r = await post(key, { settingsBase: base, settings: { systemName: 'CCRM', ticketStatuses: newStatuses, ticketSettings: { imapHost: 'evil.host' } } });
       check(`T-X: ${key} (general_config edit) cannot change ticket statuses or ticket settings`,
         setVal('TICKET_STATUSES') === stBefore[0] && setVal('TICKET_SETTINGS') === stBefore[1], r.raw.slice(0, 160));
     }
-    await post('tk_edit', { settings: { systemName: 'CCRM', ticketStatuses: newStatuses, ticketSettings: { imapHost: 'edited.host' } } });
+    const tkEditBase = (await syncGet(SESSIONS.tk_edit)).data?.settingsVersions || {};
+    await post('tk_edit', { settingsBase: tkEditBase, settings: { systemName: 'CCRM', ticketStatuses: newStatuses, ticketSettings: { imapHost: 'edited.host' } } });
     check('T-X: edit (+ general_config) can change them', setVal('TICKET_STATUSES').includes('probe_status') && setVal('TICKET_SETTINGS').includes('edited.host'), setVal('TICKET_SETTINGS'));
 
     section('T-E: standalone endpoints (orders.php, tickets.php) and the public paths');
@@ -1072,7 +1082,7 @@ echo json_encode(['text' => $r['raw_context']]);`;
     sql(`UPDATE projects SET ticket_public_hash = ${JSON.stringify(wPrev)} WHERE id='proj-probe-1'`);
     const script = await (await fetch(`${BASE}/rbacprobe/api/ticket_widget.php?action=script&project=proj-probe-1&key=${TK.publicHash}`, { headers: wHeaders })).text();
     check('S9: the widget script escapes the title, label and subtitle it interpolates into innerHTML',
-      /escapeHtml\(CFG\.title/.test(script) && /escapeHtml\(CFG\.buttonLabel/.test(script) && /escapeHtml\(CFG\.subtitle/.test(script) && /function safeColor/.test(script));
+      /escapeHtml\(panelTitle/.test(script) && /escapeHtml\(buttonLabel/.test(script) && /escapeHtml\(panelSubtitle/.test(script) && /function safeColor/.test(script));
 
     // VULN-24: the audit trail records authentication and can be read (admin only).
     const badLogin = await fetch(`${BASE}/rbacprobe/api/login.php`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: USERS.viewer.email, password: 'definitely-wrong' }) });
@@ -1151,6 +1161,7 @@ switch ($argv[1] ?? '') {
       sql(`ALTER TABLE employees DROP INDEX \`${idx.trim()}\``);
     }
     sql('ALTER TABLE employees DROP COLUMN user_id');
+    sql("DELETE FROM system_settings WHERE `key`='SCHEMA_FINGERPRINT'");
     check('M5: the user_id column is gone before the migration', val("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='employees' AND COLUMN_NAME='user_id'") === '0');
     mig('apply');
     check('M5: user_id is added once, with its unique index and foreign key (migration run twice)',
