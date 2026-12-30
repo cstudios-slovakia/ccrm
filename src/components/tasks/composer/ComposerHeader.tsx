@@ -1,4 +1,4 @@
-import { ClipboardCheck, Loader2, Mic, X } from "lucide-react";
+import { ClipboardCheck, GitBranch, Loader2, Mic, X } from "lucide-react";
 import { DICTATION_BARS } from "../../../hooks/useTaskDictation";
 import { viewSizeScale } from "../../../utils/viewSize";
 import type { Translate } from "./composerModel";
@@ -21,6 +21,7 @@ export function ComposerHeader({
   seconds,
   dictatedFilled,
   onToggleDictation,
+  onOpenAdvanced,
   onClose,
 }: {
   t: Translate;
@@ -32,6 +33,8 @@ export function ComposerHeader({
   /** A dictation filled at least one field that is still unedited. */
   dictatedFilled: boolean;
   onToggleDictation: () => void;
+  /** Optional handler to promote the current draft to the full-page Advanced Task builder. */
+  onOpenAdvanced?: () => void;
   onClose: () => void;
 }) {
   const busy = isRecording || isProcessing;
@@ -57,6 +60,19 @@ export function ComposerHeader({
           </p>
         )}
       </div>
+      {onOpenAdvanced && (
+        <button
+          type="button"
+          data-testid="open-advanced-task-button"
+          onClick={onOpenAdvanced}
+          className={`${BUTTON_BASE} nt-press h-9 border border-indigo-200 bg-indigo-50 px-3 text-indigo-700 hover:bg-indigo-100`}
+        >
+          <GitBranch aria-hidden="true" className="size-4" />
+          <span className="hidden @sm:inline">
+            {t("Advanced task", "Pokročilá úloha", "Haladó feladat")}
+          </span>
+        </button>
+      )}
       <button
         type="button"
         data-testid="voice-record-button"

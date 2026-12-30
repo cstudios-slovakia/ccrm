@@ -127,6 +127,7 @@ interface ProjectDetailsViewProps {
    * Off, the view is read-only. Defaults to true.
    */
   canEdit?: boolean;
+  canManageDevSpecs?: boolean;
   /**
    * Whether the user may remove things — attachments, timeline events, Gantt
    * rows and finance rows. Never wider than `canEdit`. Defaults to true.
@@ -194,6 +195,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
   onDelete,
   isNew = false,
   canEdit = true,
+  canManageDevSpecs = false,
   canDelete: canDeleteProp = true,
   financeAccess = FULL_MODULE_ACCESS,
   tasks = [],
@@ -3437,6 +3439,7 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
               clickupConnected={clickupConnected}
               clickupLists={clickupLists}
               canEditProject={canEdit}
+              canManageDevSpecs={canManageDevSpecs}
               onClickUpListsChange={(next) => {
                 setClickupLists(next);
                 if (!isNew) patchProject({ clickupLists: next });

@@ -152,6 +152,7 @@ interface ProjectsViewProps {
    * screen's own `access` does not cover.
    */
   financeAccess?: ModuleAccess;
+  canManageDevSpecs?: boolean;
   /** Rules for turning every incoming lead into a project (edited in the Settings tab). */
   projectAutoCreate?: ProjectAutoCreateSettings;
   setProjectAutoCreate?: React.Dispatch<React.SetStateAction<ProjectAutoCreateSettings>>;
@@ -202,6 +203,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   access = FULL_MODULE_ACCESS,
   settingsAccess = FULL_MODULE_ACCESS,
   financeAccess = FULL_MODULE_ACCESS,
+  canManageDevSpecs = false,
   projectAutoCreate,
   setProjectAutoCreate,
   leadCategories = [],
@@ -1637,6 +1639,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         canEdit={canEdit}
         canDelete={canDelete}
         financeAccess={financeAccess}
+        canManageDevSpecs={canManageDevSpecs}
         tasks={tasks}
         setTasks={setTasks}
         projects={projects}
@@ -2799,6 +2802,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           canEdit={canEdit}
           canDelete={canDelete}
           financeAccess={financeAccess}
+        canManageDevSpecs={canManageDevSpecs}
           tasks={tasks}
           setTasks={setTasks}
           projects={projects}

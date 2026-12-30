@@ -228,6 +228,7 @@ const PublicProjectTicketsView = safeLazy(() => import("./components/PublicProje
 const LoginView = safeLazy(() => import("./components/LoginView").then(m => ({ default: m.LoginView })));
 const TaskDashboardView = safeLazy(() => import("./components/TaskDashboardView").then(m => ({ default: m.TaskDashboardView })));
 const TaskDetailView = safeLazy(() => import("./components/TaskDetailView").then(m => ({ default: m.TaskDetailView })));
+const AdvancedTaskView = safeLazy(() => import("./components/tasks/advanced/AdvancedTaskView").then(m => ({ default: m.AdvancedTaskView })));
 const TimeTrackingView = safeLazy(() => import("./components/timeTracking/TimeTrackingView").then(m => ({ default: m.TimeTrackingView })));
 const WhatsAppModule = safeLazy(() => import("./components/whatsapp/WhatsAppModule").then(m => ({ default: m.WhatsAppModule })));
 const QuickTaskModal = safeLazy(() => import("./components/QuickTaskModal").then(m => ({ default: m.QuickTaskModal })));
@@ -4003,6 +4004,7 @@ ${log.payload || ''}
             access={access.module("tickets")}
             canSeeTicketTime={access.can("tickets.time")}
             canTrackTime={access.canEdit("time_tracking")}
+            canManageDevSpecs={access.canEdit("files.dev_specs")}
             agencyEnabled={agencyEnabled}
             initialSelectedTicketId={subTicketId}
             onNavigate={(route: string) => {
@@ -4075,6 +4077,7 @@ ${log.payload || ''}
             access={access.module("projects")}
             settingsAccess={access.module("general_config")}
             financeAccess={access.module("financial")}
+            canManageDevSpecs={access.canEdit("files.dev_specs")}
             projectAutoCreate={projectAutoCreate}
             setProjectAutoCreate={setProjectAutoCreate}
             leadCategories={leadCategories}
@@ -4293,25 +4296,7 @@ ${log.payload || ''}
       }
       case "files": {
         const filesSubRoute = activeTab.startsWith("files/") ? activeTab.slice("files/".length) : "";
-        return (
-          <FilesView
-            leads={leads}
-            setLeads={updateLeadsAndSync}
-            projects={projects}
-            setProjects={updateProjectsAndSync}
-            projectTypes={projectTypes}
-            systemLanguage={userLanguage}
-            currencyCode={currencyCode}
-            access={access.module("files")}
-            devSpecsAccess={access.module("files.dev_specs")}
-            initialSubRoute={filesSubRoute}
-            invoicesOffers={invoicesOffers}
-            setInvoicesOffers={updateInvoicesOffersAndSync}
-            invoiceStatuses={invoiceStatuses}
-            companyBillingSettings={companyBillingSettings}
-            aiCustomTemplates={aiCustomTemplates}
-          />
-        );
+        return <FilesView leads={leads} setLeads={updateLeadsAndSync} projects={projects} setProjects={updateProjectsAndSync} projectTypes={projectTypes} systemLanguage={userLanguage} currencyCode={currencyCode} access={access.module("files")} devSpecsAccess={access.module("files.dev_specs")} initialSubRoute={filesSubRoute} invoicesOffers={invoicesOffers} setInvoicesOffers={updateInvoicesOffersAndSync} invoiceStatuses={invoiceStatuses} companyBillingSettings={companyBillingSettings} aiCustomTemplates={aiCustomTemplates} />;
       }
       case "personal-settings":
         return (
@@ -4681,8 +4666,12 @@ ${log.payload || ''}
           : activeRoute.startsWith("task-")
             ? decodeURIComponent(activeRoute.slice("task-".length))
             : (routeParams.get("task") || "");
+        if (activeRoute.startsWith("tasks/advanced/")) {
+          const advParam = decodeURIComponent(activeRoute.slice("tasks/advanced/".length)) || "new";
+          return <AdvancedTaskView taskIdParam={advParam} tasks={tasks} leads={leads} projects={projects} tickets={tickets} users={users} taskStates={taskStates} currentUserName={activeUser?.name || ""} canManageSpecs={access.canEdit("files.dev_specs")} systemLanguage={userLanguage} onSaved={() => { fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && Array.isArray(d.tasks)) setTasks(d.tasks); }).catch(() => {}); }} onNavigate={(route: string) => { setActiveTab(route); window.location.hash = route; }} />;
+        }
         return routeTaskId ? (
-          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} timeDeps={timeEnabled ? timeDeps : null} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
+          <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} timeDeps={timeEnabled ? timeDeps : null} canManageDevSpecs={access.canEdit("files.dev_specs")} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />
         ) : (
           <TaskDashboardView {...sharedTaskProps} recurringTasks={recurringTasks} setRecurringTasks={updateRecurringTasksAndSync} employees={employees} hubData={taskHubData} />
         );

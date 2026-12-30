@@ -74,6 +74,11 @@ import { TaskFilePreviewModal } from "./tasks/TaskFilePreviewModal";
 import { TaskDetailMoreMenu } from "./tasks/detail/TaskDetailMoreMenu";
 import { TaskEditDrawer } from "./TaskEditDrawer";
 import { TaskPropertiesStrip } from "./tasks/detail/TaskPropertiesStrip";
+import { EntityDevSpecsPanel } from "./devSpecs/EntityDevSpecsPanel";
+import { TaskCompletionGuardModal } from "./tasks/TaskCompletionGuardModal";
+import { completeTaskWithSubtasks, getTaskGraph, type TaskChainGraph } from "../utils/advancedTasksApi";
+import { rollupSubtaskCounts } from "../utils/taskTree";
+import { GitBranch } from "lucide-react";
 
 interface TaskDetailViewProps {
   taskId: string;
@@ -92,6 +97,7 @@ interface TaskDetailViewProps {
   agencyEnabled?: boolean;
   leadStageGroups?: Record<string, string>;
   leadStateParents?: Record<string, string>;
+  canManageDevSpecs?: boolean;
   onBackToTasks: () => void;
   /** Time tracking's app wiring, for the Time tracking card's timer bar (null when the module is off). */
   timeDeps?: TimeDeps | null;
@@ -118,6 +124,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   taskStateColors = {},
   systemLanguage,
   currentUser,
+  canManageDevSpecs = false,
   taskAccess,
   mailConfigured,
   agencyEnabled = false,
@@ -155,8 +162,30 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   /** The series template open in the sidebar's template mode ("Upraviť sériu"). */
   const [editingSeriesId, setEditingSeriesId] = useState<string | null>(null);
   const [descToolbar, setDescToolbar] = useState<HTMLDivElement | null>(null);
+  const [chainGraph, setChainGraph] = useState<TaskChainGraph | null>(null);
+  const [completionGuardOpen, setCompletionGuardOpen] = useState(false);
+  const [pendingCompletion, setPendingCompletion] = useState<{ conclusion?: string } | null>(null);
+  const [guardBusy, setGuardBusy] = useState(false);
   const { offerConclusion } = useTaskSettings();
   const { ask: askConclusion, dialog: conclusionDialog } = useTaskConclusionPrompt(systemLanguage);
+
+  useEffect(() => {
+    if (!task?.id) {
+      setChainGraph(null);
+      return;
+    }
+    let alive = true;
+    getTaskGraph(task.id)
+      .then((g) => {
+        if (alive) setChainGraph(g);
+      })
+      .catch(() => {
+        if (alive) setChainGraph(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [task?.id, task?.status]);
 
   useEffect(() => {
     setDraft(task ?? null);
@@ -425,6 +454,30 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     commit(next, repeat);
   };
 
+  const openPrereqTitles = useMemo(
+    () =>
+      (chainGraph?.prerequisites || [])
+        .filter((p) => !isDoneTaskState(p.status, taskStates))
+        .map((p) => p.title),
+    [chainGraph, taskStates],
+  );
+  const subtaskRollup = useMemo(
+    () => (task ? rollupSubtaskCounts(tasks, task.id, (st) => isDoneTaskState(st, taskStates)) : { total: 0, done: 0, open: 0 }),
+    [tasks, task?.id, taskStates],
+  );
+
+  const performComplete = (conclusion?: string) => {
+    if (!task || !draft) return;
+    const doneState = doneTaskState(taskStates);
+    commit({
+      ...draft,
+      status: doneState,
+      completedBy: currentUserName || undefined,
+      completedAt: localStampStr(new Date()),
+      conclusion,
+    });
+  };
+
   /** "Complete": the task goes to the done state with every pending edit, asking for the conclusion first when it needs one. */
   const handleComplete = async () => {
     if (!canEdit || titleMissing()) return;
@@ -435,13 +488,12 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       if (written === null) return;
       conclusion = written;
     }
-    commit({
-      ...draft,
-      status: doneState,
-      completedBy: currentUserName || undefined,
-      completedAt: localStampStr(new Date()),
-      conclusion,
-    });
+    if (openPrereqTitles.length > 0 || subtaskRollup.open > 0) {
+      setPendingCompletion({ conclusion });
+      setCompletionGuardOpen(true);
+      return;
+    }
+    performComplete(conclusion);
   };
 
   const handleAssignEntity = (entity: MentionEntity) => {
@@ -578,6 +630,21 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isClickUp && (
+            <button
+              type="button"
+              data-testid="task-detail-open-advanced-btn"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.location.hash = `#tasks/advanced/${encodeURIComponent(task.id)}`;
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3 text-ui font-semibold text-indigo-700 shadow-2xs transition-all hover:bg-indigo-100 cursor-pointer"
+            >
+              <GitBranch className="size-4" />
+              <span className="hidden sm:inline">{t("Advanced view", "Pokročilé", "Haladó nézet")}</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="task-detail-copy-link-btn"
@@ -895,6 +962,63 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             {/* Time tracking: overview + this task's timer bar */}
             <TaskTimeCard draft={draft} canEdit={canEdit} users={users} timeDeps={timeDeps} onChange={update} className={CARD} t={t} />
 
+            {/* Linked Developer Specifications */}
+            <EntityDevSpecsPanel
+              entityType="task"
+              entityId={task.id}
+              systemLanguage={systemLanguage}
+              canManage={canManageDevSpecs}
+              compact
+            />
+
+            {/* Subtasks & Chain Summary */}
+            {(subtaskRollup.total > 0 || openPrereqTitles.length > 0 || (chainGraph?.queued_followups?.length ?? 0) > 0) && (
+              <section className={`${CARD} flex min-w-0 flex-col gap-2 p-4`} data-testid="task-chain-summary">
+                <div className="flex items-center justify-between">
+                  <h2 className="type-card-title text-gray-900">
+                    {t("Subtasks & chain", "Podúlohy a reťazec", "Alfeladatok és lánc")}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== "undefined") {
+                        window.location.hash = `#tasks/advanced/${encodeURIComponent(task.id)}`;
+                      }
+                    }}
+                    className="text-caption font-semibold text-indigo-700 hover:underline cursor-pointer"
+                  >
+                    {t("Edit flow", "Upraviť tok", "Folyamat")}
+                  </button>
+                </div>
+                {subtaskRollup.total > 0 && (
+                  <div className="text-ui text-slate-600 tabular-nums">
+                    {t("Subtasks progress:", "Postup podúloh:", "Alfeladatok állapota:")}{" "}
+                    <span className="font-semibold text-slate-900">
+                      {subtaskRollup.done}/{subtaskRollup.total}
+                    </span>
+                  </div>
+                )}
+                {openPrereqTitles.length > 0 && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-ui font-medium text-rose-800">
+                    {t(
+                      `Waiting on ${openPrereqTitles.length} prerequisite(s)`,
+                      `Čaká na ${openPrereqTitles.length} predchádzajúce úlohy`,
+                      `${openPrereqTitles.length} előfeltételre vár`,
+                    )}
+                  </div>
+                )}
+                {(chainGraph?.queued_followups?.length ?? 0) > 0 && (
+                  <div className="text-caption text-indigo-700">
+                    {t(
+                      `${chainGraph!.queued_followups.filter((r) => !r.fired_at).length} queued follow-up task(s) on Done`,
+                      `${chainGraph!.queued_followups.filter((r) => !r.fired_at).length} nadväzujúcich úloh po dokončení`,
+                      `${chainGraph!.queued_followups.filter((r) => !r.fired_at).length} követő feladat kész után`,
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* Reminders */}
             {!isClickUp && (
               <section className={`${CARD} flex min-w-0 flex-col gap-2.5 p-5`}>
@@ -999,6 +1123,48 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           />
         );
       })()}
+      {completionGuardOpen && task && (
+        <TaskCompletionGuardModal
+          taskTitle={draft.title}
+          openSubtasksCount={subtaskRollup.open}
+          openPrerequisiteTitles={openPrereqTitles}
+          systemLanguage={systemLanguage}
+          busy={guardBusy}
+          onCancel={() => {
+            setCompletionGuardOpen(false);
+            setPendingCompletion(null);
+          }}
+          onMarkDoneAnyway={() => {
+            const conc = pendingCompletion?.conclusion;
+            setCompletionGuardOpen(false);
+            setPendingCompletion(null);
+            performComplete(conc);
+          }}
+          onMarkWithSubtasks={() => {
+            setGuardBusy(true);
+            completeTaskWithSubtasks(task.id, true)
+              .then((res) => {
+                const doneSet = new Set(res.completed_task_ids || [task.id]);
+                const stamp = localStampStr(new Date());
+                setTasks((prev) =>
+                  prev.map((tk) =>
+                    doneSet.has(tk.id)
+                      ? { ...tk, status: res.done_status, completedBy: currentUserName || undefined, completedAt: stamp }
+                      : tk,
+                  ),
+                );
+                setCompletionGuardOpen(false);
+                setPendingCompletion(null);
+              })
+              .catch(() => {
+                setCompletionGuardOpen(false);
+                setPendingCompletion(null);
+                performComplete(pendingCompletion?.conclusion);
+              })
+              .finally(() => setGuardBusy(false));
+          }}
+        />
+      )}
     </div>
   );
 };

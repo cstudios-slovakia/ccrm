@@ -53,6 +53,8 @@ import {
 import { AgencyWorkerSelect } from "./agency/AgencyWorkerSelect";
 import { QuickTaskModal, type ComposerOrigin } from "./QuickTaskModal";
 import { TaskComposerBar } from "./TaskComposerBar";
+import { TicketDevSpecsSection } from "./devSpecs/EntityDevSpecsPanel";
+import { linkDevSpec, type DevSpecSummary } from "../utils/devSpecsApi";
 import { buildLinkedEmailHash, getTicketLinkedEmails, unlinkEmailFromTicket } from "../utils/ticketEmailLinks";
 import { buildLeadFromTicket, ticketPatchForCreatedLead } from "../utils/ticketToLead";
 import { TicketCreateLeadButton } from "./tickets/TicketCreateLeadButton";
@@ -235,6 +237,7 @@ interface TicketsViewProps {
   canTrackTime?: boolean;
   /** True when the opt-in Agency & Workforce Leasing module is active. */
   agencyEnabled?: boolean;
+  canManageDevSpecs?: boolean;
 }
 
 export const TicketsView: React.FC<TicketsViewProps> = ({
@@ -266,6 +269,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   canSeeTicketTime = false,
   canTrackTime = false,
   agencyEnabled = false,
+  canManageDevSpecs = false,
 }) => {
   // Opened from a related record (a project, a client…): "back" returns there, not to the list.
   const returnRoute = useReturnRoute();
@@ -453,6 +457,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [pickingClient, setPickingClient] = useState(false);
 
   // Right column active tab & timeline event logger state (matches Leads timeline)
+  const [ticketSpecs, setTicketSpecs] = useState<DevSpecSummary[]>([]);
+  const [inheritTicketSpecs, setInheritTicketSpecs] = useState(true);
   const [detailRightTab, setDetailRightTab] = useState<
     "timeline" | "tasks" | "time"
   >("timeline");
@@ -1098,6 +1104,15 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     }));
 
     setTasks((prev) => [...linkedTasks, ...prev]);
+
+    if (inheritTicketSpecs && ticketSpecs.length > 0) {
+      const activeSpecIds = ticketSpecs.filter((s) => s.status === "active").map((s) => s.id);
+      for (const tsk of linkedTasks) {
+        for (const sid of activeSpecIds) {
+          void linkDevSpec(sid, "task", tsk.id).catch(() => {});
+        }
+      }
+    }
 
     const newLinks = linkedTasks.map((tsk) => ({
       id: `${selectedTicket.id}:${tsk.id}`,
@@ -3835,6 +3850,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             ) : detailRightTab === "tasks" ? (
               /* TASKS TAB (Create & Assign Employee to Ticket Tasks) */
               <div style={entityAccentStyle("tasks")} className="flex-1 flex flex-col min-h-0 ws-lg:overflow-y-auto space-y-4">
+                <TicketDevSpecsSection entityType="ticket" entityId={selectedTicket.id} systemLanguage={userLanguage} canManage={canManageDevSpecs} inherit={inheritTicketSpecs} onInheritChange={setInheritTicketSpecs} onChange={setTicketSpecs} />
                 {canEdit && (
                   <div className="shrink-0">
                     {taskComposerOpen && taskComposerInline ? (

@@ -24,6 +24,46 @@ interface EntityDevSpecsPanelProps {
   compact?: boolean;
 }
 
+export const TicketDevSpecsSection: React.FC<{
+  entityType: DevSpecEntityType;
+  entityId: string;
+  systemLanguage: Language;
+  canManage: boolean;
+  inherit: boolean;
+  onInheritChange: (next: boolean) => void;
+  onChange: (specs: DevSpecSummary[]) => void;
+}> = ({ entityType, entityId, systemLanguage, canManage, inherit, onInheritChange, onChange }) => {
+  const [specs, setSpecs] = useState<DevSpecSummary[]>([]);
+  const activeCount = specs.filter((s) => s.status === "active").length;
+  const t = (en: string, sk: string, hu: string) =>
+    systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  return (
+    <>
+      <EntityDevSpecsPanel
+        entityType={entityType}
+        entityId={entityId}
+        systemLanguage={systemLanguage}
+        canManage={canManage}
+        onChange={(next) => {
+          setSpecs(next);
+          onChange(next);
+        }}
+        compact
+      />
+      {activeCount > 0 && (
+        <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-1.5 text-ui font-medium text-indigo-800">
+          <input type="checkbox" checked={inherit} onChange={(e) => onInheritChange(e.target.checked)} />
+          {t(
+            `Inherit active spec(s) into new tasks (${activeCount})`,
+            `Zdediť aktívne špecifikácie do nových úloh (${activeCount})`,
+            `Aktív specifikációk öröklése új feladatokba (${activeCount})`,
+          )}
+        </label>
+      )}
+    </>
+  );
+};
+
 export const EntityDevSpecsPanel: React.FC<EntityDevSpecsPanelProps> = ({
   entityType,
   entityId,

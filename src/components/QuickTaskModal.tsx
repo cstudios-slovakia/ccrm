@@ -14,6 +14,7 @@ import { createDefaultRecurrence } from "./TaskRecurrenceFields";
 import { useTaskDictation, type DictationResult } from "../hooks/useTaskDictation";
 import { viewSizeScale } from "../utils/viewSize";
 import { entityAccentStyle } from "../utils/entityAccent";
+import { saveAdvancedTaskDraft } from "../utils/advancedTasksApi";
 import { ComposerDescription } from "./tasks/composer/ComposerDescription";
 import { ComposerDetails } from "./tasks/composer/ComposerDetails";
 import { ComposerFooter } from "./tasks/composer/ComposerFooter";
@@ -582,6 +583,26 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
                     seconds={dictation.seconds}
                     dictatedFilled={dictated.size > 0}
                     onToggleDictation={() => (isRecording ? void dictation.stop() : void dictation.start())}
+                    onOpenAdvanced={() => {
+                        saveAdvancedTaskDraft({
+                            title,
+                            description,
+                            priority,
+                            deadline,
+                            deadlineTime,
+                            assignees: assignedUser ? [assignedUser] : [],
+                            relatedLeadId: relatedLeadId || undefined,
+                            relatedProjectId: relatedProjectId || undefined,
+                            relatedTicketId: initialRelatedTicketId || undefined,
+                            relatedAgencyWorkerId: relatedAgencyWorkerId || undefined,
+                            category: category || undefined,
+                            requiresConclusion,
+                        });
+                        requestClose();
+                        if (typeof window !== "undefined") {
+                            window.location.hash = "#tasks/advanced/new";
+                        }
+                    }}
                     onClose={() => requestClose()}
                 />
 
