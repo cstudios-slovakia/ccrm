@@ -1,1 +1,0 @@
-- Fixed real browser drag-and-drop into the desktop Mobile Bar preview by aligning HTML5 `effectAllowed`/`dropEffect` (`copyMove`/`move`) with a `text/plain` fallback and registering `personal-settings` in the sidebar bridge.

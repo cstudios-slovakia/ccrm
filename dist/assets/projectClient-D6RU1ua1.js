@@ -1,0 +1,1 @@
+import{t as e}from"./clientRecord-DnNblB1P.js";var t=(t,n,r)=>{let i=t?n.find(e=>e.id===t):void 0;if(!i)return null;let a=i.clientId||null;if(!a&&i.leadId){let t=r.find(e=>e.id===i.leadId);t&&(a=e(t)?t.id??null:t.clientId||null)}return a&&r.find(e=>e.id===a)?.name||null};export{t};

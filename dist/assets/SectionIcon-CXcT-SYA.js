@@ -1,0 +1,1 @@
+import{r as e}from"./sectionVisuals-C_1WQa2o.js";import{t}from"./jsx-runtime-lTuChwRC.js";var n=t();function r({id:t,className:r,color:i}){let a=e(t);if(!a)return null;let o=a.icon,s=i??a.color;return(0,n.jsx)(o,{className:r,style:{color:s}})}export{r as t};

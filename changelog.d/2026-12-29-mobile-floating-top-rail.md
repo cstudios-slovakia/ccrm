@@ -1,1 +1,0 @@
-- Redesigned the mobile top header (`< 680px`) into matching frosted floating pills: the system title sits on its own left pill and the header icons sit on a right-aligned frosted rail, with page content scrolling and blurring behind both.
