@@ -74,6 +74,7 @@ if (!function_exists('ccrm_deleted_entities')) {
             'ai_custom_templates' => '`name`',
             'external_devices' => '`name`',
             'device_screens' => '`name`',
+            'dev_specs' => "CONCAT(`code`, ' ', `title`)",
             // Not shown by the MCP tool (mcp_deleted_entity_rules() lists what it exposes); kept for the recycle bin.
             'users' => '`name`',
         ];

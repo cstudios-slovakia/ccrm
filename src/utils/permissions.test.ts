@@ -257,6 +257,8 @@ test("Employee defaults match prompt specification key-by-key", () => {
   assert.equal(defs["employees.personal"], "nothing");
   assert.equal(defs.meetings, "nothing");
   assert.equal(defs.files, "nothing");
+  assert.equal(defs["files.dev_specs"], "nothing");
+  assert.equal(defs["files.dev_specs.delete"], "nothing");
   assert.equal(defs.email, "nothing");
   assert.equal(defs.unified_entries, "nothing");
   assert.equal(defs.automation, "nothing");

@@ -48,6 +48,7 @@ function mcp_deleted_entity_rules(): array {
         'offer_categories' => ['invoices'],
         'custom_dashboards' => ['dashboard.custom'],
         'ai_custom_templates' => ['general_config'],
+        'dev_specs' => ['files.dev_specs'],
     ];
 }
 

@@ -1780,6 +1780,50 @@ Singleton alert configuration for backup failures. Never routed through `sync.ph
 * `last_alert_at` DATETIME [NULLable]
 * `updated_at` DATETIME [NULLable]
 
+## Developer Specifications Module
+
+Added in `public/api/dev_specs_schema.php` (registered in `ccrm_schema_fingerprint()`). Never routed through `sync.php`.
+
+### `dev_specs`
+* `id` VARCHAR(64) [PK]
+* `code` VARCHAR(32) [UNIQUE] — Auto-generated `SPEC-YYYY-0001` identifier
+* `title` VARCHAR(255)
+* `content` LONGTEXT — Markdown specification body
+* `client_id` VARCHAR(50) [NULLable, INDEX] — Optional link to `leads.id`
+* `status` ENUM('draft','active','archived') (Default: `'active'`)
+* `current_version` INT UNSIGNED (Default: `1`)
+* `created_by`, `created_by_id`, `updated_by`, `updated_by_id`
+* `created_at`, `updated_at` TIMESTAMP
+
+### `dev_spec_versions`
+* `id` VARCHAR(64) [PK]
+* `spec_id` VARCHAR(64) [FK CASCADE -> `dev_specs.id`]
+* `version` INT UNSIGNED [UNIQUE (`spec_id`, `version`)]
+* `title` VARCHAR(255)
+* `content` LONGTEXT
+* `change_note` VARCHAR(500) [NULLable]
+* `changed_by`, `changed_by_id`, `created_at`
+
+### `dev_spec_attachments`
+* `id` VARCHAR(64) [PK]
+* `spec_id` VARCHAR(64) [FK CASCADE -> `dev_specs.id`]
+* `file_name` VARCHAR(255), `mime_type` VARCHAR(120), `file_size` BIGINT UNSIGNED
+* `storage_path` VARCHAR(255) — Opaque `ds_<24hex>.bin` in private `uploads/_dev_specs/`
+* `uploaded_by`, `uploaded_by_id`, `created_at`
+
+### `dev_spec_links`
+* `id` VARCHAR(64) [PK]
+* `spec_id` VARCHAR(64) [FK CASCADE -> `dev_specs.id`]
+* `entity_type` ENUM('project','ticket','task')
+* `entity_id` VARCHAR(64) [UNIQUE (`spec_id`, `entity_type`, `entity_id`)]
+* `linked_by`, `linked_by_id`, `created_at`
+
+### `dev_spec_reads`
+* `spec_id` VARCHAR(64) [PK, FK CASCADE -> `dev_specs.id`]
+* `user_id` VARCHAR(64) [PK]
+* `last_seen_version` INT UNSIGNED (Default: `0`)
+* `seen_at` DATETIME
+
 ## Secondary Performance Indexes
 
 Added in `public/api/schema.php` (`ccrm_schema_statements()` + idempotent `ccrm_apply_migrations()`) and `public/sync.php` (`ccrm_ensure_project_type_tables()`):

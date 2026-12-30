@@ -248,6 +248,8 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     permissions: [
       access("files", "edit", "nothing", { keys: ["files.view", "files.create"], edit: ["files.create"] }),
       toggle("files.delete", "edit", "nothing", { key: "files", level: "edit" }, ["files.delete"]),
+      access("files.dev_specs", "edit", "nothing", undefined, { key: "files", level: "view" }),
+      deleteToggle("files.dev_specs", "edit"),
     ],
   },
   {
@@ -432,6 +434,8 @@ export const employeeRolePermissions = (): Record<string, PermissionValue> => ({
   "devices.delete": "nothing",
   files: "nothing",
   "files.delete": "nothing",
+  "files.dev_specs": "nothing",
+  "files.dev_specs.delete": "nothing",
   email: "nothing",
   unified_entries: "nothing",
   "unified_entries.delete": "nothing",

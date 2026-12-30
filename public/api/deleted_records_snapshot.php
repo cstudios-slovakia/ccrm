@@ -47,7 +47,7 @@ if (!defined('CCRM_DELETED_SNAPSHOT_MAX_DEPTH')) {
 if (!function_exists('ccrm_deleted_never_restored_tables')) {
     /** Child tables whose rows are counted but not kept: secrets, and rows whose files are gone. */
     function ccrm_deleted_never_restored_tables(): array {
-        return ['user_remember_tokens', 'mcp_keys', 'oauth_grants', 'oauth_tokens', 'oauth_codes', 'task_files', 'agency_worker_files'];
+        return ['user_remember_tokens', 'mcp_keys', 'oauth_grants', 'oauth_tokens', 'oauth_codes', 'task_files', 'agency_worker_files', 'dev_spec_attachments'];
     }
 }
 

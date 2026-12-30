@@ -18,7 +18,7 @@ require_once __DIR__ . '/payroll_lib.php';
 require_once __DIR__ . '/task_activity_lib.php'; require_once __DIR__ . '/task_people_migrations.php'; // listed in ccrm_schema_fingerprint()
 require_once __DIR__ . '/task_files_lib.php'; require_once __DIR__ . '/documents_lib.php'; // both listed in ccrm_schema_fingerprint(); documents_lib holds the registry tables' CREATE TABLE text
 require_once __DIR__ . '/clickup_lib.php';
-require_once __DIR__ . '/oauth_schema.php'; require_once __DIR__ . '/marveen/marveen_schema.php'; require_once __DIR__ . '/devices_schema.php'; require_once __DIR__ . '/backups_schema.php'; require_once __DIR__ . '/security_schema.php'; // listed in ccrm_schema_fingerprint()
+require_once __DIR__ . '/oauth_schema.php'; require_once __DIR__ . '/marveen/marveen_schema.php'; require_once __DIR__ . '/devices_schema.php'; require_once __DIR__ . '/backups_schema.php'; require_once __DIR__ . '/security_schema.php'; require_once __DIR__ . '/dev_specs_schema.php'; // listed in ccrm_schema_fingerprint()
 
 if (!function_exists('ccrm_schema_statements')) {
 
@@ -1899,7 +1899,7 @@ if (!function_exists('ccrm_schema_statements')) {
               PRIMARY KEY (`project_id`, `user_id`, `month`),
               INDEX `idx_ple_project` (`project_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
-        ], ccrm_oauth_schema_statements(), ccrm_marveen_schema_statements(), ccrm_devices_schema_statements(), ccrm_backups_schema_statements(), ccrm_security_schema_statements());
+        ], ccrm_oauth_schema_statements(), ccrm_marveen_schema_statements(), ccrm_devices_schema_statements(), ccrm_backups_schema_statements(), ccrm_security_schema_statements(), ccrm_dev_specs_schema_statements());
     }
 
     if (!function_exists('ccrm_schema_cache_store')) {
@@ -2085,6 +2085,7 @@ if (!function_exists('ccrm_schema_statements')) {
     function ccrm_apply_migrations(PDO $pdo): void {
         require_once __DIR__ . '/record_versions.php';
         ccrm_heal_record_versions($pdo); // `version` on the versioned business tables (phase 6 of docs/SYNC-SAFETY.md)
+        ccrm_migrate_dev_specs($pdo);
         // Several steps below ALTER `orders`; a database that predates the table
         // would otherwise fatal on the first one.
         ccrm_migrate_orders($pdo);
@@ -3903,7 +3904,7 @@ if (!function_exists('ccrm_schema_statements')) {
      */
     function ccrm_schema_fingerprint(): string {
         $parts = [];
-        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php', __DIR__ . '/deleted_records.php', __DIR__ . '/deleted_records_snapshot.php', __DIR__ . '/record_versions.php', __DIR__ . '/marveen/marveen_schema.php', __DIR__ . '/devices_schema.php', __DIR__ . '/backups_schema.php', __DIR__ . '/security_schema.php'] as $file) {
+        foreach ([__FILE__, __DIR__ . '/employee_name.php', __DIR__ . '/contact_name.php', __DIR__ . '/lead_client_backfill.php', __DIR__ . '/ticket_time_migration.php', __DIR__ . '/payroll_lib.php', __DIR__ . '/timeline_task_link.php', __DIR__ . '/schema_defaults.php', __DIR__ . '/settings_json.php', __DIR__ . '/project_breakdown_migrations.php', __DIR__ . '/task_activity_lib.php', __DIR__ . '/task_people_migrations.php', __DIR__ . '/user_refs.php', __DIR__ . '/task_files_lib.php', __DIR__ . '/documents_lib.php', __DIR__ . '/notifications_lib.php', __DIR__ . '/clickup_lib.php', __DIR__ . '/time_worked_ms_migration.php', __DIR__ . '/time_parallel_migration.php', __DIR__ . '/time_rate_months_migration.php', __DIR__ . '/time_pause_migration.php', __DIR__ . '/notes_migration.php', __DIR__ . '/client_contacts_lib.php', __DIR__ . '/assigned_employees_migration.php', __DIR__ . '/lead_save_guards.php', __DIR__ . '/oauth_schema.php', __DIR__ . '/rooms_schema.php', __DIR__ . '/lead_quiet_lib.php', __DIR__ . '/deleted_records.php', __DIR__ . '/deleted_records_snapshot.php', __DIR__ . '/record_versions.php', __DIR__ . '/marveen/marveen_schema.php', __DIR__ . '/devices_schema.php', __DIR__ . '/backups_schema.php', __DIR__ . '/security_schema.php', __DIR__ . '/dev_specs_schema.php'] as $file) {
             $parts[] = is_file($file) ? md5_file($file) : '-';
         }
         return md5(implode('|', $parts));
