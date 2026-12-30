@@ -3148,10 +3148,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($tasksHealed && function_exists('ccrm_invalidate_schema_cache')) {
                 ccrm_invalidate_schema_cache($pdo, 'tasks');
             }
+            if (!ccrm_column_exists($pdo, 'tasks', 'parent_task_id')) {
+                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `parent_task_id` VARCHAR(50) NULL, ADD INDEX `idx_task_parent` (`parent_task_id`)");
+                if (function_exists('ccrm_invalidate_schema_cache')) {
+                    ccrm_invalidate_schema_cache($pdo, 'tasks');
+                }
+            }
             require_once __DIR__ . '/api/task_activity_lib.php';
             ccrm_migrate_task_activities($pdo);
             require_once __DIR__ . '/api/task_files_lib.php';
             ccrm_migrate_task_files($pdo);
+            require_once __DIR__ . '/api/task_chains_schema.php';
+            ccrm_migrate_task_chains($pdo);
         }
         if ((!empty($payload['tasks']) && is_array($payload['tasks'])) || (!empty($payload['projects']) && is_array($payload['projects']))) {
             ccrm_heal_clickup_columns($pdo);
@@ -5049,7 +5057,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Deadline history is kept here, not trusted from the client: the two assignments before
             // `deadline = VALUES(deadline)` run first (MySQL evaluates SET left to right), so they still
             // see the stored date. A later date counts as one postponement and pins the original.
-                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion_source` = IF(BINARY VALUES(`conclusion`) <=> BINARY `conclusion`, `conclusion_source`, NULL), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`)"); /* recurring-template: sync creates or updates normal tasks */
+                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`, `parent_task_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion_source` = IF(BINARY VALUES(`conclusion`) <=> BINARY `conclusion`, `conclusion_source`, NULL), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`), `parent_task_id` = IF(? = 1, VALUES(`parent_task_id`), `parent_task_id`)"); /* recurring-template: sync creates or updates normal tasks */
 
             // Which states finish a task: the "requires conclusion" guard, the
             // recurring trigger, completion notifications and ticket auto-resolve
@@ -5155,6 +5163,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 [$catVal, $catFlag] = ccrm_task_category_write($t); // api/recurring_tasks.php
+                $parentFlag = 0;
+                $parentVal = null;
+                if (array_key_exists('parentTaskId', $t)) {
+                    $rawParent = trim((string)($t['parentTaskId'] ?? ''));
+                    if ($rawParent === '') {
+                        $parentFlag = 1;
+                        $parentVal = null;
+                    } else {
+                        require_once __DIR__ . '/api/task_chains_lib.php';
+                        if (!ccrm_task_parent_would_cycle($pdo, $isNewTask ? '' : $taskId, $rawParent)) {
+                            $parentFlag = 1;
+                            $parentVal = $rawParent;
+                        }
+                    }
+                }
                 $prevPeople = $isNewTask ? [] : ccrm_task_people_previous($pdo, $taskId); // ids already stored, trusted for their names (api/task_people.php)
                 $insTask->execute([
                     $taskId,
@@ -5181,8 +5204,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (array_key_exists('estimateMinutes', $t) && is_numeric($t['estimateMinutes'])) ? max(0, (int)$t['estimateMinutes']) : null,
                     $t['deadline'],
                     $catVal,
+                    $parentVal,
                     array_key_exists('estimateMinutes', $t) ? 1 : 0,
                     $catFlag,
+                    $parentFlag,
                 ]);
                 if ($relTicketIdVal !== null && $ticketLinkAllowed) {
                     try {
@@ -5307,6 +5332,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 }
                             } catch (\Throwable $e) {
                                 // Ignore if ticket tables are not yet migrated
+                            }
+                            try {
+                                require_once __DIR__ . '/api/task_chains_lib.php';
+                                ccrm_task_chain_on_done($pdo, (string)$taskId, [
+                                    'id' => isset($sessionUser['id']) ? (string)$sessionUser['id'] : '',
+                                    'name' => $sessionUserName,
+                                ]);
+                            } catch (\Throwable $e) {
+                                error_log('[ccrm sync] task_chain_on_done skipped: ' . $e->getMessage());
                             }
                         }
                     }

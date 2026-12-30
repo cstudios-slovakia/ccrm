@@ -114,6 +114,24 @@ function ccrm_delete_task_for_user(\PDO $pdo, array $sessionUser, string $taskId
         ccrm_record_deleted($pdo, 'tasks', $taskId, $tomb, (string)$task['session_user_name'], (string)$sessionUser['id']);
         ccrm_delete_task_activities($pdo, [$taskId]);
         ccrm_delete_task_files($pdo, $taskId);
+        // Detach child subtasks & clean up chain/spec links referencing the deleted task.
+        try {
+            $pdo->prepare("UPDATE `tasks` SET `parent_task_id` = NULL WHERE `parent_task_id` = ? AND " . ccrm_sql_real_tasks())->execute([$taskId]);
+            if (ccrm_table_exists($pdo, 'task_dependencies')) {
+                $pdo->prepare("DELETE FROM `task_dependencies` WHERE `task_id` = ? OR `prerequisite_task_id` = ?")->execute([$taskId, $taskId]);
+            }
+            if (ccrm_table_exists($pdo, 'task_chain_rule_prerequisites')) {
+                $pdo->prepare("DELETE FROM `task_chain_rule_prerequisites` WHERE `prerequisite_task_id` = ?")->execute([$taskId]);
+            }
+            if (ccrm_table_exists($pdo, 'task_chain_rules')) {
+                $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `trigger_task_id` = ? AND `fired_at` IS NULL")->execute([$taskId]);
+            }
+            if (ccrm_table_exists($pdo, 'dev_spec_links')) {
+                $pdo->prepare("DELETE FROM `dev_spec_links` WHERE `entity_type` = 'task' AND `entity_id` = ?")->execute([$taskId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[ccrm delete_task] chain/spec cleanup skipped: ' . $e->getMessage());
+        }
         if ($owns) $pdo->commit();
         return ccrm_delete_result(true, 200, 'Task deleted.', ['id' => $taskId, 'title' => (string)$task['title']]);
     } catch (\Throwable $e) {

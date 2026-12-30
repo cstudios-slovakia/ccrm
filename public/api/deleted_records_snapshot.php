@@ -66,6 +66,9 @@ if (!function_exists('ccrm_deleted_extra_dependents')) {
             'tasks' => [
                 ['table' => 'task_activities', 'column' => 'task_id', 'mode' => 'delete'],
                 ['table' => 'task_files', 'column' => 'task_id', 'mode' => 'delete'],
+                ['table' => 'tasks', 'column' => 'parent_task_id', 'mode' => 'null'],
+                ['table' => 'task_dependencies', 'column' => 'task_id', 'mode' => 'delete'],
+                ['table' => 'task_dependencies', 'column' => 'prerequisite_task_id', 'mode' => 'delete'],
             ],
             // The project's tasks stay on the board, unlinked (ccrm_delete_project_rows).
             'projects' => [

@@ -1,0 +1,166 @@
+<?php
+/**
+ * Integration test for Recursive Subtasks & Visual Task Chains on a throwaway MySQL/MariaDB DB.
+ * Covers:
+ *  - 4-level recursive subtasks + cycle & max-depth-8 guard
+ *  - task_dependencies DAG cycle guard + task_unblocked notification
+ *  - multi-prerequisite fan-in task_chain_rules (fires ONLY once ALL prereqs are Done)
+ *  - reopen + re-close fire-once idempotency
+ *  - relative workday/calendar/parent-deadline/fixed-date due dates (skipping weekends & SK holidays)
+ *  - recursive subtask blueprint & chained next-rule blueprint materialization
+ *  - default project/client/dev_spec inheritance
+ *  - atomic ccrm_advanced_task_save() & ccrm_task_complete_with_subtasks()
+ */
+$dsn = getenv('CCRM_TEST_DSN');
+if (!$dsn) {
+    echo "CCRM_TEST_DSN is not set - skipping task chains DB test.\n";
+    exit(0);
+}
+date_default_timezone_set('Europe/Bratislava');
+$root = dirname(__DIR__) . '/public/api';
+require_once $root . '/schema.php';
+require_once $root . '/auth.php';
+require_once $root . '/task_chains_lib.php';
+
+$fails = 0;
+$check = static function (string $name, bool $ok, $detail = '') use (&$fails): void {
+    if (!$ok) $fails++;
+    echo ($ok ? 'ok   ' : 'FAIL ') . $name . ($ok ? '' : "\n       " . (is_string($detail) ? $detail : json_encode($detail, JSON_UNESCAPED_UNICODE))) . "\n";
+};
+
+$pdo = new PDO($dsn, getenv('CCRM_TEST_USER') ?: null, getenv('CCRM_TEST_PASS') ?: null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+if ((int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")->fetchColumn() > 0) {
+    fwrite(STDERR, "Refusing: the database is not empty.\n");
+    exit(2);
+}
+
+foreach (ccrm_schema_statements() as $sql) {
+    try { $pdo->exec($sql); } catch (\Throwable $e) {}
+}
+ccrm_apply_migrations($pdo);
+
+// Seed users, client, project, spec, and task states
+$pdo->exec("INSERT INTO `users` (`id`, `name`, `email`, `password_hash`, `role`) VALUES
+  ('u-admin', 'Ada Admin', 'ada@example.test', 'x', 'Admin'),
+  ('u-dev', 'Dan Dev', 'dan@example.test', 'x', 'Employee')");
+$admin = ['id' => 'u-admin', 'name' => 'Ada Admin', 'email' => 'ada@example.test', 'role' => 'Admin'];
+$dev = ['id' => 'u-dev', 'name' => 'Dan Dev', 'email' => 'dan@example.test', 'role' => 'Employee'];
+$adminScope = ccrm_read_scope($pdo, $admin);
+
+$pdo->exec("INSERT INTO `leads` (`id`, `name`, `owner`, `status`, `created_at`) VALUES ('client-1', 'Client One', 'Ada Admin', 'won', CURDATE())");
+$pdo->exec("INSERT INTO `project_types` (`id`, `name`, `color`, `icon`, `attributes_json`) VALUES ('pt-1', 'App', '#6366f1', 'Box', '[]')");
+$pdo->exec("INSERT INTO `projects` (`id`, `name`, `project_type_id`, `status`, `created_at`) VALUES ('proj-1', 'App v3', 'pt-1', 'active', CURDATE())");
+
+$specRes = ccrm_dev_spec_create($pdo, $adminScope, $admin, ['title' => 'Core Architecture', 'content' => '# Spec']);
+$specId = $specRes['spec']['id'];
+
+// 1. Workday calculation skipping weekend + SK holiday (2026-05-01 Labour Day is Friday!)
+$d1 = ccrm_task_chain_compute_deadline($pdo, ['deadline_mode' => 'after_completion_workdays', 'deadline_offset_days' => 2], [], '2026-04-30');
+$check('Workday calc skips May 1 SK holiday & weekend (2026-04-30 + 2 wd = 2026-05-05)', $d1 === '2026-05-05', $d1);
+
+$dCal = ccrm_task_chain_compute_deadline($pdo, ['deadline_mode' => 'after_completion_days', 'deadline_offset_days' => 3], [], '2026-04-30');
+$check('Calendar day calc (2026-04-30 + 3d = 2026-05-03)', $dCal === '2026-05-03', $dCal);
+
+$dParentDl = ccrm_task_chain_compute_deadline($pdo, ['deadline_mode' => 'after_parent_deadline_workdays', 'deadline_offset_days' => 1], [['deadline' => '2026-05-06'], ['deadline' => '2026-05-08']], '2026-04-01');
+$check('Parent deadline mode picks latest prereq deadline (Fri May 8 + 1 wd = Mon May 11)', $dParentDl === '2026-05-11', $dParentDl);
+
+$dFixed = ccrm_task_chain_compute_deadline($pdo, ['deadline_mode' => 'fixed_date', 'fixed_deadline' => '2026-06-15'], [], '2026-04-01');
+$check('Fixed date mode returns exact date', $dFixed === '2026-06-15', $dFixed);
+
+// 2. Create prereq tasks A and B, plus save root task with 3-level recursive subtasks & fan-in rule
+$pdo->exec("INSERT INTO `tasks` (`id`, `title`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_at`) VALUES
+  ('t-pre-a', 'Prereq A', 'high', '2026-05-05', 'new', 'Ada Admin', 'u-admin', CURDATE()),
+  ('t-pre-b', 'Prereq B', 'medium', '2026-05-07', 'new', 'Dan Dev', 'u-dev', CURDATE())");
+
+$save = ccrm_advanced_task_save($pdo, $adminScope, $admin, [
+    'root_temp_id' => 'tmp-root',
+    'root' => [
+        'title' => 'Root Feature',
+        'description' => 'Main epic task',
+        'priority' => 'high',
+        'deadline' => '2026-05-12',
+        'assignees' => ['Dan Dev'],
+        'related_project_id' => 'proj-1',
+        'related_lead_id' => 'client-1',
+        'dev_spec_ids' => [$specId],
+    ],
+    'subtasks' => [
+        ['id' => 'tmp-s1', 'parent_task_id' => 'tmp-root', 'title' => 'Sub 1', 'assignees' => ['Dan Dev']],
+        ['id' => 'tmp-s1a', 'parent_task_id' => 'tmp-s1', 'title' => 'Sub 1.1', 'assignees' => ['Dan Dev']],
+        ['id' => 'tmp-s1a1', 'parent_task_id' => 'tmp-s1a', 'title' => 'Sub 1.1.1', 'assignees' => ['Dan Dev']],
+    ],
+    'prerequisite_task_ids' => ['t-pre-a'],
+    'queued_followups' => [
+        [
+            'title' => 'QA & Release',
+            'priority' => 'high',
+            'assignees' => ['Ada Admin'],
+            'deadline_mode' => 'after_completion_workdays',
+            'deadline_offset_days' => 3,
+            'inherit_links' => true,
+            'prerequisite_task_ids' => ['tmp-root', 't-pre-b'], // Fan-in!
+            'subtasks_blueprint' => [
+                ['title' => 'Run smoke tests', 'subtasks' => [['title' => 'Verify PDF export']]],
+            ],
+            'next_rules_blueprint' => [
+                ['title' => 'Client Sign-Off', 'deadline_mode' => 'after_completion_workdays', 'deadline_offset_days' => 1, 'inherit_links' => true],
+            ],
+        ],
+    ],
+]);
+
+$check('ccrm_advanced_task_save succeeds', $save['ok'] && count($save['subtasks']) === 3 && count($save['prerequisites']) === 1 && count($save['queued_followups']) === 1, $save);
+$rootId = $save['saved_task_id'];
+
+// Verify default inheritance on nested subtask
+$sub3 = $save['subtasks'][2];
+$check('3rd-level subtask inherited project, client & dev spec', $sub3['related_project_id'] === 'proj-1' && $sub3['related_lead_id'] === 'client-1' && count($sub3['dev_specs']) === 1, $sub3);
+
+// 3. Cycle & depth guards
+$check('Parent cycle detected (self)', ccrm_task_parent_would_cycle($pdo, $rootId, $rootId));
+$check('Parent cycle detected (parent -> descendant)', ccrm_task_parent_would_cycle($pdo, $rootId, $sub3['id']));
+$check('Dependency cycle detected (t-pre-a depends on rootId)', ccrm_task_dep_would_cycle($pdo, 't-pre-a', $rootId));
+
+// Exceed max depth 8
+$chainParent = $sub3['id'];
+for ($lvl = 4; $lvl <= 8; $lvl++) {
+    $nid = "t-depth-{$lvl}";
+    $pdo->prepare("INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `priority`, `deadline`, `status`, `owner`, `created_at`) VALUES (?, ?, ?, 'low', CURDATE(), 'new', 'Ada Admin', CURDATE())")
+        ->execute([$nid, $chainParent, "Depth {$lvl}"]);
+    $chainParent = $nid;
+}
+$check('Depth > 8 rejected by ccrm_task_parent_would_cycle', ccrm_task_parent_would_cycle($pdo, 't-depth-9', $chainParent));
+
+// 4. Complete Prereq A -> Root task gets task_unblocked notification
+$pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = 't-pre-a'");
+$onA = ccrm_task_chain_on_done($pdo, 't-pre-a', $admin);
+$unblockNotif = (int)$pdo->query("SELECT COUNT(*) FROM `notifications` WHERE `user_id` = 'u-dev' AND `kind` = 'task_unblocked' AND `entity_id` = " . $pdo->quote($rootId))->fetchColumn();
+$check('Completing prereq A unblocks root & notifies Dan Dev', in_array($rootId, $onA['unblocked'], true) && $unblockNotif === 1, ['onA' => $onA, 'notif' => $unblockNotif]);
+
+// 5. Complete Root + all subtasks via ccrm_task_complete_with_subtasks -> fan-in rule MUST NOT fire yet (Prereq B still open!)
+$compRoot = ccrm_task_complete_with_subtasks($pdo, $adminScope, $admin, $rootId, true);
+$check('complete_with_subtasks completes root + all descendants, does NOT spawn fan-in yet', $compRoot['ok'] && count($compRoot['completed_task_ids']) >= 4 && empty($compRoot['spawned_tasks']), $compRoot);
+
+// 6. Now complete Prereq B -> fan-in rule FIRES ONCE with nested subtasks + chained next rule + inherited spec!
+$pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = 't-pre-b'");
+$onB = ccrm_task_chain_on_done($pdo, 't-pre-b', $admin, '2026-04-30');
+$check('Completing final fan-in prereq B spawns QA & Release with 2 nested subtasks & 2026-05-06 deadline', count($onB['spawned']) === 1 && $onB['spawned'][0]['title'] === 'QA & Release' && count($onB['spawned'][0]['subtasks']) === 2 && $onB['spawned'][0]['deadline'] === '2026-05-06', $onB);
+
+$spawnedQaId = $onB['spawned'][0]['task_id'];
+$qaSpecsCnt = (int)$pdo->query("SELECT COUNT(*) FROM `dev_spec_links` WHERE `entity_type` = 'task' AND `entity_id` = " . $pdo->quote($spawnedQaId))->fetchColumn();
+$qaNextRuleCnt = (int)$pdo->query("SELECT COUNT(*) FROM `task_chain_rules` WHERE `trigger_task_id` = " . $pdo->quote($spawnedQaId) . " AND `fired_at` IS NULL")->fetchColumn();
+$check('Spawned task inherited dev spec and materialized chained next rule', $qaSpecsCnt === 1 && $qaNextRuleCnt === 1, ['specs' => $qaSpecsCnt, 'nextRules' => $qaNextRuleCnt]);
+
+// 7. Reopen & re-close Prereq B -> MUST NOT spawn duplicate!
+$pdo->exec("UPDATE `tasks` SET `status` = 'new' WHERE `id` = 't-pre-b'");
+$pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = 't-pre-b'");
+$onBAgain = ccrm_task_chain_on_done($pdo, 't-pre-b', $admin);
+$check('Reopening and re-closing does NOT spawn duplicate task (fire-once)', empty($onBAgain['spawned']), $onBAgain);
+
+// 8. Complete spawned QA -> chained Client Sign-Off rule spawns!
+$pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = " . $pdo->quote($spawnedQaId));
+$onQa = ccrm_task_chain_on_done($pdo, $spawnedQaId, $admin, '2026-05-06');
+$check('Completing QA spawns chained Client Sign-Off (+1 wd = 2026-05-07)', count($onQa['spawned']) === 1 && $onQa['spawned'][0]['title'] === 'Client Sign-Off' && $onQa['spawned'][0]['deadline'] === '2026-05-07', $onQa);
+
+echo "\n" . ($fails === 0 ? "ALL TASK CHAINS DB TESTS PASSED.\n" : "{$fails} FAILURE(S).\n");
+exit($fails === 0 ? 0 : 1);

@@ -1824,6 +1824,33 @@ Added in `public/api/dev_specs_schema.php` (registered in `ccrm_schema_fingerpri
 * `last_seen_version` INT UNSIGNED (Default: `0`)
 * `seen_at` DATETIME
 
+## Advanced Tasks & Task Chains Module
+
+Added in `public/api/task_chains_schema.php` (registered in `ccrm_schema_fingerprint()`). Uses existing `tasks.parent_task_id` for arbitrary-depth recursive subtasks (max depth 8).
+
+### `task_dependencies`
+* `id` VARCHAR(64) [PK]
+* `task_id` VARCHAR(50) — Downstream task waiting on prerequisite
+* `prerequisite_task_id` VARCHAR(50) — Upstream prerequisite task [UNIQUE (`task_id`, `prerequisite_task_id`)]
+* `created_by`, `created_at`
+
+### `task_chain_rules`
+* `id` VARCHAR(64) [PK]
+* `trigger_task_id` VARCHAR(50) [INDEX] — Primary anchor task
+* `sort_order` INT (Default: `0`)
+* `title` VARCHAR(255), `description` LONGTEXT, `priority` VARCHAR(20), `assignee_ids_json` TEXT
+* `deadline_mode` ENUM('after_completion_workdays','after_completion_days','after_parent_deadline_workdays','after_parent_deadline_days','fixed_date') (Default: `'after_completion_workdays'`)
+* `deadline_offset_days` INT (Default: `3`), `fixed_deadline` DATE [NULLable]
+* `category`, `requires_conclusion` TINYINT(1), `inherit_links` TINYINT(1) (Default: `1`)
+* `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`
+* `dev_spec_ids_json`, `subtasks_blueprint_json`, `next_rules_blueprint_json`
+* `fired_at` DATETIME [NULLable], `spawned_task_id` VARCHAR(50) [NULLable, INDEX]
+* `created_by`, `created_by_id`, `created_at`, `updated_at`
+
+### `task_chain_rule_prerequisites`
+* `rule_id` VARCHAR(64) [PK, FK CASCADE -> `task_chain_rules.id`]
+* `prerequisite_task_id` VARCHAR(50) [PK, INDEX] — Enables multi-prerequisite fan-in rules
+
 ## Secondary Performance Indexes
 
 Added in `public/api/schema.php` (`ccrm_schema_statements()` + idempotent `ccrm_apply_migrations()`) and `public/sync.php` (`ccrm_ensure_project_type_tables()`):
