@@ -4291,7 +4291,8 @@ ${log.payload || ''}
           />
         );
       }
-      case "files":
+      case "files": {
+        const filesSubRoute = activeTab.startsWith("files/") ? activeTab.slice("files/".length) : "";
         return (
           <FilesView
             leads={leads}
@@ -4302,6 +4303,8 @@ ${log.payload || ''}
             systemLanguage={userLanguage}
             currencyCode={currencyCode}
             access={access.module("files")}
+            devSpecsAccess={access.module("files.dev_specs")}
+            initialSubRoute={filesSubRoute}
             invoicesOffers={invoicesOffers}
             setInvoicesOffers={updateInvoicesOffersAndSync}
             invoiceStatuses={invoiceStatuses}
@@ -4309,6 +4312,7 @@ ${log.payload || ''}
             aiCustomTemplates={aiCustomTemplates}
           />
         );
+      }
       case "personal-settings":
         return (
           <PersonalSettingsView

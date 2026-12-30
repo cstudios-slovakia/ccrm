@@ -44,6 +44,7 @@ import { ResizableTh } from "./ui/ResizableTh";
 import { useQuickAddRequest } from "../utils/quickAdd";
 import { NO_AUTOCORRECT } from "../utils/noAutocorrect";
 import { foldQuery, foldSearch } from "../utils/searchText";
+import { DevSpecsView } from "./devSpecs/DevSpecsView";
 interface QueuedFile {
   id: string;
   file: File;
@@ -75,6 +76,10 @@ interface FilesViewProps {
   invoiceStatuses?: OfferStatusDef[];
   companyBillingSettings?: CompanyBillingSettings | null;
   aiCustomTemplates?: AiCustomTemplate[];
+  /** Access to the Developer Specifications sub-tab (hidden when view is false). */
+  devSpecsAccess?: ModuleAccess;
+  /** Optional active sub-tab path from route (#files/specs or #files/specs/:id). */
+  initialSubRoute?: string;
 }
 
 type RegistryRow = {
@@ -116,10 +121,27 @@ export const FilesView: React.FC<FilesViewProps> = ({
   invoiceStatuses = DEFAULT_INVOICE_STATUS_DEFS as OfferStatusDef[],
   companyBillingSettings,
   aiCustomTemplates = [],
+  devSpecsAccess,
+  initialSubRoute = "",
 }) => {
   const t = (en: string, sk: string, hu: string) => systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
   const canEdit = access.edit;
   const canDelete = access.delete;
+  const canViewSpecs = Boolean(devSpecsAccess?.view);
+  const subParts = initialSubRoute.split("/").filter(Boolean);
+  const routeWantsSpecs = subParts[0] === "specs";
+  const routeSpecId = routeWantsSpecs && subParts[1] ? subParts[1] : null;
+  const [filesTab, setFilesTab] = useState<"files" | "specs">(() => (routeWantsSpecs && canViewSpecs ? "specs" : "files"));
+  React.useEffect(() => {
+    if (routeWantsSpecs && canViewSpecs) setFilesTab("specs");
+    else if (!routeWantsSpecs) setFilesTab("files");
+  }, [routeWantsSpecs, canViewSpecs]);
+  const switchFilesTab = (next: "files" | "specs") => {
+    setFilesTab(next);
+    if (typeof window !== "undefined") {
+      window.location.hash = next === "specs" ? "#files/specs" : "#files";
+    }
+  };
   const money = (value: number, opts?: Intl.NumberFormatOptions) => formatMoney(value, currencyCode, systemLanguage, opts);
   const [tableWrapRef, tableWrapEl] = useStickyTableHead();
   const [searchQuery, setSearchQuery] = useState("");
@@ -714,7 +736,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
         subtitle={getTranslation(systemLanguage, "files.subtitle")}
         actions={<>
           {/* Upload Documents Trigger Button — a read-only role sees a notice instead */}
-          {canEdit ? (
+          {filesTab === "files" && (canEdit ? (
             <button
               type="button"
               onClick={() => setIsUploadDrawerOpen(true)}
@@ -737,9 +759,42 @@ export const FilesView: React.FC<FilesViewProps> = ({
               <Lock className="h-3.5 w-3.5 stroke-[2.5]" />
               {t("Read-only access", "Iba na čítanie", "Csak olvasható")}
             </span>
-          )}
+          ))}
         </>}
       />
+
+      {canViewSpecs && (
+        <div className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-gray-100/80 p-1" data-testid="files-subtabs">
+          <button
+            type="button"
+            onClick={() => switchFilesTab("files")}
+            className={`rounded-lg px-3.5 py-1.5 text-ui font-semibold transition cursor-pointer ${
+              filesTab === "files" ? "bg-white text-gray-900 shadow-xs" : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            {t("Files & Invoices", "Súbory a faktúry", "Fájlok és számlák")}
+          </button>
+          <button
+            type="button"
+            data-testid="files-specs-tab"
+            onClick={() => switchFilesTab("specs")}
+            className={`rounded-lg px-3.5 py-1.5 text-ui font-semibold transition cursor-pointer ${
+              filesTab === "specs" ? "bg-white text-indigo-700 shadow-xs" : "text-gray-600 hover:text-gray-900"
+            }`}
+          >
+            {t("Developer Specifications", "Vývojárske špecifikácie", "Fejlesztői specifikációk")}
+          </button>
+        </div>
+      )}
+
+      {canViewSpecs && filesTab === "specs" && devSpecsAccess ? (
+        <DevSpecsView
+          leads={leads}
+          systemLanguage={systemLanguage}
+          access={devSpecsAccess}
+          initialSpecId={routeSpecId}
+        />
+      ) : (<>
 
       {/* 2. Control Filter Bar with Always-Visible File Type Switcher */}
       <div className="p-5 rounded-lg border border-gray-200 bg-white shadow-xs space-y-4">
@@ -1350,6 +1405,7 @@ export const FilesView: React.FC<FilesViewProps> = ({
           ) : undefined}
         />
       )}
+      </>)}
 
     </div>
   );
