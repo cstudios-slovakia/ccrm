@@ -181,9 +181,19 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
       <section
         ref={setNodeRef(isRoot ? `root:${node.id}` : `sub:${node.id}`)}
         data-testid={isRoot ? "flow-root-card" : `flow-subtask-${node.id}`}
+        style={
+          isRoot
+            ? {
+                boxShadow:
+                  "0 0 0 1px color-mix(in oklab, var(--entity-accent) 22%, transparent), 0 12px 32px -6px color-mix(in oklab, var(--entity-accent) 26%, transparent), 0 4px 12px -2px rgba(15, 23, 42, 0.08)",
+                backgroundImage:
+                  "radial-gradient(110% 45% at 50% 0%, color-mix(in oklab, var(--entity-accent) 8%, transparent), transparent 72%)",
+              }
+            : undefined
+        }
         className={`@container relative overflow-hidden rounded-xl border bg-white transition-shadow ${
           isRoot
-            ? "border-gray-200 shadow-md ring-1 ring-gray-900/5"
+            ? "border-entity-border"
             : "border-gray-200 shadow-xs hover:border-gray-300"
         }`}
       >
@@ -383,14 +393,13 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
               <button
                 type="button"
                 onClick={() => setDetailsOpen((v) => !v)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 text-left"
+                className="flex w-full cursor-pointer items-center gap-1.5 text-left"
               >
                 <span className="type-card-title text-gray-900">{t("Details", "Detaily", "Részletek")}</span>
-                {detailsOpen ? (
-                  <ChevronDown className="size-4 text-gray-400" />
-                ) : (
-                  <ChevronRight className="size-4 text-gray-400" />
-                )}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`size-4 shrink-0 text-gray-400 transition-transform duration-150 ${detailsOpen ? "rotate-180" : ""}`}
+                />
               </button>
 
               {detailsOpen && (
