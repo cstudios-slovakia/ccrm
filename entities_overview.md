@@ -406,7 +406,8 @@ General system and operational tasks.
 * `external_source` VARCHAR(20) [NULLable] (integration client code that pushed or synced the task, e.g. `waai` or `clickup`; server-only, never written by a client save)
 * `external_url` VARCHAR(255) [NULLable] (path/URL of the task in the external system, e.g. `/c/<id>` or ClickUp task URL)
 * `external_meta_json` TEXT [NULLable] (external metadata: WAAI chat title / `due_inferred`, or ClickUp `clickupId`, `listId`, `listName`, `statusName`, `statusColor`, `due_inferred`)
-* `parent_task_id` VARCHAR(50) [NULLable] (parent `tasks.id` for synced external subtasks, e.g. ClickUp parent task -> subtask hierarchy; indexed as `idx_task_parent`)
+* `parent_task_id` VARCHAR(50) [NULLable] (parent `tasks.id` for recursive subtasks up to depth 4, and synced external subtasks; indexed as `idx_task_parent`)
+* `acceptance_criteria_json` TEXT [NULLable] (task acceptance criteria checklist JSON `[{id, title, done}]`; omitted on save leaves stored value untouched)
 * `task_kind` VARCHAR(20) [NULLable] (`NULL` = normal task, `'recurring'` = series template; indexed as `idx_task_kind`)
 * `recurrence_json` TEXT [NULLable] (Template only: `{mode, frequency, interval, config, weekendRule, leadDays, startsOn, endsOn, paused, lastOccurrence, lastOccurrenceId}`)
 * `recurring_source_id` VARCHAR(50) [NULLable] (Occurrence only: template id; indexed as `idx_task_recurring_source`)
@@ -1843,7 +1844,7 @@ Added in `public/api/task_chains_schema.php` (registered in `ccrm_schema_fingerp
 * `deadline_offset_days` INT (Default: `3`), `fixed_deadline` DATE [NULLable]
 * `category`, `requires_conclusion` TINYINT(1), `inherit_links` TINYINT(1) (Default: `1`)
 * `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`
-* `dev_spec_ids_json`, `subtasks_blueprint_json`, `next_rules_blueprint_json`
+* `dev_spec_ids_json`, `acceptance_criteria_json`, `subtasks_blueprint_json`, `next_rules_blueprint_json`
 * `fired_at` DATETIME [NULLable], `spawned_task_id` VARCHAR(50) [NULLable, INDEX]
 * `created_by`, `created_by_id`, `created_at`, `updated_at`
 

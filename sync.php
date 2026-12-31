@@ -1058,6 +1058,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'externalUrl' => $row['external_url'] ?? null,
                 'dueInferred' => ccrm_task_due_inferred($row),
                 'parentTaskId' => $row['parent_task_id'] ?? null,
+                'acceptanceCriteria' => isset($row['acceptance_criteria_json']) && $row['acceptance_criteria_json'] !== '' ? (json_decode((string)$row['acceptance_criteria_json'], true) ?: []) : [],
                 'clickupMeta' => ccrm_decode_clickup_task_meta($row['external_source'] ?? null, $row['external_meta_json'] ?? null),
                 'recurringSourceId' => $row['recurring_source_id'] ?? null,
                 'recurringOccurrenceDate' => $row['recurring_occurrence_date'] ?? null,
@@ -3148,12 +3149,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($tasksHealed && function_exists('ccrm_invalidate_schema_cache')) {
                 ccrm_invalidate_schema_cache($pdo, 'tasks');
             }
-            if (!ccrm_column_exists($pdo, 'tasks', 'parent_task_id')) {
-                $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `parent_task_id` VARCHAR(50) NULL, ADD INDEX `idx_task_parent` (`parent_task_id`)");
-                if (function_exists('ccrm_invalidate_schema_cache')) {
-                    ccrm_invalidate_schema_cache($pdo, 'tasks');
-                }
-            }
             require_once __DIR__ . '/api/task_activity_lib.php';
             ccrm_migrate_task_activities($pdo);
             require_once __DIR__ . '/api/task_files_lib.php';
@@ -5057,12 +5052,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Deadline history is kept here, not trusted from the client: the two assignments before
             // `deadline = VALUES(deadline)` run first (MySQL evaluates SET left to right), so they still
             // see the stored date. A later date counts as one postponement and pins the original.
-                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`, `parent_task_id`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion_source` = IF(BINARY VALUES(`conclusion`) <=> BINARY `conclusion`, `conclusion_source`, NULL), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`), `parent_task_id` = IF(? = 1, VALUES(`parent_task_id`), `parent_task_id`)"); /* recurring-template: sync creates or updates normal tasks */
+                        $insTask = $pdo->prepare("/* recurring-template: sync creates or updates normal tasks */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `start_date`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `is_locking`, `archived`, `completed_by`, `completed_at`, `email_reminders_json`, `requires_conclusion`, `conclusion`, `estimate_minutes`, `original_deadline`, `category`, `parent_task_id`, `acceptance_criteria_json`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `description` = VALUES(`description`), `priority` = VALUES(`priority`), `start_date` = VALUES(`start_date`), `original_deadline` = IF(VALUES(`deadline`) > `deadline` AND `original_deadline` IS NULL, `deadline`, `original_deadline`), `deadline_moves` = `deadline_moves` + IF(VALUES(`deadline`) > `deadline`, 1, 0), `deadline` = VALUES(`deadline`), `deadline_time` = VALUES(`deadline_time`), `status` = VALUES(`status`), `owner` = VALUES(`owner`), `related_lead_id` = VALUES(`related_lead_id`), `related_project_id` = VALUES(`related_project_id`), `related_ticket_id` = VALUES(`related_ticket_id`), `related_agency_worker_id` = VALUES(`related_agency_worker_id`), `is_locking` = VALUES(`is_locking`), `archived` = VALUES(`archived`), `completed_by` = VALUES(`completed_by`), `completed_at` = VALUES(`completed_at`), `email_reminders_json` = VALUES(`email_reminders_json`), `requires_conclusion` = VALUES(`requires_conclusion`), `conclusion_source` = IF(BINARY VALUES(`conclusion`) <=> BINARY `conclusion`, `conclusion_source`, NULL), `conclusion` = VALUES(`conclusion`), `estimate_minutes` = IF(? = 1, VALUES(`estimate_minutes`), `estimate_minutes`), `category` = IF(? = 1, VALUES(`category`), `category`), `parent_task_id` = IF(? = 1, VALUES(`parent_task_id`), `parent_task_id`), `acceptance_criteria_json` = IF(? = 1, VALUES(`acceptance_criteria_json`), `acceptance_criteria_json`)"); /* recurring-template: sync creates or updates normal tasks */
 
             // Which states finish a task: the "requires conclusion" guard, the
             // recurring trigger, completion notifications and ticket auto-resolve
             // below all ask the one rule in api/task_done.php.
-            require_once __DIR__ . '/api/task_done.php';
+            require_once __DIR__ . '/api/task_done.php'; require_once __DIR__ . '/api/task_chains_lib.php';
             $conclusionTaskStates = ccrm_task_states_setting($pdo);
             $conclusionIsDone = function ($status) use ($conclusionTaskStates) {
                 return ccrm_task_status_is_done($status, $conclusionTaskStates);
@@ -5118,7 +5113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $oldRelatedTicketId = null;
                 $oldRelatedAgencyWorkerId = null;
                 if (!$isNewTask) {
-                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, " . (ccrm_task_people_ready($pdo) ? "`owner_id`, " : "") . "`priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description`, `start_date`, `deadline_time` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
+                    $oldStatusStmt = $pdo->prepare("SELECT `status`, `owner`, " . (ccrm_task_people_ready($pdo) ? "`owner_id`, " : "") . "`priority`, `deadline`, `archived`, `conclusion`, `requires_conclusion`, `related_ticket_id`, `related_agency_worker_id`, `completed_at`, `title`, `description`, `start_date`, `deadline_time`, `acceptance_criteria_json` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1 FOR UPDATE");
                     $oldStatusStmt->execute([$taskId]);
                     $oldRow = $oldStatusStmt->fetch(PDO::FETCH_ASSOC);
                     if ($oldRow) {
@@ -5187,6 +5182,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 $prevPeople = $isNewTask ? [] : ccrm_task_people_previous($pdo, $taskId); // ids already stored, trusted for their names (api/task_people.php)
+                $acFlag = array_key_exists('acceptanceCriteria', $t) ? 1 : 0;
+                $acVal = $acFlag ? ccrm_tc_encode_acceptance_criteria($t['acceptanceCriteria']) : null;
                 $insTask->execute([
                     $taskId,
                     $t['title'],
@@ -5213,9 +5210,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $t['deadline'],
                     $catVal,
                     $parentVal,
+                    $acVal,
                     array_key_exists('estimateMinutes', $t) ? 1 : 0,
                     $catFlag,
                     $parentFlag,
+                    $acFlag,
                 ]);
                 if ($relTicketIdVal !== null && $ticketLinkAllowed) {
                     try {

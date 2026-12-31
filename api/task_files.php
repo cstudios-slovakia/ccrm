@@ -334,6 +334,159 @@ if (!is_array($jsonBody)) {
     $fail(400, 'Invalid JSON payload.');
 }
 $postAction = trim((string)($jsonBody['action'] ?? ''));
+
+if ($postAction === 'copy_from_source') {
+    $taskId = trim((string)($jsonBody['taskId'] ?? ''));
+    $assertTaskVisible($taskId);
+    $sourceType = trim((string)($jsonBody['sourceType'] ?? ''));
+    $srcPath = null;
+    $rawName = trim((string)($jsonBody['fileName'] ?? ''));
+    $mime = 'application/octet-stream';
+
+    if ($sourceType === 'upload') {
+        $canReadWorkspace = $isAdmin
+            || ccrm_can($scope, 'files', 'view')
+            || ccrm_can($scope, 'projects', 'view')
+            || ccrm_can($scope, 'clients', 'view')
+            || ccrm_can($scope, 'leads', 'view');
+        if (!$canReadWorkspace) {
+            $fail(403, 'Permission required to read workspace files.');
+        }
+        $filePath = trim((string)($jsonBody['filePath'] ?? ''));
+        if ($filePath === '' || strpos($filePath, "\0") !== false || strpos($filePath, '\\') !== false) {
+            $fail(400, 'Valid filePath is required.');
+        }
+        $rel = ltrim($filePath, '/');
+        if (str_starts_with($rel, 'uploads/')) {
+            $rel = substr($rel, strlen('uploads/'));
+        }
+        if ($rel === '' || str_contains($rel, '..')) {
+            $fail(400, 'Invalid file path.');
+        }
+        $firstSeg = explode('/', $rel)[0];
+        if (preg_match('/^(\.|_task_files|private|backups|dev_specs)/i', $firstSeg)) {
+            $fail(403, 'Cannot copy from private system directory.');
+        }
+        $baseDir = function_exists('ccrm_uploads_dir') ? realpath(ccrm_uploads_dir()) : realpath(dirname(__DIR__, 2) . '/uploads/');
+        if ($baseDir === false) {
+            $fail(500, 'Uploads directory unavailable.');
+        }
+        $resolved = realpath($baseDir . '/' . $rel);
+        if ($resolved === false || !is_file($resolved) || !str_starts_with($resolved, rtrim($baseDir, '/') . '/')) {
+            $fail(404, 'Source file not found.');
+        }
+        $srcPath = $resolved;
+        if ($rawName === '') {
+            $rawName = basename($resolved);
+        }
+    } elseif ($sourceType === 'task_file') {
+        $sourceFileId = trim((string)($jsonBody['sourceFileId'] ?? ''));
+        if ($sourceFileId === '' || strlen($sourceFileId) > 64) {
+            $fail(400, 'Valid sourceFileId is required.');
+        }
+        $sfStmt = $pdo->prepare("SELECT * FROM `task_files` WHERE `id` = ? AND `deleted_at` IS NULL LIMIT 1");
+        $sfStmt->execute([$sourceFileId]);
+        $srcRow = $sfStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$srcRow) {
+            $fail(404, 'Source task file not found.');
+        }
+        $assertTaskVisible((string)$srcRow['task_id']);
+        $resolved = ccrm_task_files_private_path((string)$srcRow['storage_name']);
+        if ($resolved === null) {
+            $fail(404, 'Source file unavailable.');
+        }
+        $srcPath = $resolved;
+        if ($rawName === '') {
+            $rawName = (string)$srcRow['file_name'];
+        }
+        $mime = (string)($srcRow['mime_type'] ?? 'application/octet-stream');
+    } else {
+        $fail(400, 'Unsupported sourceType.');
+    }
+
+    $size = (int)(@filesize($srcPath) ?: 0);
+    if ($size <= 0 || $size > 25 * 1024 * 1024) {
+        $fail(400, 'File size must be between 1 byte and 25 MB.');
+    }
+    $safeName = ccrm_task_file_validate_name($rawName);
+    if ($safeName === null) {
+        $fail(415, 'File name or extension is not allowed.');
+    }
+
+    $ext = strtolower(pathinfo($safeName, PATHINFO_EXTENSION));
+    $isImage = in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'gif'], true);
+    $imgW = null;
+    $imgH = null;
+    if ($isImage) {
+        $imgInfo = @getimagesize($srcPath);
+        if (is_array($imgInfo) && !empty($imgInfo[0]) && !empty($imgInfo[1])) {
+            $imgW = (int)$imgInfo[0];
+            $imgH = (int)$imgInfo[1];
+        } else {
+            $isImage = false;
+        }
+    }
+    if ($mime === 'application/octet-stream' && function_exists('mime_content_type')) {
+        $detected = @mime_content_type($srcPath);
+        if (is_string($detected) && preg_match('/^[a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+$/', $detected)) {
+            $mime = $detected;
+        }
+    }
+
+    $dir = ccrm_task_files_private_dir();
+    $storageName = 'tf_' . bin2hex(random_bytes(12)) . '.bin';
+    $destPath = $dir . $storageName;
+    if (!@copy($srcPath, $destPath)) {
+        $fail(500, 'Failed to copy file.');
+    }
+    $fileId = 'tf_' . bin2hex(random_bytes(10));
+    $storedSize = (int)(@filesize($destPath) ?: $size);
+
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare(
+            "INSERT INTO `task_files` (`id`, `task_id`, `file_name`, `mime_type`, `size_bytes`, `storage_name`, `is_image`, `image_width`, `image_height`, `uploaded_by`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )->execute([$fileId, $taskId, $safeName, $mime, $storedSize, $storageName, $isImage ? 1 : 0, $imgW, $imgH, $userName]);
+
+        $cntStmt = $pdo->prepare("SELECT COUNT(*) FROM `task_files` WHERE `task_id` = ? AND `deleted_at` IS NULL");
+        $cntStmt->execute([$taskId]);
+        $fileCount = (int)$cntStmt->fetchColumn();
+
+        $pdo->prepare("UPDATE `tasks` SET `file_count` = ?, `updated_at` = `updated_at` WHERE `id` = ? AND " . ccrm_sql_real_tasks())
+            ->execute([$fileCount, $taskId]);
+        $pdo->commit();
+        ccrm_bump_data_version($pdo);
+    } catch (\Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        @unlink($destPath);
+        ccrm_log_exception($e);
+        $fail(500, 'Failed to save copied file metadata.');
+    }
+
+    try {
+        ccrm_migrate_task_activities($pdo);
+        $metaJson = json_encode(['field' => 'file', 'action' => 'uploaded', 'fileName' => $safeName], JSON_UNESCAPED_UNICODE);
+        $pdo->prepare(
+            "INSERT INTO `task_activities` (`task_id`, `kind`, `event_type`, `author_name`, `meta_json`)
+             VALUES (?, 'state_change', 'file_uploaded', ?, ?)"
+        )->execute([$taskId, $userName, $metaJson]);
+    } catch (\Throwable $e) {
+        // Non-fatal
+    }
+
+    $rowStmt = $pdo->prepare("SELECT * FROM `task_files` WHERE `id` = ? LIMIT 1");
+    $rowStmt->execute([$fileId]);
+    $created = $rowStmt->fetch(PDO::FETCH_ASSOC);
+
+    echo json_encode([
+        'success' => true,
+        'file' => $created ? ccrm_task_file_to_json($created) : null,
+        'fileCount' => $fileCount,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if ($postAction !== 'delete') {
     $fail(400, 'Unknown action.');
 }

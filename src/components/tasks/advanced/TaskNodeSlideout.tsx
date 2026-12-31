@@ -29,6 +29,8 @@ import { TaskPanelHeader } from "../panel/TaskPanelHeader";
 import { TaskPanelFooter } from "../panel/TaskPanelFooter";
 import { useTaskPanelClose } from "../panel/useTaskPanelClose";
 import type { AdvancedTaskSharedLookups } from "./AdvancedTaskFormCard";
+import { TaskSpecsAndCriteriaBox } from "./TaskSpecsAndCriteriaBox";
+import { TaskAcceptanceCriteriaSection } from "../TaskAcceptanceCriteriaSection";
 
 export type SlideoutTarget =
   | { kind: "prereq"; id: string }
@@ -379,27 +381,26 @@ export const TaskNodeSlideout: React.FC<TaskNodeSlideoutProps> = ({
                 onChange={(requires_conclusion) => update({ requires_conclusion })}
               />
 
-              {canManageSpecs && availableSpecs.length > 0 && (
-                <div className="space-y-1.5 rounded-lg border border-indigo-100 bg-indigo-50/30 p-3">
-                  <div className="flex items-center gap-1.5 text-caption font-bold uppercase text-indigo-700">
-                    <FileCode2 className="size-3.5" />
-                    {t("Linked developer specs", "Pripojené špecifikácie", "Kapcsolt specifikációk")}
-                  </div>
-                  <div className="max-h-36 space-y-1 overflow-y-auto">
-                    {availableSpecs.map((sp) => (
-                      <label key={sp.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-ui">
-                        <input
-                          type="checkbox"
-                          checked={specIds.includes(sp.id)}
-                          onChange={() => update({ dev_spec_ids: toggleSpec(specIds, sp.id) })}
-                        />
-                        <span className="shrink-0 font-mono text-caption font-semibold text-indigo-700">{sp.code}</span>
-                        <span className="truncate">{sp.title}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <TaskSpecsAndCriteriaBox
+                nodeId={prereq.id}
+                relatedProjectId={prereq.related_project_id}
+                selectedSpecIds={specIds}
+                acceptanceCriteria={prereq.acceptance_criteria || []}
+                canManageSpecs={canManageSpecs}
+                availableSpecs={availableSpecs}
+                projects={projects}
+                workspaceFiles={lookups.workspaceFiles}
+                stagedUploads={lookups.stagedUploadsByNode[prereq.id] || []}
+                stagedCopies={lookups.stagedCopiesByNode[prereq.id] || []}
+                fileRefreshTick={lookups.fileRefreshTick}
+                systemLanguage={systemLanguage}
+                onChangeSpecIds={(dev_spec_ids) => update({ dev_spec_ids })}
+                onChangeCriteria={(acceptance_criteria) => update({ acceptance_criteria })}
+                onStageUpload={lookups.onStageUpload}
+                onRemoveStagedUpload={lookups.onRemoveStagedUpload}
+                onStageCopySource={lookups.onStageCopySource}
+                onRemoveStagedCopy={lookups.onRemoveStagedCopy}
+              />
             </div>
           </div>
         }
@@ -756,6 +757,16 @@ export const TaskNodeSlideout: React.FC<TaskNodeSlideoutProps> = ({
                 </div>
               </div>
             )}
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <TaskAcceptanceCriteriaSection
+                items={step.acceptance_criteria || []}
+                onChange={(acceptance_criteria) => !isLocked && update({ acceptance_criteria })}
+                canEdit={!isLocked}
+                systemLanguage={systemLanguage}
+                compact
+              />
+            </div>
           </div>
 
           {/* Subtasks blueprint created with this step */}

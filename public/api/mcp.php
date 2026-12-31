@@ -443,7 +443,8 @@ $reply = mcp_proto_handle($rpc, [
     // Tells the assistant whose installation this is ("Lapidea (Koperniq)"; just "Koperniq" with
     // no title of its own).
     'instructions' => 'This is ' . kprnq_title_with_product(kprnq_system_title_override($pdo))
-        . '. Use these tools to read and update its data within the signed-in user\'s permissions.',
+        . '. Use these tools to read and update its data within the signed-in user\'s permissions. '
+        . mcp_ds_server_instructions(),
     'tools' => fn(): array => array_map(
         fn($t) => mcp_tool_with_labels($t, mcp_tool_permissions()[$t['name']] ?? []),
         array_values(array_filter(
@@ -729,7 +730,7 @@ function mcp_core_tool_definitions(): array {
         mcp_crm_defs()['get_task_chat'],
         [
             'name' => 'create_task',
-            'description' => 'Create a new task with assignees, dates, tags, blocking/conclusion flags, and project/client/ticket/agency links. A person is given by name or by user id (owner_id, assignee_ids); a name that two users share is refused. The result returns owner_id and assignee_ids.',
+            'description' => 'Create a new task with assignees, dates, tags, blocking/conclusion flags, acceptance_criteria checklist, dev_spec_ids, project/client/ticket/agency links, optional parent_task_id (subtask, max depth 4), prerequisite_task_ids (hard-locks this task until Done), and followup_tasks (queued On-Done rules). For building a whole multi-task system atomically (root + subtasks + on-spot prerequisites + parallel/sequential On-Done chains), prefer save_task_system. A person is given by name or by user id (owner_id, assignee_ids); a name that two users share is refused. The result returns owner_id and assignee_ids.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
@@ -760,15 +761,16 @@ function mcp_core_tool_definitions(): array {
                     'is_locking' => ['type' => 'boolean', 'description' => 'Blocking/milestone task flag'],
                     'requires_conclusion' => ['type' => 'boolean', 'description' => 'Require conclusion note on completion'],
                     'category' => ['type' => 'string', 'description' => 'Task category: "bug" marks the task as a Bug (counted as bug time on the dashboard); omitted or empty means no category']
-                ],
+                ] + mcp_ds_task_extension_schema_props(false),
                 'required' => ['title', 'deadline']
             ]
         ],
         [
             'name' => 'update_task',
-            'description' => 'Update an existing task: title, description, priority, dates, status, owner, category, links, flags, tags, or archive / restore it. '
+            'description' => 'Update an existing task: title, description, priority, dates, status, owner, category, links, flags, tags, acceptance_criteria, parent_task_id (max depth 4), prerequisite_task_ids, followup_tasks, dev_spec_ids, or archive / restore it. '
+                . 'HARD LOCK: if this task or any parent ancestor has an unmet (non-Done) prerequisite, update_task refuses edits until all prerequisites are Done or removed via unlink_task_dependency. When moved to Done, returns spawned_tasks and unblocked_task_ids if any chain rules or downstream tasks triggered. '
                 . 'A person is given by name (owner) or by user id (owner_id); the result carries the owner, assignees and who created / finished the task as current names plus ids (owner_id, created_by_id, completed_by_id, assignee_ids). '
-                . 'Only the fields you pass change; pass an empty string for project_id, client_id, or related_agency_worker_id to unlink. Tasks are never deleted through MCP: archive one instead (archived=true); '
+                . 'Only the fields you pass change; pass an empty string for project_id, client_id, parent_task_id, or related_agency_worker_id to unlink. Tasks are never deleted through MCP: archive one instead (archived=true); '
                 . 'list_tasks hides it unless include_archived=true, and archived=false restores it.',
             'inputSchema' => [
                 'type' => 'object',
@@ -793,13 +795,15 @@ function mcp_core_tool_definitions(): array {
                     'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Additional tags to attach'],
                     'archived' => ['type' => 'boolean', 'description' => 'true archives the task (the MCP way to remove one), false restores it'],
                     'category' => ['type' => 'string', 'description' => 'Task category: "bug" marks the task as a Bug; null or an empty string clears it; omitted leaves it unchanged']
-                ],
+                ] + mcp_ds_task_extension_schema_props(true),
                 'required' => ['id']
             ]
         ],
         [
             'name' => 'complete_task',
             'description' => 'Mark a task as completed with user attribution timestamp. '
+                . 'HARD LOCK: refuses to complete if this task or any parent ancestor has an unmet (non-Done) prerequisite (complete those prerequisites first, or unlink via unlink_task_dependency). '
+                . 'Returns spawned_tasks (any On-Done follow-up chain tasks auto-created) and unblocked_task_ids (any downstream tasks whose last blocker just cleared). '
                 . 'A task with requires_conclusion = true (get_task and list_tasks return it) is completed only with a conclusion: pass it in "conclusion". '
                 . 'Write it yourself when you know how the task ended; when you do not, ask the user for it before calling. '
                 . 'The answer returns the stored conclusion: when you wrote it yourself, tell the user the exact text. Never add a conclusion silently.',

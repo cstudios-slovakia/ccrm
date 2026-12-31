@@ -468,4 +468,122 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);
   });
+
+  test("Specs, files & acceptance criteria: upload, checklist & copy from project persist on save", async ({ page }) => {
+    let savedPayload: any = null;
+    const uploadedFiles: any[] = [];
+    const consoleErrors = await startSession(page);
+    await page.route("**/sync.php*", async (route) => {
+      if (route.request().method() === "GET") {
+        const base = buildSyncPayload();
+        return route.fulfill({
+          json: {
+            ...base,
+            projects: [
+              ...(base.projects || []),
+              {
+                id: "proj-ac-1",
+                name: "Website Redesign",
+                projectTypeId: "pt-1",
+                status: "active",
+                managers: [],
+                data: {},
+                acceptanceCriteria: [
+                  { id: "pc-1", title: "Responsive mobile layout", done: false, createdAt: "2026-12-01T10:00:00Z", createdBy: "Erik", removedAt: null, removedBy: null },
+                  { id: "pc-2", title: "Lighthouse score > 90", done: false, createdAt: "2026-12-01T10:00:00Z", createdBy: "Erik", removedAt: null, removedBy: null },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      return route.fulfill({ json: { success: true, dataVersion: 2 } });
+    });
+    await page.route("**/api/dev_specs.php*", (route) =>
+      route.fulfill({ json: { ok: true, items: [], total: 0 } }),
+    );
+    await page.route("**/api/task_files.php*", async (route) => {
+      const req = route.request();
+      if (req.method() === "GET") {
+        return route.fulfill({ json: { success: true, files: uploadedFiles, fileCount: uploadedFiles.length } });
+      }
+      const created = {
+        id: "tf-e2e-1",
+        taskId: "task-ac-1",
+        fileName: "wireframe.md",
+        mimeType: "text/markdown",
+        sizeBytes: 24,
+        isImage: false,
+        isCodePreviewable: true,
+        language: "markdown",
+        uploadedBy: "Erik",
+        createdAt: "2026-12-31 18:00:00",
+        url: "api/task_files.php?action=download&id=tf-e2e-1",
+        downloadUrl: "api/task_files.php?action=download&id=tf-e2e-1&download=1",
+      };
+      uploadedFiles.push(created);
+      return route.fulfill({ json: { success: true, file: created, fileCount: uploadedFiles.length } });
+    });
+    await page.route("**/api/advanced_tasks.php*", async (route) => {
+      const body = route.request().postDataJSON() || {};
+      if (body.action === "save_advanced") {
+        savedPayload = body;
+        return route.fulfill({
+          json: {
+            ok: true,
+            saved_task_id: "task-ac-1",
+            id_map: { [body.root.id]: "task-ac-1" },
+            spawned_tasks: [],
+            root: { ...body.root, id: "task-ac-1", dev_specs: [] },
+            ancestors: [],
+            subtasks: [],
+            prerequisites: [],
+            dependents: [],
+            queued_followups: [],
+            dev_specs: [],
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, meta: {} } });
+    });
+
+    await gotoView(page, "tasks");
+    await page.goto("/?qa=ac#tasks/advanced/new", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("advanced-task-view")).toBeVisible();
+
+    await page.getByTestId("flow-root-card").locator("textarea").first().fill("Homepage QA");
+
+    // 1. Copy acceptance criteria from project
+    await page.getByTestId("task-attach-copy-project-btn").click();
+    await expect(page.getByTestId("task-copy-project-select")).toBeVisible();
+    await page.getByTestId("task-copy-project-select").selectOption("proj-ac-1");
+    await expect(page.getByText("Responsive mobile layout")).toBeVisible();
+    await page.getByTestId("task-copy-project-confirm-btn").click();
+
+    // 2. Add one custom checklist item
+    await page.getByTestId("task-ac-input").fill("Cross-browser check");
+    await page.getByTestId("task-ac-add-btn").click();
+    await expect(page.getByTestId("task-ac-item")).toHaveCount(3);
+
+    // 3. Stage a file upload on the unsaved root task
+    await page.getByTestId("task-attach-upload-input").setInputFiles({
+      name: "wireframe.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# Homepage wireframe\n"),
+    });
+    await expect(page.getByText("wireframe.md", { exact: true })).toBeVisible();
+
+    // 4. Save -> sends acceptance_criteria and flushes staged file upload
+    await page.getByTestId("save-advanced-task-button").click();
+    await expect(page.getByText(/saved|uložené|mentve/i)).toBeVisible();
+
+    expect(savedPayload?.root?.acceptance_criteria?.map((c: any) => c.title)).toEqual([
+      "Responsive mobile layout",
+      "Lighthouse score > 90",
+      "Cross-browser check",
+    ]);
+    expect(uploadedFiles.length).toBe(1);
+    expect(consoleErrors.errors).toEqual([]);
+    expect(consoleErrors.exceptions).toEqual([]);
+  });
 });

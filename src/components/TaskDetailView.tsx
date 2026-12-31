@@ -75,6 +75,7 @@ import { TaskDetailMoreMenu } from "./tasks/detail/TaskDetailMoreMenu";
 import { TaskEditDrawer } from "./TaskEditDrawer";
 import { TaskPropertiesStrip } from "./tasks/detail/TaskPropertiesStrip";
 import { EntityDevSpecsPanel } from "./devSpecs/EntityDevSpecsPanel";
+import { TaskAcceptanceCriteriaSection } from "./tasks/TaskAcceptanceCriteriaSection";
 import { TaskCompletionGuardModal } from "./tasks/TaskCompletionGuardModal";
 import { completeTaskWithSubtasks, getTaskGraph, type TaskChainGraph } from "../utils/advancedTasksApi";
 import { rollupSubtaskCounts } from "../utils/taskTree";
@@ -1020,6 +1021,16 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           <div className="grid grid-cols-1 gap-4">
             {/* Time tracking: overview + this task's timer bar */}
             <TaskTimeCard draft={draft} canEdit={canEdit} users={users} timeDeps={timeDeps} onChange={update} className={CARD} t={t} />
+
+            {/* Acceptance Criteria Checklist */}
+            <section className={`${CARD} p-4`}>
+              <TaskAcceptanceCriteriaSection
+                items={draft.acceptanceCriteria ?? []}
+                onChange={(acceptanceCriteria) => update({ acceptanceCriteria })}
+                canEdit={canEdit}
+                systemLanguage={systemLanguage}
+              />
+            </section>
 
             {/* Linked Developer Specifications */}
             <EntityDevSpecsPanel

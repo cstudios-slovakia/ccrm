@@ -11,6 +11,7 @@ import {
   FileCode2,
   GitBranch,
   Hash,
+  ListChecks,
   ListTree,
   Lock,
   Pencil,
@@ -55,7 +56,8 @@ export function isAdvancedTask(
       (meta.prerequisites && meta.prerequisites.length > 0) ||
       (meta.blockingTasks && meta.blockingTasks.length > 0) ||
       meta.queuedFollowups > 0 ||
-      meta.devSpecsCount > 0,
+      meta.devSpecsCount > 0 ||
+      (task.acceptanceCriteria?.length ?? 0) > 0,
   );
 }
 
@@ -462,6 +464,25 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
                   </span>
                 </span>
               )}
+
+              {(task.acceptanceCriteria?.length ?? 0) > 0 && (() => {
+                const list = task.acceptanceCriteria!;
+                const done = list.filter((c) => c.done).length;
+                const allDone = done === list.length;
+                return (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-semibold tabular-nums ${
+                      allDone
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    }`}
+                    title={t("Acceptance criteria", "Akceptačné kritériá", "Elfogadási kritériumok")}
+                  >
+                    <ListChecks className="size-3 shrink-0 text-emerald-600" />
+                    <span>{done}/{list.length}</span>
+                  </span>
+                );
+              })()}
 
               {(meta?.devSpecsCount ?? 0) > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-700">

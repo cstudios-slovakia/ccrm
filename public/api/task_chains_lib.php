@@ -54,6 +54,69 @@ if (!function_exists('ccrm_tc_default_done_state')) {
     }
 }
 
+if (!function_exists('ccrm_tc_normalize_acceptance_criteria')) {
+    /**
+     * Normalize task acceptance criteria checklist items from array or JSON string.
+     *
+     * @param mixed $raw
+     * @return array<int,array{id:string,title:string,done:bool}>
+     */
+    function ccrm_tc_normalize_acceptance_criteria($raw): array {
+        if (is_string($raw)) {
+            $trim = trim($raw);
+            if ($trim === '') {
+                return [];
+            }
+            $decoded = json_decode($trim, true);
+            $raw = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach ($raw as $item) {
+            if (!is_array($item)) {
+                if (is_string($item) && trim($item) !== '') {
+                    $out[] = [
+                        'id' => 'ac-' . bin2hex(random_bytes(6)),
+                        'title' => mb_substr(trim($item), 0, 300),
+                        'done' => false,
+                    ];
+                }
+                continue;
+            }
+            $title = mb_substr(trim((string)($item['title'] ?? '')), 0, 300);
+            if ($title === '') {
+                continue;
+            }
+            $id = trim((string)($item['id'] ?? ''));
+            if ($id === '' || strlen($id) > 64) {
+                $id = 'ac-' . bin2hex(random_bytes(6));
+            }
+            $out[] = [
+                'id' => $id,
+                'title' => $title,
+                'done' => !empty($item['done']),
+            ];
+            if (count($out) >= 100) {
+                break;
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('ccrm_tc_encode_acceptance_criteria')) {
+    /** @param mixed $raw */
+    function ccrm_tc_encode_acceptance_criteria($raw): ?string {
+        $list = ccrm_tc_normalize_acceptance_criteria($raw);
+        if (!$list) {
+            return null;
+        }
+        return json_encode($list, JSON_UNESCAPED_UNICODE) ?: null;
+    }
+}
+
 if (!function_exists('ccrm_tc_bump_data_version')) {
     function ccrm_tc_bump_data_version(\PDO $pdo): void {
         ccrm_bump_data_version($pdo);
@@ -384,27 +447,30 @@ if (!function_exists('ccrm_tc_materialize_subtasks')) {
             $tckId = !empty($bp['related_ticket_id']) ? (string)$bp['related_ticket_id'] : ($inheritLinks ? ($inherited['related_ticket_id'] ?? null) : null);
             $awId = !empty($bp['related_agency_worker_id']) ? (string)$bp['related_agency_worker_id'] : ($inheritLinks ? ($inherited['related_agency_worker_id'] ?? null) : null);
 
+            $acJson = ccrm_tc_encode_acceptance_criteria($bp['acceptance_criteria'] ?? null);
             if ($hasPeople) {
                 $pdo->prepare(
-                    "/* recurring-template: spawns normal subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                    "/* recurring-template: spawns normal subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
                 )->execute([
                     $tid, $parentTaskId, mb_substr($title, 0, 255), (string)($bp['description'] ?? ''),
                     $prio, $dl, $openState, $ownerName, $ownerId, $actorName, $actorId !== '' ? $actorId : null,
                     $leadId ?: null, $projId ?: null, $tckId ?: null, $awId ?: null,
                     !empty($bp['requires_conclusion']) ? 1 : 0,
                     isset($bp['category']) && trim((string)$bp['category']) !== '' ? mb_substr(trim((string)$bp['category']), 0, 100) : null,
+                    $acJson,
                 ]);
             } else {
                 $pdo->prepare(
-                    "/* recurring-template: spawns normal subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                    "/* recurring-template: spawns normal subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
                 )->execute([
                     $tid, $parentTaskId, mb_substr($title, 0, 255), (string)($bp['description'] ?? ''),
                     $prio, $dl, $openState, $ownerName, $actorName,
                     $leadId ?: null, $projId ?: null, $tckId ?: null, $awId ?: null,
                     !empty($bp['requires_conclusion']) ? 1 : 0,
                     isset($bp['category']) && trim((string)$bp['category']) !== '' ? mb_substr(trim((string)$bp['category']), 0, 100) : null,
+                    $acJson,
                 ]);
             }
 
@@ -465,12 +531,13 @@ if (!function_exists('ccrm_tc_insert_rule_with_prereqs')) {
         $prio = in_array((string)($ruleData['priority'] ?? ''), ['low', 'medium', 'high'], true) ? (string)$ruleData['priority'] : 'medium';
         $inherit = !array_key_exists('inherit_links', $ruleData) || !empty($ruleData['inherit_links']) ? 1 : 0;
         $specIds = is_array($ruleData['dev_spec_ids'] ?? null) ? array_values(array_unique(array_filter(array_map('strval', $ruleData['dev_spec_ids'])))) : [];
+        $acJson = ccrm_tc_encode_acceptance_criteria($ruleData['acceptance_criteria'] ?? null);
         $subBp = is_array($ruleData['subtasks_blueprint'] ?? ($ruleData['subtasks'] ?? null)) ? ($ruleData['subtasks_blueprint'] ?? $ruleData['subtasks']) : [];
         $nextBp = is_array($ruleData['next_rules_blueprint'] ?? ($ruleData['followup_tasks'] ?? null)) ? ($ruleData['next_rules_blueprint'] ?? $ruleData['followup_tasks']) : [];
 
         $pdo->prepare(
-            "INSERT INTO `task_chain_rules` (`id`, `trigger_task_id`, `sort_order`, `title`, `description`, `priority`, `assignee_ids_json`, `deadline_mode`, `deadline_offset_days`, `fixed_deadline`, `category`, `requires_conclusion`, `inherit_links`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `dev_spec_ids_json`, `subtasks_blueprint_json`, `next_rules_blueprint_json`, `created_by`, `created_by_id`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO `task_chain_rules` (`id`, `trigger_task_id`, `sort_order`, `title`, `description`, `priority`, `assignee_ids_json`, `deadline_mode`, `deadline_offset_days`, `fixed_deadline`, `category`, `requires_conclusion`, `inherit_links`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `dev_spec_ids_json`, `acceptance_criteria_json`, `subtasks_blueprint_json`, `next_rules_blueprint_json`, `created_by`, `created_by_id`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                `sort_order` = IF(`fired_at` IS NULL, VALUES(`sort_order`), `sort_order`),
                `title` = IF(`fired_at` IS NULL, VALUES(`title`), `title`),
@@ -488,6 +555,7 @@ if (!function_exists('ccrm_tc_insert_rule_with_prereqs')) {
                `related_ticket_id` = IF(`fired_at` IS NULL, VALUES(`related_ticket_id`), `related_ticket_id`),
                `related_agency_worker_id` = IF(`fired_at` IS NULL, VALUES(`related_agency_worker_id`), `related_agency_worker_id`),
                `dev_spec_ids_json` = IF(`fired_at` IS NULL, VALUES(`dev_spec_ids_json`), `dev_spec_ids_json`),
+               `acceptance_criteria_json` = IF(`fired_at` IS NULL, VALUES(`acceptance_criteria_json`), `acceptance_criteria_json`),
                `subtasks_blueprint_json` = IF(`fired_at` IS NULL, VALUES(`subtasks_blueprint_json`), `subtasks_blueprint_json`),
                `next_rules_blueprint_json` = IF(`fired_at` IS NULL, VALUES(`next_rules_blueprint_json`), `next_rules_blueprint_json`)"
         )->execute([
@@ -509,6 +577,7 @@ if (!function_exists('ccrm_tc_insert_rule_with_prereqs')) {
             !empty($ruleData['related_ticket_id']) ? (string)$ruleData['related_ticket_id'] : null,
             !empty($ruleData['related_agency_worker_id']) ? (string)$ruleData['related_agency_worker_id'] : null,
             json_encode($specIds, JSON_UNESCAPED_UNICODE),
+            $acJson,
             json_encode($subBp, JSON_UNESCAPED_UNICODE),
             json_encode($nextBp, JSON_UNESCAPED_UNICODE),
             $actorName,
@@ -666,10 +735,11 @@ if (!function_exists('ccrm_task_chain_on_done')) {
                 $ownerId = $resolvedAssignees ? $resolvedAssignees[0]['id'] : null;
 
                 $newTaskId = 'task-' . bin2hex(random_bytes(8));
+                $ruleAcJson = !empty($rule['acceptance_criteria_json']) ? ccrm_tc_encode_acceptance_criteria($rule['acceptance_criteria_json']) : null;
                 if ($hasPeople) {
                     $pdo->prepare(
-                        "/* recurring-template: spawns normal follow-up task */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                        "/* recurring-template: spawns normal follow-up task */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
                     )->execute([
                         $newTaskId,
                         (string)$rule['title'],
@@ -687,11 +757,12 @@ if (!function_exists('ccrm_task_chain_on_done')) {
                         $awId ?: null,
                         !empty($rule['requires_conclusion']) ? 1 : 0,
                         $rule['category'] ?: null,
+                        $ruleAcJson,
                     ]);
                 } else {
                     $pdo->prepare(
-                        "/* recurring-template: spawns normal follow-up task */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                        "/* recurring-template: spawns normal follow-up task */ INSERT INTO `tasks` (`id`, `title`, `description`, `priority`, `deadline`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
                     )->execute([
                         $newTaskId,
                         (string)$rule['title'],
@@ -707,6 +778,7 @@ if (!function_exists('ccrm_task_chain_on_done')) {
                         $awId ?: null,
                         !empty($rule['requires_conclusion']) ? 1 : 0,
                         $rule['category'] ?: null,
+                        $ruleAcJson,
                     ]);
                 }
 
@@ -911,7 +983,8 @@ if (!function_exists('ccrm_sync_task_write_blocked_by_prereqs')) {
             || (array_key_exists('description', $incoming) && (string)$incoming['description'] !== (string)($oldRow['description'] ?? ''))
             || (array_key_exists('deadline', $incoming) && (string)$incoming['deadline'] !== (string)($oldRow['deadline'] ?? ''))
             || (array_key_exists('priority', $incoming) && (string)$incoming['priority'] !== (string)($oldRow['priority'] ?? ''))
-            || (array_key_exists('conclusion', $incoming) && trim((string)($incoming['conclusion'] ?? '')) !== trim((string)($oldRow['conclusion'] ?? '')));
+            || (array_key_exists('conclusion', $incoming) && trim((string)($incoming['conclusion'] ?? '')) !== trim((string)($oldRow['conclusion'] ?? '')))
+            || (array_key_exists('acceptanceCriteria', $incoming) && ccrm_tc_encode_acceptance_criteria($incoming['acceptanceCriteria']) !== ccrm_tc_encode_acceptance_criteria($oldRow['acceptance_criteria_json'] ?? null));
         if (!$lockedFieldChanged) {
             return false;
         }
@@ -942,6 +1015,7 @@ if (!function_exists('ccrm_tc_format_task_node')) {
             'requires_conclusion' => !empty($row['requires_conclusion']),
             'archived' => !empty($row['archived']),
             'external_source' => $row['external_source'] ?? null,
+            'acceptance_criteria' => ccrm_tc_normalize_acceptance_criteria($row['acceptance_criteria_json'] ?? null),
             'dev_specs' => $specsMap[$tid] ?? [],
         ];
     }
@@ -1133,6 +1207,7 @@ if (!function_exists('ccrm_task_chain_get_graph')) {
                 'related_ticket_id' => $rr['related_ticket_id'] ?: null,
                 'related_agency_worker_id' => $rr['related_agency_worker_id'] ?: null,
                 'dev_spec_ids' => json_decode((string)($rr['dev_spec_ids_json'] ?? '[]'), true) ?: [],
+                'acceptance_criteria' => ccrm_tc_normalize_acceptance_criteria($rr['acceptance_criteria_json'] ?? null),
                 'subtasks_blueprint' => json_decode((string)($rr['subtasks_blueprint_json'] ?? '[]'), true) ?: [],
                 'next_rules_blueprint' => json_decode((string)($rr['next_rules_blueprint_json'] ?? '[]'), true) ?: [],
                 'prerequisite_task_ids' => $rulePrereqs[$rid] ?? [(string)$rr['trigger_task_id']],
@@ -1341,7 +1416,8 @@ if (!function_exists('ccrm_advanced_task_save')) {
         $canEditTickets = !empty($scope['isAdmin']) || ccrm_can($scope, 'tickets', 'edit');
         $viewAll = !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all');
 
-        $rootId = trim((string)($rootIn['id'] ?? ''));
+        $origRootId = trim((string)($rootIn['id'] ?? ''));
+        $rootId = $origRootId;
         $isNew = ($rootId === '' || str_starts_with($rootId, 'tmp-'));
         if ($isNew) {
             $rootId = 'task-' . bin2hex(random_bytes(8));
@@ -1463,18 +1539,20 @@ if (!function_exists('ccrm_advanced_task_save')) {
                 $ownerId = $resolvedAssignees ? $resolvedAssignees[0]['id'] : ($actorId !== '' ? $actorId : null);
                 $cat = isset($node['category']) && trim((string)$node['category']) !== '' ? mb_substr(trim((string)$node['category']), 0, 100) : null;
                 $reqConc = !empty($node['requires_conclusion']) ? 1 : 0;
+                $hasAc = array_key_exists('acceptance_criteria', $node);
+                $acJson = $hasAc ? ccrm_tc_encode_acceptance_criteria($node['acceptance_criteria']) : null;
 
                 if ($isNodeNew) {
                     if ($hasPeople) {
                         $pdo->prepare(
-                            "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
-                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $ownerId, $actorName, $actorId !== '' ? $actorId : null, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
+                            "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $ownerId, $actorName, $actorId !== '' ? $actorId : null, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat, $acJson]);
                     } else {
                         $pdo->prepare(
-                            "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
-                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $actorName, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
+                            "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `acceptance_criteria_json`, `created_at`)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
+                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $actorName, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat, $acJson]);
                     }
                     ccrm_record_task_created($pdo, $tid, $actorName !== '' ? $actorName : 'System');
                 } else {
@@ -1484,11 +1562,12 @@ if (!function_exists('ccrm_advanced_task_save')) {
                                 `deadline` = ?, `deadline_time` = ?, `status` = ?, `owner` = ?,
                                 `related_lead_id` = ?, `related_project_id` = ?,
                                 `related_ticket_id` = IF(? = 1, ?, `related_ticket_id`),
-                                `related_agency_worker_id` = ?, `requires_conclusion` = ?, `category` = ?
+                                `related_agency_worker_id` = ?, `requires_conclusion` = ?, `category` = ?,
+                                `acceptance_criteria_json` = IF(? = 1, ?, `acceptance_criteria_json`)
                           WHERE `id` = ? AND " . ccrm_sql_real_tasks()
                     )->execute([
                         $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName,
-                        $leadId, $projId, $canEditTickets ? 1 : 0, $tckId, $awId, $reqConc, $cat, $tid,
+                        $leadId, $projId, $canEditTickets ? 1 : 0, $tckId, $awId, $reqConc, $cat, $hasAc ? 1 : 0, $acJson, $tid,
                     ]);
                 }
 
@@ -1522,6 +1601,9 @@ if (!function_exists('ccrm_advanced_task_save')) {
             $rootIn['id'] = $isNew ? $rootId : $rootId;
             $savedRootId = $upsertTask($rootIn, $rootIn['parent_task_id'] ?? null, []);
             $idMap = [$rootIn['id'] => $savedRootId];
+            if ($origRootId !== '') {
+                $idMap[$origRootId] = $savedRootId;
+            }
             if (!empty($payload['root_temp_id'])) {
                 $idMap[(string)$payload['root_temp_id']] = $savedRootId;
             }
@@ -1566,6 +1648,9 @@ if (!function_exists('ccrm_advanced_task_save')) {
                 }
                 $remaining = $nextRemaining;
                 $passes++;
+            }
+            if (!empty($remaining)) {
+                throw new \InvalidArgumentException('Unresolved subtask parent_task_id — ensure every tmp-* parent_task_id matches root.id or an earlier subtask id.');
             }
 
             // Explicit subtask detach (UPDATE parent_task_id = NULL; never DELETE FROM tasks)
@@ -1624,6 +1709,45 @@ if (!function_exists('ccrm_advanced_task_save')) {
                         throw new \InvalidArgumentException('Prerequisite dependency would create a cycle.');
                     }
                     $insDep->execute(['tdep-' . bin2hex(random_bytes(8)), $savedRootId, $realPid, $actorName]);
+                }
+            }
+
+            // Optional per-subtask prerequisites (resolved via $idMap so tmp-* IDs work across the graph)
+            $insSubDep = $pdo->prepare("INSERT IGNORE INTO `task_dependencies` (`id`, `task_id`, `prerequisite_task_id`, `created_by`) VALUES (?, ?, ?, ?)");
+            foreach ($subtasksIn as $st) {
+                if (!is_array($st) || empty($st['prerequisite_task_ids']) || !is_array($st['prerequisite_task_ids'])) {
+                    continue;
+                }
+                $rawSubId = trim((string)($st['id'] ?? ''));
+                $realSubId = $idMap[$rawSubId] ?? $rawSubId;
+                if ($realSubId === '' || str_starts_with($realSubId, 'tmp-')) {
+                    continue;
+                }
+                foreach ($st['prerequisite_task_ids'] as $rawSubPre) {
+                    $p = trim((string)$rawSubPre);
+                    if ($p === '') continue;
+                    $realSubPre = $idMap[$p] ?? $p;
+                    if ($realSubPre === $realSubId || ccrm_task_dep_would_cycle($pdo, $realSubId, $realSubPre)) {
+                        throw new \InvalidArgumentException('Subtask prerequisite dependency would create a cycle.');
+                    }
+                    $insSubDep->execute(['tdep-' . bin2hex(random_bytes(8)), $realSubId, $realSubPre, $actorName]);
+                }
+            }
+
+            // Hard-lock check: refuse completing any task whose prerequisites are still open
+            foreach ($completedIds as $cid) {
+                $openPre = ccrm_task_open_prerequisites($pdo, $cid);
+                if (!empty($openPre)) {
+                    if ($owns && $pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    $titles = array_column($openPre, 'title');
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'error' => 'Task is locked until prerequisite(s) are completed: ' . implode(', ', $titles),
+                        'open_prerequisites' => $openPre,
+                    ];
                 }
             }
 

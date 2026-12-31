@@ -1,4 +1,4 @@
-import type { TaskEmailReminder } from "../types";
+import type { TaskAcceptanceCriterion, TaskEmailReminder } from "../types";
 import type { DevSpecSummary } from "./devSpecsApi";
 
 export type ChainDeadlineMode =
@@ -30,6 +30,7 @@ export interface AdvancedTaskNode {
   external_source?: string | null;
   dev_spec_ids?: string[];
   dev_specs?: DevSpecSummary[];
+  acceptance_criteria?: TaskAcceptanceCriterion[];
   /** Client-only flag: marks an existing prerequisite as edited so the backend updates it safely. */
   dirty?: boolean;
 }
@@ -41,6 +42,7 @@ export interface TaskChainSubtaskBlueprint {
   priority?: "low" | "medium" | "high";
   assignees?: string[];
   inherit_links?: boolean;
+  acceptance_criteria?: TaskAcceptanceCriterion[];
   subtasks?: TaskChainSubtaskBlueprint[];
 }
 
@@ -63,6 +65,7 @@ export interface TaskChainRule {
   related_ticket_id?: string | null;
   related_agency_worker_id?: string | null;
   dev_spec_ids: string[];
+  acceptance_criteria?: TaskAcceptanceCriterion[];
   subtasks_blueprint: TaskChainSubtaskBlueprint[];
   next_rules_blueprint: Array<Partial<TaskChainRule> & { title: string }>;
   prerequisite_task_ids: string[];

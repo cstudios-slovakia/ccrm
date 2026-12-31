@@ -40,6 +40,7 @@ if (!function_exists('ccrm_task_chains_schema_statements')) {
               `related_ticket_id` VARCHAR(50) NULL,
               `related_agency_worker_id` VARCHAR(50) NULL,
               `dev_spec_ids_json` TEXT NULL COMMENT 'Explicit dev_specs.id JSON array',
+              `acceptance_criteria_json` TEXT NULL COMMENT 'Acceptance criteria checklist JSON copied onto spawned task',
               `subtasks_blueprint_json` LONGTEXT NULL COMMENT 'Recursive subtask blueprints materialized when spawned',
               `next_rules_blueprint_json` LONGTEXT NULL COMMENT 'Nested downstream chain rules anchored to spawned task',
               `fired_at` DATETIME NULL COMMENT 'Set atomically on spawn to guarantee fire-once idempotency',
@@ -69,6 +70,26 @@ if (!function_exists('ccrm_migrate_task_chains')) {
         try {
             foreach (ccrm_task_chains_schema_statements() as $sql) {
                 $pdo->exec($sql);
+            }
+            if (ccrm_table_exists($pdo, 'tasks')) {
+                $tasksHealed = false;
+                if (!ccrm_column_exists($pdo, 'tasks', 'parent_task_id')) {
+                    $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `parent_task_id` VARCHAR(50) NULL, ADD INDEX `idx_task_parent` (`parent_task_id`)");
+                    $tasksHealed = true;
+                }
+                if (!ccrm_column_exists($pdo, 'tasks', 'acceptance_criteria_json')) {
+                    $pdo->exec("ALTER TABLE `tasks` ADD COLUMN `acceptance_criteria_json` TEXT NULL");
+                    $tasksHealed = true;
+                }
+                if ($tasksHealed && function_exists('ccrm_invalidate_schema_cache')) {
+                    ccrm_invalidate_schema_cache($pdo, 'tasks');
+                }
+            }
+            if (ccrm_table_exists($pdo, 'task_chain_rules') && !ccrm_column_exists($pdo, 'task_chain_rules', 'acceptance_criteria_json')) {
+                $pdo->exec("ALTER TABLE `task_chain_rules` ADD COLUMN `acceptance_criteria_json` TEXT NULL");
+                if (function_exists('ccrm_invalidate_schema_cache')) {
+                    ccrm_invalidate_schema_cache($pdo, 'task_chain_rules');
+                }
             }
         } catch (\Throwable $e) {
             error_log('[ccrm schema] task_chains migration skipped: ' . $e->getMessage());

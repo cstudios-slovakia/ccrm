@@ -2069,6 +2069,116 @@ async function devSpecsAndChainsChecks() {
   const comp = await call(TOKENS.admin, 'complete_task', { id: rootId });
   check('complete_task spawns queued follow-up task', comp?.success && Array.isArray(comp?.spawned_tasks) && comp.spawned_tasks.length === 1 && comp.spawned_tasks[0]?.title === 'Probe Auto QA', JSON.stringify(comp));
 
+  // Verify MCP server instructions & tool schemas clearly describe complex task systems
+  const initRes = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ccrm-probe', version: '1.0.0' } }, TOKENS.admin);
+  const instr = String(initRes.body?.result?.instructions || '');
+  check('initialize instructions document save_task_system, max depth 4 & hard lock', instr.includes('save_task_system') && /max depth is 4/i.test(instr) && /hard lock/i.test(instr), instr.slice(0, 220));
+  const toolDefs = (await rpc('tools/list', {}, TOKENS.admin)).body?.result?.tools || [];
+  const tMap = Object.fromEntries(toolDefs.map((t) => [t.name, t]));
+  const createProps = tMap.create_task?.inputSchema?.properties || {};
+  const updateProps = tMap.update_task?.inputSchema?.properties || {};
+  const followupProps = tMap.add_task_chain_followup?.inputSchema?.properties || {};
+  check('create_task & update_task expose full advanced task schema props',
+    ['parent_task_id', 'prerequisite_task_ids', 'followup_tasks', 'dev_spec_ids', 'acceptance_criteria'].every((k) => k in createProps && k in updateProps),
+    JSON.stringify([Object.keys(createProps), Object.keys(updateProps)]));
+  check('add_task_chain_followup documents next_rules_blueprint, subtasks_blueprint & acceptance_criteria',
+    followupProps.next_rules_blueprint?.items?.type === 'object' && followupProps.subtasks_blueprint?.items?.type === 'object' && followupProps.acceptance_criteria?.type === 'array',
+    JSON.stringify(Object.keys(followupProps)));
+  check('save_task_system tool is registered with root/subtasks/prerequisites/queued_followups',
+    ['root', 'subtasks', 'prerequisites', 'queued_followups'].every((k) => k in (tMap.save_task_system?.inputSchema?.properties || {})),
+    JSON.stringify(Object.keys(tMap.save_task_system?.inputSchema?.properties || {})));
+
+  // Atomic save_task_system: root + L1/L2 subtasks + on-spot prerequisite + parallel & sequential On-Done chains + acceptance criteria
+  const sys = await call(TOKENS.admin, 'save_task_system', {
+    root: {
+      id: 'tmp-root',
+      title: 'Atomic System Root',
+      deadline: '2030-06-01',
+      owner: 'Probe Admin',
+      dev_spec_ids: [spec1Id],
+      acceptance_criteria: [{ title: 'Root AC 1', done: false }, { title: 'Root AC 2', done: true }],
+    },
+    subtasks: [
+      {
+        id: 'tmp-sub-1',
+        parent_task_id: 'tmp-root',
+        title: 'Atomic Sub L1',
+        deadline: '2030-05-25',
+        acceptance_criteria: [{ title: 'Sub AC 1', done: false }],
+      },
+      {
+        id: 'tmp-sub-2',
+        parent_task_id: 'tmp-sub-1',
+        title: 'Atomic Sub L2',
+        deadline: '2030-05-20',
+      },
+    ],
+    prerequisites: [
+      { id: 'tmp-pre-1', title: 'Atomic On-Spot Prereq', deadline: '2030-05-15' },
+    ],
+    queued_followups: [
+      {
+        trigger_task_id: 'tmp-root',
+        title: 'Parallel Branch A',
+        acceptance_criteria: [{ title: 'Branch A AC', done: false }],
+        next_rules_blueprint: [{ title: 'Sequential Step A2', deadline_offset_days: 2 }],
+      },
+      {
+        trigger_task_id: 'tmp-root',
+        title: 'Parallel Branch B',
+      },
+      {
+        trigger_task_id: 'tmp-sub-1',
+        title: 'Subtask L1 Follow-up',
+      },
+    ],
+  });
+  check('save_task_system creates full graph atomically', sys?.ok && !!sys?.saved_task_id && sys?.subtasks?.length === 2 && sys?.prerequisites?.length === 1 && sys?.queued_followups?.length === 3 && sys?.locked_by_prerequisites === true, JSON.stringify(sys).slice(0, 300));
+  const sysRootId = sys?.saved_task_id;
+  const sysSub1Id = sys?.id_map?.['tmp-sub-1'];
+  const sysSub2Id = sys?.id_map?.['tmp-sub-2'];
+  const sysPre1Id = sys?.id_map?.['tmp-pre-1'];
+
+  const sysGt = sysRootId ? await call(TOKENS.admin, 'get_task', { id: sysRootId }) : null;
+  check('get_task exposes locked_by_prerequisites, open_prerequisites & acceptance_criteria',
+    sysGt?.locked_by_prerequisites === true && sysGt?.open_prerequisites?.length === 1 && sysGt?.acceptance_criteria?.length === 2 && sysGt?.subtasks?.length === 2,
+    JSON.stringify({ lock: sysGt?.locked_by_prerequisites, op: sysGt?.open_prerequisites, ac: sysGt?.acceptance_criteria?.length }));
+
+  // Hard lock enforced on root AND descendant subtask
+  check('complete_task refuses locked root task', isErr(await call(TOKENS.admin, 'complete_task', { id: sysRootId }), /locked/i), '');
+  check('update_task refuses locked L1 subtask edit', isErr(await call(TOKENS.admin, 'update_task', { id: sysSub1Id, title: 'Should Fail' }), /locked/i), '');
+
+  // Complete prerequisite -> root unlocks and reports unblocked_task_ids
+  const preDone = await call(TOKENS.admin, 'complete_task', { id: sysPre1Id });
+  check('completing prerequisite reports unblocked_task_ids containing root', preDone?.success && Array.isArray(preDone?.unblocked_task_ids) && preDone.unblocked_task_ids.includes(sysRootId), JSON.stringify(preDone));
+  const sysGtUnlocked = await call(TOKENS.admin, 'get_task', { id: sysRootId });
+  check('root is unlocked after prerequisite completes', sysGtUnlocked?.locked_by_prerequisites === false, '');
+
+  // Complete root -> BOTH parallel branches spawn, Branch A carries AC and queues Step A2
+  const rootDone = await call(TOKENS.admin, 'complete_task', { id: sysRootId });
+  const spawnedTitles = (rootDone?.spawned_tasks || []).map((s) => s.title).sort();
+  check('completing root spawns both parallel On-Done branches', JSON.stringify(spawnedTitles) === '["Parallel Branch A","Parallel Branch B"]', JSON.stringify(rootDone));
+  const branchA = (rootDone?.spawned_tasks || []).find((s) => s.title === 'Parallel Branch A');
+  const branchB = (rootDone?.spawned_tasks || []).find((s) => s.title === 'Parallel Branch B');
+  const branchAGt = branchA?.task_id ? await call(TOKENS.admin, 'get_task', { id: branchA.task_id }) : null;
+  check('spawned Branch A preserves acceptance_criteria and queues Sequential Step A2',
+    branchAGt?.acceptance_criteria?.length === 1 && branchAGt?.acceptance_criteria?.[0]?.title === 'Branch A AC' && branchAGt?.queued_followups?.length === 1 && branchAGt?.queued_followups?.[0]?.title === 'Sequential Step A2',
+    JSON.stringify({ ac: branchAGt?.acceptance_criteria, qf: branchAGt?.queued_followups?.map((q) => q.title) }));
+
+  // Depth > 4 rejected cleanly with NO orphan task row
+  const l3 = await call(TOKENS.admin, 'create_task', { title: 'Atomic Sub L3', deadline: '2030-05-19', parent_task_id: sysSub2Id });
+  const l4 = l3?.id ? await call(TOKENS.admin, 'create_task', { title: 'Atomic Sub L4', deadline: '2030-05-18', parent_task_id: l3.id }) : null;
+  const l5CountBefore = Number(cell("SELECT COUNT(*) FROM tasks WHERE title = 'Atomic Sub L5'"));
+  const l5 = l4?.id ? await call(TOKENS.admin, 'create_task', { title: 'Atomic Sub L5', deadline: '2030-05-17', parent_task_id: l4.id }) : null;
+  const l5CountAfter = Number(cell("SELECT COUNT(*) FROM tasks WHERE title = 'Atomic Sub L5'"));
+  check('create_task rejects depth-5 subtask with clear error and leaves no orphan',
+    !!l4?.id && isErr(l5, /max depth 4|cycle/i) && l5CountBefore === l5CountAfter,
+    JSON.stringify({ l4: l4?.id, l5, l5CountBefore, l5CountAfter }));
+
+  for (const tid of [l4?.id, l3?.id, branchA?.task_id, branchB?.task_id, sysSub2Id, sysSub1Id, sysPre1Id, sysRootId].filter(Boolean)) {
+    sql(`DELETE FROM dev_spec_links WHERE entity_type='task' AND entity_id=${sq(tid)}; DELETE FROM task_dependencies WHERE task_id=${sq(tid)} OR prerequisite_task_id=${sq(tid)}; DELETE FROM task_chain_rules WHERE trigger_task_id=${sq(tid)} OR spawned_task_id=${sq(tid)}; DELETE FROM task_assignees WHERE task_id=${sq(tid)}; DELETE FROM tasks WHERE id=${sq(tid)};`);
+  }
+
   // Employee IDOR: temporary Employee role entry + user
   const prevRbac = cell("SELECT `value` FROM system_settings WHERE `key` = 'ROLES_RBAC'");
   const parsedRbac = JSON.parse(prevRbac || '[]');

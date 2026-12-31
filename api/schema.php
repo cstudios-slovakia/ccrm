@@ -212,6 +212,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `category` VARCHAR(32) NULL COMMENT 'Task category; NULL = none, bug = Bug (a string so more categories need no migration)',
               `reopens_json` TEXT NULL COMMENT 'Every reopening of a finished task, JSON [{at: UTC ISO, by: label|null, byId: users.id|null}] oldest first; NULL = never reopened; written only by the server',
               `parent_task_id` VARCHAR(50) NULL COMMENT 'Parent task id for external subtasks (e.g. ClickUp)',
+              `acceptance_criteria_json` TEXT NULL COMMENT 'Task acceptance criteria checklist JSON [{id,title,done}]',
               `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
               `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               PRIMARY KEY (`id`),

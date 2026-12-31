@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   CornerDownRight,
-  FileCode2,
   GitBranch,
   Link2,
   Plus,
@@ -33,6 +32,13 @@ import { TaskCoAssignees } from "../TaskCoAssignees";
 import { TaskStatusSelect } from "../controls/TaskStatusSelect";
 import { TaskSwitchRow } from "../controls/TaskSwitchRow";
 import { addAssignee, removeCoAssignee, replacePrimaryAssignee } from "../../../utils/taskAssignees";
+import type { TaskFileCopySource } from "../../../utils/taskFilesApi";
+import {
+  TaskSpecsAndCriteriaBox,
+  type StagedTaskCopy,
+  type StagedTaskUpload,
+  type WorkspaceFileOption,
+} from "./TaskSpecsAndCriteriaBox";
 
 export interface AdvancedTaskSharedLookups {
   leads: Lead[];
@@ -49,6 +55,14 @@ export interface AdvancedTaskSharedLookups {
   existingTags: string[];
   mentionEntities: MentionEntity[];
   systemLanguage: Language;
+  workspaceFiles: WorkspaceFileOption[];
+  stagedUploadsByNode: Record<string, StagedTaskUpload[]>;
+  stagedCopiesByNode: Record<string, StagedTaskCopy[]>;
+  fileRefreshTick: number;
+  onStageUpload: (nodeId: string, file: File) => void;
+  onRemoveStagedUpload: (nodeId: string, localId: string) => void;
+  onStageCopySource: (nodeId: string, source: TaskFileCopySource) => void;
+  onRemoveStagedCopy: (nodeId: string, localId: string) => void;
 }
 
 interface AdvancedTaskFormCardProps {
@@ -153,13 +167,6 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
       searchText: `${tk.ticketNumber || ""} ${tk.title}`,
     })),
   ];
-
-  const toggleSpec = (specId: string) => {
-    const next = selectedSpecIds.includes(specId)
-      ? selectedSpecIds.filter((x) => x !== specId)
-      : [...selectedSpecIds, specId];
-    update({ dev_spec_ids: next });
-  };
 
   const handleCoAssigneePatch = (patch: { assignedUsers?: string[] }) => {
     if (patch.assignedUsers) {
@@ -470,38 +477,26 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
                     )}
                   </div>
 
-                  {canManageSpecs && (
-                    <div className="space-y-1.5 rounded-lg border border-indigo-100 bg-indigo-50/30 p-3">
-                      <div className="flex items-center gap-1.5 text-caption font-bold uppercase text-indigo-700">
-                        <FileCode2 className="size-3.5" />
-                        {t("Linked developer specs", "Pripojené špecifikácie", "Kapcsolt specifikációk")}
-                      </div>
-                      {availableSpecs.length === 0 ? (
-                        <p className="m-0 text-caption text-gray-500">
-                          {t("No active specs available.", "Žiadne aktívne špecifikácie.", "Nincs aktív specifikáció.")}
-                        </p>
-                      ) : (
-                        <div className="max-h-36 space-y-1 overflow-y-auto">
-                          {availableSpecs.map((sp) => (
-                            <label
-                              key={sp.id}
-                              className="flex cursor-pointer items-center gap-2 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-ui hover:bg-indigo-50/40"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={selectedSpecIds.includes(sp.id)}
-                                onChange={() => toggleSpec(sp.id)}
-                              />
-                              <span className="shrink-0 font-mono text-caption font-semibold text-indigo-700">
-                                {sp.code}
-                              </span>
-                              <span className="truncate text-gray-800">{sp.title}</span>
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  <TaskSpecsAndCriteriaBox
+                    nodeId={node.id}
+                    relatedProjectId={node.related_project_id}
+                    selectedSpecIds={selectedSpecIds}
+                    acceptanceCriteria={node.acceptance_criteria || []}
+                    canManageSpecs={canManageSpecs}
+                    availableSpecs={availableSpecs}
+                    projects={projects}
+                    workspaceFiles={lookups.workspaceFiles}
+                    stagedUploads={lookups.stagedUploadsByNode[node.id] || []}
+                    stagedCopies={lookups.stagedCopiesByNode[node.id] || []}
+                    fileRefreshTick={lookups.fileRefreshTick}
+                    systemLanguage={systemLanguage}
+                    onChangeSpecIds={(dev_spec_ids) => update({ dev_spec_ids })}
+                    onChangeCriteria={(acceptance_criteria) => update({ acceptance_criteria })}
+                    onStageUpload={lookups.onStageUpload}
+                    onRemoveStagedUpload={lookups.onRemoveStagedUpload}
+                    onStageCopySource={lookups.onStageCopySource}
+                    onRemoveStagedCopy={lookups.onRemoveStagedCopy}
+                  />
                 </div>
               )}
             </div>

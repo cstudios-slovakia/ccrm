@@ -98,6 +98,30 @@ export async function uploadTaskFile(taskId: string, file: File): Promise<{ file
   };
 }
 
+export type TaskFileCopySource =
+  | { sourceType: "upload"; filePath: string; fileName: string; sourceLabel?: string }
+  | { sourceType: "task_file"; sourceFileId: string; fileName: string; sourceLabel?: string };
+
+export async function copyFileToTask(
+  taskId: string,
+  source: TaskFileCopySource,
+): Promise<{ file: TaskFile; fileCount: number }> {
+  const res = await fetch("api/task_files.php", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "copy_from_source", taskId, ...source }),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success || !data?.file) {
+    throw new Error(data?.error || `Copy failed (${res.status}).`);
+  }
+  return {
+    file: data.file as TaskFile,
+    fileCount: Number(data.fileCount ?? 0),
+  };
+}
+
 export async function deleteTaskFile(taskId: string, fileId: string): Promise<{ fileCount: number }> {
   const res = await fetch("api/task_files.php", {
     method: "POST",

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, GitBranch, Loader2, Save } from "lucide-react";
-import type { Lead, Project, Task, Ticket, UserProfile } from "../../../types";
+import type { Lead, Project, ProjectType, Task, Ticket, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { entityAccentStyle } from "../../../utils/entityAccent";
 import { projectDisplayName } from "../../../utils/projects";
@@ -8,6 +8,10 @@ import { isClientRecord } from "../../../utils/clientRecord";
 import { blockNotesToPlainText } from "../../../utils/blockNotes";
 import { extractTagsFromText, type MentionEntity } from "../../TaskPillText";
 import { listDevSpecs, type DevSpecSummary } from "../../../utils/devSpecsApi";
+import { collectProjectRegistryFiles, collectProjectTimelineFiles } from "../../../utils/projectDocuments";
+import { collectLeadOfferFiles } from "../../../utils/timelineFiles";
+import { copyFileToTask, uploadTaskFile, type TaskFileCopySource } from "../../../utils/taskFilesApi";
+import type { StagedTaskCopy, StagedTaskUpload, WorkspaceFileOption } from "./TaskSpecsAndCriteriaBox";
 import {
   consumeAdvancedTaskDraft,
   getTaskGraph,
@@ -33,6 +37,7 @@ interface AdvancedTaskViewProps {
   tasks: Task[];
   leads: Lead[];
   projects: Project[];
+  projectTypes?: ProjectType[];
   tickets: Ticket[];
   users: UserProfile[];
   taskStates: string[];
@@ -64,6 +69,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
   tasks,
   leads,
   projects,
+  projectTypes = [],
   tickets,
   users,
   taskStates,
@@ -100,8 +106,12 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     deadline_time: "16:00",
     assignees: currentUserName ? [currentUserName] : [],
     dev_spec_ids: [],
+    acceptance_criteria: [],
     inherit_links: true,
   }));
+  const [pendingUploadsByNode, setPendingUploadsByNode] = useState<Record<string, StagedTaskUpload[]>>({});
+  const [pendingCopiesByNode, setPendingCopiesByNode] = useState<Record<string, StagedTaskCopy[]>>({});
+  const [fileRefreshTick, setFileRefreshTick] = useState(0);
   const [subtasks, setSubtasks] = useState<AdvancedTaskNode[]>([]);
   const [detachedSubtaskIds, setDetachedSubtaskIds] = useState<string[]>([]);
   const [prerequisites, setPrerequisites] = useState<AdvancedTaskNode[]>([]);
@@ -249,6 +259,84 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [users, projects, leads, systemLanguage]);
 
+  const handleStageUpload = useCallback((nodeId: string, file: File) => {
+    const localId = `st-up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setPendingUploadsByNode((prev) => ({
+      ...prev,
+      [nodeId]: [...(prev[nodeId] || []), { localId, file }],
+    }));
+  }, []);
+
+  const handleRemoveStagedUpload = useCallback((nodeId: string, localId: string) => {
+    setPendingUploadsByNode((prev) => ({
+      ...prev,
+      [nodeId]: (prev[nodeId] || []).filter((item) => item.localId !== localId),
+    }));
+  }, []);
+
+  const handleStageCopySource = useCallback((nodeId: string, source: TaskFileCopySource) => {
+    const localId = `st-cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setPendingCopiesByNode((prev) => ({
+      ...prev,
+      [nodeId]: [...(prev[nodeId] || []), { localId, source }],
+    }));
+  }, []);
+
+  const handleRemoveStagedCopy = useCallback((nodeId: string, localId: string) => {
+    setPendingCopiesByNode((prev) => ({
+      ...prev,
+      [nodeId]: (prev[nodeId] || []).filter((item) => item.localId !== localId),
+    }));
+  }, []);
+
+  const workspaceFiles = useMemo<WorkspaceFileOption[]>(() => {
+    const opts = {
+      untitledProject: t("Untitled project", "Projekt bez názvu", "Névtelen projekt"),
+      unknownSize: "",
+    };
+    const out: WorkspaceFileOption[] = [];
+    for (const f of collectProjectRegistryFiles(projects, projectTypes, leads, opts)) {
+      if (!f.filePath) continue;
+      out.push({
+        id: f.id,
+        fileName: f.fileName,
+        fileSize: f.fileSize,
+        filePath: f.filePath,
+        projectId: f.projectId,
+        projectName: f.projectName,
+        clientName: f.clientName,
+        sourceLabel: f.slotName || t("Project file", "Súbor projektu", "Projekt fájl"),
+      });
+    }
+    for (const f of collectProjectTimelineFiles(projects, projectTypes, leads, opts)) {
+      if (!f.filePath) continue;
+      out.push({
+        id: f.id,
+        fileName: f.fileName,
+        fileSize: f.fileSize,
+        filePath: f.filePath,
+        projectId: f.projectId,
+        projectName: f.projectName,
+        clientName: f.clientName,
+        sourceLabel: f.slotName || t("Project timeline", "Časová os projektu", "Projekt idővonal"),
+      });
+    }
+    for (const f of collectLeadOfferFiles(leads, "")) {
+      if (!f.filePath) continue;
+      out.push({
+        id: f.id,
+        fileName: f.fileName,
+        fileSize: f.fileSize,
+        filePath: f.filePath,
+        projectId: null,
+        clientName: f.clientName,
+        sourceLabel: f.eventType || t("Client file", "Súbor klienta", "Ügyfél fájl"),
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, projectTypes, leads, systemLanguage]);
+
   const lookups = useMemo<AdvancedTaskSharedLookups>(
     () => ({
       leads,
@@ -265,6 +353,14 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       existingTags,
       mentionEntities,
       systemLanguage,
+      workspaceFiles,
+      stagedUploadsByNode: pendingUploadsByNode,
+      stagedCopiesByNode: pendingCopiesByNode,
+      fileRefreshTick,
+      onStageUpload: handleStageUpload,
+      onRemoveStagedUpload: handleRemoveStagedUpload,
+      onStageCopySource: handleStageCopySource,
+      onRemoveStagedCopy: handleRemoveStagedCopy,
     }),
     [
       leads,
@@ -281,6 +377,14 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       existingTags,
       mentionEntities,
       systemLanguage,
+      workspaceFiles,
+      pendingUploadsByNode,
+      pendingCopiesByNode,
+      fileRefreshTick,
+      handleStageUpload,
+      handleRemoveStagedUpload,
+      handleStageCopySource,
+      handleRemoveStagedCopy,
     ],
   );
 
@@ -610,6 +714,36 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
         prerequisites,
         queued_followups: queuedFollowups,
       });
+      const idMap = res.id_map || {};
+      const flushFailures: string[] = [];
+      for (const [nodeKey, uploads] of Object.entries(pendingUploadsByNode)) {
+        const realId = idMap[nodeKey] ?? (nodeKey === root.id ? res.saved_task_id : nodeKey);
+        if (!realId || realId.startsWith("tmp-")) continue;
+        for (const item of uploads) {
+          try {
+            await uploadTaskFile(realId, item.file);
+          } catch {
+            flushFailures.push(item.file.name);
+          }
+        }
+      }
+      for (const [nodeKey, copies] of Object.entries(pendingCopiesByNode)) {
+        const realId = idMap[nodeKey] ?? (nodeKey === root.id ? res.saved_task_id : nodeKey);
+        if (!realId || realId.startsWith("tmp-")) continue;
+        for (const item of copies) {
+          try {
+            await copyFileToTask(realId, item.source);
+          } catch {
+            flushFailures.push(item.source.fileName);
+          }
+        }
+      }
+      if (Object.keys(pendingUploadsByNode).length > 0 || Object.keys(pendingCopiesByNode).length > 0) {
+        setPendingUploadsByNode({});
+        setPendingCopiesByNode({});
+        setFileRefreshTick((k) => k + 1);
+      }
+
       setRoot({ ...res.root, dev_spec_ids: (res.dev_specs || []).map((s) => s.id) });
       setSubtasks(
         (res.subtasks || []).map((s) => ({
@@ -630,11 +764,17 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       setSlideoutTarget(null);
       setEditorLoadKey((k) => k + 1);
       setNotice(
-        t(
-          "Advanced task flow saved.",
-          "Pokročilá úloha a reťazec boli uložené.",
-          "A haladó feladatfolyam mentve.",
-        ),
+        flushFailures.length > 0
+          ? t(
+              `Task flow saved, but ${flushFailures.length} file(s) failed to attach: ${flushFailures.join(", ")}`,
+              `Tok úloh bol uložený, ale ${flushFailures.length} súbor(ov) sa nepodarilo nahrať: ${flushFailures.join(", ")}`,
+              `A feladatfolyam mentve, de ${flushFailures.length} fájlt nem sikerült csatolni: ${flushFailures.join(", ")}`,
+            )
+          : t(
+              "Advanced task flow saved.",
+              "Pokročilá úloha a reťazec boli uložené.",
+              "A haladó feladatfolyam mentve.",
+            ),
       );
       onSaved(res.saved_task_id);
       if (isNew) {

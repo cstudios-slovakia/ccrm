@@ -393,6 +393,12 @@ export interface ClickUpTaskMeta {
   statusColor?: string;
 }
 
+export interface TaskAcceptanceCriterion {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -479,6 +485,8 @@ export interface Task {
   dueInferred?: boolean;
   /** Parent Koperniq task id when synced as a ClickUp subtask. */
   parentTaskId?: string | null;
+  /** Optional acceptance criteria checklist items for this task. */
+  acceptanceCriteria?: TaskAcceptanceCriterion[];
   /** ClickUp display metadata (list, native status name & color, ClickUp id). */
   clickupMeta?: ClickUpTaskMeta | null;
   /** ID of the RecurringTaskTemplate series that generated this task occurrence, if any. */

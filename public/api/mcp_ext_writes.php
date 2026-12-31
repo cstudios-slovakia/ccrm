@@ -427,6 +427,9 @@ function mcp_do_create_task(\PDO $pdo, array $user, array $args): array {
     }
     $assignees = array_map(static fn($p) => $p['name'], $people);
 
+    if (function_exists('mcp_ds_validate_task_extensions')) {
+        mcp_ds_validate_task_extensions($pdo, '', $args);
+    }
     $id = 'tsk_' . bin2hex(random_bytes(8));
     mcp_tx($pdo, function () use ($pdo, $id, $title, $args, $priority, $startDate, $deadline, $time, $status, $owner, $user, $projId, $leadId, $agencyWorkerId, $ticketId, $isLocking, $requiresConclusion, $assignees, $catWrite, $category, $ownerP, $people) {
         // The category column is named only when the database has it (mcp_task_category_arg checked).
@@ -664,14 +667,17 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     [$catWrite, $category] = mcp_task_category_arg($pdo, $args);
     if ($catWrite) $add('category', $category);
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
-    $hasChainExt = array_key_exists('parent_task_id', $args) || !empty($args['prerequisite_task_ids']) || !empty($args['followup_tasks']) || !empty($args['dev_spec_ids']);
+    $hasChainExt = array_key_exists('parent_task_id', $args) || array_key_exists('acceptance_criteria', $args) || !empty($args['prerequisite_task_ids']) || !empty($args['followup_tasks']) || !empty($args['dev_spec_ids']);
     if (!$sets && $ticketId === null && !$hasTags && !$unassignOwner && !$hasChainExt) return ['success' => true, 'message' => 'No fields updated'];
-    if ($sets && !mcp_done_task_state((string)($row['status'] ?? ''), (array)mcp_config_json($pdo, 'TASK_STATES', []))) {
+    if (($sets || array_key_exists('acceptance_criteria', $args)) && !mcp_done_task_state((string)($row['status'] ?? ''), (array)mcp_config_json($pdo, 'TASK_STATES', []))) {
         require_once __DIR__ . '/task_chains_lib.php';
         $openPreLock = function_exists('ccrm_task_open_prerequisites') ? ccrm_task_open_prerequisites($pdo, $id) : [];
         if (!empty($openPreLock)) {
             throw new \RuntimeException('Task is locked until prerequisite(s) are completed: ' . implode(', ', array_column($openPreLock, 'title')));
         }
+    }
+    if (function_exists('mcp_ds_validate_task_extensions')) {
+        mcp_ds_validate_task_extensions($pdo, $id, $args);
     }
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
@@ -730,14 +736,17 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     mcp_audit($pdo, $user, 'task_update', "Updated task $id");
     if (function_exists('mcp_ds_apply_task_extensions')) mcp_ds_apply_task_extensions($pdo, $user, $id, $args);
     $spawnedChain = [];
+    $unblockedChain = [];
     if ($becameDone && function_exists('ccrm_task_chain_on_done')) {
         $chainRes = ccrm_task_chain_on_done($pdo, $id, $user);
         $spawnedChain = $chainRes['spawned'] ?? [];
+        $unblockedChain = $chainRes['unblocked'] ?? [];
     }
     if ($becameDone) mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssMcp, $oldTagsMcp, array_key_exists('conclusion', $args) ? trim((string)$args['conclusion']) : trim((string)($row['conclusion'] ?? '')));
     $out = ['success' => true, 'id' => $id] + mcp_task_people_now($pdo, $id);
     if ($spawnedChain) $out['spawned_tasks'] = $spawnedChain;
+    if ($unblockedChain) $out['unblocked_task_ids'] = $unblockedChain;
     // The stored conclusion goes back whenever this call wrote one or finished the task, so the
     // assistant has the exact text to show the user.
     if (array_key_exists('conclusion', $args) || $becameDone) {
@@ -798,9 +807,11 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     if (function_exists('mcp_crm_plus_resolve_linked_tickets')) mcp_crm_plus_resolve_linked_tickets($pdo, $id);
     mcp_audit($pdo, $user, 'task_complete', "Marked task $id as done");
     $spawnedChain = [];
+    $unblockedChain = [];
     if (function_exists('ccrm_task_chain_on_done')) {
         $chainRes = ccrm_task_chain_on_done($pdo, $id, $user);
         $spawnedChain = $chainRes['spawned'] ?? [];
+        $unblockedChain = $chainRes['unblocked'] ?? [];
     }
     mcp_task_process_recurring_source($pdo, $row['recurring_source_id'] ?? null);
     mcp_task_after_save($pdo, $user, $id, $row, $oldAssC, $oldTagsC, $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? '')));
@@ -808,6 +819,7 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     $storedConc = $conclusion !== '' ? mb_substr($conclusion, 0, 5000) : trim((string)($row['conclusion'] ?? ''));
     $out = ['success' => true, 'id' => $id, 'status' => $done, 'completed_by' => $user['name'], 'completed_by_id' => (string)($user['id'] ?? '') !== '' ? (string)$user['id'] : null, 'conclusion' => $storedConc === '' ? null : $storedConc];
     if ($spawnedChain) $out['spawned_tasks'] = $spawnedChain;
+    if ($unblockedChain) $out['unblocked_task_ids'] = $unblockedChain;
     $timer = mcp_task_status_timer($pdo, $user, $id, (string)($row['status'] ?? ''), $done);
     if ($timer !== null) $out['timer'] = $timer;
     return $out;

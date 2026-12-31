@@ -49,6 +49,7 @@ import { TaskEditDetails } from "./tasks/edit/TaskEditDetails";
 import { TaskEditReminderSection, TaskEditTimeSection } from "./tasks/edit/TaskEditTimeAndReminders";
 import { FIELD_LABEL, PanelSection } from "./tasks/edit/TaskEditParts";
 import { useTaskEditFiles } from "./tasks/edit/useTaskEditFiles";
+import { TaskAcceptanceCriteriaSection } from "./tasks/TaskAcceptanceCriteriaSection";
 
 /** Still imported from here by the lead gate, the detail page and others. */
 export { DeadlineTimePicker } from "./tasks/edit/DeadlineTimePicker";
@@ -912,6 +913,21 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                     </label>
                 )}
             </TaskEditDescription>
+
+            {!isTemplate && (
+                <PanelSection
+                    title={t("Acceptance criteria", "Akceptačné kritériá", "Elfogadási kritériumok")}
+                    testId="task-drawer-acceptance-criteria"
+                >
+                    <TaskAcceptanceCriteriaSection
+                        items={draft.acceptanceCriteria ?? []}
+                        onChange={(acceptanceCriteria) => update({ acceptanceCriteria })}
+                        canEdit={canEdit}
+                        systemLanguage={systemLanguage}
+                        compact
+                    />
+                </PanelSection>
+            )}
 
             <TaskEditDetails
                 draft={draft}
