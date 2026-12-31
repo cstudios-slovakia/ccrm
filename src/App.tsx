@@ -1768,6 +1768,7 @@ ${log.payload || ''}
               );
             }
           }
+          if (typeof window !== "undefined" && Array.isArray(payload.tasks) && payload.tasks.length > 0) window.dispatchEvent(new Event("ccrm-task-chains-updated"));
         } catch { /* non-JSON response — keep the previous snapshot clock */ }
       } else {
         // Any other failure (400 invalid payload, 413 too large, 500 DB error).
@@ -2962,8 +2963,10 @@ ${log.payload || ''}
         setLeads(sameOr(data.leads));
       }
       if (data.tasks && Array.isArray(data.tasks)) {
+        const hadTasks = tasksRef.current.length > 0;
         const incomingTasks = tasksFromServer<Task>(data.tasks);
         setTasks(sameOr(incomingTasks));
+        if (hadTasks && typeof window !== "undefined") window.dispatchEvent(new Event("ccrm-task-chains-updated"));
       }
       if (data.recurringTasks && Array.isArray(data.recurringTasks)) {
         lastKnownRecurringTasksRef.current = data.recurringTasks;
@@ -4668,7 +4671,7 @@ ${log.payload || ''}
             : (routeParams.get("task") || "");
         if (activeRoute.startsWith("tasks/advanced/")) {
           const advParam = decodeURIComponent(activeRoute.slice("tasks/advanced/".length)) || "new";
-          return <AdvancedTaskView taskIdParam={advParam} tasks={tasks} leads={leads} projects={projects} projectTypes={projectTypes} tickets={tickets} users={users} taskStates={taskStates} taskStateColors={taskStateColors} agencyEnabled={agencyEnabled} leadStageGroups={leadStageGroups} leadStateParents={leadStateParents} currentUserName={activeUser?.name || ""} canManageSpecs={access.canEdit("files.dev_specs")} systemLanguage={userLanguage} onSaved={() => { fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && Array.isArray(d.tasks)) setTasks(d.tasks); }).catch(() => {}); }} onNavigate={(route: string) => { setActiveTab(route); window.location.hash = route; }} />;
+          return <AdvancedTaskView taskIdParam={advParam} tasks={tasks} leads={leads} projects={projects} projectTypes={projectTypes} tickets={tickets} users={users} taskStates={taskStates} taskStateColors={taskStateColors} agencyEnabled={agencyEnabled} leadStageGroups={leadStageGroups} leadStateParents={leadStateParents} currentUserName={activeUser?.name || ""} canManageSpecs={access.canEdit("files.dev_specs")} systemLanguage={userLanguage} onSaved={() => { fetch(`/sync.php?t=${Date.now()}`, { signal: AbortSignal.timeout(SYNC_REQUEST_TIMEOUT_MS) }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && Array.isArray(d.tasks)) { setTasks(d.tasks); window.dispatchEvent(new Event("ccrm-task-chains-updated")); } }).catch(() => {}); }} onNavigate={(route: string) => { setActiveTab(route); window.location.hash = route; }} />;
         }
         return routeTaskId ? (
           <TaskDetailView {...sharedTaskProps} taskId={routeTaskId} timeDeps={timeEnabled ? timeDeps : null} canManageDevSpecs={access.canEdit("files.dev_specs")} onBackToTasks={() => { setActiveTab("tasks"); window.location.hash = "tasks"; }} />

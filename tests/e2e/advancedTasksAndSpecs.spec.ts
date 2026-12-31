@@ -586,4 +586,139 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);
   });
+
+  test("Live unlock: finishing a prerequisite unlocks main task & subtask without page refresh", async ({ page }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const seededTasks = [
+      {
+        id: "t-pre",
+        title: "Stripe setup",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "12:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-root",
+        title: "Launch Billing",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "16:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-sub1",
+        parentTaskId: "t-root",
+        title: "Webhook handler",
+        description: "",
+        priority: "medium",
+        status: "New",
+        deadline: today,
+        deadlineTime: "15:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+    ];
+
+    const consoleErrors = await startSession(page);
+    await page.route("**/sync.php**", (route) => {
+      if (route.request().method() !== "GET" || route.request().url().includes("probe=1")) {
+        return route.fulfill({ json: { success: true, dataVersion: 2, serverTime: "2026-12-31 18:00:00" } });
+      }
+      const payload = buildSyncPayload();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...payload, tasks: seededTasks }),
+      });
+    });
+    // Intentionally return a STALE batch_meta snapshot (isDone: false, openPrerequisites: 1)
+    // to prove the UI reacts immediately to the live prerequisite status without a refresh.
+    let batchMetaCalls = 0;
+    await page.route("**/api/advanced_tasks.php*", (route) => {
+      const body = route.request().postDataJSON() || {};
+      if (body.action === "batch_meta") {
+        batchMetaCalls++;
+        return route.fulfill({
+          json: {
+            ok: true,
+            meta: {
+              "t-pre": {
+                totalSubtasks: 0,
+                openSubtasks: 0,
+                totalPrerequisites: 0,
+                openPrerequisites: 0,
+                openPrerequisiteTitles: [],
+                prerequisites: [],
+                blockingTasks: [{ id: "t-root", title: "Launch Billing", status: "New", isDone: false }],
+                queuedFollowups: 0,
+                queuedFollowupTitles: [],
+                devSpecsCount: 0,
+                hasSpecUpdate: false,
+              },
+              "t-root": {
+                totalSubtasks: 1,
+                openSubtasks: 1,
+                totalPrerequisites: 1,
+                openPrerequisites: 1,
+                openPrerequisiteTitles: ["Stripe setup"],
+                prerequisites: [{ id: "t-pre", title: "Stripe setup", status: "New", isDone: false }],
+                blockingTasks: [],
+                queuedFollowups: 0,
+                queuedFollowupTitles: [],
+                devSpecsCount: 0,
+                hasSpecUpdate: false,
+              },
+            },
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, meta: {} } });
+    });
+
+    await gotoView(page, "tasks");
+    // Wait for initial batch_meta load and verify locked state
+    const rootCard = page.locator("[data-testid='advanced-task-card']").filter({ hasText: "Launch Billing" }).filter({ has: page.getByTestId("task-blocked-by-strip") });
+    await expect(rootCard).toBeVisible();
+    await expect(rootCard.getByTestId("task-locked-badge")).toBeVisible();
+    const statusBtnPattern = /Task status|Stav úlohy|Feladat állapota/i;
+    await expect(rootCard.getByRole("button", { name: statusBtnPattern }).first()).toBeDisabled();
+
+    // Expand subtask and verify it is also locked
+    await page.getByTestId("expand-subtasks-btn-t-root").click();
+    await expect(page.getByTestId("subtask-locked-badge-t-sub1")).toBeVisible();
+
+    // Complete the prerequisite task "Stripe setup" in place
+    const preCard = page.locator("[data-testid='advanced-task-card']").filter({ hasText: "Stripe setup" }).filter({ has: page.getByTestId("task-blocking-strip") });
+    await expect(preCard).toBeVisible();
+    const callsBefore = batchMetaCalls;
+    await preCard.getByRole("button", { name: statusBtnPattern }).click();
+    await page.getByRole("option", { name: /^(Done|Hotová|Hotovo|Dokončené|Kész)$/i }).click();
+
+    // Without reloading the page: main task and subtask unlock immediately, pill turns emerald/strikethrough
+    await expect(rootCard.getByTestId("task-locked-badge")).toHaveCount(0);
+    await expect(rootCard.getByRole("button", { name: statusBtnPattern }).first()).toBeEnabled();
+    await expect(page.getByTestId("subtask-locked-badge-t-sub1")).toHaveCount(0);
+    await expect(rootCard.getByTestId("task-blocked-by-strip").getByRole("button", { name: "Stripe setup" })).toHaveClass(/line-through/);
+
+    // Post-sync event also triggers a refresh of batch_meta (not skipped forever)
+    await expect.poll(() => batchMetaCalls).toBeGreaterThan(callsBefore);
+
+    // Clicking Launch Billing opens the drawer unlocked with Save enabled
+    await rootCard.getByText("Launch Billing").first().click();
+    await expect(page.getByTestId("task-locked-banner")).toHaveCount(0);
+    await expect(page.getByTestId("task-drawer-save-btn")).toBeEnabled();
+
+    expect(consoleErrors.errors).toEqual([]);
+    expect(consoleErrors.exceptions).toEqual([]);
+  });
 });

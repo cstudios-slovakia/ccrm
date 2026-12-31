@@ -24,7 +24,7 @@ import type { TaskChainBatchMeta } from "../../../utils/advancedTasksApi";
 import { needsConclusionToFinish } from "../../../utils/taskConclusion";
 import { nowLocalStamp } from "../../../utils/localTime";
 import { blockNotesToPlainText } from "../../../utils/blockNotes";
-import { buildRecursiveTaskTree, getTaskLockState, rollupSubtaskCounts, type RecursiveTaskNode } from "../../../utils/taskTree";
+import { buildRecursiveTaskTree, getTaskLockState, resolveLiveTaskDeps, rollupSubtaskCounts, type RecursiveTaskNode } from "../../../utils/taskTree";
 import { TaskPillText, extractTagsFromText } from "../../TaskPillText";
 import { TaskRecurringMark } from "../../TaskRecurringMark";
 import { TaskWhatsAppMarks } from "../../WhatsAppChip";
@@ -142,12 +142,8 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
   const hasSubtasks = rollup.total > 0;
   const subtaskPct = hasSubtasks ? Math.round((rollup.done / rollup.total) * 100) : 0;
 
-  const prerequisites = meta?.prerequisites ?? [];
-  const blockingTasks = meta?.blockingTasks ?? [];
-  const openPrereqCount =
-    prerequisites.length > 0
-      ? prerequisites.filter((p) => !p.isDone).length
-      : (meta?.openPrerequisites ?? 0);
+  const prerequisites = resolveLiveTaskDeps(meta?.prerequisites, allTasks, isDoneState);
+  const blockingTasks = resolveLiveTaskDeps(meta?.blockingTasks, allTasks, isDoneState);
   const hasDepStrip =
     prerequisites.length > 0 || blockingTasks.length > 0 || (meta?.openPrerequisiteTitles?.length ?? 0) > 0;
 
@@ -157,7 +153,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
   const overdue = !isClosed && isTaskOverdue(task);
   const hasAssignees = (task.assignedUsers || []).some(Boolean);
   const lockState = getTaskLockState(task, allTasks, chainMetaById, isDoneState);
-  const isBlocked = lockState.isLocked || (!isClosed && openPrereqCount > 0);
+  const isBlocked = lockState.isLocked;
 
   const changeTaskStatus = async (target: Task, newStatus: string) => {
     let conclusion: string | undefined;
@@ -221,8 +217,8 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
     const indentClass =
       node.depth <= 1 ? "pl-3" : node.depth === 2 ? "pl-7" : node.depth === 3 ? "pl-11" : "pl-14";
 
-    const subPrereqs = subMeta?.prerequisites ?? [];
-    const subBlocking = subMeta?.blockingTasks ?? [];
+    const subPrereqs = resolveLiveTaskDeps(subMeta?.prerequisites, allTasks, isDoneState);
+    const subBlocking = resolveLiveTaskDeps(subMeta?.blockingTasks, allTasks, isDoneState);
     const subLock = getTaskLockState(sub, allTasks, chainMetaById, isDoneState);
 
     return (

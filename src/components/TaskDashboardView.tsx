@@ -5575,7 +5575,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
             {editingTask && (
                 <TaskEditDrawer
                     key={editingTask.id}
-                    task={editingTask}
+                    task={tasks.find((tk) => tk.id === editingTask.id) ?? editingTask}
                     allTasks={tasks}
                     chainMeta={chainMeta[editingTask.id]}
                     chainMetaById={chainMeta}

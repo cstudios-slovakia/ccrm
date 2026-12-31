@@ -1,7 +1,7 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, AlertTriangle, CheckCircle2, GitBranch, Lock, Repeat, ShieldAlert, Trash2 } from "lucide-react";
 import type { TaskChainBatchMeta } from "../utils/advancedTasksApi";
-import { getTaskLockState } from "../utils/taskTree";
+import { getTaskLockState, resolveLiveTaskDeps } from "../utils/taskTree";
 import { TaskSubtreeSidebar } from "./tasks/panel/TaskSubtreeSidebar";
 import type { Lead, Project, Task, Ticket, UserProfile, RecurringTaskTemplate, TaskRecurrence } from "../types";
 import type { Language } from "../utils/translations";
@@ -171,6 +171,14 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
             (st) => isDoneTaskState(st, taskStates),
         );
     }, [isTemplate, chainMetaById, chainMeta, task, allTasks, taskStates]);
+    const livePrerequisites = useMemo(
+        () => resolveLiveTaskDeps(chainMeta?.prerequisites, allTasks, (st) => isDoneTaskState(st, taskStates)),
+        [chainMeta?.prerequisites, allTasks, taskStates],
+    );
+    const liveBlockingTasks = useMemo(
+        () => resolveLiveTaskDeps(chainMeta?.blockingTasks, allTasks, (st) => isDoneTaskState(st, taskStates)),
+        [chainMeta?.blockingTasks, allTasks, taskStates],
+    );
     const isLockedByPrereq = lockState.isLocked;
     const canEdit = canEditProp && !isClickUp && !isLockedByPrereq;
     const canArchive = canArchiveProp && !isClickUp;
@@ -749,15 +757,15 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                     )}
                 </div>
             )}
-            {!isTemplate && chainMeta && ((chainMeta.prerequisites?.length ?? 0) > 0 || (chainMeta.blockingTasks?.length ?? 0) > 0) && (
+            {!isTemplate && (livePrerequisites.length > 0 || liveBlockingTasks.length > 0) && (
                 <div className="mx-5 mb-4 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-caption">
-                    {(chainMeta.prerequisites?.length ?? 0) > 0 && (
+                    {livePrerequisites.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
                             <span className="inline-flex items-center gap-1 font-bold uppercase text-amber-800">
                                 <AlertTriangle className="size-3" />
                                 {t("Blocked by", "Blokujú", "Blokkolja")}:
                             </span>
-                            {chainMeta.prerequisites!.map((p) => (
+                            {livePrerequisites.map((p) => (
                                 <button
                                     key={p.id}
                                     type="button"
@@ -780,13 +788,13 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                             ))}
                         </div>
                     )}
-                    {(chainMeta.blockingTasks?.length ?? 0) > 0 && (
+                    {liveBlockingTasks.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
                             <span className="inline-flex items-center gap-1 font-bold uppercase text-indigo-700">
                                 <ShieldAlert className="size-3" />
                                 {t("Blocking", "Blokuje", "Ezt blokkolja")}:
                             </span>
-                            {chainMeta.blockingTasks!.map((b) => (
+                            {liveBlockingTasks.map((b) => (
                                 <button
                                     key={b.id}
                                     type="button"

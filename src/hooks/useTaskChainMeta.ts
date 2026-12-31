@@ -21,14 +21,12 @@ export function useTaskChainMeta(tasks: readonly Task[]): Record<string, TaskCha
 
   const { ids, signature } = useMemo(() => {
     const filtered: string[] = [];
-    const parts: string[] = [];
     for (const tk of tasks) {
       if (!tk.id || tk.externalSource === "clickup") continue;
       filtered.push(tk.id);
-      parts.push(`${tk.id}:${tk.status}`);
     }
-    parts.sort();
-    return { ids: filtered, signature: parts.join("|") };
+    const sig = [...filtered].sort().join("|");
+    return { ids: filtered, signature: sig };
   }, [tasks]);
 
   useEffect(() => {

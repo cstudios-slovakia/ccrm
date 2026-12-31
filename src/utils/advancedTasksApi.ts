@@ -80,6 +80,7 @@ export interface TaskChainGraph {
   subtasks: AdvancedTaskNode[];
   prerequisites: AdvancedTaskNode[];
   open_prerequisites?: Array<{ id: string; title: string; status: string }>;
+  open_prerequisites_total?: number;
   locked_by_prerequisites?: boolean;
   dependents: AdvancedTaskNode[];
   queued_followups: TaskChainRule[];

@@ -164,11 +164,18 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   const [editingSeriesId, setEditingSeriesId] = useState<string | null>(null);
   const [descToolbar, setDescToolbar] = useState<HTMLDivElement | null>(null);
   const [chainGraph, setChainGraph] = useState<TaskChainGraph | null>(null);
+  const [chainRefreshTick, setChainRefreshTick] = useState(0);
   const [completionGuardOpen, setCompletionGuardOpen] = useState(false);
   const [pendingCompletion, setPendingCompletion] = useState<{ conclusion?: string } | null>(null);
   const [guardBusy, setGuardBusy] = useState(false);
   const { offerConclusion } = useTaskSettings();
   const { ask: askConclusion, dialog: conclusionDialog } = useTaskConclusionPrompt(systemLanguage);
+
+  useEffect(() => {
+    const bump = () => setChainRefreshTick((n) => n + 1);
+    window.addEventListener("ccrm-task-chains-updated", bump);
+    return () => window.removeEventListener("ccrm-task-chains-updated", bump);
+  }, []);
 
   useEffect(() => {
     if (!task?.id) {
@@ -186,7 +193,7 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
     return () => {
       alive = false;
     };
-  }, [task?.id, task?.status]);
+  }, [task?.id, task?.status, chainRefreshTick]);
 
   useEffect(() => {
     setDraft(task ?? null);
@@ -226,17 +233,38 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   );
 
   const isClickUp = task ? isClickUpTask(task) : false;
-  const openPrereqList = useMemo(
-    () =>
-      chainGraph?.open_prerequisites && chainGraph.open_prerequisites.length > 0
-        ? chainGraph.open_prerequisites
-        : (chainGraph?.prerequisites || []).filter((p) => !isDoneTaskState(p.status, taskStates)),
-    [chainGraph, taskStates],
-  );
+  const { openPrereqList, hiddenOpenPrereqCount } = useMemo(() => {
+    if (!chainGraph) return { openPrereqList: [] as Array<{ id: string; title: string; status: string }>, hiddenOpenPrereqCount: 0 };
+    const byId = new Map(tasks.map((tk) => [tk.id, tk]));
+    const merged = new Map<string, { id: string; title: string; status: string }>();
+    for (const p of chainGraph.open_prerequisites ?? []) {
+      merged.set(p.id, { id: p.id, title: p.title, status: p.status });
+    }
+    for (const p of chainGraph.prerequisites ?? []) {
+      if (!merged.has(p.id)) merged.set(p.id, { id: p.id, title: p.title, status: p.status });
+    }
+    const open: Array<{ id: string; title: string; status: string }> = [];
+    for (const p of merged.values()) {
+      const live = byId.get(p.id);
+      const liveStatus = live?.status ?? p.status;
+      if (!isDoneTaskState(liveStatus, taskStates)) {
+        open.push({ id: p.id, title: live?.title || p.title, status: liveStatus });
+      }
+    }
+    const hidden =
+      typeof chainGraph.open_prerequisites_total === "number"
+        ? Math.max(0, chainGraph.open_prerequisites_total - (chainGraph.open_prerequisites?.length ?? 0))
+        : chainGraph.locked_by_prerequisites &&
+            (chainGraph.open_prerequisites?.length ?? 0) === 0 &&
+            (chainGraph.prerequisites?.length ?? 0) === 0
+          ? 1
+          : 0;
+    return { openPrereqList: open, hiddenOpenPrereqCount: hidden };
+  }, [chainGraph, tasks, taskStates]);
   const isLockedByPrereq = Boolean(
     task &&
       !isDoneTaskState(task.status, taskStates) &&
-      (chainGraph?.locked_by_prerequisites || openPrereqList.length > 0),
+      (openPrereqList.length > 0 || hiddenOpenPrereqCount > 0),
   );
   const canEdit = Boolean(task && !isClickUp && !isLockedByPrereq && canEditTask(task, currentUser, taskAccess));
   const canArchive = Boolean(task && !isClickUp && canArchiveTask(task, currentUser));
@@ -468,11 +496,8 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   };
 
   const openPrereqTitles = useMemo(
-    () =>
-      (chainGraph?.prerequisites || [])
-        .filter((p) => !isDoneTaskState(p.status, taskStates))
-        .map((p) => p.title),
-    [chainGraph, taskStates],
+    () => openPrereqList.map((p) => p.title),
+    [openPrereqList],
   );
   const subtaskRollup = useMemo(
     () => (task ? rollupSubtaskCounts(tasks, task.id, (st) => isDoneTaskState(st, taskStates)) : { total: 0, done: 0, open: 0 }),

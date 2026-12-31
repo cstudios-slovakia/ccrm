@@ -970,6 +970,82 @@ if (!function_exists('ccrm_task_open_prerequisites')) {
     }
 }
 
+if (!function_exists('ccrm_order_sync_tasks_for_prereqs')) {
+    /**
+     * Orders a sync.php task batch so prerequisites are persisted before their
+     * dependents (and newly-done items before still-open items). Cycles and
+     * ties preserve original order.
+     *
+     * @param array<int,mixed> $tasks
+     * @return array<int,mixed>
+     */
+    function ccrm_order_sync_tasks_for_prereqs(\PDO $pdo, array $tasks, callable $isDone): array {
+        $n = count($tasks);
+        if ($n <= 1) {
+            return $tasks;
+        }
+        $idxById = [];
+        foreach ($tasks as $i => $t) {
+            if (is_array($t) && !empty($t['id'])) {
+                $idxById[(string)$t['id']] = $i;
+            }
+        }
+        if (count($idxById) <= 1 || !ccrm_table_exists($pdo, 'task_dependencies')) {
+            return $tasks;
+        }
+        $ids = array_keys($idxById);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT `task_id`, `prerequisite_task_id` FROM `task_dependencies`
+              WHERE `task_id` IN ({$ph}) AND `prerequisite_task_id` IN ({$ph})"
+        );
+        $stmt->execute(array_merge($ids, $ids));
+        $adj = [];
+        $inDeg = array_fill(0, $n, 0);
+        $seenEdge = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [] as $r) {
+            $depId = (string)$r['task_id'];
+            $preId = (string)$r['prerequisite_task_id'];
+            if ($depId === $preId || !isset($idxById[$depId], $idxById[$preId])) continue;
+            $edgeKey = $preId . "\0" . $depId;
+            if (isset($seenEdge[$edgeKey])) continue;
+            $seenEdge[$edgeKey] = true;
+            $u = $idxById[$preId];
+            $v = $idxById[$depId];
+            $adj[$u][] = $v;
+            $inDeg[$v]++;
+        }
+        if (empty($seenEdge)) {
+            return $tasks;
+        }
+        $isDoneIdx = [];
+        foreach ($tasks as $i => $t) {
+            $isDoneIdx[$i] = (is_array($t) && $isDone($t['status'] ?? '')) ? 0 : 1;
+        }
+        $ready = [];
+        for ($i = 0; $i < $n; $i++) {
+            if ($inDeg[$i] === 0) $ready[] = $i;
+        }
+        $ordered = [];
+        $emitted = [];
+        while (!empty($ready)) {
+            usort($ready, static fn(int $a, int $b): int => ($isDoneIdx[$a] <=> $isDoneIdx[$b]) ?: ($a <=> $b));
+            $u = array_shift($ready);
+            $ordered[] = $tasks[$u];
+            $emitted[$u] = true;
+            foreach ($adj[$u] ?? [] as $v) {
+                $inDeg[$v]--;
+                if ($inDeg[$v] === 0) $ready[] = $v;
+            }
+        }
+        // Preserve original order for any cycle remainder.
+        for ($i = 0; $i < $n; $i++) {
+            if (!isset($emitted[$i])) $ordered[] = $tasks[$i];
+        }
+        return $ordered;
+    }
+}
+
 if (!function_exists('ccrm_sync_task_write_blocked_by_prereqs')) {
     /**
      * Returns true when an incoming sync task payload attempts to mutate a locked
@@ -1231,6 +1307,7 @@ if (!function_exists('ccrm_task_chain_get_graph')) {
             'subtasks' => $subtasks,
             'prerequisites' => $prerequisites,
             'open_prerequisites' => $openPrereqs,
+            'open_prerequisites_total' => count($openPrereqsRaw),
             'locked_by_prerequisites' => !empty($openPrereqsRaw),
             'dependents' => $dependents,
             'queued_followups' => $rules,

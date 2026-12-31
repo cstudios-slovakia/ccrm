@@ -8,6 +8,7 @@ import {
   filterTopLevelTasksInBucket,
   findTaskTreeRoot,
   getTaskLockState,
+  resolveLiveTaskDeps,
   rollupSubtaskCounts,
   wouldCreateParentCycle,
 } from "./taskTree.ts";
@@ -180,4 +181,73 @@ test("getTaskLockState locks direct tasks and descendant subtasks until prereqs 
   };
   assert.equal(getTaskLockState(root, all, metaDone, isDone).isLocked, false);
   assert.equal(getTaskLockState(sub, all, metaDone, isDone).isLocked, false);
+});
+
+test("resolveLiveTaskDeps and getTaskLockState react immediately to live status changes", () => {
+  const isDone = (st: string) => st === "done";
+  const preOpen = mkTask("pre-1", "Stripe setup (live)", null, "new");
+  const preDone = mkTask("pre-1", "Stripe setup (live)", null, "done");
+  const root = mkTask("r", "Launch Billing", null, "new");
+  const sub = mkTask("s1", "Webhook handler", "r", "new");
+
+  // Stale server snapshot still says pre-1 is open
+  const staleOpenMeta = {
+    r: {
+      totalSubtasks: 1,
+      openSubtasks: 1,
+      totalPrerequisites: 1,
+      openPrerequisites: 1,
+      openPrerequisiteTitles: ["Stripe setup"],
+      prerequisites: [{ id: "pre-1", title: "Stripe setup", status: "new", isDone: false }],
+      queuedFollowups: 0,
+      devSpecsCount: 0,
+      hasSpecUpdate: false,
+    },
+  };
+
+  // Completing pre-1 in memory immediately unlocks root and descendant subtask
+  const liveAfterComplete = [preDone, root, sub];
+  assert.equal(getTaskLockState(root, liveAfterComplete, staleOpenMeta, isDone).isLocked, false);
+  assert.deepEqual(getTaskLockState(root, liveAfterComplete, staleOpenMeta, isDone).openPrerequisites, []);
+  assert.equal(getTaskLockState(sub, liveAfterComplete, staleOpenMeta, isDone).isLocked, false);
+
+  // resolveLiveTaskDeps updates status/isDone/title for present tasks and preserves absent ones
+  const resolved = resolveLiveTaskDeps(
+    [
+      { id: "pre-1", title: "Stripe setup", status: "new", isDone: false },
+      { id: "hidden-1", title: "Hidden task", status: "new", isDone: false },
+    ],
+    liveAfterComplete,
+    isDone,
+  );
+  assert.deepEqual(resolved, [
+    { id: "pre-1", title: "Stripe setup (live)", status: "done", isDone: true },
+    { id: "hidden-1", title: "Hidden task", status: "new", isDone: false },
+  ]);
+
+  // If 1 visible prereq finishes while 1 RBAC-hidden prereq is still open, lock MUST remain
+  const mixedMeta = {
+    r: {
+      ...staleOpenMeta.r,
+      totalPrerequisites: 2,
+      openPrerequisites: 2, // 1 visible + 1 hidden
+    },
+  };
+  assert.equal(getTaskLockState(root, liveAfterComplete, mixedMeta, isDone).isLocked, true);
+  assert.deepEqual(getTaskLockState(root, liveAfterComplete, mixedMeta, isDone).openPrerequisites, []);
+
+  // Reopening pre-1 in memory immediately re-locks root and subtask even with stale isDone: true snapshot
+  const staleDoneMeta = {
+    r: {
+      ...staleOpenMeta.r,
+      openPrerequisites: 0,
+      openPrerequisiteTitles: [],
+      prerequisites: [{ id: "pre-1", title: "Stripe setup", status: "done", isDone: true }],
+    },
+  };
+  const liveAfterReopen = [preOpen, root, sub];
+  const relocked = getTaskLockState(root, liveAfterReopen, staleDoneMeta, isDone);
+  assert.equal(relocked.isLocked, true);
+  assert.deepEqual(relocked.openPrerequisites, [{ id: "pre-1", title: "Stripe setup (live)" }]);
+  assert.equal(getTaskLockState(sub, liveAfterReopen, staleDoneMeta, isDone).isLocked, true);
 });

@@ -5063,7 +5063,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return ccrm_task_status_is_done($status, $conclusionTaskStates);
             };
 
-            foreach ($payload['tasks'] as $t) {
+            foreach (ccrm_order_sync_tasks_for_prereqs($pdo, $payload['tasks'], $conclusionIsDone) as $t) {
                 // Skip malformed items rather than aborting the whole sync — but
                 // tell the client: an id that is neither processed nor conflicted
                 // is adopted as "saved" by its delta baseline, and the next pull

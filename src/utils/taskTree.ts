@@ -1,5 +1,5 @@
 import type { Task } from "../types";
-import type { TaskChainBatchMeta } from "./advancedTasksApi";
+import type { TaskChainBatchMeta, TaskDependencySummary } from "./advancedTasksApi";
 
 export interface RecursiveTaskNode {
   task: Task;
@@ -284,13 +284,42 @@ export interface TaskLockState {
 }
 
 /**
+ * Overlays live in-memory task status (and title) onto a dependency snapshot
+ * from `chainMeta`, so completing or reopening a prerequisite updates locks
+ * and badges immediately before `batch_meta` refreshes from the server.
+ * Entries absent from `allTasks` (e.g. RBAC-hidden tasks) keep their snapshot.
+ */
+export function resolveLiveTaskDeps(
+  deps: readonly TaskDependencySummary[] | undefined,
+  allTasks: readonly (Pick<Task, "id"> & Partial<Pick<Task, "status" | "title">>)[] | undefined,
+  isDone: (status: string) => boolean,
+): TaskDependencySummary[] {
+  if (!deps || deps.length === 0) return [];
+  if (!allTasks || allTasks.length === 0) return [...deps];
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  return deps.map((d) => {
+    const live = d.id ? byId.get(d.id) : undefined;
+    if (!live || live.status === undefined) return d;
+    return {
+      ...d,
+      title: live.title || d.title,
+      status: live.status,
+      isDone: isDone(live.status),
+    };
+  });
+}
+
+/**
  * Determines whether a task is hard-locked by any unmet prerequisite on itself
  * or any of its `parentTaskId` ancestors (cycle-safe). Already-done tasks are
  * never locked.
+ *
+ * When a prerequisite task is present in `allTasks`, its live `status` overrides
+ * the stale snapshot in `chainMetaById` so unlocking/re-locking happens immediately.
  */
 export function getTaskLockState(
   task: Pick<Task, "id" | "parentTaskId" | "status">,
-  allTasks: readonly Pick<Task, "id" | "parentTaskId">[],
+  allTasks: readonly (Pick<Task, "id" | "parentTaskId"> & Partial<Pick<Task, "status" | "title">>)[],
   chainMetaById: Record<string, TaskChainBatchMeta | undefined>,
   isDone: (status: string) => boolean,
   maxDepth = MAX_SUBTASK_DEPTH + 2,
@@ -311,18 +340,22 @@ export function getTaskLockState(
     const meta = chainMetaById[curId];
     if (meta) {
       if (meta.prerequisites && meta.prerequisites.length > 0) {
-        let localOpen = 0;
+        // Count hidden open prerequisites from the server snapshot BEFORE live overrides,
+        // so completing a visible prerequisite never inflates `hiddenOpenCount`.
+        let snapshotVisibleOpen = 0;
         for (const p of meta.prerequisites) {
-          if (p.isDone) continue;
-          localOpen++;
+          if (!p.isDone) snapshotVisibleOpen++;
+          const live = p.id ? byId.get(p.id) : undefined;
+          const liveIsDone = live?.status !== undefined ? isDone(live.status) : p.isDone;
+          if (liveIsDone) continue;
           const key = p.id || p.title;
           if (!seenKeys.has(key)) {
             seenKeys.add(key);
-            openPrerequisites.push({ id: p.id, title: p.title });
+            openPrerequisites.push({ id: p.id, title: live?.title || p.title });
           }
         }
-        if ((meta.openPrerequisites ?? 0) > localOpen) {
-          hiddenOpenCount += (meta.openPrerequisites ?? 0) - localOpen;
+        if ((meta.openPrerequisites ?? 0) > snapshotVisibleOpen) {
+          hiddenOpenCount += (meta.openPrerequisites ?? 0) - snapshotVisibleOpen;
         }
       } else if (meta.openPrerequisiteTitles && meta.openPrerequisiteTitles.length > 0) {
         for (const title of meta.openPrerequisiteTitles) {
