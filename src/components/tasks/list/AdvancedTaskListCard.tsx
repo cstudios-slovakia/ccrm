@@ -46,6 +46,7 @@ export function isAdvancedTask(
   allTasks: readonly Task[],
   meta?: TaskChainBatchMeta,
 ): boolean {
+  if (task.parentTaskId) return true;
   if (allTasks.some((t) => t.parentTaskId === task.id)) return true;
   if (!meta) return false;
   return Boolean(
@@ -228,7 +229,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
             if ((e.target as HTMLElement).closest("button, a, input, select, label, textarea, [role='listbox'], [role='option']")) return;
             setEditingTask(sub);
           }}
-          className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-slate-100 py-2 pr-4 text-ui transition hover:bg-indigo-50/40 cursor-pointer row-sm:flex-nowrap ${indentClass}`}
+          className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-slate-200/70 first:border-t-0 py-2 pr-4 text-ui transition hover:bg-indigo-50/40 cursor-pointer row-sm:flex-nowrap ${indentClass}`}
         >
           <div className="flex shrink-0 items-center gap-1">
             {hasKids ? (
@@ -304,12 +305,14 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
   };
 
   return (
-    <div className="task-row-box w-full min-w-0 border-b border-gray-100 last:border-b-0">
+    <div className="task-row-box w-full min-w-0 border-b border-slate-200/80 bg-slate-50/60 px-3 py-2 last:border-b-0">
       <div
         data-task-card=""
         data-testid="advanced-task-card"
-        className={`group relative overflow-hidden border-l-4 transition-colors ${
-          isBlocked ? "border-l-amber-500" : "border-l-indigo-500"
+        className={`group relative overflow-hidden rounded-xl border border-l-4 shadow-xs transition-all hover:shadow-sm ${
+          isBlocked
+            ? "border-amber-300/90 border-l-amber-500"
+            : "border-indigo-200/90 border-l-indigo-500"
         } ${
           isSelected
             ? "bg-entity-subtle/70"
@@ -584,7 +587,13 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
 
         {/* Dependency strip: Blocked by (prerequisites) & Blocking (downstream tasks) */}
         {hasDepStrip && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-micro">
+          <div
+            className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t px-4 py-1.5 text-micro ${
+              isBlocked
+                ? "border-amber-100 bg-amber-50/50"
+                : "border-indigo-100/80 bg-indigo-50/40"
+            }`}
+          >
             {(prerequisites.length > 0 || (meta?.openPrerequisiteTitles?.length ?? 0) > 0) && (
               <div className="flex flex-wrap items-center gap-1.5" data-testid="task-blocked-by-strip">
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wide text-amber-800">
@@ -651,7 +660,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
 
         {/* Inline expandable recursive subtasks */}
         {expanded && hasSubtasks && (
-          <div className="bg-slate-50/40" data-testid={`inline-subtasks-${task.id}`}>
+          <div className="border-t border-indigo-100 bg-slate-50/70" data-testid={`inline-subtasks-${task.id}`}>
             {subtreeNodes.map((ch) => renderInlineSubtask(ch))}
           </div>
         )}

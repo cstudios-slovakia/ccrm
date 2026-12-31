@@ -156,7 +156,7 @@ export const TaskListRow: React.FC<TaskListRowProps> = ({
         // The row lays itself out by its own width (`row-sm:`), not the workspace's: the same row sits in a
         // full-width list, in half of a two-column view and in a narrow calendar day, and a workspace
         // breakpoint cannot tell those apart. The wrapper is the size container and carries the divider.
-        <div className="task-row-box w-full min-w-0 border-b border-gray-100 last:border-b-0">
+        <div className="task-row-box w-full min-w-0 border-b border-gray-200/80 last:border-b-0">
         <div
             onClick={(e) => {
                 // Portalled dropdowns bubble through React but sit outside this row.
