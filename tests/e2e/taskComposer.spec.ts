@@ -58,6 +58,12 @@ test.describe('New task window', () => {
     await expect(popup.getByTestId('task-composer-properties')).toBeVisible();
     await expect(popup.getByTestId('task-composer-details')).toBeVisible();
     await expect(popup.getByRole('heading', { name: /^(Details|Detaily|Részletek)$/ })).toBeVisible();
+    const detailsToggle = popup.getByTestId('task-composer-details-toggle');
+    await expect(detailsToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(popup.getByTestId('task-composer-details').getByRole('button', { name: LEAD_TRIGGER })).toHaveCount(0);
+    await detailsToggle.click();
+    await expect(detailsToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(popup.getByTestId('task-composer-details').getByRole('button', { name: LEAD_TRIGGER })).toBeVisible();
     await expect(popup.getByText(/^(When|Kedy|Mikor)$/)).toHaveCount(0);
     await expect(popup.getByText(/^(Who and what for|Kto a k čomu|Ki és mihez)$/)).toHaveCount(0);
     await expect(popup.getByText(/^(Options|Možnosti|Beállítások)$/)).toHaveCount(0);
@@ -126,6 +132,7 @@ test.describe('New task window', () => {
     const popup = await openComposer(page);
 
     const details = popup.getByTestId('task-composer-details');
+    await details.getByTestId('task-composer-details-toggle').click();
     await details.getByRole('button', { name: LEAD_TRIGGER }).click();
     await page.getByRole('option', { name: /Alfa Partner/ }).first().click();
 
@@ -157,6 +164,7 @@ test.describe('New task window', () => {
     const popup = await openComposer(page);
 
     await popup.locator('textarea').first().fill(TITLE_A);
+    await popup.getByTestId('task-composer-details-toggle').click();
     await popup.getByRole('switch', { name: REPEAT_SWITCH }).click();
     // The dates come from the rule: no quick dates, no "Create & next".
     await expect(popup.getByTestId('quick-deadline-today')).toHaveCount(0);
@@ -174,5 +182,52 @@ test.describe('New task window', () => {
     const popup = await openComposer(page);
     await page.keyboard.press('Escape');
     await expect(popup).toBeHidden();
+  });
+
+  test('description editor auto-creates bullet/checklist/numbered lists and continues/exits on Enter', async ({ page }) => {
+    await startSession(page);
+    const popup = await openComposer(page);
+
+    const desc = popup.locator('#nt-desc');
+    const first = desc.locator('[contenteditable="true"]').first();
+    await first.click();
+
+    // 1. `- ` bullet list -> Enter continues -> Enter on empty exits
+    await page.keyboard.type('- First bullet');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Second bullet');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(desc.locator('[data-block-row]')).toHaveCount(3);
+    await expect(desc.getByText('First bullet')).toBeVisible();
+    await expect(desc.getByText('Second bullet')).toBeVisible();
+    // Third block is now back to a normal paragraph (no bullet dot inside row 3)
+    await expect(desc.locator('span.rounded-full.bg-slate-900')).toHaveCount(2);
+
+    // 2. `* ` bullet shortcut
+    await page.keyboard.type('* Star item');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(desc.locator('span.rounded-full.bg-slate-900')).toHaveCount(3);
+
+    // 3. `[ ] ` checklist -> Enter continues -> Enter on empty exits
+    await page.keyboard.type('[ ] Check one');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Check two');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(desc.locator('input[type="checkbox"]')).toHaveCount(2);
+
+    // 4. `( ) ` checklist shortcut
+    await page.keyboard.type('( ) Paren check');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(desc.locator('input[type="checkbox"]')).toHaveCount(3);
+
+    // 5. `1. ` numbered list -> Enter continues with `2.`
+    await page.keyboard.type('1. Step one');
+    await page.keyboard.press('Enter');
+    await expect(desc.getByText('1.')).toBeVisible();
+    await expect(desc.getByText('2.')).toBeVisible();
   });
 });

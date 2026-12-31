@@ -135,6 +135,7 @@ test.describe('Task e-mail reminder', () => {
     const popup = page.locator('[data-quick-task-form]');
     await popup.locator('textarea').first().fill(NEW_TASK);
 
+    await popup.getByTestId('task-composer-details-toggle').click();
     const field = popup.getByTestId('task-email-reminder');
     // The composer's option row: a switch, then a "when" dropdown under it.
     await field.getByTestId('task-email-reminder-toggle').click();

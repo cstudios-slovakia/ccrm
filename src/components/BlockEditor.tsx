@@ -10,6 +10,7 @@ import {
 import type { TaskFile } from "../types";
 import { TaskInlineFileBlock } from "./tasks/TaskInlineFileBlock";
 import { BLOCK_ROW_ATTR, useBlockSelection } from "./blockEditor/useBlockSelection";
+import { isBlockContentEmpty, isListBlockType, matchListShortcut } from "./blockEditor/listShortcuts";
 import { cn } from "../utils/cn";
 import { getTranslation } from "../utils/translations";
 import { sanitizeRichHtml, htmlToText, escapeHtml } from "../utils/safeHtml";
@@ -576,6 +577,33 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
   // Modify block content by index
   const updateBlockContent = (id: string, newContent: string) => {
     if (readOnly) return;
+
+    // Auto-convert markdown list/checklist shortcuts as soon as the user types space
+    const current = blocks.find(b => b.id === id);
+    if (current && (current.type === "paragraph" || current.type === "bullet")) {
+      const shortcut = matchListShortcut(newContent, current.type, "space");
+      if (shortcut) {
+        setBlocks(prev =>
+          prev.map(b =>
+            b.id === id
+              ? {
+                  ...b,
+                  type: shortcut.type,
+                  content: shortcut.content,
+                  ...(shortcut.type === "todo" ? { checked: Boolean(shortcut.checked) } : {}),
+                }
+              : b,
+          ),
+        );
+        if (activeMenuBlockId === id) {
+          setActiveMenuBlockId(null);
+          setSlashQuery("");
+        }
+        setFocusBlockId(id);
+        return;
+      }
+    }
+
     setBlocks(prev => prev.map(b => b.id === id ? { ...b, content: newContent } : b));
 
     // Check if user typed '/' to trigger formatting options popover
@@ -752,6 +780,90 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         document.execCommand("insertHTML", false, "\n");
         return;
       }
+
+      const liveHtml = blockRefs.current[block.id]?.innerHTML ?? block.content;
+
+      // Case 1: Inside a bullet, numbered, or checklist block
+      if (isListBlockType(block.type)) {
+        if (block.type === "bullet") {
+          const bulletUpgrade = matchListShortcut(liveHtml, "bullet", "enter");
+          if (bulletUpgrade) {
+            const newId = bulletUpgrade.insertNext
+              ? `b-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`
+              : null;
+            setBlocks(prev => {
+              const i = prev.findIndex(b => b.id === block.id);
+              if (i === -1) return prev;
+              const copy = [...prev];
+              copy[i] = {
+                ...copy[i],
+                type: "todo",
+                checked: Boolean(bulletUpgrade.checked),
+                content: bulletUpgrade.content,
+              };
+              if (newId) {
+                copy.splice(i + 1, 0, {
+                  id: newId,
+                  type: "todo",
+                  checked: false,
+                  content: "",
+                });
+              }
+              return copy;
+            });
+            setFocusBlockId(newId ?? block.id);
+            return;
+          }
+        }
+        // Empty list/checklist item: exit the list back to a normal paragraph
+        if (isBlockContentEmpty(liveHtml)) {
+          setBlocks(prev =>
+            prev.map(b =>
+              b.id === block.id
+                ? { ...b, type: "paragraph", content: "", checked: undefined }
+                : b,
+            ),
+          );
+          setFocusBlockId(block.id);
+          return;
+        }
+        // Non-empty list/checklist item: continue with another item of the same type
+        insertBlockBelow(block.id, block.type, block.type === "todo" ? { checked: false } : {});
+        return;
+      }
+
+      // Case 2: Paragraph starting with a list/checklist shortcut marker
+      if (block.type === "paragraph") {
+        const shortcut = matchListShortcut(liveHtml, "paragraph", "enter");
+        if (shortcut) {
+          const newId = shortcut.insertNext
+            ? `b-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`
+            : null;
+          setBlocks(prev => {
+            const i = prev.findIndex(b => b.id === block.id);
+            if (i === -1) return prev;
+            const copy = [...prev];
+            copy[i] = {
+              ...copy[i],
+              type: shortcut.type,
+              content: shortcut.content,
+              ...(shortcut.type === "todo" ? { checked: Boolean(shortcut.checked) } : {}),
+            };
+            if (newId) {
+              copy.splice(i + 1, 0, {
+                id: newId,
+                type: shortcut.type,
+                content: "",
+                ...(shortcut.type === "todo" ? { checked: false } : {}),
+              });
+            }
+            return copy;
+          });
+          setFocusBlockId(newId ?? block.id);
+          return;
+        }
+      }
+
       insertBlockBelow(block.id, "paragraph");
     }
 
@@ -760,12 +872,22 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
       const cursorAtStart = window.getSelection()?.anchorOffset === 0;
 
       // If block text is empty, convert block back to paragraph first or merge
-      if (el && (el.innerText.trim() === "" || cursorAtStart)) {
+      if (el && (isBlockContentEmpty(el.innerHTML) || cursorAtStart)) {
         e.preventDefault();
         
         if (block.type !== "paragraph") {
           // Convert to paragraph first
-          convertBlockType(block.id, "paragraph");
+          setBlocks(prev =>
+            prev.map(b =>
+              b.id === block.id
+                ? { ...b, type: "paragraph", checked: undefined }
+                : b,
+            ),
+          );
+          setActiveMenuBlockId(null);
+          setSlashQuery("");
+          setSelectedMenuIndex(0);
+          setFocusBlockId(block.id);
         } else if (idx > 0) {
           // Merge with previous block
           const prevBlock = blocks[idx - 1];
@@ -842,8 +964,8 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
         count++;
         if (b.id === blockId) return count;
       } else {
-        // Reset count if non-sequential list breaks the flow
-        // (Optional: standard behavior is to reset when non-number is encountered)
+        // Reset count so separate numbered lists restart at 1.
+        count = 0;
       }
     }
     return count;
@@ -1270,7 +1392,11 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
                                 "Írja ide a jegyzeteket... (parancsokhoz írjon '/' jelet)",
                               ))
                             : undefined)
-                        : t("Write block text...", "Napíšte text...", "Írja be a blokk szövegét...")
+                        : block.type === "todo"
+                          ? t("To-do", "Úloha", "Teendő")
+                          : block.type === "bullet" || block.type === "number"
+                            ? t("List item", "Položka zoznamu", "Listaelem")
+                            : t("Write block text...", "Napíšte text...", "Írja be a blokk szövegét...")
                     }
                     className={cn(
                       "outline-none text-slate-800 transition-all w-full leading-relaxed select-text empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none",

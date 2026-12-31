@@ -1,4 +1,5 @@
-import { Bell, ClipboardCheck, Lock, Mic, Repeat } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, ChevronDown, ClipboardCheck, Lock, Mic, Repeat } from "lucide-react";
 import type { Lead, Project, Task, TaskEmailReminder, TaskRecurrence, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { CustomSelect } from "../../ui/CustomSelect";
@@ -118,14 +119,75 @@ export function ComposerDetails({
   const reminderOn = !!mine;
   const reminderWarn = reminderOn && reminderInfo?.tone === "warn";
 
+  const hasPrefilledDetail = Boolean(
+    relatedLeadId || relatedProjectId || relatedAgencyWorkerId || category || repeat || isLocking || dictatedNote || mine,
+  );
+  const [expanded, setExpanded] = useState<boolean>(hasPrefilledDetail);
+
+  useEffect(() => {
+    if (leadDictated || dictatedNote || repeat) {
+      setExpanded(true);
+    }
+  }, [leadDictated, dictatedNote, repeat]);
+
+  const summaryParts: string[] = [];
+  if (relatedLeadId) {
+    const leadName = leads.find((l) => l.id === relatedLeadId)?.name;
+    if (leadName) summaryParts.push(leadName);
+  }
+  if (relatedProjectId) {
+    const proj = projects.find((p) => p.id === relatedProjectId);
+    if (proj) summaryParts.push(projectDisplayName(proj, leads, t("Untitled project", "Projekt bez názvu", "Névtelen projekt")));
+  }
+  if (category) {
+    const catLabel = taskCategoryOptions(t).find((o) => o.value === category)?.label;
+    if (catLabel) summaryParts.push(catLabel);
+  }
+  if (repeat) summaryParts.push(t("Repeat", "Opakovanie", "Ismétlés"));
+  if (offerConclusion && requiresConclusion) summaryParts.push(t("Requires conclusion", "Vyžaduje záver", "Összegzés szükséges"));
+  if (reminderOn) summaryParts.push(t("E-mail reminder", "E-mail pripomienka", "E-mail emlékeztető"));
+
   return (
     <section
       aria-label={t("Details", "Detaily", "Részletek")}
       data-testid="task-composer-details"
-      className={`flex flex-col border-t border-gray-200 ${compact ? "gap-3 px-4 py-3" : "gap-3.5 px-5 py-4"}`}
+      className={`flex flex-col border-t border-gray-200 ${
+        expanded ? (compact ? "gap-3 px-4 py-3" : "gap-3.5 px-5 py-4") : compact ? "px-4 py-2.5" : "px-5 py-3"
+      }`}
     >
-      <h2 className="type-card-title m-0 text-gray-900">{t("Details", "Detaily", "Részletek")}</h2>
+      <div
+        onClick={() => setExpanded((v) => !v)}
+        className="flex cursor-pointer items-center justify-between gap-2 select-none"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="type-card-title m-0 text-gray-900">
+            <button
+              type="button"
+              data-testid="task-composer-details-toggle"
+              aria-expanded={expanded}
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpanded((v) => !v);
+              }}
+              className="cursor-pointer rounded-sm bg-transparent p-0 text-left font-inherit text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
+            >
+              {t("Details", "Detaily", "Részletek")}
+            </button>
+          </h2>
+          {!expanded && summaryParts.length > 0 && (
+            <span className="truncate text-micro font-medium text-gray-500">
+              {summaryParts.join(" · ")}
+            </span>
+          )}
+        </div>
+        <ChevronDown
+          aria-hidden="true"
+          className={`size-4 shrink-0 text-gray-400 transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
+        />
+      </div>
 
+      {expanded && (
+      <>
       <div className="flex flex-wrap gap-x-3 gap-y-3.5">
         <div className="flex min-w-0 basis-full flex-col gap-1.5">
           <FieldLabel badge={leadDictated && dictatedLabel}>{t("Lead / client", "Lead / klient", "Lead / ügyfél")}</FieldLabel>
@@ -267,6 +329,8 @@ export function ComposerDetails({
             )}
           </span>
         </div>
+      )}
+      </>
       )}
     </section>
   );

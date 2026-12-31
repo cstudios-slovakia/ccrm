@@ -143,6 +143,7 @@ test.describe('Task: requires conclusion', () => {
     await gotoView(page, '#tasks');
     await page.getByRole('button', { name: NEW_TASK_BUTTON }).first().click();
     const popup2 = page.locator('[data-quick-task-form]');
+    await popup2.getByTestId('task-composer-details-toggle').click();
     const box = popup2.getByTestId('task-requires-conclusion');
     await expect(box).toBeVisible();
     await popup2.locator('textarea').first().fill(NEW_TASK);
@@ -159,6 +160,7 @@ test.describe('Task: requires conclusion', () => {
 
     await page.getByRole('button', { name: NEW_TASK_BUTTON }).first().click();
     const popup = page.locator('[data-quick-task-form]');
+    await popup.getByTestId('task-composer-details-toggle').click();
     await expect(popup.getByTestId('task-requires-conclusion')).not.toBeChecked();
     await popup.locator('textarea').first().fill(NEW_TASK);
     await popup.getByRole('button', { name: CREATE }).click();
@@ -186,6 +188,7 @@ test.describe('Task: requires conclusion', () => {
     await gotoView(page, '#tasks');
     await page.getByRole('button', { name: NEW_TASK_BUTTON }).first().click();
     const popup = page.locator('[data-quick-task-form]');
+    await popup.getByTestId('task-composer-details-toggle').click();
     await expect(popup.getByTestId('task-requires-conclusion')).toBeChecked();
     await popup.locator('textarea').first().fill(NEW_TASK);
     await popup.getByRole('button', { name: CREATE }).click();
