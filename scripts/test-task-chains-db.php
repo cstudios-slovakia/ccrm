@@ -162,5 +162,121 @@ $pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = " . $pdo->quote($s
 $onQa = ccrm_task_chain_on_done($pdo, $spawnedQaId, $admin, '2026-05-06');
 $check('Completing QA spawns chained Client Sign-Off (+1 wd = 2026-05-07)', count($onQa['spawned']) === 1 && $onQa['spawned'][0]['title'] === 'Client Sign-Off' && $onQa['spawned'][0]['deadline'] === '2026-05-07', $onQa);
 
+// 9. On-spot prerequisite creation + safe edit of existing prerequisite (preserves parent_task_id!)
+$pdo->exec("INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_at`) VALUES
+  ('t-parent-keep', 't-pre-a', 'Existing Nested Prereq', 'low', '2026-05-09', 'new', 'Ada Admin', 'u-admin', CURDATE())");
+$save2 = ccrm_advanced_task_save($pdo, $adminScope, $admin, [
+    'root_temp_id' => 'tmp-par-root',
+    'root' => [
+        'title' => 'Parallel Chains Root',
+        'description' => 'Testing parallel & sequential chains',
+        'priority' => 'high',
+        'deadline' => '2026-05-12',
+        'assignees' => ['Ada Admin'],
+        'related_project_id' => 'proj-1',
+    ],
+    'subtasks' => [
+        ['id' => 'tmp-detach-sub', 'parent_task_id' => 'tmp-par-root', 'title' => 'Detachable Subtask', 'assignees' => ['Ada Admin']],
+    ],
+    'prerequisites' => [
+        [
+            'id' => 'tmp-pre-new',
+            'title' => 'On-Spot Prerequisite',
+            'description' => 'Created right from left column',
+            'priority' => 'medium',
+            'deadline' => '2026-05-10',
+            'assignees' => ['Dan Dev'],
+        ],
+        [
+            'id' => 't-parent-keep',
+            'title' => 'Existing Nested Prereq Edited',
+            'description' => 'Updated safely',
+            'priority' => 'high',
+            'deadline' => '2026-05-09',
+            'assignees' => ['Ada Admin'],
+            'dirty' => true,
+        ],
+    ],
+    'queued_followups' => [
+        [
+            'id' => 'tmp-chain-a1',
+            'title' => 'Chain A Step 1',
+            'deadline_mode' => 'after_completion_workdays',
+            'deadline_offset_days' => 1,
+            'inherit_links' => true,
+            'next_rules_blueprint' => [
+                [
+                    'title' => 'Chain A Step 2',
+                    'deadline_mode' => 'after_completion_workdays',
+                    'deadline_offset_days' => 1,
+                    'inherit_links' => true,
+                    'next_rules_blueprint' => [
+                        [
+                            'title' => 'Chain A Step 3',
+                            'deadline_mode' => 'after_completion_workdays',
+                            'deadline_offset_days' => 1,
+                            'inherit_links' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        [
+            'id' => 'tmp-chain-b1',
+            'title' => 'Chain B Step 1',
+            'deadline_mode' => 'after_completion_workdays',
+            'deadline_offset_days' => 2,
+            'inherit_links' => true,
+            'next_rules_blueprint' => [
+                [
+                    'title' => 'Chain B Step 2',
+                    'deadline_mode' => 'after_completion_workdays',
+                    'deadline_offset_days' => 1,
+                    'inherit_links' => true,
+                ],
+            ],
+        ],
+    ],
+]);
+$parRootId = $save2['saved_task_id'] ?? '';
+$keptParent = $pdo->query("SELECT `parent_task_id`, `title` FROM `tasks` WHERE `id` = 't-parent-keep'")->fetch(PDO::FETCH_ASSOC);
+$newPreId = $save2['id_map']['tmp-pre-new'] ?? '';
+$check('On-spot prerequisite created and linked', $save2['ok'] && $newPreId !== '' && str_starts_with($newPreId, 'task-') && count($save2['prerequisites']) === 2, $save2);
+$check('Editing existing prerequisite preserves parent_task_id', ($keptParent['parent_task_id'] ?? null) === 't-pre-a' && ($keptParent['title'] ?? '') === 'Existing Nested Prereq Edited', $keptParent);
+
+// 10. Detach saved subtask explicitly (never DELETE FROM tasks!)
+$detSubId = $save2['subtasks'][0]['id'] ?? '';
+$saveDetach = ccrm_advanced_task_save($pdo, $adminScope, $admin, [
+    'root' => $save2['root'],
+    'subtasks' => [],
+    'detached_subtask_ids' => [$detSubId],
+]);
+$detRow = $pdo->prepare("SELECT `id`, `parent_task_id` FROM `tasks` WHERE `id` = ?");
+$detRow->execute([$detSubId]);
+$detRow = $detRow->fetch(PDO::FETCH_ASSOC);
+$check('Explicitly detached subtask still exists with parent_task_id = NULL', $saveDetach['ok'] && $detRow && $detRow['parent_task_id'] === null && count($saveDetach['subtasks']) === 0, $detRow);
+
+// 11. Parallel & sequential On-Done chains: Root -> A1->A2->A3 AND B1->B2
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$parRootId]);
+$onPar = ccrm_task_chain_on_done($pdo, $parRootId, $admin, '2026-05-12');
+$spawnTitles = array_column($onPar['spawned'], 'title');
+sort($spawnTitles);
+$check('Completing root spawns BOTH parallel chain heads (A1 & B1)', $spawnTitles === ['Chain A Step 1', 'Chain B Step 1'], $onPar);
+
+$idByTitle = [];
+foreach ($onPar['spawned'] as $sp) $idByTitle[$sp['title']] = $sp['task_id'];
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$idByTitle['Chain A Step 1']]);
+$onA2 = ccrm_task_chain_on_done($pdo, $idByTitle['Chain A Step 1'], $admin, '2026-05-13');
+$check('Completing A1 spawns A2', count($onA2['spawned']) === 1 && $onA2['spawned'][0]['title'] === 'Chain A Step 2', $onA2);
+
+$a2Id = $onA2['spawned'][0]['task_id'] ?? '';
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$a2Id]);
+$onA3 = ccrm_task_chain_on_done($pdo, $a2Id, $admin, '2026-05-14');
+$check('Completing A2 spawns A3', count($onA3['spawned']) === 1 && $onA3['spawned'][0]['title'] === 'Chain A Step 3', $onA3);
+
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$idByTitle['Chain B Step 1']]);
+$onB2 = ccrm_task_chain_on_done($pdo, $idByTitle['Chain B Step 1'], $admin, '2026-05-14');
+$check('Completing B1 spawns B2 independently', count($onB2['spawned']) === 1 && $onB2['spawned'][0]['title'] === 'Chain B Step 2', $onB2);
+
 echo "\n" . ($fails === 0 ? "ALL TASK CHAINS DB TESTS PASSED.\n" : "{$fails} FAILURE(S).\n");
 exit($fails === 0 ? 0 : 1);

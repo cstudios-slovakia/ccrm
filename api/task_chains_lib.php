@@ -1199,11 +1199,65 @@ if (!function_exists('ccrm_advanced_task_save')) {
         $openState = ccrm_tc_default_open_state($pdo);
         $canManageSpecs = ccrm_dev_spec_can_manage($scope);
         $canEditTickets = !empty($scope['isAdmin']) || ccrm_can($scope, 'tickets', 'edit');
+        $viewAll = !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all');
 
         $rootId = trim((string)($rootIn['id'] ?? ''));
         $isNew = ($rootId === '' || str_starts_with($rootId, 'tmp-'));
         if ($isNew) {
             $rootId = 'task-' . bin2hex(random_bytes(8));
+        }
+
+        // Snapshot existing descendant IDs before saving (used to validate explicit subtask detach).
+        $existingDescendantIds = [];
+        if (!$isNew) {
+            $dQueue = [$rootId];
+            $dSeen = [$rootId => true];
+            $dStmt = $pdo->prepare("SELECT `id` FROM `tasks` WHERE `parent_task_id` = ? AND " . ccrm_sql_real_tasks());
+            while (!empty($dQueue)) {
+                $dpid = array_shift($dQueue);
+                $dStmt->execute([$dpid]);
+                foreach ($dStmt->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $dcid) {
+                    $dcid = (string)$dcid;
+                    if (isset($dSeen[$dcid])) continue;
+                    $dSeen[$dcid] = true;
+                    $existingDescendantIds[$dcid] = true;
+                    $dQueue[] = $dcid;
+                }
+            }
+        }
+
+        // Pre-validate visibility for existing dirty prerequisites and explicitly detached subtasks.
+        $prereqsIn = array_key_exists('prerequisites', $payload) && is_array($payload['prerequisites'])
+            ? $payload['prerequisites']
+            : null;
+        $detachedIn = array_key_exists('detached_subtask_ids', $payload) && is_array($payload['detached_subtask_ids'])
+            ? array_values(array_unique(array_filter(array_map('trim', array_map('strval', $payload['detached_subtask_ids'])))))
+            : [];
+        if (!$viewAll) {
+            $checkIds = [];
+            if ($prereqsIn !== null) {
+                foreach ($prereqsIn as $pn) {
+                    if (!is_array($pn) || empty($pn['dirty'])) continue;
+                    $pid = trim((string)($pn['id'] ?? ''));
+                    if ($pid !== '' && !str_starts_with($pid, 'tmp-')) {
+                        $checkIds[] = $pid;
+                    }
+                }
+            }
+            foreach ($detachedIn as $did) {
+                if ($did !== '' && !str_starts_with($did, 'tmp-') && isset($existingDescendantIds[$did])) {
+                    $checkIds[] = $did;
+                }
+            }
+            if ($checkIds) {
+                $checkIds = array_values(array_unique($checkIds));
+                $visCheck = ccrm_visible_task_ids($pdo, $scope, $checkIds);
+                foreach ($checkIds as $cid) {
+                    if (!isset($visCheck[$cid])) {
+                        return ['ok' => false, 'status' => 403, 'error' => 'Forbidden: task is not visible to you.'];
+                    }
+                }
+            }
         }
 
         $owns = !$pdo->inTransaction();
@@ -1221,17 +1275,22 @@ if (!function_exists('ccrm_advanced_task_save')) {
                 $isNodeNew = ($rawId === '' || str_starts_with($rawId, 'tmp-'));
                 $tid = $isNodeNew ? ('task-' . bin2hex(random_bytes(8))) : $rawId;
                 $oldStatus = null;
+                $existingParentId = null;
                 if (!$isNodeNew) {
-                    $chk = $pdo->prepare("SELECT `status` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
+                    $chk = $pdo->prepare("SELECT `status`, `parent_task_id` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
                     $chk->execute([$tid]);
-                    $found = $chk->fetchColumn();
-                    if ($found === false) {
+                    $found = $chk->fetch(\PDO::FETCH_ASSOC);
+                    if (!$found) {
                         $isNodeNew = true;
                     } else {
-                        $oldStatus = (string)$found;
+                        $oldStatus = (string)$found['status'];
+                        $existingParentId = ($found['parent_task_id'] !== null && trim((string)$found['parent_task_id']) !== '')
+                            ? trim((string)$found['parent_task_id'])
+                            : null;
                     }
                 }
-                if ($parentTaskId !== null && $parentTaskId !== '' && ccrm_task_parent_would_cycle($pdo, $isNodeNew ? '' : $tid, $parentTaskId)) {
+                $effectiveParentId = ($parentTaskId === '__KEEP__') ? $existingParentId : $parentTaskId;
+                if ($effectiveParentId !== null && $effectiveParentId !== '' && $parentTaskId !== '__KEEP__' && ccrm_task_parent_would_cycle($pdo, $isNodeNew ? '' : $tid, $effectiveParentId)) {
                     throw new \InvalidArgumentException('Subtask hierarchy would create a cycle or exceed max depth ' . CCRM_TASK_MAX_DEPTH . '.');
                 }
                 $tTitle = mb_substr(trim((string)($node['title'] ?? 'Untitled task')), 0, 255);
@@ -1270,12 +1329,12 @@ if (!function_exists('ccrm_advanced_task_save')) {
                         $pdo->prepare(
                             "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `owner_id`, `created_by`, `created_by_id`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
-                        )->execute([$tid, $parentTaskId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $ownerId, $actorName, $actorId !== '' ? $actorId : null, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
+                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $ownerId, $actorName, $actorId !== '' ? $actorId : null, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
                     } else {
                         $pdo->prepare(
                             "/* recurring-template: creates normal task or subtask */ INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `description`, `priority`, `deadline`, `deadline_time`, `status`, `owner`, `created_by`, `related_lead_id`, `related_project_id`, `related_ticket_id`, `related_agency_worker_id`, `requires_conclusion`, `category`, `created_at`)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())"
-                        )->execute([$tid, $parentTaskId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $actorName, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
+                        )->execute([$tid, $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName, $actorName, $leadId, $projId, $canEditTickets ? $tckId : null, $awId, $reqConc, $cat]);
                     }
                     ccrm_record_task_created($pdo, $tid, $actorName !== '' ? $actorName : 'System');
                 } else {
@@ -1288,7 +1347,7 @@ if (!function_exists('ccrm_advanced_task_save')) {
                                 `related_agency_worker_id` = ?, `requires_conclusion` = ?, `category` = ?
                           WHERE `id` = ? AND " . ccrm_sql_real_tasks()
                     )->execute([
-                        $parentTaskId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName,
+                        $effectiveParentId ?: null, $tTitle, $tDesc, $tPrio, $tDeadline, $tTime, $tStatus, $ownerName,
                         $leadId, $projId, $canEditTickets ? 1 : 0, $tckId, $awId, $reqConc, $cat, $tid,
                     ]);
                 }
@@ -1367,9 +1426,54 @@ if (!function_exists('ccrm_advanced_task_save')) {
                 $passes++;
             }
 
-            // Reconcile upstream prerequisites for root task
-            if (array_key_exists('prerequisite_task_ids', $payload) && is_array($payload['prerequisite_task_ids'])) {
-                $wantPrereqs = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $payload['prerequisite_task_ids'])))));
+            // Explicit subtask detach (UPDATE parent_task_id = NULL; never DELETE FROM tasks)
+            if (!empty($detachedIn) && !$isNew) {
+                $detStmt = $pdo->prepare(
+                    "UPDATE `tasks` /* recurring-template: guarded by ccrm_sql_real_tasks() */
+                        SET `parent_task_id` = NULL
+                      WHERE `id` = ? AND " . ccrm_sql_real_tasks()
+                );
+                foreach ($detachedIn as $did) {
+                    if ($did === '' || str_starts_with($did, 'tmp-') || !isset($existingDescendantIds[$did])) {
+                        continue;
+                    }
+                    $detStmt->execute([$did]);
+                }
+            }
+
+            // Reconcile upstream prerequisites (supports on-spot tmp-* creation & safe dirty edits)
+            $hasPrereqIds = array_key_exists('prerequisite_task_ids', $payload) && is_array($payload['prerequisite_task_ids']);
+            if ($prereqsIn !== null || $hasPrereqIds) {
+                $wantPrereqs = [];
+                if ($hasPrereqIds) {
+                    foreach ($payload['prerequisite_task_ids'] as $rawPid) {
+                        $p = trim((string)$rawPid);
+                        if ($p !== '') $wantPrereqs[] = $p;
+                    }
+                }
+                if ($prereqsIn !== null) {
+                    foreach ($prereqsIn as $preNode) {
+                        if (!is_array($preNode)) continue;
+                        $rawPreId = trim((string)($preNode['id'] ?? ''));
+                        if ($rawPreId === '' || str_starts_with($rawPreId, 'tmp-')) {
+                            $preTitle = trim((string)($preNode['title'] ?? ''));
+                            if ($preTitle === '') {
+                                throw new \InvalidArgumentException('Prerequisite task title is required.');
+                            }
+                            $realPreId = $upsertTask($preNode, null, $rootInherit);
+                            if ($rawPreId !== '') {
+                                $idMap[$rawPreId] = $realPreId;
+                            }
+                            $wantPrereqs[] = $realPreId;
+                        } else {
+                            if (!empty($preNode['dirty'])) {
+                                $upsertTask($preNode, '__KEEP__', []);
+                            }
+                            $wantPrereqs[] = $rawPreId;
+                        }
+                    }
+                }
+                $wantPrereqs = array_values(array_unique(array_filter(array_map('trim', $wantPrereqs))));
                 $pdo->prepare("DELETE FROM `task_dependencies` WHERE `task_id` = ?")->execute([$savedRootId]);
                 $insDep = $pdo->prepare("INSERT IGNORE INTO `task_dependencies` (`id`, `task_id`, `prerequisite_task_id`, `created_by`) VALUES (?, ?, ?, ?)");
                 foreach ($wantPrereqs as $pid) {

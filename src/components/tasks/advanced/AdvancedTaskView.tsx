@@ -1,7 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, GitBranch, Loader2, Save } from "lucide-react";
 import type { Lead, Project, Task, Ticket, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
+import { entityAccentStyle } from "../../../utils/entityAccent";
+import { projectDisplayName } from "../../../utils/projects";
+import { isClientRecord } from "../../../utils/clientRecord";
+import { blockNotesToPlainText } from "../../../utils/blockNotes";
+import { extractTagsFromText, type MentionEntity } from "../../TaskPillText";
+import { listDevSpecs, type DevSpecSummary } from "../../../utils/devSpecsApi";
 import {
   consumeAdvancedTaskDraft,
   getTaskGraph,
@@ -9,9 +15,18 @@ import {
   type AdvancedTaskNode,
   type TaskChainRule,
 } from "../../../utils/advancedTasksApi";
+import {
+  appendNextStepToChain,
+  countAllChainSteps,
+  createEmptyChainStep,
+  normalizeRuleTree,
+  removeStepFromChain,
+  updateStepInChain,
+} from "../../../utils/taskChainModel";
 import { todayStr } from "../../../utils/taskDeadline";
-import { TaskFlowCanvas, type SelectedFlowNode } from "./TaskFlowCanvas";
-import { TaskFlowInspector } from "./TaskFlowInspector";
+import { AdvancedTaskFormCard, type AdvancedTaskSharedLookups } from "./AdvancedTaskFormCard";
+import { OnDoneChainsColumn, PrerequisitesColumn } from "./TaskFlowSideColumns";
+import { TaskNodeSlideout, type SlideoutTarget } from "./TaskNodeSlideout";
 
 interface AdvancedTaskViewProps {
   taskIdParam: string; // "new" or existing task id
@@ -21,11 +36,25 @@ interface AdvancedTaskViewProps {
   tickets: Ticket[];
   users: UserProfile[];
   taskStates: string[];
+  taskStateColors?: Record<string, string>;
+  agencyEnabled?: boolean;
+  leadStageGroups?: Record<string, string>;
+  leadStateParents?: Record<string, string>;
   currentUserName: string;
   canManageSpecs: boolean;
   systemLanguage: Language;
   onSaved: (savedTaskId: string) => void;
   onNavigate: (route: string) => void;
+}
+
+interface Connector {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  dashed: boolean;
+  color: string;
 }
 
 const makeTmpId = (prefix: string) => `tmp-${prefix}-${Math.random().toString(36).slice(2, 9)}`;
@@ -38,6 +67,10 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
   tickets,
   users,
   taskStates,
+  taskStateColors = {},
+  agencyEnabled = false,
+  leadStageGroups,
+  leadStateParents,
   currentUserName,
   canManageSpecs,
   systemLanguage,
@@ -54,7 +87,8 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const justSavedIdRef = React.useRef<string | null>(null);
+  const [editorLoadKey, setEditorLoadKey] = useState(0);
+  const justSavedIdRef = useRef<string | null>(null);
 
   const [root, setRoot] = useState<AdvancedTaskNode>(() => ({
     id: makeTmpId("root"),
@@ -69,11 +103,39 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     inherit_links: true,
   }));
   const [subtasks, setSubtasks] = useState<AdvancedTaskNode[]>([]);
+  const [detachedSubtaskIds, setDetachedSubtaskIds] = useState<string[]>([]);
   const [prerequisites, setPrerequisites] = useState<AdvancedTaskNode[]>([]);
   const [dependents, setDependents] = useState<AdvancedTaskNode[]>([]);
   const [queuedFollowups, setQueuedFollowups] = useState<TaskChainRule[]>([]);
-  const [selected, setSelected] = useState<SelectedFlowNode>({ kind: "root" });
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState<Set<string>>(() => new Set());
+  const [slideoutTarget, setSlideoutTarget] = useState<SlideoutTarget>(null);
+  const [availableSpecs, setAvailableSpecs] = useState<DevSpecSummary[]>([]);
 
+  // Connector geometry refs
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+
+  const setRef = useCallback(
+    (key: string) => (el: HTMLElement | null) => {
+      if (el) nodeRefs.current.set(key, el);
+      else nodeRefs.current.delete(key);
+    },
+    [],
+  );
+
+  // Load active developer specs once when permitted
+  useEffect(() => {
+    if (!canManageSpecs) {
+      setAvailableSpecs([]);
+      return;
+    }
+    listDevSpecs({ status: "active" })
+      .then((res) => setAvailableSpecs(res.items || []))
+      .catch(() => setAvailableSpecs([]));
+  }, [canManageSpecs]);
+
+  // Load graph or consume quick-composer draft
   useEffect(() => {
     let alive = true;
     if (isNew) {
@@ -95,6 +157,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
           requires_conclusion: Boolean(draft.requiresConclusion),
         }));
       }
+      setEditorLoadKey((k) => k + 1);
       setLoading(false);
       return;
     }
@@ -104,6 +167,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       setLoading(false);
       return;
     }
+
     setLoading(true);
     setError(null);
     getTaskGraph(taskIdParam)
@@ -119,10 +183,18 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
             dev_spec_ids: (s.dev_specs || []).map((sp) => sp.id),
           })),
         );
-        setPrerequisites(graph.prerequisites || []);
+        setDetachedSubtaskIds([]);
+        setPrerequisites(
+          (graph.prerequisites || []).map((p) => ({
+            ...p,
+            dev_spec_ids: (p.dev_specs || []).map((sp) => sp.id),
+            dirty: false,
+          })),
+        );
         setDependents(graph.dependents || []);
-        setQueuedFollowups(graph.queued_followups || []);
-        setSelected({ kind: "root" });
+        setQueuedFollowups((graph.queued_followups || []).map(normalizeRuleTree));
+        setSlideoutTarget(null);
+        setEditorLoadKey((k) => k + 1);
       })
       .catch((e: Error) => {
         if (!alive) return;
@@ -137,47 +209,235 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     };
   }, [isNew, taskIdParam]);
 
+  // Shared lookups for tags, mentions, selects
+  const existingTags = useMemo(() => {
+    const set = new Set<string>();
+    tasks.forEach((tk) => {
+      (tk.tags || []).forEach((tag) => set.add(tag));
+      extractTagsFromText(tk.title || "").forEach((tag) => set.add(tag));
+      extractTagsFromText(blockNotesToPlainText(tk.description || "")).forEach((tag) => set.add(tag));
+    });
+    return Array.from(set).sort();
+  }, [tasks]);
+
+  const mentionEntities = useMemo<MentionEntity[]>(() => {
+    const leadsById = new Map(leads.map((l) => [String(l.id), l]));
+    const list: MentionEntity[] = users.map((u) => ({
+      id: u.name,
+      name: u.name,
+      type: "user",
+      detail: u.role || "Team member",
+    }));
+    const untitled = t("Untitled project", "Projekt bez názvu", "Névtelen projekt");
+    projects.forEach((p) => {
+      const lead = p.leadId ? leadsById.get(String(p.leadId)) : undefined;
+      list.push({
+        id: p.id,
+        name: projectDisplayName(p, lead ? [lead] : [], untitled),
+        type: "project",
+        detail: p.status || "Project",
+      });
+    });
+    leads.forEach((l) => {
+      list.push(
+        isClientRecord(l)
+          ? { id: l.id, name: l.name, type: "client", detail: l.city || "Client" }
+          : { id: l.id, name: l.name, type: "lead", detail: l.status || "Lead" },
+      );
+    });
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [users, projects, leads, systemLanguage]);
+
+  const lookups = useMemo<AdvancedTaskSharedLookups>(
+    () => ({
+      leads,
+      projects,
+      tickets,
+      users,
+      taskStates,
+      taskStateColors,
+      agencyEnabled,
+      leadStageGroups,
+      leadStateParents,
+      canManageSpecs,
+      availableSpecs,
+      existingTags,
+      mentionEntities,
+      systemLanguage,
+    }),
+    [
+      leads,
+      projects,
+      tickets,
+      users,
+      taskStates,
+      taskStateColors,
+      agencyEnabled,
+      leadStageGroups,
+      leadStateParents,
+      canManageSpecs,
+      availableSpecs,
+      existingTags,
+      mentionEntities,
+      systemLanguage,
+    ],
+  );
+
+  // Measure SVG Bézier connectors across the 3-column grid
+  const measureConnectors = useCallback(() => {
+    const boxEl = workspaceRef.current;
+    if (!boxEl || typeof window === "undefined" || window.innerWidth < 1280) {
+      setConnectors([]);
+      return;
+    }
+    const box = boxEl.getBoundingClientRect();
+    const ptRight = (key: string) => {
+      const el = nodeRefs.current.get(key);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.right - box.left, y: r.top + Math.min(r.height / 2, 120) - box.top };
+    };
+    const ptLeft = (key: string) => {
+      const el = nodeRefs.current.get(key);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left - box.left, y: r.top + Math.min(r.height / 2, 120) - box.top };
+    };
+
+    const next: Connector[] = [];
+    const rootIn = ptLeft(`root:${root.id}`);
+    const rootOut = ptRight(`root:${root.id}`);
+
+    if (rootIn) {
+      for (const p of prerequisites) {
+        const el = nodeRefs.current.get(`prereq:${p.id}`);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        next.push({
+          id: `p-${p.id}`,
+          x1: r.right - box.left,
+          y1: r.top + r.height / 2 - box.top,
+          x2: rootIn.x,
+          y2: rootIn.y,
+          dashed: false,
+          color: "#64748b",
+        });
+      }
+    }
+
+    const spawnedIds = new Set(queuedFollowups.map((r) => r.spawned_task_id).filter(Boolean) as string[]);
+    if (rootOut) {
+      for (const d of dependents) {
+        if (spawnedIds.has(d.id)) continue;
+        const el = nodeRefs.current.get(`dep:${d.id}`);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        next.push({
+          id: `d-${d.id}`,
+          x1: rootOut.x,
+          y1: rootOut.y,
+          x2: r.left - box.left,
+          y2: r.top + r.height / 2 - box.top,
+          dashed: false,
+          color: "#0ea5e9",
+        });
+      }
+      for (const rule of queuedFollowups) {
+        const el = nodeRefs.current.get(`rule:${rule.id}`);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        next.push({
+          id: `r-${rule.id}`,
+          x1: rootOut.x,
+          y1: rootOut.y,
+          x2: r.left - box.left,
+          y2: r.top + r.height / 2 - box.top,
+          dashed: !rule.fired_at,
+          color: rule.fired_at ? "#10b981" : "#6366f1",
+        });
+      }
+    }
+    setConnectors(next);
+  }, [root.id, prerequisites, dependents, queuedFollowups]);
+
+  useLayoutEffect(() => {
+    measureConnectors();
+  }, [measureConnectors, subtasks, collapsedSubtasks, loading]);
+
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureConnectors());
+    ro.observe(el);
+    window.addEventListener("resize", measureConnectors);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measureConnectors);
+    };
+  }, [measureConnectors]);
+
+  // Center node handlers (root + recursive subtasks)
+  const handleUpdateCenterNode = (id: string, patch: Partial<AdvancedTaskNode>) => {
+    if (id === root.id) {
+      setRoot((prev) => ({ ...prev, ...patch }));
+      return;
+    }
+    setSubtasks((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  };
+
   const handleAddSubtask = (parentId: string) => {
+    const parent = parentId === root.id ? root : subtasks.find((s) => s.id === parentId) || root;
     const nid = makeTmpId("sub");
     const newSub: AdvancedTaskNode = {
       id: nid,
       parent_task_id: parentId,
       title: "",
       description: "",
-      priority: root.priority,
+      priority: parent.priority,
       status: defaultState,
-      deadline: root.deadline,
-      deadline_time: "16:00",
-      assignees: [...root.assignees],
-      related_project_id: root.related_project_id ?? null,
-      related_lead_id: root.related_lead_id ?? null,
-      related_ticket_id: root.related_ticket_id ?? null,
+      deadline: parent.deadline || root.deadline,
+      deadline_time: parent.deadline_time || "16:00",
+      assignees: [...(parent.assignees || root.assignees)],
+      related_project_id: parent.related_project_id ?? null,
+      related_lead_id: parent.related_lead_id ?? null,
+      related_ticket_id: parent.related_ticket_id ?? null,
+      related_agency_worker_id: parent.related_agency_worker_id ?? null,
       inherit_links: true,
-      dev_spec_ids: [...(root.dev_spec_ids || [])],
+      dev_spec_ids: [...(parent.dev_spec_ids || [])],
     };
     setSubtasks((prev) => [...prev, newSub]);
-    setSelected({ kind: "subtask", id: nid });
+    setCollapsedSubtasks((prev) => {
+      const next = new Set(prev);
+      next.delete(parentId);
+      return next;
+    });
   };
 
-  const handleDeleteSubtask = (id: string) => {
+  const handleRemoveSubtask = (id: string, isSaved: boolean) => {
+    if (isSaved) {
+      // Explicit detach: keep child subtasks intact as top-level or let user detach one by one
+      setDetachedSubtaskIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      setSubtasks((prev) => prev.filter((s) => s.id !== id));
+      return;
+    }
     const toRemove = new Set<string>([id]);
     let grew = true;
     while (grew) {
       grew = false;
       for (const s of subtasks) {
         if (s.parent_task_id && toRemove.has(s.parent_task_id) && !toRemove.has(s.id)) {
+          if (!s.id.startsWith("tmp-")) continue;
           toRemove.add(s.id);
           grew = true;
         }
       }
     }
     setSubtasks((prev) => prev.filter((s) => !toRemove.has(s.id)));
-    if (selected.kind === "subtask" && toRemove.has(selected.id)) {
-      setSelected({ kind: "root" });
-    }
   };
 
-  const handleAddPrerequisite = (taskId: string) => {
+  // Left prerequisites handlers
+  const handleChooseExistingPrereq = (taskId: string) => {
     const found = tasks.find((tk) => tk.id === taskId);
     if (!found || prerequisites.some((p) => p.id === taskId)) return;
     setPrerequisites((prev) => [
@@ -189,77 +449,140 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
         priority: found.priority,
         status: found.status,
         deadline: found.deadline,
-        assignees: found.assignedUsers || [found.owner],
+        deadline_time: found.deadlineTime || "16:00",
+        assignees: found.assignedUsers?.length ? found.assignedUsers : found.owner ? [found.owner] : [],
+        related_lead_id: found.relatedLeadId || null,
+        related_project_id: found.relatedProjectId || null,
+        related_ticket_id: found.relatedTicketId || null,
+        related_agency_worker_id: found.relatedAgencyWorkerId || null,
+        category: found.category || null,
+        requires_conclusion: Boolean(found.requiresConclusion),
+        dirty: false,
       },
     ]);
   };
 
-  const handleAddFollowup = (anchorId?: string) => {
-    const rid = makeTmpId("rule");
-    const newRule: TaskChainRule = {
-      id: rid,
-      trigger_task_id: anchorId || root.id,
-      sort_order: queuedFollowups.length,
+  const handleCreatePrereqOnSpot = () => {
+    const pid = makeTmpId("pre");
+    const newPre: AdvancedTaskNode = {
+      id: pid,
       title: "",
       description: "",
-      priority: "medium",
+      priority: root.priority,
+      status: defaultState,
+      deadline: root.deadline || todayStr(),
+      deadline_time: root.deadline_time || "16:00",
+      assignees: [...root.assignees],
+      related_project_id: root.related_project_id ?? null,
+      related_lead_id: root.related_lead_id ?? null,
+      related_ticket_id: root.related_ticket_id ?? null,
+      related_agency_worker_id: root.related_agency_worker_id ?? null,
+      inherit_links: true,
+      dev_spec_ids: [...(root.dev_spec_ids || [])],
+    };
+    setPrerequisites((prev) => [...prev, newPre]);
+    setSlideoutTarget({ kind: "prereq", id: pid });
+  };
+
+  const handleUpdatePrereq = (id: string, patch: Partial<AdvancedTaskNode>) => {
+    setPrerequisites((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              ...patch,
+              dirty: p.id.startsWith("tmp-") ? undefined : true,
+            }
+          : p,
+      ),
+    );
+  };
+
+  const handleRemovePrereq = (id: string) => {
+    setPrerequisites((prev) => prev.filter((p) => p.id !== id));
+    if (slideoutTarget?.kind === "prereq" && slideoutTarget.id === id) {
+      setSlideoutTarget(null);
+    }
+  };
+
+  // Right On-Done chain handlers
+  const handleAddParallelChain = () => {
+    const rule = createEmptyChainStep({
+      trigger_task_id: root.id,
+      sort_order: queuedFollowups.length,
       assignees: [...root.assignees],
       deadline_mode: "after_completion_workdays",
       deadline_offset_days: 3,
       inherit_links: true,
       dev_spec_ids: [...(root.dev_spec_ids || [])],
-      subtasks_blueprint: [],
-      next_rules_blueprint: [],
-      prerequisite_task_ids: [anchorId || root.id],
-    };
-    setQueuedFollowups((prev) => [...prev, newRule]);
-    setSelected({ kind: "rule", id: rid });
+      prerequisite_task_ids: [root.id],
+    });
+    setQueuedFollowups((prev) => [...prev, rule]);
+    setSlideoutTarget({ kind: "ruleStep", ruleId: rule.id, stepId: rule.id });
   };
 
-  const handleToggleRulePrereq = (ruleId: string, prereqId: string) => {
+  const handleAddNextInChain = (ruleId: string) => {
+    const newStep = createEmptyChainStep({
+      assignees: [...root.assignees],
+      deadline_mode: "after_completion_workdays",
+      deadline_offset_days: 2,
+      inherit_links: true,
+      dev_spec_ids: [...(root.dev_spec_ids || [])],
+    });
     setQueuedFollowups((prev) =>
-      prev.map((r) => {
-        if (r.id !== ruleId || r.fired_at) return r;
-        const exists = r.prerequisite_task_ids.includes(prereqId);
-        if (exists && r.prerequisite_task_ids.length <= 1) return r;
-        return {
-          ...r,
-          prerequisite_task_ids: exists
-            ? r.prerequisite_task_ids.filter((x) => x !== prereqId)
-            : [...r.prerequisite_task_ids, prereqId],
-        };
-      }),
+      prev.map((r) => (r.id === ruleId ? appendNextStepToChain(r, newStep) : r)),
+    );
+    setSlideoutTarget({ kind: "ruleStep", ruleId, stepId: newStep.id });
+  };
+
+  const handleUpdateStep = (ruleId: string, stepId: string, patch: Partial<TaskChainRule>) => {
+    setQueuedFollowups((prev) =>
+      prev.map((r) => (r.id === ruleId ? updateStepInChain(r, stepId, patch) : r)),
     );
   };
 
-  const handleAddChainedStep = (ruleId: string) => {
-    setQueuedFollowups((prev) =>
-      prev.map((r) =>
-        r.id === ruleId
-          ? {
-              ...r,
-              next_rules_blueprint: [
-                ...(r.next_rules_blueprint || []),
-                {
-                  title: "",
-                  deadline_mode: "after_completion_workdays",
-                  deadline_offset_days: 2,
-                  inherit_links: true,
-                },
-              ],
-            }
-          : r,
-      ),
-    );
-    setSelected({ kind: "rule", id: ruleId });
+  const handleDeleteStep = (ruleId: string, stepId: string) => {
+    setQueuedFollowups((prev) => {
+      const next: TaskChainRule[] = [];
+      for (const r of prev) {
+        if (r.id !== ruleId) {
+          next.push(r);
+          continue;
+        }
+        const updated = removeStepFromChain(r, stepId);
+        if (updated) next.push(updated);
+      }
+      return next;
+    });
+    if (slideoutTarget?.kind === "ruleStep" && slideoutTarget.stepId === stepId) {
+      setSlideoutTarget(null);
+    }
   };
 
   const handleSave = async () => {
     if (!root.title.trim()) {
-      setError(t("Please enter a root task title.", "Zadajte názov hlavnej úlohy.", "Adja meg a fő feladat címét."));
-      setSelected({ kind: "root" });
+      setError(
+        t(
+          "Please enter a root task title.",
+          "Zadajte názov hlavnej úlohy.",
+          "Adja meg a fő feladat címét.",
+        ),
+      );
       return;
     }
+    const blankDraftPrereq = prerequisites.find((p) => p.id.startsWith("tmp-") && !p.title.trim());
+    if (blankDraftPrereq) {
+      setError(
+        t(
+          "Please enter a title for each new prerequisite task.",
+          "Zadajte názov pre každú novú predchádzajúcu úlohu.",
+          "Adjon meg címet minden új előfeltételhez.",
+        ),
+      );
+      setSlideoutTarget({ kind: "prereq", id: blankDraftPrereq.id });
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -268,16 +591,37 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
         root_temp_id: root.id.startsWith("tmp-") ? root.id : undefined,
         root,
         subtasks,
-        prerequisite_task_ids: prerequisites.map((p) => p.id),
+        detached_subtask_ids: detachedSubtaskIds,
+        prerequisite_task_ids: prerequisites.filter((p) => !p.id.startsWith("tmp-")).map((p) => p.id),
+        prerequisites,
         queued_followups: queuedFollowups,
       });
       setRoot({ ...res.root, dev_spec_ids: (res.dev_specs || []).map((s) => s.id) });
-      setSubtasks((res.subtasks || []).map((s) => ({ ...s, dev_spec_ids: (s.dev_specs || []).map((sp) => sp.id) })));
-      setPrerequisites(res.prerequisites || []);
+      setSubtasks(
+        (res.subtasks || []).map((s) => ({
+          ...s,
+          dev_spec_ids: (s.dev_specs || []).map((sp) => sp.id),
+        })),
+      );
+      setDetachedSubtaskIds([]);
+      setPrerequisites(
+        (res.prerequisites || []).map((p) => ({
+          ...p,
+          dev_spec_ids: (p.dev_specs || []).map((sp) => sp.id),
+          dirty: false,
+        })),
+      );
       setDependents(res.dependents || []);
-      setQueuedFollowups(res.queued_followups || []);
-      setSelected({ kind: "root" });
-      setNotice(t("Advanced task flow saved.", "Pokročilá úloha a reťazec boli uložené.", "A haladó feladatfolyam mentve."));
+      setQueuedFollowups((res.queued_followups || []).map(normalizeRuleTree));
+      setSlideoutTarget(null);
+      setEditorLoadKey((k) => k + 1);
+      setNotice(
+        t(
+          "Advanced task flow saved.",
+          "Pokročilá úloha a reťazec boli uložené.",
+          "A haladó feladatfolyam mentve.",
+        ),
+      );
       onSaved(res.saved_task_id);
       if (isNew) {
         justSavedIdRef.current = res.saved_task_id;
@@ -290,31 +634,40 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     }
   };
 
+  const subtaskIdSet = useMemo(() => new Set(subtasks.map((s) => s.id)), [subtasks]);
+  const totalOnDoneSteps = useMemo(() => countAllChainSteps(queuedFollowups), [queuedFollowups]);
+
   return (
-    <div className="flex h-full min-h-screen flex-col bg-white" data-testid="advanced-task-view">
+    <div
+      style={entityAccentStyle("tasks")}
+      className="flex min-h-screen flex-col bg-slate-50/80"
+      data-testid="advanced-task-view"
+    >
       {/* Header bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 shadow-2xs">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-5 py-3 shadow-2xs">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={() => onNavigate(isNew ? "tasks" : `task-${encodeURIComponent(root.id)}`)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-ui font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-ui font-medium text-gray-700 hover:bg-gray-50"
           >
             <ArrowLeft className="size-4" />
             {t("Back", "Späť", "Vissza")}
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-caption font-bold text-indigo-700">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="type-overline inline-flex items-center gap-1 rounded-md border border-entity-border bg-entity-subtle px-2 py-0.5 text-entity-text">
                 <GitBranch className="size-3" />
                 {t("Advanced task", "Pokročilá úloha", "Haladó feladat")}
               </span>
-              <span className="text-caption text-slate-500">
-                {subtasks.length} {t("subtasks", "podúloh", "alfeladat")} · {prerequisites.length} {t("prereq", "pred.", "előf.")} · {queuedFollowups.length} {t("follow-ups", "nadv.", "követő")}
+              <span className="text-caption text-gray-500">
+                {subtasks.length} {t("subtasks", "podúloh", "alfeladat")} · {prerequisites.length}{" "}
+                {t("prereq", "pred.", "előf.")} · {queuedFollowups.length}{" "}
+                {t("chains", "reťazce", "lánc")} ({totalOnDoneSteps} {t("steps", "krokov", "lépés")})
               </span>
             </div>
-            <h1 className="truncate text-title-sm font-bold text-slate-900">
-              {root.title || t("New task flow", "Nový tok úloh", "Új feladatfolyam")}
+            <h1 className="truncate text-title-sm font-bold text-gray-900">
+              {root.title || t("New advanced task", "Nová pokročilá úloha", "Új haladó feladat")}
             </h1>
           </div>
         </div>
@@ -324,7 +677,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
           disabled={saving || loading}
           data-testid="save-advanced-task-button"
           onClick={() => void handleSave()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-ui font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-60"
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-entity-solid px-4 text-ui font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
         >
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           {t("Save task flow", "Uložiť tok úloh", "Folyamat mentése")}
@@ -334,7 +687,9 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       {(error || notice) && (
         <div
           className={`border-b px-5 py-2 text-ui font-medium ${
-            error ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            error
+              ? "border-rose-200 bg-rose-50 text-rose-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800"
           }`}
         >
           {error || notice}
@@ -342,61 +697,147 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       )}
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center gap-2 text-body text-slate-500">
+        <div className="flex flex-1 items-center justify-center gap-2 text-body text-gray-500">
           <Loader2 className="size-5 animate-spin" />
           {t("Loading task flow…", "Načítavam tok úloh…", "Feladatfolyam betöltése…")}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 lg:grid-cols-12">
-          <div className="min-h-96 lg:col-span-8">
-            <TaskFlowCanvas
-              root={root}
-              subtasks={subtasks}
-              prerequisites={prerequisites}
-              dependents={dependents}
-              queuedFollowups={queuedFollowups}
-              allTasks={tasks}
-              selected={selected}
-              systemLanguage={systemLanguage}
-              onSelect={setSelected}
-              onAddSubtask={handleAddSubtask}
-              onAddPrerequisite={handleAddPrerequisite}
-              onRemovePrerequisite={(id) => setPrerequisites((prev) => prev.filter((p) => p.id !== id))}
-              onAddFollowup={handleAddFollowup}
-              onToggleRulePrereq={handleToggleRulePrereq}
-              onAddChainedStep={handleAddChainedStep}
-            />
+        <div className="flex-1 overflow-x-clip px-4 py-6 sm:px-6">
+          <div
+            ref={workspaceRef}
+            className="relative grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(14.5rem,1fr)_minmax(34rem,2.2fr)_minmax(14.5rem,1fr)] xl:gap-10"
+          >
+            {/* SVG Bézier connector layer (xl+ 3-column flow) */}
+            {connectors.length > 0 && (
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible xl:block"
+                style={{ zIndex: 0 }}
+              >
+                <defs>
+                  <marker id="adv-arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+                  </marker>
+                  <marker id="adv-arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
+                  </marker>
+                  <marker id="adv-arrow-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#0ea5e9" />
+                  </marker>
+                  <marker id="adv-arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981" />
+                  </marker>
+                </defs>
+                {connectors.map((c) => {
+                  const dx = Math.max(36, Math.abs(c.x2 - c.x1) * 0.45);
+                  const d = `M ${c.x1} ${c.y1} C ${c.x1 + dx} ${c.y1}, ${c.x2 - dx} ${c.y2}, ${c.x2} ${c.y2}`;
+                  const marker =
+                    c.color === "#6366f1"
+                      ? "url(#adv-arrow-indigo)"
+                      : c.color === "#0ea5e9"
+                        ? "url(#adv-arrow-sky)"
+                        : c.color === "#10b981"
+                          ? "url(#adv-arrow-emerald)"
+                          : "url(#adv-arrow-slate)";
+                  return (
+                    <path
+                      key={c.id}
+                      d={d}
+                      fill="none"
+                      stroke={c.color}
+                      strokeWidth={c.dashed ? 2 : 1.75}
+                      strokeDasharray={c.dashed ? "6 4" : undefined}
+                      markerEnd={marker}
+                      opacity={0.78}
+                    />
+                  );
+                })}
+              </svg>
+            )}
+
+            {/* Left Column: Prerequisites */}
+            <aside className="relative z-10 min-w-0 xl:sticky xl:top-20">
+              <PrerequisitesColumn
+                rootId={root.id}
+                subtaskIds={subtaskIdSet}
+                prerequisites={prerequisites}
+                allTasks={tasks}
+                selectedPrereqId={slideoutTarget?.kind === "prereq" ? slideoutTarget.id : null}
+                systemLanguage={systemLanguage}
+                setRef={setRef}
+                onChooseExisting={handleChooseExistingPrereq}
+                onCreateOnSpot={handleCreatePrereqOnSpot}
+                onSelectPrereq={(id) => setSlideoutTarget({ kind: "prereq", id })}
+                onRemovePrereq={handleRemovePrereq}
+              />
+            </aside>
+
+            {/* Center Column: Root Task Form + Indented Recursive Subtask Forms */}
+            <main className="relative z-10 min-w-0">
+              <AdvancedTaskFormCard
+                node={root}
+                depth={0}
+                allSubtasks={subtasks}
+                lookups={lookups}
+                editorLoadKey={editorLoadKey}
+                collapsedIds={collapsedSubtasks}
+                rootRef={setRef(`root:${root.id}`)}
+                onToggleCollapse={(id) =>
+                  setCollapsedSubtasks((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  })
+                }
+                onUpdateNode={handleUpdateCenterNode}
+                onAddSubtask={handleAddSubtask}
+                onRemoveSubtask={handleRemoveSubtask}
+              />
+            </main>
+
+            {/* Right Column: On-Done Sequential & Parallel Chains */}
+            <aside className="relative z-10 min-w-0 xl:sticky xl:top-20">
+              <OnDoneChainsColumn
+                dependents={dependents}
+                queuedFollowups={queuedFollowups}
+                selectedStepId={slideoutTarget?.kind === "ruleStep" ? slideoutTarget.stepId : null}
+                selectedDependentId={slideoutTarget?.kind === "dependent" ? slideoutTarget.id : null}
+                systemLanguage={systemLanguage}
+                setRef={setRef}
+                onAddParallelChain={handleAddParallelChain}
+                onAddNextInChain={handleAddNextInChain}
+                onSelectStep={(ruleId, stepId) =>
+                  setSlideoutTarget({ kind: "ruleStep", ruleId, stepId })
+                }
+                onDeleteStep={handleDeleteStep}
+                onSelectDependent={(id) => setSlideoutTarget({ kind: "dependent", id })}
+              />
+            </aside>
           </div>
-          <aside className="overflow-y-auto border-t border-slate-200 bg-white lg:col-span-4 lg:border-l lg:border-t-0">
-            <TaskFlowInspector
-              selected={selected}
-              root={root}
-              subtasks={subtasks}
-              prerequisites={prerequisites}
-              dependents={dependents}
-              queuedFollowups={queuedFollowups}
-              leads={leads}
-              projects={projects}
-              tickets={tickets}
-              users={users}
-              taskStates={taskStates}
-              canManageSpecs={canManageSpecs}
-              systemLanguage={systemLanguage}
-              onUpdateRoot={(patch) => setRoot((prev) => ({ ...prev, ...patch }))}
-              onUpdateSubtask={(id, patch) => setSubtasks((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)))}
-              onDeleteSubtask={handleDeleteSubtask}
-              onAddSubtask={handleAddSubtask}
-              onUpdateRule={(id, patch) => setQueuedFollowups((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))}
-              onDeleteRule={(id) => {
-                setQueuedFollowups((prev) => prev.filter((r) => r.id !== id));
-                if (selected.kind === "rule" && selected.id === id) setSelected({ kind: "root" });
-              }}
-              onRemovePrerequisite={(id) => setPrerequisites((prev) => prev.filter((p) => p.id !== id))}
-              onOpenTask={(id) => onNavigate(`tasks/advanced/${encodeURIComponent(id)}`)}
-            />
-          </aside>
         </div>
       )}
+
+      {/* Slide-out editor for Prerequisites, On-Done Chain Steps & Dependents */}
+      <TaskNodeSlideout
+        target={slideoutTarget}
+        root={root}
+        subtasks={subtasks}
+        prerequisites={prerequisites}
+        dependents={dependents}
+        queuedFollowups={queuedFollowups}
+        lookups={lookups}
+        onClose={() => setSlideoutTarget(null)}
+        onUpdatePrereq={handleUpdatePrereq}
+        onRemovePrereq={handleRemovePrereq}
+        onUpdateStep={handleUpdateStep}
+        onDeleteStep={handleDeleteStep}
+        onAddNextInChain={handleAddNextInChain}
+        onOpenTask={(id) => {
+          setSlideoutTarget(null);
+          onNavigate(`tasks/advanced/${encodeURIComponent(id)}`);
+        }}
+      />
     </div>
   );
 };

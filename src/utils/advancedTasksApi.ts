@@ -30,6 +30,8 @@ export interface AdvancedTaskNode {
   external_source?: string | null;
   dev_spec_ids?: string[];
   dev_specs?: DevSpecSummary[];
+  /** Client-only flag: marks an existing prerequisite as edited so the backend updates it safely. */
+  dirty?: boolean;
 }
 
 export interface TaskChainSubtaskBlueprint {
@@ -161,6 +163,8 @@ export async function saveAdvancedTask(payload: {
   root: AdvancedTaskNode;
   subtasks: AdvancedTaskNode[];
   prerequisite_task_ids: string[];
+  prerequisites?: AdvancedTaskNode[];
+  detached_subtask_ids?: string[];
   queued_followups: TaskChainRule[];
 }): Promise<TaskChainGraph & { saved_task_id: string; id_map: Record<string, string>; spawned_tasks: Array<{ task_id: string; title: string; deadline: string }> }> {
   const res = await fetch(API_URL, {
