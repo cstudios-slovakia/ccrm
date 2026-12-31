@@ -157,33 +157,31 @@ export function ComposerDetails({
     >
       <div
         onClick={() => setExpanded((v) => !v)}
-        className="flex cursor-pointer items-center justify-between gap-2 select-none"
+        className="flex cursor-pointer items-center gap-1.5 select-none"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="type-card-title m-0 text-gray-900">
-            <button
-              type="button"
-              data-testid="task-composer-details-toggle"
-              aria-expanded={expanded}
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpanded((v) => !v);
-              }}
-              className="cursor-pointer rounded-sm bg-transparent p-0 text-left font-inherit text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
-            >
-              {t("Details", "Detaily", "Részletek")}
-            </button>
-          </h2>
-          {!expanded && summaryParts.length > 0 && (
-            <span className="truncate text-micro font-medium text-gray-500">
-              {summaryParts.join(" · ")}
-            </span>
-          )}
-        </div>
+        <h2 className="type-card-title m-0 shrink-0 text-gray-900">
+          <button
+            type="button"
+            data-testid="task-composer-details-toggle"
+            aria-expanded={expanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((v) => !v);
+            }}
+            className="cursor-pointer rounded-sm bg-transparent p-0 text-left font-inherit text-inherit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
+          >
+            {t("Details", "Detaily", "Részletek")}
+          </button>
+        </h2>
         <ChevronDown
           aria-hidden="true"
           className={`size-4 shrink-0 text-gray-400 transition-transform duration-150 ${expanded ? "rotate-180" : ""}`}
         />
+        {!expanded && summaryParts.length > 0 && (
+          <span className="min-w-0 truncate pl-1 text-micro font-medium text-gray-500">
+            {summaryParts.join(" · ")}
+          </span>
+        )}
       </div>
 
       {expanded && (
