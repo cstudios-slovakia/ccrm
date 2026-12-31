@@ -25,7 +25,7 @@ require_once __DIR__ . '/record_versions.php';
 require_once __DIR__ . '/dev_specs_lib.php';
 
 if (!defined('CCRM_TASK_MAX_DEPTH')) {
-    define('CCRM_TASK_MAX_DEPTH', 8);
+    define('CCRM_TASK_MAX_DEPTH', 4);
 }
 
 if (!function_exists('ccrm_tc_default_open_state')) {
@@ -56,14 +56,7 @@ if (!function_exists('ccrm_tc_default_done_state')) {
 
 if (!function_exists('ccrm_tc_bump_data_version')) {
     function ccrm_tc_bump_data_version(\PDO $pdo): void {
-        try {
-            $pdo->prepare(
-                "INSERT INTO `system_settings` (`key`, `value`) VALUES ('DATA_VERSION', '1')
-                 ON DUPLICATE KEY UPDATE `value` = CAST(COALESCE(NULLIF(`value`, ''), '0') AS UNSIGNED) + 1"
-            )->execute();
-        } catch (\Throwable $e) {
-            error_log('[ccrm task_chains] bump DATA_VERSION failed: ' . $e->getMessage());
-        }
+        ccrm_bump_data_version($pdo);
     }
 }
 
@@ -230,7 +223,7 @@ if (!function_exists('ccrm_task_parent_would_cycle')) {
             while (!empty($queue)) {
                 [$nid, $d] = array_shift($queue);
                 $subHeight = max($subHeight, $d);
-                if ($ancestorsDepth + $subHeight >= $maxDepth) {
+                if ($ancestorsDepth + $subHeight > $maxDepth) {
                     return true;
                 }
                 $cStmt->execute([$nid]);
@@ -795,6 +788,9 @@ if (!function_exists('ccrm_task_chain_on_done')) {
             }
             if ($owns) {
                 $pdo->commit();
+                if ($bumpedData) {
+                    ccrm_flush_data_version($pdo);
+                }
             }
         } catch (\Throwable $e) {
             if ($owns && $pdo->inTransaction()) {
@@ -944,17 +940,23 @@ if (!function_exists('ccrm_task_chain_get_graph')) {
             $downIds = array_map('strval', $dStmt->fetchAll(\PDO::FETCH_COLUMN) ?: []);
         }
 
-        // Queued / fired chain rules anchored to or referencing this task
+        // Queued / fired chain rules anchored to or referencing root or any descendant subtask
         $ruleRows = [];
         $rulePrereqs = [];
         if (ccrm_table_exists($pdo, 'task_chain_rules')) {
+            $treeTaskIds = array_values(array_unique(array_merge([$taskId], array_keys($descRows))));
+            if (!$viewAll && count($treeTaskIds) > 1) {
+                $treeVis = ccrm_visible_task_ids($pdo, $scope, $treeTaskIds);
+                $treeTaskIds = array_values(array_filter($treeTaskIds, static fn($id) => $id === $taskId || isset($treeVis[$id])));
+            }
+            $tPh = implode(',', array_fill(0, count($treeTaskIds), '?'));
             $rStmt = $pdo->prepare(
                 "SELECT DISTINCT r.* FROM `task_chain_rules` r
                    LEFT JOIN `task_chain_rule_prerequisites` p ON p.`rule_id` = r.`id`
-                  WHERE r.`trigger_task_id` = ? OR p.`prerequisite_task_id` = ?
+                  WHERE r.`trigger_task_id` IN ({$tPh}) OR p.`prerequisite_task_id` IN ({$tPh})
                   ORDER BY r.`sort_order` ASC, r.`created_at` ASC"
             );
-            $rStmt->execute([$taskId, $taskId]);
+            $rStmt->execute(array_merge($treeTaskIds, $treeTaskIds));
             $ruleRows = $rStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
             if ($ruleRows) {
                 $rIds = array_column($ruleRows, 'id');
@@ -1398,6 +1400,7 @@ if (!function_exists('ccrm_advanced_task_save')) {
 
             // Save recursive subtasks list (topologically sorted parents before children)
             $subtasksIn = is_array($payload['subtasks'] ?? null) ? $payload['subtasks'] : [];
+            $savedSubtaskIds = [];
             $remaining = $subtasksIn;
             $passes = 0;
             while (!empty($remaining) && $passes < CCRM_TASK_MAX_DEPTH + 2) {
@@ -1414,6 +1417,7 @@ if (!function_exists('ccrm_advanced_task_save')) {
                     }
                     $oldTmp = (string)($st['id'] ?? '');
                     $realSubId = $upsertTask($st, $resolvedParent, $rootInherit);
+                    $savedSubtaskIds[] = $realSubId;
                     if ($oldTmp !== '') {
                         $idMap[$oldTmp] = $realSubId;
                     }
@@ -1485,8 +1489,10 @@ if (!function_exists('ccrm_advanced_task_save')) {
                 }
             }
 
-            // Reconcile unfired queued follow-up rules (never touch already-fired rules)
+            // Reconcile unfired queued follow-up rules for root & saved subtasks (never touch already-fired rules)
             if (array_key_exists('queued_followups', $payload) && is_array($payload['queued_followups'])) {
+                $allowedAnchorIds = array_values(array_unique(array_merge([$savedRootId], $savedSubtaskIds)));
+                $allowedAnchorSet = array_flip($allowedAnchorIds);
                 $keepIds = [];
                 foreach ($payload['queued_followups'] as $idx => $rData) {
                     if (!is_array($rData) || trim((string)($rData['title'] ?? '')) === '') continue;
@@ -1495,24 +1501,31 @@ if (!function_exists('ccrm_advanced_task_save')) {
                     if ($rId === '' || str_starts_with($rId, 'tmp-')) {
                         unset($rData['id']);
                     }
-                    $prereqIds = is_array($rData['prerequisite_task_ids'] ?? null) ? $rData['prerequisite_task_ids'] : [$savedRootId];
+                    $rawAnchor = trim((string)($rData['trigger_task_id'] ?? ''));
+                    $resolvedAnchor = $rawAnchor !== '' ? ($idMap[$rawAnchor] ?? $rawAnchor) : $savedRootId;
+                    $anchorId = isset($allowedAnchorSet[$resolvedAnchor]) ? $resolvedAnchor : $savedRootId;
+                    $prereqIds = is_array($rData['prerequisite_task_ids'] ?? null) && !empty($rData['prerequisite_task_ids'])
+                        ? $rData['prerequisite_task_ids']
+                        : [$anchorId];
                     $mappedPrereqs = array_map(static fn($x) => $idMap[(string)$x] ?? (string)$x, $prereqIds);
-                    $savedRuleId = ccrm_tc_insert_rule_with_prereqs($pdo, $rData, $savedRootId, $mappedPrereqs, $actorName, $actorId);
+                    $savedRuleId = ccrm_tc_insert_rule_with_prereqs($pdo, $rData, $anchorId, $mappedPrereqs, $actorName, $actorId);
                     $keepIds[] = $savedRuleId;
                 }
+                $anchorPh = implode(',', array_fill(0, count($allowedAnchorIds), '?'));
                 if ($keepIds) {
                     $ph = implode(',', array_fill(0, count($keepIds), '?'));
-                    $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `trigger_task_id` = ? AND `fired_at` IS NULL AND `id` NOT IN ({$ph})")
-                        ->execute(array_merge([$savedRootId], $keepIds));
+                    $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `trigger_task_id` IN ({$anchorPh}) AND `fired_at` IS NULL AND `id` NOT IN ({$ph})")
+                        ->execute(array_merge($allowedAnchorIds, $keepIds));
                 } else {
-                    $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `trigger_task_id` = ? AND `fired_at` IS NULL")
-                        ->execute([$savedRootId]);
+                    $pdo->prepare("DELETE FROM `task_chain_rules` WHERE `trigger_task_id` IN ({$anchorPh}) AND `fired_at` IS NULL")
+                        ->execute($allowedAnchorIds);
                 }
             }
 
             ccrm_tc_bump_data_version($pdo);
             if ($owns) {
                 $pdo->commit();
+                ccrm_flush_data_version($pdo);
             }
         } catch (\InvalidArgumentException $e) {
             if ($owns && $pdo->inTransaction()) {

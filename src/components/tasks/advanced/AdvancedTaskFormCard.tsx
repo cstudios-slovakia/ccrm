@@ -8,6 +8,7 @@ import {
   GitBranch,
   Link2,
   Plus,
+  Sparkles,
   Trash2,
   Unlink,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import type { Lead, Project, Ticket, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import type { AdvancedTaskNode } from "../../../utils/advancedTasksApi";
 import type { DevSpecSummary } from "../../../utils/devSpecsApi";
+import { MAX_SUBTASK_DEPTH } from "../../../utils/taskTree";
 import { projectDisplayName } from "../../../utils/projects";
 import { staleLeadIdsForTasks } from "../../../utils/taskLeadPicker";
 import { taskCategoryOptions } from "../../../utils/taskCategory";
@@ -56,14 +58,14 @@ interface AdvancedTaskFormCardProps {
   lookups: AdvancedTaskSharedLookups;
   editorLoadKey: number;
   collapsedIds: Set<string>;
-  rootRef?: (el: HTMLElement | null) => void;
+  followupCountByTaskId: Map<string, number>;
+  setNodeRef: (key: string) => (el: HTMLElement | null) => void;
   onToggleCollapse: (id: string) => void;
   onUpdateNode: (id: string, patch: Partial<AdvancedTaskNode>) => void;
   onAddSubtask: (parentId: string) => void;
+  onAddFollowupForTask: (taskId: string) => void;
   onRemoveSubtask: (id: string, isSaved: boolean) => void;
 }
-
-const MAX_DEPTH = 8;
 
 const indentClassForDepth = (depth: number): string => {
   if (depth <= 0) return "";
@@ -85,10 +87,12 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
   lookups,
   editorLoadKey,
   collapsedIds,
-  rootRef,
+  followupCountByTaskId,
+  setNodeRef,
   onToggleCollapse,
   onUpdateNode,
   onAddSubtask,
+  onAddFollowupForTask,
   onRemoveSubtask,
 }) => {
   const {
@@ -163,12 +167,14 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
     }
   };
 
+  const subtaskFollowupCount = !isRoot ? (followupCountByTaskId.get(node.id) ?? 0) : 0;
+
   return (
     <div className={indentClassForDepth(depth)}>
       <section
-        ref={isRoot ? rootRef : undefined}
+        ref={setNodeRef(isRoot ? `root:${node.id}` : `sub:${node.id}`)}
         data-testid={isRoot ? "flow-root-card" : `flow-subtask-${node.id}`}
-        className={`@container overflow-hidden rounded-xl border bg-white transition-shadow ${
+        className={`@container relative overflow-hidden rounded-xl border bg-white transition-shadow ${
           isRoot
             ? "border-gray-200 shadow-md ring-1 ring-gray-900/5"
             : "border-gray-200 shadow-xs hover:border-gray-300"
@@ -232,6 +238,21 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {!isRoot && (
+              <button
+                type="button"
+                data-testid={`add-subtask-followup-${node.id}`}
+                onClick={() => onAddFollowupForTask(node.id)}
+                title={t("Add On-Done chain for this subtask", "Pridať reťazec po dokončení pre túto podúlohu", "Kész utáni lánc hozzáadása az alfeladathoz")}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 text-caption font-semibold text-violet-700 transition hover:bg-violet-100"
+              >
+                <Sparkles className="size-3" />
+                <span>
+                  {t("On Done", "Po dokončení", "Kész után")}
+                  {subtaskFollowupCount > 0 ? ` (${subtaskFollowupCount})` : ""}
+                </span>
+              </button>
+            )}
             <TaskStatusSelect
               variant="chip"
               size="sm"
@@ -486,6 +507,12 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
             </div>
           </div>
         )}
+        {subtaskFollowupCount > 0 && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-1.5 top-12 hidden size-3 rounded-full border-2 border-white bg-violet-500 shadow-xs xl:block"
+          />
+        )}
       </section>
 
       {/* Indented recursive child subtasks */}
@@ -500,17 +527,20 @@ export const AdvancedTaskFormCard: React.FC<AdvancedTaskFormCardProps> = ({
               lookups={lookups}
               editorLoadKey={editorLoadKey}
               collapsedIds={collapsedIds}
+              followupCountByTaskId={followupCountByTaskId}
+              setNodeRef={setNodeRef}
               onToggleCollapse={onToggleCollapse}
               onUpdateNode={onUpdateNode}
               onAddSubtask={onAddSubtask}
+              onAddFollowupForTask={onAddFollowupForTask}
               onRemoveSubtask={onRemoveSubtask}
             />
           ))}
         </div>
       )}
 
-      {/* + Add subtask button directly underneath the card */}
-      {!isCollapsed && depth < MAX_DEPTH - 1 && (
+      {/* + Add subtask button directly underneath the card (max subtask level 4) */}
+      {!isCollapsed && depth < MAX_SUBTASK_DEPTH && (
         <div className={isRoot ? "mt-2.5" : "ml-3 mt-2.5"}>
           <button
             type="button"

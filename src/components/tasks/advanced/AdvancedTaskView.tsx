@@ -346,15 +346,19 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       for (const rule of queuedFollowups) {
         const el = nodeRefs.current.get(`rule:${rule.id}`);
         if (!el) continue;
+        const isSubtaskAnchor = rule.trigger_task_id !== root.id && nodeRefs.current.has(`sub:${rule.trigger_task_id}`);
+        const srcKey = isSubtaskAnchor ? `sub:${rule.trigger_task_id}` : `root:${root.id}`;
+        const srcOut = ptRight(srcKey) ?? rootOut;
+        if (!srcOut) continue;
         const r = el.getBoundingClientRect();
         next.push({
           id: `r-${rule.id}`,
-          x1: rootOut.x,
-          y1: rootOut.y,
+          x1: srcOut.x,
+          y1: srcOut.y,
           x2: r.left - box.left,
           y2: r.top + r.height / 2 - box.top,
           dashed: !rule.fired_at,
-          color: rule.fired_at ? "#10b981" : "#6366f1",
+          color: rule.fired_at ? "#10b981" : isSubtaskAnchor ? "#7c3aed" : "#6366f1",
         });
       }
     }
@@ -416,9 +420,13 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
 
   const handleRemoveSubtask = (id: string, isSaved: boolean) => {
     if (isSaved) {
-      // Explicit detach: keep child subtasks intact as top-level or let user detach one by one
+      // Explicit detach: keep the detached task and its chains intact in DB
       setDetachedSubtaskIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
       setSubtasks((prev) => prev.filter((s) => s.id !== id));
+      setQueuedFollowups((prev) => prev.filter((r) => r.trigger_task_id !== id));
+      if (slideoutTarget?.kind === "ruleStep" && queuedFollowups.some((r) => r.id === slideoutTarget.ruleId && r.trigger_task_id === id)) {
+        setSlideoutTarget(null);
+      }
       return;
     }
     const toRemove = new Set<string>([id]);
@@ -434,6 +442,10 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       }
     }
     setSubtasks((prev) => prev.filter((s) => !toRemove.has(s.id)));
+    setQueuedFollowups((prev) => prev.filter((r) => !toRemove.has(r.trigger_task_id)));
+    if (slideoutTarget?.kind === "ruleStep" && queuedFollowups.some((r) => r.id === slideoutTarget.ruleId && toRemove.has(r.trigger_task_id))) {
+      setSlideoutTarget(null);
+    }
   };
 
   // Left prerequisites handlers
@@ -505,17 +517,19 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
     }
   };
 
-  // Right On-Done chain handlers
-  const handleAddParallelChain = () => {
+  // Right On-Done chain handlers (supports anchoring to Root or any subtask L1–L4)
+  const handleAddParallelChain = (anchorTaskId?: string) => {
+    const targetId = anchorTaskId || root.id;
+    const anchor = targetId === root.id ? root : subtasks.find((s) => s.id === targetId) || root;
     const rule = createEmptyChainStep({
-      trigger_task_id: root.id,
+      trigger_task_id: anchor.id,
       sort_order: queuedFollowups.length,
-      assignees: [...root.assignees],
+      assignees: [...(anchor.assignees || root.assignees)],
       deadline_mode: "after_completion_workdays",
       deadline_offset_days: 3,
       inherit_links: true,
-      dev_spec_ids: [...(root.dev_spec_ids || [])],
-      prerequisite_task_ids: [root.id],
+      dev_spec_ids: [...(anchor.dev_spec_ids || [])],
+      prerequisite_task_ids: [anchor.id],
     });
     setQueuedFollowups((prev) => [...prev, rule]);
     setSlideoutTarget({ kind: "ruleStep", ruleId: rule.id, stepId: rule.id });
@@ -637,6 +651,38 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
   const subtaskIdSet = useMemo(() => new Set(subtasks.map((s) => s.id)), [subtasks]);
   const totalOnDoneSteps = useMemo(() => countAllChainSteps(queuedFollowups), [queuedFollowups]);
 
+  const orderedSubtasks = useMemo(() => {
+    const byParent = new Map<string, AdvancedTaskNode[]>();
+    for (const s of subtasks) {
+      const pid = s.parent_task_id || root.id;
+      const list = byParent.get(pid);
+      if (list) list.push(s);
+      else byParent.set(pid, [s]);
+    }
+    const out: Array<{ node: AdvancedTaskNode; depth: number }> = [];
+    const seen = new Set<string>([root.id]);
+    const walk = (pid: string, depth: number) => {
+      if (depth > 4) return;
+      for (const ch of byParent.get(pid) ?? []) {
+        if (seen.has(ch.id)) continue;
+        seen.add(ch.id);
+        out.push({ node: ch, depth });
+        walk(ch.id, depth + 1);
+      }
+    };
+    walk(root.id, 1);
+    return out;
+  }, [subtasks, root.id]);
+
+  const followupCountByTaskId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of queuedFollowups) {
+      const k = r.trigger_task_id || root.id;
+      map.set(k, (map.get(k) ?? 0) + 1);
+    }
+    return map;
+  }, [queuedFollowups, root.id]);
+
   return (
     <div
       style={entityAccentStyle("tasks")}
@@ -721,6 +767,9 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
                   <marker id="adv-arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#6366f1" />
                   </marker>
+                  <marker id="adv-arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed" />
+                  </marker>
                   <marker id="adv-arrow-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#0ea5e9" />
                   </marker>
@@ -734,11 +783,13 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
                   const marker =
                     c.color === "#6366f1"
                       ? "url(#adv-arrow-indigo)"
-                      : c.color === "#0ea5e9"
-                        ? "url(#adv-arrow-sky)"
-                        : c.color === "#10b981"
-                          ? "url(#adv-arrow-emerald)"
-                          : "url(#adv-arrow-slate)";
+                      : c.color === "#7c3aed"
+                        ? "url(#adv-arrow-violet)"
+                        : c.color === "#0ea5e9"
+                          ? "url(#adv-arrow-sky)"
+                          : c.color === "#10b981"
+                            ? "url(#adv-arrow-emerald)"
+                            : "url(#adv-arrow-slate)";
                   return (
                     <path
                       key={c.id}
@@ -756,7 +807,7 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
             )}
 
             {/* Left Column: Prerequisites */}
-            <aside className="relative z-10 min-w-0 xl:sticky xl:top-20">
+            <aside className="relative z-10 min-w-0">
               <PrerequisitesColumn
                 rootId={root.id}
                 subtaskIds={subtaskIdSet}
@@ -781,7 +832,8 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
                 lookups={lookups}
                 editorLoadKey={editorLoadKey}
                 collapsedIds={collapsedSubtasks}
-                rootRef={setRef(`root:${root.id}`)}
+                followupCountByTaskId={followupCountByTaskId}
+                setNodeRef={setRef}
                 onToggleCollapse={(id) =>
                   setCollapsedSubtasks((prev) => {
                     const next = new Set(prev);
@@ -792,13 +844,16 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
                 }
                 onUpdateNode={handleUpdateCenterNode}
                 onAddSubtask={handleAddSubtask}
+                onAddFollowupForTask={handleAddParallelChain}
                 onRemoveSubtask={handleRemoveSubtask}
               />
             </main>
 
             {/* Right Column: On-Done Sequential & Parallel Chains */}
-            <aside className="relative z-10 min-w-0 xl:sticky xl:top-20">
+            <aside className="relative z-10 min-w-0">
               <OnDoneChainsColumn
+                root={root}
+                orderedSubtasks={orderedSubtasks}
                 dependents={dependents}
                 queuedFollowups={queuedFollowups}
                 selectedStepId={slideoutTarget?.kind === "ruleStep" ? slideoutTarget.stepId : null}

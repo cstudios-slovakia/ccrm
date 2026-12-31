@@ -429,11 +429,20 @@ export const TaskNodeSlideout: React.FC<TaskNodeSlideoutProps> = ({
   if (!located) return null;
   const { chainIndex, stepIndex, rule, step, isHead, isLocked } = located;
   const update = (patch: Partial<TaskChainRule>) => onUpdateStep(rule.id, step.id, patch);
+  const anchorSubtask = rule.trigger_task_id !== root.id ? subtasks.find((s) => s.id === rule.trigger_task_id) : undefined;
+  const anchorLabel = anchorSubtask
+    ? `↳ ${anchorSubtask.title || t("Subtask", "Podúloha", "Alfeladat")}`
+    : `${t("Root", "Hlavná", "Fő")}: ${root.title || t("Untitled", "Bez názvu", "Névtelen")}`;
 
   const fanInOptions = [
-    { id: root.id, title: `${t("Root", "Hlavná", "Fő")}: ${root.title || t("Untitled", "Bez názvu", "Névtelen")}` },
+    { id: anchorSubtask ? anchorSubtask.id : root.id, title: anchorLabel },
+    ...(anchorSubtask
+      ? [{ id: root.id, title: `${t("Root", "Hlavná", "Fő")}: ${root.title || t("Untitled", "Bez názvu", "Névtelen")}` }]
+      : []),
     ...prerequisites.map((p) => ({ id: p.id, title: p.title || t("Untitled prerequisite", "Predchádzajúca", "Előfeltétel") })),
-    ...subtasks.map((s) => ({ id: s.id, title: `↳ ${s.title || t("Subtask", "Podúloha", "Alfeladat")}` })),
+    ...subtasks
+      .filter((s) => !anchorSubtask || s.id !== anchorSubtask.id)
+      .map((s) => ({ id: s.id, title: `↳ ${s.title || t("Subtask", "Podúloha", "Alfeladat")}` })),
   ];
 
   const onAssignEntity = (entity: MentionEntity) => {
@@ -458,7 +467,7 @@ export const TaskNodeSlideout: React.FC<TaskNodeSlideoutProps> = ({
           overline={
             isLocked
               ? t("Already spawned", "Už vytvorená", "Már létrejött")
-              : `${t("On Done", "Po dokončení", "Kész után")} · ${t("Chain", "Reťazec", "Lánc")} ${chainIndex + 1} · ${t("Step", "Krok", "Lépés")} ${stepIndex + 1}`
+              : `${t("On Done", "Po dokončení", "Kész után")}${anchorSubtask ? ` · ↳ ${anchorSubtask.title || t("Subtask", "Podúloha", "Alfeladat")}` : ""} · ${t("Chain", "Reťazec", "Lánc")} ${chainIndex + 1} · ${t("Step", "Krok", "Lépés")} ${stepIndex + 1}`
           }
           title={step.title}
           titleSlot={

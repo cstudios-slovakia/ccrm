@@ -228,13 +228,15 @@ export const PrerequisitesColumn: React.FC<PrerequisitesColumnProps> = ({
 };
 
 interface OnDoneChainsColumnProps {
+  root: AdvancedTaskNode;
+  orderedSubtasks: Array<{ node: AdvancedTaskNode; depth: number }>;
   dependents: AdvancedTaskNode[];
   queuedFollowups: TaskChainRule[];
   selectedStepId: string | null;
   selectedDependentId: string | null;
   systemLanguage: Language;
   setRef: (key: string) => (el: HTMLElement | null) => void;
-  onAddParallelChain: () => void;
+  onAddParallelChain: (anchorTaskId?: string) => void;
   onAddNextInChain: (ruleId: string) => void;
   onSelectStep: (ruleId: string, stepId: string) => void;
   onDeleteStep: (ruleId: string, stepId: string) => void;
@@ -242,6 +244,8 @@ interface OnDoneChainsColumnProps {
 }
 
 export const OnDoneChainsColumn: React.FC<OnDoneChainsColumnProps> = ({
+  root,
+  orderedSubtasks,
   dependents,
   queuedFollowups,
   selectedStepId,
@@ -267,23 +271,211 @@ export const OnDoneChainsColumn: React.FC<OnDoneChainsColumnProps> = ({
     [dependents, spawnedIds],
   );
 
-  const hasChains = queuedFollowups.length > 0;
-  const showTrackHeaders = queuedFollowups.length > 1;
+  // Partition queued follow-ups into Root chains vs Subtask-anchored chain groups
+  const subtaskIds = useMemo(() => new Set(orderedSubtasks.map((x) => x.node.id)), [orderedSubtasks]);
+  const rootChains = useMemo(
+    () => queuedFollowups.filter((r) => !subtaskIds.has(r.trigger_task_id) || r.trigger_task_id === root.id),
+    [queuedFollowups, subtaskIds, root.id],
+  );
+  const subtaskChainGroups = useMemo(() => {
+    const byAnchor = new Map<string, TaskChainRule[]>();
+    for (const r of queuedFollowups) {
+      if (subtaskIds.has(r.trigger_task_id) && r.trigger_task_id !== root.id) {
+        const list = byAnchor.get(r.trigger_task_id);
+        if (list) list.push(r);
+        else byAnchor.set(r.trigger_task_id, [r]);
+      }
+    }
+    return orderedSubtasks
+      .filter((x) => byAnchor.has(x.node.id))
+      .map((x) => ({
+        subtask: x.node,
+        depth: x.depth,
+        chains: byAnchor.get(x.node.id)!,
+      }));
+  }, [orderedSubtasks, queuedFollowups, subtaskIds, root.id]);
+
+  const hasRootChains = rootChains.length > 0;
+  const showRootTrackHeaders = rootChains.length > 1;
+
+  const renderChainTrack = (
+    rule: TaskChainRule,
+    chainIdx: number,
+    showTrackHeader: boolean,
+    isSubtaskAnchor: boolean,
+    nextTestId: string,
+  ) => {
+    const track = flattenChainTrack(rule);
+    const isLocked = Boolean(rule.fired_at);
+    const borderSoft = isSubtaskAnchor ? "border-violet-200/80 bg-violet-50/30" : "border-indigo-200/80 bg-indigo-50/30";
+    const accentText = isSubtaskAnchor ? "text-violet-700" : "text-indigo-700";
+    const accentMuted = isSubtaskAnchor ? "text-violet-500" : "text-indigo-500";
+    const accentBadge = isSubtaskAnchor ? "bg-violet-100 text-violet-700" : "bg-indigo-100 text-indigo-700";
+    const accentDashed = isSubtaskAnchor
+      ? "border-dashed border-violet-200 bg-white hover:border-violet-400"
+      : "border-dashed border-indigo-200 bg-white hover:border-indigo-400";
+    const accentActive = isSubtaskAnchor
+      ? "border-violet-500 bg-violet-50/60 ring-2 ring-violet-200"
+      : "border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-200";
+    const accentDot = isSubtaskAnchor ? "bg-violet-500" : "bg-indigo-500";
+    const accentNextBtn = isSubtaskAnchor
+      ? "border-violet-200 text-violet-700 hover:border-violet-400 hover:bg-violet-50"
+      : "border-indigo-200 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50";
+
+    return (
+      <div
+        key={rule.id}
+        data-testid={isSubtaskAnchor ? `subtask-chain-${rule.trigger_task_id}-${chainIdx}` : `parallel-chain-${chainIdx}`}
+        className={`rounded-xl border p-2.5 ${showTrackHeader ? borderSoft : "border-transparent bg-transparent p-0"}`}
+      >
+        {showTrackHeader && (
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className={`inline-flex items-center gap-1 text-micro font-bold uppercase tracking-wide ${accentText}`}>
+              <Layers className="size-3" />
+              {t(`Parallel chain ${chainIdx + 1}`, `Paralelný reťazec ${chainIdx + 1}`, `${chainIdx + 1}. párhuzamos lánc`)}
+            </span>
+            <span className={`text-micro ${accentMuted}`}>
+              {track.length} {t(track.length === 1 ? "step" : "steps", "krok", "lépés")}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-col">
+          {track.map((step, stepIdx) => {
+            const isHead = stepIdx === 0;
+            const active = selectedStepId === step.id;
+            const desc = snippetOf(step.description);
+            const subCount = step.subtasks_blueprint?.length || 0;
+            return (
+              <React.Fragment key={step.id}>
+                {stepIdx > 0 && (
+                  <div className={`flex items-center justify-center gap-1.5 py-1.5 text-micro font-medium ${accentText}`}>
+                    <ArrowDown className="size-3.5" />
+                    <span className="rounded-full border border-gray-200 bg-white px-2 py-0.5">
+                      {t("then", "potom", "majd")} · {formatDeadlineRuleLabel(step, systemLanguage)}
+                    </span>
+                  </div>
+                )}
+                <div
+                  ref={isHead ? setRef(`rule:${rule.id}`) : undefined}
+                  data-testid={`flow-rule-${step.id}`}
+                  onClick={() => onSelectStep(rule.id, step.id)}
+                  className={`relative cursor-pointer rounded-xl border-2 p-3 transition ${
+                    isLocked
+                      ? "border-emerald-300 bg-emerald-50/60"
+                      : active
+                        ? accentActive
+                        : accentDashed
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-micro font-bold uppercase ${
+                          isLocked ? "bg-emerald-100 text-emerald-800" : accentBadge
+                        }`}
+                      >
+                        {isLocked
+                          ? t("Spawned", "Vytvorená", "Létrejött")
+                          : isHead
+                            ? t("On Done", "Po dokončení", "Kész után")
+                            : `${t("Step", "Krok", "Lépés")} ${stepIdx + 1}`}
+                      </span>
+                      {isHead && rule.prerequisite_task_ids.length > 1 && (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-micro font-semibold text-amber-800">
+                          {t(
+                            `Waits for ${rule.prerequisite_task_ids.length}`,
+                            `Čaká na ${rule.prerequisite_task_ids.length}`,
+                            `${rule.prerequisite_task_ids.length} előf.`,
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteStep(rule.id, step.id);
+                        }}
+                        title={t("Delete step", "Odstrániť krok", "Lépés törlése")}
+                        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-gray-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <h4 className="mt-1.5 line-clamp-2 text-ui font-bold text-gray-900">
+                    {step.title || t("Untitled follow-up", "Nadväzujúca úloha", "Követő feladat")}
+                  </h4>
+
+                  {desc && (
+                    <p className="mt-1 line-clamp-2 text-caption leading-snug text-gray-500">
+                      {desc}
+                    </p>
+                  )}
+
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-micro text-gray-500">
+                    {isHead && (
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
+                        <Clock className="size-3" />
+                        {formatDeadlineRuleLabel(step, systemLanguage)}
+                      </span>
+                    )}
+                    {subCount > 0 && (
+                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">
+                        +{subCount} {t("sub", "pod.", "alf.")}
+                      </span>
+                    )}
+                    {step.assignees?.[0] && (
+                      <span className="ml-auto truncate font-medium text-gray-600">
+                        {step.assignees[0]}
+                      </span>
+                    )}
+                  </div>
+
+                  {isHead && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute -left-1.5 top-1/2 hidden size-3 -translate-y-1/2 rounded-full border-2 border-white ${accentDot} shadow-xs xl:block`}
+                    />
+                  )}
+                </div>
+              </React.Fragment>
+            );
+          })}
+
+          {!isLocked && (
+            <button
+              type="button"
+              data-testid={nextTestId}
+              onClick={() => onAddNextInChain(rule.id)}
+              className={`mt-2 flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed bg-white/80 px-2.5 py-1.5 text-caption font-semibold transition ${accentNextBtn}`}
+            >
+              <Plus className="size-3.5" />
+              {t("Add next in chain", "Pridať ďalší krok", "Következő lépés")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="space-y-3" data-testid="on-done-column">
+    <div className="space-y-4" data-testid="on-done-column">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="type-overline text-gray-500">
           {t("On Done chains", "Po dokončení", "Kész után")} ({visibleDependents.length + queuedFollowups.length})
         </h3>
         <button
           type="button"
-          data-testid={hasChains ? "add-parallel-chain-button" : "add-followup-button"}
-          onClick={onAddParallelChain}
+          data-testid={hasRootChains ? "add-parallel-chain-button" : "add-followup-button"}
+          onClick={() => onAddParallelChain(root.id)}
           className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 text-caption font-semibold text-indigo-700 shadow-2xs hover:bg-indigo-100"
         >
           <Sparkles className="size-3" />
-          {hasChains
+          {hasRootChains
             ? t("Parallel chain", "Paralelný reťazec", "Párhuzamos lánc")
             : t("Add on done", "Pridať po dokončení", "Hozzáadás")}
         </button>
@@ -322,176 +514,69 @@ export const OnDoneChainsColumn: React.FC<OnDoneChainsColumnProps> = ({
         </div>
       )}
 
-      {/* Parallel On-Done Chains */}
-      {queuedFollowups.length === 0 && visibleDependents.length === 0 ? (
+      {/* Root On-Done Chains */}
+      {rootChains.length === 0 && subtaskChainGroups.length === 0 && visibleDependents.length === 0 ? (
         <div className="rounded-xl border border-dashed border-indigo-200 bg-white/70 p-4 text-center text-caption text-gray-500">
           {t(
-            "No on-done tasks yet. Add one to auto-create tasks sequentially or in parallel when this task is completed.",
-            "Zatiaľ žiadne úlohy po dokončení. Pridajte sekvenčný alebo paralelný reťazec.",
-            "Még nincs kész utáni feladat. Adjon hozzá szekvenciális vagy párhuzamos láncot.",
+            "No on-done tasks yet. Add one to the root task or any subtask (L1–L4) to build sequential or parallel chains.",
+            "Zatiaľ žiadne úlohy po dokončení. Pridajte reťazec na hlavnú úlohu alebo podúlohu (L1–L4).",
+            "Még nincs kész utáni feladat. Adjon hozzá láncot a fő feladathoz vagy bármely alfeladathoz (L1–L4).",
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {queuedFollowups.map((rule, chainIdx) => {
-            const track = flattenChainTrack(rule);
-            const isLocked = Boolean(rule.fired_at);
-            return (
-              <div
-                key={rule.id}
-                data-testid={`parallel-chain-${chainIdx}`}
-                className={`rounded-xl border p-2.5 ${
-                  showTrackHeaders
-                    ? "border-indigo-200/80 bg-indigo-50/30"
-                    : "border-transparent bg-transparent p-0"
-                }`}
+        <>
+          {rootChains.length > 0 && (
+            <div className="space-y-4">
+              {rootChains.map((rule, chainIdx) =>
+                renderChainTrack(rule, chainIdx, showRootTrackHeaders, false, `add-chain-next-${chainIdx}`),
+              )}
+              <button
+                type="button"
+                data-testid="add-parallel-chain-bottom"
+                onClick={() => onAddParallelChain(root.id)}
+                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-indigo-300 bg-white/70 px-3 py-2 text-ui font-semibold text-indigo-700 transition hover:bg-indigo-50"
               >
-                {showTrackHeaders && (
-                  <div className="mb-2 flex items-center justify-between px-0.5">
-                    <span className="inline-flex items-center gap-1 text-micro font-bold uppercase tracking-wide text-indigo-700">
-                      <Layers className="size-3" />
-                      {t(`Parallel chain ${chainIdx + 1}`, `Paralelný reťazec ${chainIdx + 1}`, `${chainIdx + 1}. párhuzamos lánc`)}
-                    </span>
-                    <span className="text-micro text-indigo-500">
-                      {track.length} {t(track.length === 1 ? "step" : "steps", "krok", "lépés")}
-                    </span>
-                  </div>
-                )}
+                <Plus className="size-4" />
+                {t("Add parallel chain", "Pridať paralelný reťazec", "Új párhuzamos lánc")}
+              </button>
+            </div>
+          )}
 
-                <div className="flex flex-col">
-                  {track.map((step, stepIdx) => {
-                    const isHead = stepIdx === 0;
-                    const active = selectedStepId === step.id;
-                    const desc = snippetOf(step.description);
-                    const subCount = step.subtasks_blueprint?.length || 0;
-                    return (
-                      <React.Fragment key={step.id}>
-                        {stepIdx > 0 && (
-                          <div className="flex items-center justify-center gap-1.5 py-1.5 text-micro font-medium text-indigo-600">
-                            <ArrowDown className="size-3.5" />
-                            <span className="rounded-full border border-indigo-100 bg-white px-2 py-0.5">
-                              {t("then", "potom", "majd")} · {formatDeadlineRuleLabel(step, systemLanguage)}
-                            </span>
-                          </div>
-                        )}
-                        <div
-                          ref={isHead ? setRef(`rule:${rule.id}`) : undefined}
-                          data-testid={`flow-rule-${step.id}`}
-                          onClick={() => onSelectStep(rule.id, step.id)}
-                          className={`relative cursor-pointer rounded-xl border-2 p-3 transition ${
-                            isLocked
-                              ? "border-emerald-300 bg-emerald-50/60"
-                              : active
-                                ? "border-indigo-500 bg-indigo-50/60 ring-2 ring-indigo-200"
-                                : "border-dashed border-indigo-200 bg-white hover:border-indigo-400"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-micro font-bold uppercase ${
-                                  isLocked
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-indigo-100 text-indigo-700"
-                                }`}
-                              >
-                                {isLocked
-                                  ? t("Spawned", "Vytvorená", "Létrejött")
-                                  : isHead
-                                    ? t("On Done", "Po dokončení", "Kész után")
-                                    : `${t("Step", "Krok", "Lépés")} ${stepIdx + 1}`}
-                              </span>
-                              {isHead && rule.prerequisite_task_ids.length > 1 && (
-                                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-micro font-semibold text-amber-800">
-                                  {t(
-                                    `Waits for ${rule.prerequisite_task_ids.length}`,
-                                    `Čaká na ${rule.prerequisite_task_ids.length}`,
-                                    `${rule.prerequisite_task_ids.length} előf.`,
-                                  )}
-                                </span>
-                              )}
-                            </div>
-                            {!isLocked && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteStep(rule.id, step.id);
-                                }}
-                                title={t("Delete step", "Odstrániť krok", "Lépés törlése")}
-                                className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-gray-400 hover:bg-rose-50 hover:text-rose-600"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </button>
-                            )}
-                          </div>
-
-                          <h4 className="mt-1.5 line-clamp-2 text-ui font-bold text-gray-900">
-                            {step.title || t("Untitled follow-up", "Nadväzujúca úloha", "Követő feladat")}
-                          </h4>
-
-                          {desc && (
-                            <p className="mt-1 line-clamp-2 text-caption leading-snug text-gray-500">
-                              {desc}
-                            </p>
-                          )}
-
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-micro text-gray-500">
-                            {isHead && (
-                              <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
-                                <Clock className="size-3" />
-                                {formatDeadlineRuleLabel(step, systemLanguage)}
-                              </span>
-                            )}
-                            {subCount > 0 && (
-                              <span className="rounded bg-gray-100 px-1.5 py-0.5 font-medium text-gray-600">
-                                +{subCount} {t("sub", "pod.", "alf.")}
-                              </span>
-                            )}
-                            {step.assignees?.[0] && (
-                              <span className="ml-auto truncate font-medium text-gray-600">
-                                {step.assignees[0]}
-                              </span>
-                            )}
-                          </div>
-
-                          {isHead && (
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute -left-1.5 top-1/2 hidden size-3 -translate-y-1/2 rounded-full border-2 border-white bg-indigo-500 shadow-xs xl:block"
-                            />
-                          )}
-                        </div>
-                      </React.Fragment>
-                    );
-                  })}
-
-                  {!isLocked && (
-                    <button
-                      type="button"
-                      data-testid={`add-chain-next-${chainIdx}`}
-                      onClick={() => onAddNextInChain(rule.id)}
-                      className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-indigo-200 bg-white/80 px-2.5 py-1.5 text-caption font-semibold text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-50"
-                    >
-                      <Plus className="size-3.5" />
-                      {t("Add next in chain", "Pridať ďalší krok", "Következő lépés")}
-                    </button>
-                  )}
-                </div>
+          {/* Subtask-anchored On-Done Chain Groups */}
+          {subtaskChainGroups.map(({ subtask, depth, chains }) => (
+            <div
+              key={subtask.id}
+              data-testid={`subtask-chains-group-${subtask.id}`}
+              className="space-y-2.5 rounded-xl border border-violet-200 bg-violet-50/40 p-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="truncate text-caption font-bold text-violet-800">
+                  ↳ L{depth} · {subtask.title || t("Untitled subtask", "Podúloha bez názvu", "Névtelen alfeladat")}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`add-subtask-parallel-${subtask.id}`}
+                  onClick={() => onAddParallelChain(subtask.id)}
+                  className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded border border-violet-200 bg-white px-1.5 text-micro font-semibold text-violet-700 hover:bg-violet-100"
+                >
+                  <Plus className="size-3" />
+                  {t("Parallel", "Paralelný", "Párhuzamos")}
+                </button>
               </div>
-            );
-          })}
-
-          <button
-            type="button"
-            data-testid="add-parallel-chain-bottom"
-            onClick={onAddParallelChain}
-            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-indigo-300 bg-white/70 px-3 py-2 text-ui font-semibold text-indigo-700 transition hover:bg-indigo-50"
-          >
-            <Plus className="size-4" />
-            {t("Add parallel chain", "Pridať paralelný reťazec", "Új párhuzamos lánc")}
-          </button>
-        </div>
+              <div className="space-y-3">
+                {chains.map((rule, idx) =>
+                  renderChainTrack(
+                    rule,
+                    idx,
+                    chains.length > 1,
+                    true,
+                    `add-subtask-chain-next-${subtask.id}-${idx}`,
+                  ),
+                )}
+              </div>
+            </div>
+          ))}
+        </>
       )}
     </div>
   );

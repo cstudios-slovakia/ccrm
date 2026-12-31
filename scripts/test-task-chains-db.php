@@ -121,15 +121,11 @@ $check('Parent cycle detected (self)', ccrm_task_parent_would_cycle($pdo, $rootI
 $check('Parent cycle detected (parent -> descendant)', ccrm_task_parent_would_cycle($pdo, $rootId, $sub3['id']));
 $check('Dependency cycle detected (t-pre-a depends on rootId)', ccrm_task_dep_would_cycle($pdo, 't-pre-a', $rootId));
 
-// Exceed max depth 8
-$chainParent = $sub3['id'];
-for ($lvl = 4; $lvl <= 8; $lvl++) {
-    $nid = "t-depth-{$lvl}";
-    $pdo->prepare("INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `priority`, `deadline`, `status`, `owner`, `created_at`) VALUES (?, ?, ?, 'low', CURDATE(), 'new', 'Ada Admin', CURDATE())")
-        ->execute([$nid, $chainParent, "Depth {$lvl}"]);
-    $chainParent = $nid;
-}
-$check('Depth > 8 rejected by ccrm_task_parent_would_cycle', ccrm_task_parent_would_cycle($pdo, 't-depth-9', $chainParent));
+// Enforce max subtask level 4 (Root=0 -> L1 -> L2 -> L3 -> L4 allowed; L5 rejected)
+$pdo->prepare("INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `priority`, `deadline`, `status`, `owner`, `created_at`) VALUES ('t-depth-4', ?, 'Depth 4', 'low', CURDATE(), 'new', 'Ada Admin', CURDATE())")
+    ->execute([$sub3['id']]);
+$check('Depth 4 (L4 under L3) allowed by ccrm_task_parent_would_cycle', !ccrm_task_parent_would_cycle($pdo, 't-depth-4', $sub3['id']));
+$check('Depth > 4 (L5 under L4) rejected by ccrm_task_parent_would_cycle', ccrm_task_parent_would_cycle($pdo, 't-depth-5', 't-depth-4'));
 
 // 4. Complete Prereq A -> Root task gets task_unblocked notification
 $pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = 't-pre-a'");
@@ -277,6 +273,64 @@ $check('Completing A2 spawns A3', count($onA3['spawned']) === 1 && $onA3['spawne
 $pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$idByTitle['Chain B Step 1']]);
 $onB2 = ccrm_task_chain_on_done($pdo, $idByTitle['Chain B Step 1'], $admin, '2026-05-14');
 $check('Completing B1 spawns B2 independently', count($onB2['spawned']) === 1 && $onB2['spawned'][0]['title'] === 'Chain B Step 2', $onB2);
+
+// 12. Subtask-anchored sequential & parallel On-Done chains
+$saveSubChains = ccrm_advanced_task_save($pdo, $adminScope, $admin, [
+    'root_temp_id' => 'tmp-subchain-root',
+    'root' => [
+        'title' => 'Subtask Chains Root',
+        'priority' => 'medium',
+        'deadline' => '2026-05-15',
+        'assignees' => ['Ada Admin'],
+    ],
+    'subtasks' => [
+        ['id' => 'tmp-sub-anchor', 'parent_task_id' => 'tmp-subchain-root', 'title' => 'Backend API', 'assignees' => ['Dan Dev']],
+    ],
+    'queued_followups' => [
+        [
+            'id' => 'tmp-sub-a1',
+            'trigger_task_id' => 'tmp-sub-anchor',
+            'title' => 'Sub A1',
+            'deadline_mode' => 'after_completion_workdays',
+            'deadline_offset_days' => 1,
+            'inherit_links' => true,
+            'next_rules_blueprint' => [
+                [
+                    'title' => 'Sub A2',
+                    'deadline_mode' => 'after_completion_workdays',
+                    'deadline_offset_days' => 1,
+                    'inherit_links' => true,
+                ],
+            ],
+        ],
+        [
+            'id' => 'tmp-sub-b1',
+            'trigger_task_id' => 'tmp-sub-anchor',
+            'title' => 'Sub B1',
+            'deadline_mode' => 'after_completion_workdays',
+            'deadline_offset_days' => 1,
+            'inherit_links' => true,
+        ],
+    ],
+]);
+$subAnchorId = $saveSubChains['id_map']['tmp-sub-anchor'] ?? '';
+$subGraph = ccrm_task_chain_get_graph($pdo, $adminScope, $saveSubChains['saved_task_id']);
+$subRules = array_values(array_filter($subGraph['queued_followups'] ?? [], static fn($r) => ($r['trigger_task_id'] ?? '') === $subAnchorId));
+$check('Subtask-anchored chains saved and returned by get_graph', $saveSubChains['ok'] && $subAnchorId !== '' && count($subRules) === 2, $subRules);
+
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$subAnchorId]);
+$onSub = ccrm_task_chain_on_done($pdo, $subAnchorId, $admin, '2026-05-15');
+$subSpawnTitles = array_column($onSub['spawned'], 'title');
+sort($subSpawnTitles);
+$check('Completing subtask spawns BOTH Sub A1 and Sub B1 in parallel', $subSpawnTitles === ['Sub A1', 'Sub B1'], $onSub);
+
+$subA1Id = '';
+foreach ($onSub['spawned'] as $sp) {
+    if ($sp['title'] === 'Sub A1') $subA1Id = $sp['task_id'];
+}
+$pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$subA1Id]);
+$onSubA2 = ccrm_task_chain_on_done($pdo, $subA1Id, $admin, '2026-05-18');
+$check('Completing Sub A1 spawns chained Sub A2', count($onSubA2['spawned']) === 1 && $onSubA2['spawned'][0]['title'] === 'Sub A2', $onSubA2);
 
 echo "\n" . ($fails === 0 ? "ALL TASK CHAINS DB TESTS PASSED.\n" : "{$fails} FAILURE(S).\n");
 exit($fails === 0 ? 0 : 1);

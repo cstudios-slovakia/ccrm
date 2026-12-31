@@ -131,13 +131,24 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     await rootEditor.click();
     await rootEditor.fill("Main billing rollout");
 
-    // 2. Recursive subtasks: add L1, then add L2 underneath L1
+    // 2. Recursive subtasks: add L1 -> L2 -> L3 -> L4, confirm L4 has NO add-subtask button (max level 4)
     await page.getByTestId("add-root-subtask-button").click();
-    const l1Card = page.locator("[data-testid^='flow-subtask-']").first();
+    const l1Card = page.locator("[data-testid^='flow-subtask-']").nth(0);
+    const l1Id = ((await l1Card.getAttribute("data-testid")) || "").replace("flow-subtask-", "");
     await l1Card.locator("textarea").first().fill("Implement invoices");
-    await page.locator("[data-testid^='add-subtask-button-']").first().click();
+    await page.getByTestId(`add-subtask-button-${l1Id}`).click();
     const l2Card = page.locator("[data-testid^='flow-subtask-']").nth(1);
+    const l2Id = ((await l2Card.getAttribute("data-testid")) || "").replace("flow-subtask-", "");
     await l2Card.locator("textarea").first().fill("Invoice PDF layout");
+    await page.getByTestId(`add-subtask-button-${l2Id}`).click();
+    const l3Card = page.locator("[data-testid^='flow-subtask-']").nth(2);
+    const l3Id = ((await l3Card.getAttribute("data-testid")) || "").replace("flow-subtask-", "");
+    await l3Card.locator("textarea").first().fill("PDF header template");
+    await page.getByTestId(`add-subtask-button-${l3Id}`).click();
+    const l4Card = page.locator("[data-testid^='flow-subtask-']").nth(3);
+    const l4Id = ((await l4Card.getAttribute("data-testid")) || "").replace("flow-subtask-", "");
+    await l4Card.locator("textarea").first().fill("Logo SVG embed");
+    await expect(page.getByTestId(`add-subtask-button-${l4Id}`)).toHaveCount(0);
 
     // 3. Left column: create prerequisite on spot -> opens slideout -> fill title & description
     await page.getByTestId("create-prerequisite-button").click();
@@ -164,31 +175,47 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     await slideout.getByRole("button", { name: /^(Done|Hotovo|Kész)$/i }).click();
     await expect(slideout).toBeHidden();
 
-    // Add second parallel chain
+    // Add second parallel chain on Root
     await page.getByTestId("add-parallel-chain-button").click();
     await expect(slideout).toBeVisible();
     await slideout.locator("textarea").first().fill("Update Billing Docs");
     await slideout.getByRole("button", { name: /^(Done|Hotovo|Kész)$/i }).click();
     await expect(slideout).toBeHidden();
 
+    // 5. Add On-Done chain anchored to Subtask L1 (Step 1 -> Step 2)
+    await page.getByTestId(`add-subtask-followup-${l1Id}`).click();
+    await expect(slideout).toBeVisible();
+    await slideout.locator("textarea").first().fill("Invoice Unit Tests");
+    await page.getByTestId("slideout-next-in-chain-button").click();
+    await slideout.locator("textarea").first().fill("Deploy Invoice Worker");
+    await slideout.getByRole("button", { name: /^(Done|Hotovo|Kész)$/i }).click();
+    await expect(slideout).toBeHidden();
+
     await expect(page.getByTestId("on-done-column").getByText("QA & Release")).toBeVisible();
     await expect(page.getByTestId("on-done-column").getByText("Client Sign-Off")).toBeVisible();
     await expect(page.getByTestId("on-done-column").getByText("Update Billing Docs")).toBeVisible();
+    await expect(page.getByTestId(`subtask-chains-group-${l1Id}`).getByText("Invoice Unit Tests")).toBeVisible();
+    await expect(page.getByTestId(`subtask-chains-group-${l1Id}`).getByText("Deploy Invoice Worker")).toBeVisible();
 
     await page.getByTestId("save-advanced-task-button").click();
     await expect(page.getByText(/saved|uložené|mentve/i)).toBeVisible();
 
     expect(savedPayload?.root?.title).toBe("Launch Billing Engine");
-    expect(savedPayload?.subtasks?.length).toBe(2);
+    expect(savedPayload?.subtasks?.length).toBe(4);
     expect(savedPayload?.subtasks?.[1]?.parent_task_id).toBe(savedPayload?.subtasks?.[0]?.id);
+    expect(savedPayload?.subtasks?.[2]?.parent_task_id).toBe(savedPayload?.subtasks?.[1]?.id);
+    expect(savedPayload?.subtasks?.[3]?.parent_task_id).toBe(savedPayload?.subtasks?.[2]?.id);
     expect(savedPayload?.prerequisites?.length).toBe(1);
     expect(savedPayload?.prerequisites?.[0]?.id).toMatch(/^tmp-pre-/);
     expect(savedPayload?.prerequisites?.[0]?.title).toBe("Stripe webhook setup");
-    expect(savedPayload?.queued_followups?.length).toBe(2);
+    expect(savedPayload?.queued_followups?.length).toBe(3);
     expect(savedPayload?.queued_followups?.[0]?.title).toBe("QA & Release");
     expect(savedPayload?.queued_followups?.[0]?.next_rules_blueprint?.length).toBe(1);
     expect(savedPayload?.queued_followups?.[0]?.next_rules_blueprint?.[0]?.title).toBe("Client Sign-Off");
     expect(savedPayload?.queued_followups?.[1]?.title).toBe("Update Billing Docs");
+    expect(savedPayload?.queued_followups?.[2]?.title).toBe("Invoice Unit Tests");
+    expect(savedPayload?.queued_followups?.[2]?.trigger_task_id).toBe(savedPayload?.subtasks?.[0]?.id);
+    expect(savedPayload?.queued_followups?.[2]?.next_rules_blueprint?.[0]?.title).toBe("Deploy Invoice Worker");
 
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);

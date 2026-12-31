@@ -49,21 +49,19 @@ test("buildRecursiveTaskTree never drops tasks involved in a cycle", () => {
   assert.deepEqual([...ids].sort(), ["a", "b"]);
 });
 
-test("wouldCreateParentCycle rejects self, ancestor->descendant, and depth > 8", () => {
+test("wouldCreateParentCycle rejects self, ancestor->descendant, and depth > 4", () => {
   const tasks = [
-    mkTask("n1", "N1"),
-    mkTask("n2", "N2", "n1"),
-    mkTask("n3", "N3", "n2"),
-    mkTask("n4", "N4", "n3"),
-    mkTask("n5", "N5", "n4"),
-    mkTask("n6", "N6", "n5"),
-    mkTask("n7", "N7", "n6"),
-    mkTask("n8", "N8", "n7"),
+    mkTask("root", "Root"),
+    mkTask("l1", "L1", "root"),
+    mkTask("l2", "L2", "l1"),
+    mkTask("l3", "L3", "l2"),
+    mkTask("l4", "L4", "l3"),
   ];
-  assert.equal(wouldCreateParentCycle(tasks, "n1", "n1"), true);
-  assert.equal(wouldCreateParentCycle(tasks, "n1", "n4"), true);
-  assert.equal(wouldCreateParentCycle(tasks, "n9", "n8"), true);
-  assert.equal(wouldCreateParentCycle(tasks, "n9", "n2"), false);
+  assert.equal(wouldCreateParentCycle(tasks, "root", "root"), true);
+  assert.equal(wouldCreateParentCycle(tasks, "root", "l3"), true);
+  assert.equal(wouldCreateParentCycle(tasks, "l4-new", "l3"), false);
+  assert.equal(wouldCreateParentCycle(tasks, "l5-new", "l4"), true);
+  assert.equal(wouldCreateParentCycle(tasks, "l3-new", "l2"), false);
 });
 
 test("rollupSubtaskCounts counts nested open and done subtasks", () => {

@@ -14,15 +14,17 @@ export interface SubtaskRollup {
   open: number;
 }
 
+export const MAX_SUBTASK_DEPTH = 4;
+
 /**
  * Returns true if setting `taskId.parentTaskId = parentId` would create a cycle
- * or exceed `maxDepth`.
+ * or exceed `maxDepth` (Root = 0, Subtasks = L1..L4 when `maxDepth = 4`).
  */
 export function wouldCreateParentCycle(
   tasks: ReadonlyArray<Pick<Task, "id" | "parentTaskId">>,
   taskId: string,
   parentId: string | null | undefined,
-  maxDepth = 8,
+  maxDepth = MAX_SUBTASK_DEPTH,
 ): boolean {
   const pid = (parentId || "").trim();
   if (!pid) return false;
@@ -68,7 +70,7 @@ export function wouldCreateParentCycle(
     }
   }
 
-  return ancestorDepth + 1 + subtreeHeight > maxDepth;
+  return ancestorDepth + subtreeHeight > maxDepth;
 }
 
 /**
@@ -78,7 +80,7 @@ export function wouldCreateParentCycle(
 export function buildRecursiveTaskTree(
   bucketTasks: readonly Task[],
   allEntityTasks: readonly Task[] = bucketTasks,
-  maxDepth = 8,
+  maxDepth = MAX_SUBTASK_DEPTH,
 ): RecursiveTaskNode[] {
   const bucketIds = new Set(bucketTasks.map((t) => t.id));
   const allById = new Map(allEntityTasks.map((t) => [t.id, t]));
