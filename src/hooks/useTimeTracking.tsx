@@ -415,6 +415,14 @@ export function TimeTrackingProvider({
     }
   }, [version, enabled, userId, refreshRunning, refreshTotals]);
 
+  // Task chains / subtasks changed: refresh totals & rollups locally without cross-tab broadcast churn.
+  useEffect(() => {
+    if (!enabled || !userId || typeof window === "undefined") return;
+    const onChainsUpdated = () => setVersion((v) => v + 1);
+    window.addEventListener("ccrm-task-chains-updated", onChainsUpdated);
+    return () => window.removeEventListener("ccrm-task-chains-updated", onChainsUpdated);
+  }, [enabled, userId]);
+
   const primaryRunning = running[0] ?? null;
   const runningKey = running.map((e) => e.id).join(",");
 

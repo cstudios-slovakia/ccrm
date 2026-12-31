@@ -611,27 +611,43 @@ if (!function_exists('ccrm_tt_default_settings')) {
 
     // ----- JSON shape and live entity attribution ---------------------------------------
 
-    /** Live effective project SQL expression: task's related_project_id first, then legacy te.project_id snapshot, then ticket's project_id. */
+    /**
+     * Live effective project SQL expression:
+     *   1) own task's related_project_id, legacy te.project_id, or ticket's project_id
+     *   2) ancestor task's related_project_id (tp1..tp4)
+     *   3) spawning trigger task's related_project_id (when inherit_links = 1)
+     */
     function ccrm_tt_eff_project_expr(): string {
-        return "COALESCE(NULLIF(t.`related_project_id`, ''), NULLIF(te.`project_id`, ''), NULLIF(k.`project_id`, ''))";
+        return "COALESCE(NULLIF(t.`related_project_id`, ''), NULLIF(te.`project_id`, ''), NULLIF(k.`project_id`, ''), NULLIF(tp1.`related_project_id`, ''), NULLIF(tp2.`related_project_id`, ''), NULLIF(tp3.`related_project_id`, ''), NULLIF(tp4.`related_project_id`, ''), NULLIF(ttr.`related_project_id`, ''))";
     }
 
-    /** Live effective client SQL expression: project's canonical client first, else task's client/lead, else ticket's client. */
+    /**
+     * Live effective client SQL expression:
+     *   1) resolved project's canonical client
+     *   2) own task's lead/client
+     *   3) ticket's client
+     *   4) ancestor / spawning trigger task's lead/client
+     */
     function ccrm_tt_eff_client_expr(): string {
-        return "COALESCE(NULLIF(p.`client_id`, ''), NULLIF(pl.`client_id`, ''), NULLIF(p.`lead_id`, ''), NULLIF(tl.`client_id`, ''), NULLIF(t.`related_lead_id`, ''), NULLIF(kl.`client_id`, ''), NULLIF(k.`client_id`, ''))";
+        return "COALESCE(NULLIF(p.`client_id`, ''), NULLIF(pl.`client_id`, ''), NULLIF(p.`lead_id`, ''), NULLIF(tl.`client_id`, ''), NULLIF(t.`related_lead_id`, ''), NULLIF(kl.`client_id`, ''), NULLIF(k.`client_id`, ''), NULLIF(tpl.`client_id`, ''), NULLIF(tp1.`related_lead_id`, ''), NULLIF(tp2.`related_lead_id`, ''), NULLIF(tp3.`related_lead_id`, ''), NULLIF(tp4.`related_lead_id`, ''), NULLIF(ttr.`related_lead_id`, ''))";
     }
 
-    /** Shared LEFT JOINs resolving task -> project -> client / lead -> client live on read. */
+    /** Shared LEFT JOINs resolving task -> ancestors / trigger -> project -> client / lead -> client live on read. */
     function ccrm_tt_entity_joins(): string {
-        $realTasks = function_exists('ccrm_sql_real_tasks')
-            ? ccrm_sql_real_tasks('t')
-            : "(t.`task_kind` IS NULL OR t.`task_kind` <> 'recurring')";
+        $hasReal = function_exists('ccrm_sql_real_tasks');
         $effProject = ccrm_tt_eff_project_expr();
-        return " LEFT JOIN `tasks` t ON t.`id` = te.`task_id` AND " . $realTasks
+        return " LEFT JOIN `tasks` t ON t.`id` = te.`task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('t') : "(t.`task_kind` IS NULL OR t.`task_kind` <> 'recurring')")
             . " LEFT JOIN `tickets` k ON k.`id` = te.`ticket_id`"
+            . " LEFT JOIN `tasks` tp1 ON tp1.`id` = t.`parent_task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('tp1') : "(tp1.`task_kind` IS NULL OR tp1.`task_kind` <> 'recurring')")
+            . " LEFT JOIN `tasks` tp2 ON tp2.`id` = tp1.`parent_task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('tp2') : "(tp2.`task_kind` IS NULL OR tp2.`task_kind` <> 'recurring')")
+            . " LEFT JOIN `tasks` tp3 ON tp3.`id` = tp2.`parent_task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('tp3') : "(tp3.`task_kind` IS NULL OR tp3.`task_kind` <> 'recurring')")
+            . " LEFT JOIN `tasks` tp4 ON tp4.`id` = tp3.`parent_task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('tp4') : "(tp4.`task_kind` IS NULL OR tp4.`task_kind` <> 'recurring')")
+            . " LEFT JOIN (SELECT `spawned_task_id`, MIN(`trigger_task_id`) AS `trigger_task_id` FROM `task_chain_rules` WHERE `spawned_task_id` IS NOT NULL AND `spawned_task_id` <> '' AND `inherit_links` = 1 GROUP BY `spawned_task_id`) tcr ON tcr.`spawned_task_id` = COALESCE(NULLIF(tp4.`id`, ''), NULLIF(tp3.`id`, ''), NULLIF(tp2.`id`, ''), NULLIF(tp1.`id`, ''), t.`id`)"
+            . " LEFT JOIN `tasks` ttr ON ttr.`id` = tcr.`trigger_task_id` AND " . ($hasReal ? ccrm_sql_real_tasks('ttr') : "(ttr.`task_kind` IS NULL OR ttr.`task_kind` <> 'recurring')")
             . " LEFT JOIN `projects` p ON p.`id` = {$effProject}"
             . " LEFT JOIN `leads` pl ON pl.`id` = p.`lead_id`"
             . " LEFT JOIN `leads` tl ON tl.`id` = t.`related_lead_id`"
+            . " LEFT JOIN `leads` tpl ON tpl.`id` = COALESCE(NULLIF(tp1.`related_lead_id`, ''), NULLIF(tp2.`related_lead_id`, ''), NULLIF(tp3.`related_lead_id`, ''), NULLIF(tp4.`related_lead_id`, ''), NULLIF(ttr.`related_lead_id`, ''))"
             . " LEFT JOIN `leads` kl ON kl.`id` = k.`client_id`";
     }
 

@@ -4,7 +4,8 @@ import { useTimeTracking, useTimeTrackingClock } from "../../hooks/useTimeTracki
 import { formatMoney } from "../../utils/currency";
 import { taskCostFigure, withRunningSeconds, type TaskPersonTime } from "../../utils/taskTimeSummary.ts";
 import { getTaskPeople } from "../../utils/timeTrackingApi.ts";
-import { elapsedSeconds, formatDuration } from "../../utils/timeTracking.ts";
+import { computeLiveTaskTime } from "../../utils/taskTimeRollup.ts";
+import { formatDuration } from "../../utils/timeTracking.ts";
 import { readTimeCreate } from "./timeCreateBridge";
 
 /**
@@ -22,7 +23,7 @@ export function TaskTimeBreakdown({ taskId, users }: { taskId?: string; users: U
       return;
     }
     let live = true;
-    getTaskPeople(taskId)
+    getTaskPeople(taskId, { includeRelated: true })
       .then((rows) => {
         if (live) setPeople(rows);
       })
@@ -41,9 +42,10 @@ export function TaskTimeBreakdown({ taskId, users }: { taskId?: string; users: U
   const money = (n: number) => formatMoney(n, currency, language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const noRate = t("No rate — no employee linked", "Bez sadzby — nie je pripojený zamestnanec", "Nincs díj — nincs munkatárs hozzárendelve");
   const nameOf = (userId: string) => users.find((u) => u.id === userId)?.name || t("Unknown", "Neznámy", "Ismeretlen");
-  const runningEntry = tt.running.find((e) => e.taskId === taskId);
-  const runningHere = runningEntry && tt.userId
-    ? { userId: tt.userId, seconds: elapsedSeconds(runningEntry.startAt, nowMs) }
+  const summary = computeLiveTaskTime({ id: taskId, estimateMinutes: null }, tt.totals, tt.running, nowMs);
+  const runningSec = summary.runningDirectSeconds + summary.runningRelatedSeconds;
+  const runningHere = runningSec > 0 && tt.userId
+    ? { userId: tt.userId, seconds: runningSec }
     : null;
   const rows = withRunningSeconds(people, runningHere).sort(
     (a, b) => b.seconds - a.seconds || nameOf(a.userId).localeCompare(nameOf(b.userId)),

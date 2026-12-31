@@ -69,27 +69,79 @@ export interface TaskTimeRow {
   estimateSec: number | null;
 }
 
-/** Tracked seconds per task, most time first. `taskOf` returns the task's title and estimate in minutes. */
+export interface ProjectTaskInfo {
+  title: string;
+  estimateMinutes?: number | null;
+  parentTaskId?: string | null;
+  effectiveEstimateMinutes?: number | null;
+}
+
+/**
+ * Tracked seconds per task (grouping subtasks under their topmost visible root task),
+ * most time first. `taskOf` returns the task's title, parentTaskId and estimate in minutes.
+ */
 export const timeByTask = (
   entries: readonly { taskId: string | null; title: string; seconds: number }[],
-  taskOf: (taskId: string) => { title: string; estimateMinutes?: number | null } | undefined,
+  taskOf: (taskId: string) => ProjectTaskInfo | undefined,
   limit = 8,
 ): TaskTimeRow[] => {
-  const rows = new Map<string, TaskTimeRow>();
+  const resolveRootId = (taskId: string): string => {
+    let cur = taskId;
+    const seen = new Set<string>([cur]);
+    for (let i = 0; i < 8; i++) {
+      const info = taskOf(cur);
+      const pid = info?.parentTaskId?.trim() || "";
+      if (!pid || !taskOf(pid)) break;
+      if (seen.has(pid)) return taskId;
+      seen.add(pid);
+      cur = pid;
+    }
+    return cur;
+  };
+
+  const rows = new Map<string, TaskTimeRow & { hasOwnEstimate: boolean; childEstimateMin: number }>();
+  const seenChildForEst = new Set<string>();
+
   for (const e of entries) {
     if (e.seconds <= 0) continue;
-    const id = e.taskId ?? "";
-    const task = id ? taskOf(id) : undefined;
-    const row = rows.get(id) ?? {
-      taskId: id,
-      title: task?.title || e.title,
-      seconds: 0,
-      estimateSec: task?.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes * 60 : null,
-    };
+    const rawId = e.taskId ?? "";
+    const groupId = rawId ? resolveRootId(rawId) : "";
+    const groupTask = groupId ? taskOf(groupId) : undefined;
+    const rawTask = rawId && rawId !== groupId ? taskOf(rawId) : undefined;
+    const ownOrEffectiveMin =
+      groupTask?.effectiveEstimateMinutes && groupTask.effectiveEstimateMinutes > 0
+        ? groupTask.effectiveEstimateMinutes
+        : groupTask?.estimateMinutes && groupTask.estimateMinutes > 0
+          ? groupTask.estimateMinutes
+          : null;
+
+    let row = rows.get(groupId);
+    if (!row) {
+      row = {
+        taskId: groupId,
+        title: groupTask?.title || e.title,
+        seconds: 0,
+        estimateSec: ownOrEffectiveMin !== null ? Math.round(ownOrEffectiveMin * 60) : null,
+        hasOwnEstimate: Boolean(groupTask?.estimateMinutes && groupTask.estimateMinutes > 0) || Boolean(groupTask?.effectiveEstimateMinutes && groupTask.effectiveEstimateMinutes > 0),
+        childEstimateMin: 0,
+      };
+      rows.set(groupId, row);
+    }
     row.seconds += e.seconds;
-    rows.set(id, row);
+
+    if (rawTask?.estimateMinutes && rawTask.estimateMinutes > 0 && !seenChildForEst.has(rawId)) {
+      seenChildForEst.add(rawId);
+      row.childEstimateMin += rawTask.estimateMinutes;
+    }
   }
-  return [...rows.values()].sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title)).slice(0, limit);
+
+  return [...rows.values()]
+    .map(({ hasOwnEstimate, childEstimateMin, ...rest }) => ({
+      ...rest,
+      estimateSec: hasOwnEstimate ? rest.estimateSec : childEstimateMin > 0 ? Math.round(childEstimateMin * 60) : null,
+    }))
+    .sort((a, b) => b.seconds - a.seconds || a.title.localeCompare(b.title))
+    .slice(0, limit);
 };
 
 /** Share of the hours budget used, in whole percent (may exceed 100). Null without a positive budget. */

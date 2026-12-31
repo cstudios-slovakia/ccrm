@@ -1,23 +1,24 @@
 import { Play, Square } from "lucide-react";
 import type { Task } from "../../../types";
 import { useTimeTracking, useTimeTrackingClock } from "../../../hooks/useTimeTracking";
-import { elapsedSeconds, formatDuration } from "../../../utils/timeTracking.ts";
+import { formatDuration } from "../../../utils/timeTracking.ts";
+import { computeLiveTaskTime } from "../../../utils/taskTimeRollup.ts";
 import { ClockDigits } from "../../timeTracking/ClockDigits";
 
 /**
  * The "Time" cell of the task detail's properties strip: one control that starts the viewer's
- * timer on this task (or stops it), with the time tracked so far. Renders nothing where time
- * tracking is off or the viewer may not track, like the drawer's start button.
+ * timer on this task (or stops it), with the rolled-up time tracked across this task and its
+ * subtasks/prerequisites/On-Done chain. Stays enabled even when the task is locked.
  */
 export function TaskTimerCell({ task, className = "" }: { task: Task; className?: string }) {
   const tt = useTimeTracking();
   const { nowMs } = useTimeTrackingClock();
   if (!tt.enabled || !tt.viewer.canEdit) return null;
   const t = tt.t;
-  const running = tt.running.filter((e) => e.taskId === task.id);
-  const runningEntry = running[0] ?? null;
-  const tracked = (tt.totals.byTask[task.id] ?? 0) + running.reduce((sum, e) => sum + elapsedSeconds(e.startAt, nowMs), 0);
-  const estimate = task.estimateMinutes && task.estimateMinutes > 0 ? task.estimateMinutes * 60 : null;
+  const runningEntry = tt.running.find((e) => e.taskId === task.id) ?? null;
+  const summary = computeLiveTaskTime(task, tt.totals, tt.running, nowMs);
+  const tracked = summary.totalSeconds;
+  const estimate = summary.effectiveEstimateSec;
 
   const onClick = async (anchor: Element) => {
     if (runningEntry) {

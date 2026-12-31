@@ -38,6 +38,7 @@ import { TaskSelectCheckbox } from "../controls/TaskSelectCheckbox";
 import { TaskStatusSelect } from "../controls/TaskStatusSelect";
 import { UserAvatar } from "../controls/TaskAssigneeField";
 import { TaskListRow, type TaskListRowProps } from "./TaskListRow";
+import { TaskCardTimePill } from "../../timeTracking/TaskCardTimePill";
 
 const ACTION_BUTTON =
   "grid size-8 shrink-0 place-items-center rounded-md text-gray-500 transition-all cursor-pointer hover:bg-gray-100 hover:text-gray-700 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
@@ -489,6 +490,8 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
                   )}
                 </span>
               )}
+
+              <TaskCardTimePill task={task} />
 
               {renderLeadBadge(task, "max-w-35")}
               {renderTicketBadge(task, "max-w-45")}

@@ -721,4 +721,254 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);
   });
+
+  test("Time rollup: sums subtasks, prerequisites & On-Done tasks with breakdown, fallback estimate & unlocked timer", async ({ page }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const seededTasks = [
+      {
+        id: "t-pre",
+        title: "Stripe setup",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "12:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-root",
+        title: "Launch Billing",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "16:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        estimateMinutes: null,
+        createdAt: today,
+      },
+      {
+        id: "t-sub1",
+        parentTaskId: "t-root",
+        title: "Webhook handler",
+        description: "",
+        priority: "medium",
+        status: "New",
+        deadline: today,
+        deadlineTime: "15:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        estimateMinutes: 60,
+        createdAt: today,
+      },
+      {
+        id: "t-fol1",
+        title: "QA & Release",
+        description: "",
+        priority: "medium",
+        status: "New",
+        deadline: today,
+        deadlineTime: "18:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        estimateMinutes: 90,
+        createdAt: today,
+      },
+    ];
+
+    const consoleErrors = await startSession(page);
+    await page.route("**/sync.php**", (route) => {
+      if (route.request().method() !== "GET" || route.request().url().includes("probe=1")) {
+        return route.fulfill({ json: { success: true, dataVersion: 2, serverTime: "2026-12-31 18:00:00" } });
+      }
+      const payload = buildSyncPayload();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...payload, tasks: seededTasks }),
+      });
+    });
+
+    await page.route("**/api/advanced_tasks.php*", (route) => {
+      const body = route.request().postDataJSON() || {};
+      if (body.action === "batch_meta") {
+        return route.fulfill({
+          json: {
+            ok: true,
+            meta: {
+              "t-root": {
+                totalSubtasks: 1,
+                openSubtasks: 1,
+                totalPrerequisites: 1,
+                openPrerequisites: 1,
+                openPrerequisiteTitles: ["Stripe setup"],
+                prerequisites: [{ id: "t-pre", title: "Stripe setup", status: "New", isDone: false }],
+                blockingTasks: [],
+                queuedFollowups: 0,
+                queuedFollowupTitles: [],
+                devSpecsCount: 0,
+                hasSpecUpdate: false,
+              },
+            },
+          },
+        });
+      }
+      if (body.action === "get_graph") {
+        return route.fulfill({
+          json: {
+            ok: true,
+            root: { id: "t-root", title: "Launch Billing", description: "", priority: "high", status: "New", deadline: today, assignees: ["Erik"], dev_specs: [] },
+            ancestors: [],
+            subtasks: [{ id: "t-sub1", parent_task_id: "t-root", title: "Webhook handler", description: "", priority: "medium", status: "New", deadline: today, assignees: ["Erik"], dev_specs: [] }],
+            prerequisites: [{ id: "t-pre", title: "Stripe setup", description: "", priority: "high", status: "New", deadline: today, assignees: ["Erik"], dev_specs: [] }],
+            open_prerequisites: [{ id: "t-pre", title: "Stripe setup", status: "New" }],
+            open_prerequisites_total: 1,
+            locked_by_prerequisites: true,
+            dependents: [],
+            queued_followups: [],
+            dev_specs: [],
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, meta: {} } });
+    });
+
+    const mockUserId = String(buildSyncPayload().users?.[0]?.id || "user-1");
+    let sawIncludeRelated = false;
+    await page.route("**/api/time_entries.php**", async (route) => {
+      const url = new URL(route.request().url());
+      const action = url.searchParams.get("action") || "";
+      if (action === "settings") {
+        return route.fulfill({
+          json: {
+            success: true,
+            settings: {
+              rounding: "none",
+              hoursPerDay: 8,
+              requireTask: false,
+              requireProject: false,
+              parallel: { enabled: true, maxConcurrent: 4, blockSameProject: false },
+              presence: { intervalMinutes: 50, confirmWindowMinutes: 10, resumeWindowMinutes: 10 },
+              holidayOverrides: [],
+            },
+            defaultCountry: "SK",
+            me: { userId: mockUserId, employeeId: null, workCountry: "SK", startWhileRunning: "ask", presenceSound: {} },
+            viewer: { canEdit: true, canTeam: true, canCosts: true },
+          },
+        });
+      }
+      if (url.searchParams.has("running")) {
+        // Simulate a live running timer on subtask `t-sub1` started 5 minutes ago
+        const startAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        return route.fulfill({
+          json: {
+            success: true,
+            running: [{
+              id: "te-run-sub1",
+              userId: mockUserId,
+              recordedByUserId: mockUserId,
+              employeeId: null,
+              projectId: null,
+              projectName: null,
+              clientId: null,
+              clientName: null,
+              taskId: "t-sub1",
+              ticketId: null,
+              title: "Webhook handler",
+              titleSource: "task",
+              startAt,
+              endAt: null,
+              durationSec: null,
+              entryDate: today,
+              billable: true,
+              cost: null,
+              running: true,
+            }],
+            paused: [],
+            presence: { phase: "idle" },
+            serverNow: new Date().toISOString(),
+            entry: null,
+          },
+        });
+      }
+      if (action === "totals") {
+        return route.fulfill({
+          json: {
+            success: true,
+            byTask: {
+              "t-root": 600,  // 10m direct
+              "t-sub1": 1800, // 30m subtask
+              "t-pre": 900,   // 15m prereq
+              "t-fol1": 1200, // 20m On-Done
+            },
+            byTicket: {},
+            byProject: {},
+            byClient: {},
+            workedByUserDay: {},
+            taskRollups: {
+              "t-root": {
+                totalSeconds: 4500, // 1h 15m closed + 5m live = 1h 20m
+                directSeconds: 600,
+                subtasksSeconds: 1800,
+                prerequisitesSeconds: 900,
+                followupsSeconds: 1200,
+                relatedTaskIds: {
+                  subtasks: ["t-sub1"],
+                  prerequisites: ["t-pre"],
+                  followups: ["t-fol1"],
+                },
+                relatedEstimateMinutes: 150, // 2h 30m fallback estimate
+              },
+            },
+          },
+        });
+      }
+      if (action === "taskPeople") {
+        if (url.searchParams.get("includeRelated") === "1") sawIncludeRelated = true;
+        return route.fulfill({
+          json: {
+            success: true,
+            people: [
+              { userId: mockUserId, seconds: 4500, cost: 125.0 },
+            ],
+          },
+        });
+      }
+      return route.fulfill({ json: { success: true, entries: [] } });
+    });
+
+    await gotoView(page, "tasks");
+    // 1. Advanced task card pill displays live rolled-up total (1:20:xx)
+    const pill = page.getByTestId("task-time-pill-t-root");
+    await expect(pill).toBeVisible();
+    await expect(pill).toContainText(/1:20/);
+
+    // 2. Open drawer for locked root task -> timer start remains enabled, breakdown & fallback estimate visible
+    const rootCard = page.locator("[data-testid='advanced-task-card']").filter({ hasText: "Launch Billing" }).filter({ has: page.getByTestId("task-blocked-by-strip") });
+    await rootCard.getByText("Launch Billing").first().click();
+    await expect(page.getByTestId("task-locked-banner")).toBeVisible();
+    await expect(page.getByTestId("task-time-start")).toBeEnabled();
+    await expect(page.getByTestId("task-time-chip")).toContainText(/1:20/);
+    const breakdown = page.getByTestId("task-time-rollup-breakdown");
+    await expect(breakdown).toBeVisible();
+    await expect(breakdown).toContainText("0:10"); // Direct 10m
+    await expect(breakdown).toContainText("0:35"); // Subtasks 30m + 5m live
+    await expect(breakdown).toContainText("0:15"); // Prerequisites 15m
+    await expect(breakdown).toContainText("0:20"); // On-Done 20m
+    await expect(page.getByTestId("task-time-breakdown")).toContainText("1:20"); // Per-person includes live subtask timer
+    expect(sawIncludeRelated).toBe(true);
+
+    // 3. Detail view also shows rolled-up total, fallback estimate & unlocked timer button
+    await gotoView(page, "task-t-root");
+    await expect(page.getByTestId("task-detail-timer")).toBeEnabled();
+    await expect(page.getByTestId("task-detail-timer")).toContainText(/1:20/);
+    await expect(page.getByTestId("task-time-rollup-breakdown")).toBeVisible();
+    await expect(page.getByTestId("task-estimate-edit")).toContainText("2:30");
+
+    expect(consoleErrors.errors).toEqual([]);
+    expect(consoleErrors.exceptions).toEqual([]);
+  });
 });

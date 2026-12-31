@@ -4,6 +4,7 @@ import type { Translate } from "../../../utils/taskLabels";
 import { entityAccentStyle } from "../../../utils/entityAccent";
 import { useTimeTracking } from "../../../hooks/useTimeTracking";
 import { formatDuration } from "../../../utils/timeTracking.ts";
+import { computeLiveTaskTime, hasRunningTaskOrRelatedTimer } from "../../../utils/taskTimeRollup.ts";
 import { taskReminderSpecs } from "../../../utils/taskReminders";
 import { TaskEmailReminderField } from "../../TaskEmailReminderField";
 import { TaskAddTimeLink, TaskTimeControls } from "../../timeTracking/TaskTimeControls";
@@ -31,9 +32,10 @@ export function TaskEditTimeSection({
 }) {
   const tt = useTimeTracking();
   const tracking = tt.enabled && tt.viewer.canEdit;
-  const estimateSec = draft.estimateMinutes && draft.estimateMinutes > 0 ? draft.estimateMinutes * 60 : 0;
-  const loggedSec = tracking ? tt.totals.byTask[draft.id] ?? 0 : 0;
-  const timerRunning = tracking && tt.running.some((e) => e.taskId === draft.id);
+  const closedSummary = computeLiveTaskTime(draft, tt.totals, [], 0);
+  const estimateSec = closedSummary.effectiveEstimateSec ?? 0;
+  const loggedSec = tracking ? closedSummary.totalSeconds : 0;
+  const timerRunning = tracking && hasRunningTaskOrRelatedTimer(draft.id, tt.totals, tt.running);
   const estimateText = estimateSec ? t(`of ${formatDuration(estimateSec)}`, `z ${formatDuration(estimateSec)}`, `/ ${formatDuration(estimateSec)}`) : t("no estimate", "bez odhadu", "nincs becslés");
   return (
     <PanelFold

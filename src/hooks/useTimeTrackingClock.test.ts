@@ -46,6 +46,7 @@ const CLOCK_LEAF_COMPONENTS: Array<{ file: string; expectFields: Array<"nowMs" |
   { file: "components/timeTracking/PresenceDialog.tsx", expectFields: ["presenceView"] },
   { file: "components/timeTracking/ProjectTimeTab.tsx", expectFields: ["nowMs"] },
   { file: "components/timeTracking/StartTimeButton.tsx", expectFields: ["nowMs"] },
+  { file: "components/timeTracking/TaskCardTimePill.tsx", expectFields: ["nowMs"] },
   { file: "components/timeTracking/TaskTimeBreakdown.tsx", expectFields: ["nowMs"] },
   { file: "components/timeTracking/TaskTimeControls.tsx", expectFields: ["nowMs"] },
   { file: "components/timeTracking/TaskTimeTiles.tsx", expectFields: ["nowMs"] },

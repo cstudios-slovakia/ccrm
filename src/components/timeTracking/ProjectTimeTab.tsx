@@ -93,9 +93,20 @@ export function ProjectTimeTab({
     () =>
       timeByTask(
         entries.map((e) => ({ taskId: e.taskId, title: e.title || e.note || "", seconds: roundDurationSec(entrySeconds(e, liveNow), tt.settings.rounding) })),
-        (id) => tasks.find((tk) => tk.id === id),
+        (id) => {
+          const tk = tasks.find((tItem) => tItem.id === id);
+          if (!tk) return undefined;
+          const rollup = tt.totals.taskRollups?.[tk.id];
+          const effectiveEstimateMinutes =
+            tk.estimateMinutes && tk.estimateMinutes > 0
+              ? tk.estimateMinutes
+              : rollup && rollup.relatedEstimateMinutes > 0
+                ? rollup.relatedEstimateMinutes
+                : null;
+          return { title: tk.title, estimateMinutes: tk.estimateMinutes, parentTaskId: tk.parentTaskId, effectiveEstimateMinutes };
+        },
       ),
-    [entries, tasks, liveNow, tt.settings.rounding],
+    [entries, tasks, liveNow, tt.settings.rounding, tt.totals.taskRollups],
   );
 
   const exportCsv = () => {

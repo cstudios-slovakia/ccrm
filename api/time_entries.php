@@ -55,6 +55,7 @@ require_once __DIR__ . '/time_pause_lib.php';
 require_once __DIR__ . '/time_presence_lib.php';
 require_once __DIR__ . '/time_presence_cron.php';
 require_once __DIR__ . '/record_delete_tasks_lib.php';
+require_once __DIR__ . '/task_time_rollup_lib.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -447,12 +448,14 @@ if ($method === 'GET') {
         foreach ($wstmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
             $workedByUserDay[(string)$r['user_id']][(string)$r['entry_date']] = (int)$r['w'];
         }
+        $taskRollups = ccrm_task_time_compute_all_rollups($pdo, $byTask, $scope);
         ccrm_te_respond([
             'byTask' => $byTask ?: new stdClass(),
             'byTicket' => $byTicket ?: new stdClass(),
             'byProject' => $byProject ?: new stdClass(),
             'byClient' => $byClient ?: new stdClass(),
             'workedByUserDay' => $workedByUserDay ?: new stdClass(),
+            'taskRollups' => $taskRollups ?: new stdClass(),
         ]);
     }
 
@@ -498,12 +501,18 @@ if ($method === 'GET') {
         if (!isset(ccrm_visible_task_ids($pdo, $scope, [$taskId])[$taskId])) {
             ccrm_te_respond(['people' => []]);
         }
+        $includeRelated = !empty($_GET['includeRelated']) && (string)$_GET['includeRelated'] !== '0';
+        $memberIds = $includeRelated ? ccrm_task_time_rollup_members($pdo, $taskId)['all'] : [$taskId];
+        if (!$memberIds) {
+            ccrm_te_respond(['people' => []]);
+        }
+        $ph = implode(',', array_fill(0, count($memberIds), '?'));
         $stmt = $pdo->prepare("SELECT `user_id`, COALESCE(SUM(`duration_sec`), 0) AS `sec`, SUM(`cost`) AS `cost`, SUM(`cost` IS NULL) AS `missing`
             FROM `time_entries`
-            WHERE `deleted_at` IS NULL AND `duration_sec` IS NOT NULL AND `task_id` = ?
+            WHERE `deleted_at` IS NULL AND `duration_sec` IS NOT NULL AND `task_id` IN ({$ph})
             GROUP BY `user_id`
             ORDER BY `sec` DESC, `user_id`");
-        $stmt->execute([$taskId]);
+        $stmt->execute($memberIds);
         $people = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
             $uid = (string)$r['user_id'];

@@ -67,3 +67,30 @@ test("budget share rounds and may pass 100", () => {
   assert.equal(budgetUsedPercent(3600, null), null);
   assert.equal(budgetUsedPercent(3600, 0), null);
 });
+
+test("by task groups nested subtasks under their root task and is cycle-safe", () => {
+  const tasks: Record<string, { title: string; estimateMinutes?: number | null; parentTaskId?: string | null; effectiveEstimateMinutes?: number | null }> = {
+    root: { title: "Main Feature", estimateMinutes: null },
+    sub1: { title: "API", estimateMinutes: 60, parentTaskId: "root" },
+    sub2: { title: "Tests", estimateMinutes: 30, parentTaskId: "sub1" },
+    cycA: { title: "Cycle A", parentTaskId: "cycB" },
+    cycB: { title: "Cycle B", parentTaskId: "cycA" },
+  };
+  const rows = timeByTask(
+    [
+      { taskId: "root", title: "Main Feature", seconds: 600 },
+      { taskId: "sub1", title: "API", seconds: 1800 },
+      { taskId: "sub1", title: "API", seconds: 600 },
+      { taskId: "sub2", title: "Tests", seconds: 900 },
+      { taskId: "cycA", title: "Cycle A", seconds: 300 },
+    ],
+    (id) => tasks[id],
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.taskId, r.title, r.seconds, r.estimateSec]),
+    [
+      ["root", "Main Feature", 3900, 5400], // 60m + 30m unique child estimates
+      ["cycA", "Cycle A", 300, null],
+    ],
+  );
+});

@@ -132,6 +132,20 @@ export interface ListParams {
   ticketId?: string;
 }
 
+export interface TaskTimeRollup {
+  totalSeconds: number;
+  directSeconds: number;
+  subtasksSeconds: number;
+  prerequisitesSeconds: number;
+  followupsSeconds: number;
+  relatedTaskIds: {
+    subtasks: string[];
+    prerequisites: string[];
+    followups: string[];
+  };
+  relatedEstimateMinutes: number;
+}
+
 export interface TimeTotals {
   byTask: Record<string, number>;
   byTicket: Record<string, number>;
@@ -139,9 +153,11 @@ export interface TimeTotals {
   byClient?: Record<string, { seconds: number; workedMs?: number; cost: number | null; unpricedSeconds?: number }>;
   /** Worked milliseconds per user per entry date (overlaps counted once). */
   workedByUserDay?: Record<string, Record<string, number>>;
+  /** Rolled-up time across subtasks, manual prerequisites, and spawned On-Done chains (only for tasks with related tasks). */
+  taskRollups?: Record<string, TaskTimeRollup>;
 }
 
-export const EMPTY_TIME_TOTALS: TimeTotals = { byTask: {}, byTicket: {}, byProject: {}, byClient: {} };
+export const EMPTY_TIME_TOTALS: TimeTotals = { byTask: {}, byTicket: {}, byProject: {}, byClient: {}, taskRollups: {} };
 
 /** Tracked seconds per task, ticket, project and client. Cost is present only when the caller may see every contributor's cost. */
 export const getTotals = async (): Promise<TimeTotals> => {
@@ -152,6 +168,7 @@ export const getTotals = async (): Promise<TimeTotals> => {
     byProject: body.byProject && typeof body.byProject === "object" ? body.byProject : {},
     byClient: body.byClient && typeof body.byClient === "object" ? body.byClient : {},
     workedByUserDay: body.workedByUserDay && typeof body.workedByUserDay === "object" ? body.workedByUserDay : {},
+    taskRollups: body.taskRollups && typeof body.taskRollups === "object" ? body.taskRollups : {},
   };
 };
 
@@ -169,9 +186,13 @@ export const getOverlaps = async (from: string, to: string): Promise<OverlapMont
   return Array.isArray(body.months) ? body.months : [];
 };
 
-/** Hours per person on one task. `cost` is present only when the viewer may see it (B8). */
-export const getTaskPeople = async (taskId: string): Promise<TaskPersonTime[]> => {
-  const body = await get({ action: "taskPeople", taskId });
+/** Hours per person on one task (or across its full rollup when `includeRelated` is true). `cost` is present only when the viewer may see it (B8). */
+export const getTaskPeople = async (taskId: string, opts?: { includeRelated?: boolean }): Promise<TaskPersonTime[]> => {
+  const body = await get({
+    action: "taskPeople",
+    taskId,
+    ...(opts?.includeRelated ? { includeRelated: "1" } : {}),
+  });
   const rows = Array.isArray(body.people) ? body.people : [];
   return rows.flatMap((raw: unknown): TaskPersonTime[] => {
     if (!raw || typeof raw !== "object") return [];
