@@ -1094,6 +1094,7 @@ if (!function_exists('ccrm_task_chain_batch_meta')) {
             return ['ok' => true, 'meta' => []];
         }
         $states = ccrm_task_states_setting($pdo);
+        $viewAll = !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all');
         $meta = [];
         foreach ($taskIds as $id) {
             $meta[$id] = [
@@ -1102,7 +1103,10 @@ if (!function_exists('ccrm_task_chain_batch_meta')) {
                 'totalPrerequisites' => 0,
                 'openPrerequisites' => 0,
                 'openPrerequisiteTitles' => [],
+                'prerequisites' => [],
+                'blockingTasks' => [],
                 'queuedFollowups' => 0,
+                'queuedFollowupTitles' => [],
                 'devSpecsCount' => 0,
                 'hasSpecUpdate' => false,
             ];
@@ -1120,35 +1124,87 @@ if (!function_exists('ccrm_task_chain_batch_meta')) {
             }
         }
 
-        // Upstream prerequisites
+        // Upstream prerequisites & downstream blocking relationships (RBAC-filtered titles)
         if (ccrm_table_exists($pdo, 'task_dependencies')) {
             $dStmt = $pdo->prepare(
-                "SELECT d.`task_id`, t.`title`, t.`status`
+                "SELECT d.`task_id`, d.`prerequisite_task_id`, t.`title`, t.`status`
                    FROM `task_dependencies` d
                    JOIN `tasks` t ON t.`id` = d.`prerequisite_task_id` AND " . ccrm_sql_real_tasks('t') . "
                   WHERE d.`task_id` IN ({$ph})"
             );
             $dStmt->execute($taskIds);
-            foreach ($dStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [] as $r) {
-                $tid = (string)$r['task_id'];
-                $meta[$tid]['totalPrerequisites']++;
-                if (!ccrm_task_status_is_done((string)$r['status'], $states)) {
-                    $meta[$tid]['openPrerequisites']++;
-                    $meta[$tid]['openPrerequisiteTitles'][] = (string)$r['title'];
+            $upRows = $dStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+
+            $bStmt = $pdo->prepare(
+                "SELECT d.`prerequisite_task_id`, d.`task_id` AS `blocked_task_id`, t.`title`, t.`status`
+                   FROM `task_dependencies` d
+                   JOIN `tasks` t ON t.`id` = d.`task_id` AND " . ccrm_sql_real_tasks('t') . "
+                  WHERE d.`prerequisite_task_id` IN ({$ph})"
+            );
+            $bStmt->execute($taskIds);
+            $downRows = $bStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+
+            $visRelated = [];
+            if (!$viewAll) {
+                $relatedIds = array_values(array_unique(array_merge(
+                    array_map(static fn($r) => (string)$r['prerequisite_task_id'], $upRows),
+                    array_map(static fn($r) => (string)$r['blocked_task_id'], $downRows),
+                )));
+                if ($relatedIds) {
+                    $visRelated = ccrm_visible_task_ids($pdo, $scope, $relatedIds);
                 }
+            }
+
+            foreach ($upRows as $r) {
+                $tid = (string)$r['task_id'];
+                $pid = (string)$r['prerequisite_task_id'];
+                $st = (string)$r['status'];
+                $isDone = ccrm_task_status_is_done($st, $states);
+                $meta[$tid]['totalPrerequisites']++;
+                if (!$isDone) {
+                    $meta[$tid]['openPrerequisites']++;
+                }
+                if ($viewAll || isset($visRelated[$pid])) {
+                    if (!$isDone) {
+                        $meta[$tid]['openPrerequisiteTitles'][] = (string)$r['title'];
+                    }
+                    $meta[$tid]['prerequisites'][] = [
+                        'id' => $pid,
+                        'title' => (string)$r['title'],
+                        'status' => $st,
+                        'isDone' => $isDone,
+                    ];
+                }
+            }
+
+            foreach ($downRows as $r) {
+                $preId = (string)$r['prerequisite_task_id'];
+                $blockedId = (string)$r['blocked_task_id'];
+                if (!$viewAll && !isset($visRelated[$blockedId])) {
+                    continue;
+                }
+                $st = (string)$r['status'];
+                $meta[$preId]['blockingTasks'][] = [
+                    'id' => $blockedId,
+                    'title' => (string)$r['title'],
+                    'status' => $st,
+                    'isDone' => ccrm_task_status_is_done($st, $states),
+                ];
             }
         }
 
-        // Unfired follow-up rules
+        // Unfired follow-up rules (count + titles)
         if (ccrm_table_exists($pdo, 'task_chain_rules')) {
             $fStmt = $pdo->prepare(
-                "SELECT `trigger_task_id`, COUNT(*) AS `cnt` FROM `task_chain_rules`
+                "SELECT `trigger_task_id`, `title` FROM `task_chain_rules`
                   WHERE `trigger_task_id` IN ({$ph}) AND `fired_at` IS NULL
-                  GROUP BY `trigger_task_id`"
+                  ORDER BY `sort_order` ASC, `created_at` ASC"
             );
             $fStmt->execute($taskIds);
             foreach ($fStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [] as $r) {
-                $meta[(string)$r['trigger_task_id']]['queuedFollowups'] = (int)$r['cnt'];
+                $tid = (string)$r['trigger_task_id'];
+                $meta[$tid]['queuedFollowups']++;
+                $meta[$tid]['queuedFollowupTitles'][] = (string)$r['title'];
             }
         }
 

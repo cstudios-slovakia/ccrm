@@ -81,13 +81,23 @@ export interface TaskChainGraph {
   dev_specs: DevSpecSummary[];
 }
 
+export interface TaskDependencySummary {
+  id: string;
+  title: string;
+  status: string;
+  isDone: boolean;
+}
+
 export interface TaskChainBatchMeta {
   totalSubtasks: number;
   openSubtasks: number;
   totalPrerequisites: number;
   openPrerequisites: number;
   openPrerequisiteTitles: string[];
+  prerequisites?: TaskDependencySummary[];
+  blockingTasks?: TaskDependencySummary[];
   queuedFollowups: number;
+  queuedFollowupTitles?: string[];
   devSpecsCount: number;
   hasSpecUpdate: boolean;
 }

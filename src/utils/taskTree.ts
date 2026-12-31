@@ -171,3 +171,108 @@ export function rollupSubtaskCounts(
   }
   return { total, done, open: total - done };
 }
+
+/**
+ * Keeps only tasks whose `parentTaskId` is absent from `bucketTasks`, so subtasks
+ * render nested under their parent instead of repeating at top level. Cycle-safe:
+ * tasks trapped in a cycle inside the bucket are never dropped.
+ */
+export function filterTopLevelTasksInBucket<T extends Pick<Task, "id" | "parentTaskId">>(
+  bucketTasks: readonly T[],
+): T[] {
+  const bucketIds = new Set(bucketTasks.map((t) => t.id));
+  const out: T[] = [];
+  const keptIds = new Set<string>();
+  for (const task of bucketTasks) {
+    const pid = task.parentTaskId;
+    if (!pid || pid === task.id || !bucketIds.has(pid)) {
+      out.push(task);
+      keptIds.add(task.id);
+    }
+  }
+  if (keptIds.size < bucketTasks.length) {
+    // Detect disconnected cycles (nodes unreachable from any top-level root).
+    const childrenByParent = new Map<string, T[]>();
+    for (const task of bucketTasks) {
+      if (task.parentTaskId && task.parentTaskId !== task.id && bucketIds.has(task.parentTaskId)) {
+        const list = childrenByParent.get(task.parentTaskId);
+        if (list) list.push(task);
+        else childrenByParent.set(task.parentTaskId, [task]);
+      }
+    }
+    const reachable = new Set<string>();
+    const stack = [...out.map((t) => t.id)];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (reachable.has(id)) continue;
+      reachable.add(id);
+      for (const ch of childrenByParent.get(id) ?? []) {
+        if (!reachable.has(ch.id)) stack.push(ch.id);
+      }
+    }
+    for (const task of bucketTasks) {
+      if (!reachable.has(task.id)) {
+        out.push(task);
+      }
+    }
+  }
+  return out;
+}
+
+/** Walks `parentTaskId` upwards (cycle-safe) to find the topmost ancestor present in `allTasks`. */
+export function findTaskTreeRoot(
+  allTasks: readonly Task[],
+  taskId: string,
+  maxDepth = MAX_SUBTASK_DEPTH + 4,
+): Task | null {
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  let cur = byId.get(taskId) ?? null;
+  if (!cur) return null;
+  const seen = new Set<string>([cur.id]);
+  let steps = 0;
+  while (cur.parentTaskId && steps < maxDepth) {
+    const pid = cur.parentTaskId;
+    if (seen.has(pid)) break;
+    const parent = byId.get(pid);
+    if (!parent) break;
+    seen.add(pid);
+    cur = parent;
+    steps++;
+  }
+  return cur;
+}
+
+/**
+ * Builds the full recursive task hierarchy rooted at `findTaskTreeRoot(allTasks, taskId)`.
+ * Returns `hasSubtasks: true` when the root has at least one child subtask.
+ */
+export function collectTaskHierarchy(
+  allTasks: readonly Task[],
+  taskId: string,
+  maxDepth = MAX_SUBTASK_DEPTH,
+): { root: Task; tree: RecursiveTaskNode; hasSubtasks: boolean } | null {
+  const root = findTaskTreeRoot(allTasks, taskId, maxDepth + 4);
+  if (!root) return null;
+  const childrenByParent = new Map<string, Task[]>();
+  for (const t of allTasks) {
+    if (t.parentTaskId && t.parentTaskId !== t.id) {
+      const list = childrenByParent.get(t.parentTaskId);
+      if (list) list.push(t);
+      else childrenByParent.set(t.parentTaskId, [t]);
+    }
+  }
+  const visited = new Set<string>();
+  const build = (task: Task, depth: number): RecursiveTaskNode => {
+    visited.add(task.id);
+    const children: RecursiveTaskNode[] = [];
+    if (depth < maxDepth) {
+      for (const ch of childrenByParent.get(task.id) ?? []) {
+        if (visited.has(ch.id)) continue;
+        children.push(build(ch, depth + 1));
+      }
+    }
+    return { task, depth, children };
+  };
+  const tree = build(root, 0);
+  return { root, tree, hasSubtasks: tree.children.length > 0 };
+}

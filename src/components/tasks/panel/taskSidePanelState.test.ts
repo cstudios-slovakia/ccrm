@@ -37,6 +37,11 @@ describe("task side panel: width", () => {
     assert.match(cls, /max-w-xl/);
     assert.doesNotMatch(cls, /1024/);
   });
+
+  it("widens when a leading subtask tree rail is shown", () => {
+    assert.match(panelWidthClass(true, true), /xl:w-\[1260px\]/);
+    assert.match(panelWidthClass(false, true), /max-w-3xl/);
+  });
 });
 
 describe("task side panel: activity count", () => {

@@ -1,5 +1,7 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Repeat, Trash2 } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, CheckCircle2, Repeat, ShieldAlert, Trash2 } from "lucide-react";
+import type { TaskChainBatchMeta } from "../utils/advancedTasksApi";
+import { TaskSubtreeSidebar } from "./tasks/panel/TaskSubtreeSidebar";
 import type { Lead, Project, Task, Ticket, UserProfile, RecurringTaskTemplate, TaskRecurrence } from "../types";
 import type { Language } from "../utils/translations";
 import type { DropdownOption } from "./ui/CustomSelect";
@@ -96,6 +98,12 @@ interface TaskEditDrawerProps {
     onTaskMetaPatch?: (taskId: string, patch: { commentCount?: number; reactions?: Record<string, string[]> | null; fileCount?: number }) => void;
     /** Open on the "Aktivita a chat" tab below 1024 px (e.g. clicking a board comment badge). */
     initialChatOpen?: boolean;
+    /** Full task list for ClickUp-style left subtask tree switching inside the slideout. */
+    allTasks?: readonly Task[];
+    /** Dependency metadata (`prerequisites` / `blockingTasks`) for the open task. */
+    chainMeta?: TaskChainBatchMeta;
+    /** Switches the open slideout to another task (root, subtask, or dependency). */
+    onSelectTask?: (task: Task) => void;
     /** Called after the closing animation has played. */
     onClose: () => void;
 }
@@ -138,6 +146,9 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     onDelete,
     onTaskMetaPatch,
     initialChatOpen,
+    allTasks,
+    chainMeta,
+    onSelectTask,
     onClose,
 }) => {
     const t: Translate = (en, sk, hu) =>
@@ -668,6 +679,67 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                 </div>
             )}
 
+            {!isTemplate && chainMeta && ((chainMeta.prerequisites?.length ?? 0) > 0 || (chainMeta.blockingTasks?.length ?? 0) > 0) && (
+                <div className="mx-5 mb-4 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-caption">
+                    {(chainMeta.prerequisites?.length ?? 0) > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-bold uppercase text-amber-800">
+                                <AlertTriangle className="size-3" />
+                                {t("Blocked by", "Blokujú", "Blokkolja")}:
+                            </span>
+                            {chainMeta.prerequisites!.map((p) => (
+                                <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => {
+                                        const found = allTasks?.find((tk) => tk.id === p.id);
+                                        if (found && onSelectTask) {
+                                            saveEditsBeforeLeaving();
+                                            onSelectTask(found);
+                                        } else {
+                                            window.location.hash = `task-${encodeURIComponent(p.id)}`;
+                                        }
+                                    }}
+                                    className={`inline-flex max-w-60 cursor-pointer items-center gap-1 truncate rounded border px-1.5 py-0.5 font-semibold ${
+                                        p.isDone ? "border-emerald-200 bg-emerald-50 text-emerald-700 line-through" : "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                                    }`}
+                                >
+                                    {p.isDone && <CheckCircle2 className="size-3 shrink-0" />}
+                                    <span className="truncate">{p.title}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {(chainMeta.blockingTasks?.length ?? 0) > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 font-bold uppercase text-indigo-700">
+                                <ShieldAlert className="size-3" />
+                                {t("Blocking", "Blokuje", "Ezt blokkolja")}:
+                            </span>
+                            {chainMeta.blockingTasks!.map((b) => (
+                                <button
+                                    key={b.id}
+                                    type="button"
+                                    onClick={() => {
+                                        const found = allTasks?.find((tk) => tk.id === b.id);
+                                        if (found && onSelectTask) {
+                                            saveEditsBeforeLeaving();
+                                            onSelectTask(found);
+                                        } else {
+                                            window.location.hash = `task-${encodeURIComponent(b.id)}`;
+                                        }
+                                    }}
+                                    className={`inline-flex max-w-60 cursor-pointer items-center gap-1 truncate rounded border px-1.5 py-0.5 font-semibold ${
+                                        b.isDone ? "border-slate-200 bg-slate-100 text-slate-500 line-through" : "border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                                    }`}
+                                >
+                                    <span className="truncate">{b.title}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
             <TaskPropertiesStrip
                 task={task as Task}
                 draft={draft}
@@ -847,9 +919,35 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
         />
     ) : undefined;
 
+    const hasSubtreeLead =
+        !isTemplate &&
+        Boolean(allTasks && onSelectTask && draft.id) &&
+        Boolean(allTasks?.some((tk) => tk.parentTaskId === draft.id || tk.id === draft.parentTaskId));
+    const leading = hasSubtreeLead ? (
+        <TaskSubtreeSidebar
+            currentTaskId={draft.id}
+            allTasks={allTasks!}
+            isDone={(st) => isDoneTaskState(st, taskStates)}
+            taskStateColors={taskStateColors}
+            onSelectTask={(nextTask) => {
+                saveEditsBeforeLeaving();
+                onSelectTask!(nextTask);
+            }}
+            onOpenAdvancedFlow={(rootTaskId) => {
+                saveEditsBeforeLeaving();
+                if (typeof window !== "undefined") {
+                    window.location.hash = `#tasks/advanced/${encodeURIComponent(rootTaskId)}`;
+                }
+                requestClose();
+            }}
+            t={t}
+        />
+    ) : undefined;
+
     return (
         <>
             <TaskSidePanel
+                leading={leading}
                 header={header}
                 main={main}
                 footer={footer}

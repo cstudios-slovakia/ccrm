@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Task } from "../types";
-import { buildRecursiveTaskTree, collectSubtasksFlat, rollupSubtaskCounts, wouldCreateParentCycle } from "./taskTree.ts";
+import {
+  buildRecursiveTaskTree,
+  collectSubtasksFlat,
+  collectTaskHierarchy,
+  filterTopLevelTasksInBucket,
+  findTaskTreeRoot,
+  rollupSubtaskCounts,
+  wouldCreateParentCycle,
+} from "./taskTree.ts";
 
 const mkTask = (id: string, title: string, parentTaskId: string | null = null, status = "new"): Task => ({
   id,
@@ -74,4 +82,44 @@ test("rollupSubtaskCounts counts nested open and done subtasks", () => {
   ];
   const r = rollupSubtaskCounts(tasks, "r", (st) => st === "done");
   assert.deepEqual(r, { total: 4, done: 2, open: 2 });
+});
+
+test("filterTopLevelTasksInBucket nests same-bucket children, keeps orphans and cycles", () => {
+  const root = mkTask("r", "Root");
+  const child = mkTask("c1", "Child 1", "r");
+  const grandchild = mkTask("c1a", "Grandchild", "c1");
+  const orphan = mkTask("orph", "Orphan", "missing-parent");
+  const cycA = mkTask("ca", "Cyc A", "cb");
+  const cycB = mkTask("cb", "Cyc B", "ca");
+
+  const top = filterTopLevelTasksInBucket([root, child, grandchild, orphan, cycA, cycB]);
+  const ids = top.map((t) => t.id);
+  assert.ok(ids.includes("r"));
+  assert.ok(ids.includes("orph"));
+  assert.ok(!ids.includes("c1"));
+  assert.ok(!ids.includes("c1a"));
+  assert.ok(ids.includes("ca") && ids.includes("cb"));
+});
+
+test("findTaskTreeRoot and collectTaskHierarchy resolve root and nested subtree", () => {
+  const root = mkTask("r", "Root");
+  const s1 = mkTask("s1", "Sub 1", "r", "done");
+  const s2 = mkTask("s2", "Sub 2", "s1", "new");
+  const solo = mkTask("solo", "Solo");
+  const all = [root, s1, s2, solo];
+
+  assert.equal(findTaskTreeRoot(all, "s2")?.id, "r");
+  assert.equal(findTaskTreeRoot(all, "solo")?.id, "solo");
+  assert.equal(findTaskTreeRoot(all, "missing"), null);
+
+  const hier = collectTaskHierarchy(all, "s2");
+  assert.ok(hier);
+  assert.equal(hier.root.id, "r");
+  assert.equal(hier.hasSubtasks, true);
+  assert.equal(hier.tree.children[0].task.id, "s1");
+  assert.equal(hier.tree.children[0].children[0].task.id, "s2");
+
+  const soloHier = collectTaskHierarchy(all, "solo");
+  assert.ok(soloHier);
+  assert.equal(soloHier.hasSubtasks, false);
 });

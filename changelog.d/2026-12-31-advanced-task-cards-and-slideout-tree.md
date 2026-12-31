@@ -1,0 +1,1 @@
+- **Advanced Task cards & slideout subtask tree**: Added a dedicated expandable card on the Task View showing **Blocked by** prerequisites, **Blocking** downstream tasks on prerequisite cards, `done/total` subtask progress with inline recursive expansion (L1–L4), and a ClickUp-style left subtask tree rail inside the right task slideout for one-click switching.

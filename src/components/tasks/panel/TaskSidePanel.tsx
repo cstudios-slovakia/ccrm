@@ -16,6 +16,10 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 export interface TaskSidePanelProps {
+  /** Optional ClickUp-style left rail (e.g. subtask tree switcher) rendered on the left edge of the slideout. */
+  leading?: React.ReactNode;
+  /** Label shown on the collapsible mobile/tablet toggle for `leading`. */
+  leadingTitle?: React.ReactNode;
   /** `TaskPanelHeader`. Sits above the tabs and the edit pane. */
   header: React.ReactNode;
   /** The edit pane's body; it scrolls, the header and footer stay put. */
@@ -55,6 +59,8 @@ export interface TaskSidePanelProps {
  * `docs/TASK-VIEWS-REDESIGN.md`. It draws no header, footer or content of its own: those are slots.
  */
 export function TaskSidePanel({
+  leading,
+  leadingTitle,
   header,
   main,
   footer,
@@ -70,6 +76,8 @@ export function TaskSidePanel({
   t,
 }: TaskSidePanelProps) {
   const hasAside = Boolean(aside);
+  const hasLeading = Boolean(leading);
+  const [leadingOpenMobile, setLeadingOpenMobile] = useState(false);
   const [chosenTab, setChosenTab] = useState<TaskPanelTab>(() => resolveInitialTab(initialTab, hasAside));
   const tab: TaskPanelTab = hasAside ? chosenTab : "details";
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -143,10 +151,35 @@ export function TaskSidePanel({
         aria-label={ariaLabel}
         tabIndex={-1}
         onKeyDown={onDialogKeyDown}
-        className={`relative flex h-full flex-col overflow-clip border-l border-gray-200 bg-white shadow-lg outline-none lg:flex-row ${panelWidthClass(hasAside)} ${
+        className={`relative flex h-full flex-col overflow-clip border-l border-gray-200 bg-white shadow-lg outline-none lg:flex-row ${panelWidthClass(hasAside, hasLeading)} ${
           closing ? "animate-slide-out-right" : "animate-slide-in-right"
         }`}
       >
+        {hasLeading && (
+          <>
+            <nav
+              aria-label={t("Subtask tree", "Strom podúloh", "Alfeladat fa")}
+              className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col overflow-y-auto border-r border-gray-200 bg-slate-50/70"
+            >
+              {leading}
+            </nav>
+            <div className="shrink-0 border-b border-gray-200 bg-slate-50/80 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setLeadingOpenMobile((v) => !v)}
+                className="flex w-full cursor-pointer items-center justify-between px-4 py-2 text-ui font-semibold text-gray-700"
+              >
+                <span>{leadingTitle ?? t("Subtasks", "Podúlohy", "Alfeladatok")}</span>
+                <span className="text-caption text-gray-500">{leadingOpenMobile ? "▲" : "▼"}</span>
+              </button>
+              {leadingOpenMobile && (
+                <div className="max-h-56 overflow-y-auto border-t border-gray-200">
+                  {leading}
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {/* Below lg the edit pane's parts join the panel's own column so the tabs can sit between header and body. */}
         <div className={hasAside ? "contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1 lg:flex-col" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
           <div className="order-1 shrink-0">{header}</div>

@@ -96,7 +96,9 @@ import { openTasksMiniWindow } from "../utils/popOut";
 import { deadlineChange, taskCreatedDate } from "../utils/taskDeadline";
 import { TaskDescriptionMark } from "./TaskDescriptionMark";
 import { TaskActivityMarks } from "./tasks/TaskActivityMarks";
-import { TaskListRow } from "./tasks/list/TaskListRow";
+import { AdvancedTaskListCard } from "./tasks/list/AdvancedTaskListCard";
+import { useTaskChainMeta } from "../hooks/useTaskChainMeta";
+import { filterTopLevelTasksInBucket } from "../utils/taskTree";
 import { TaskSelectCheckbox } from "./tasks/controls/TaskSelectCheckbox";
 import { TaskStatusSelect } from "./tasks/controls/TaskStatusSelect";
 import { TaskPriorityFlag } from "./tasks/controls/TaskPrioritySegment";
@@ -413,8 +415,9 @@ const ProgressiveTaskList: React.FC<{
     items: readonly Task[]; renderItem: (task: Task) => React.ReactNode; resetKey: string;
     className: string; t: (en: string, sk: string, hu: string) => string; footerClassName?: string;
 }> = ({ items, renderItem, resetKey, className, t, footerClassName }) => {
+    const topLevelItems = useMemo(() => filterTopLevelTasksInBucket(items), [items]);
     const { visibleItems, hasMore, totalCount, visibleCount, showMore, sentinelRef } =
-        useProgressiveSlice(items, { initial: TASK_BUCKET_INITIAL, step: TASK_BUCKET_STEP, resetKey });
+        useProgressiveSlice(topLevelItems, { initial: TASK_BUCKET_INITIAL, step: TASK_BUCKET_STEP, resetKey });
     return (
         <>
             <div className={className}>
@@ -1054,6 +1057,8 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
     // Edit Task Drawer State
     const [editingTask, setEditingTask] = useState<Task | null>(null);
+    const chainMeta = useTaskChainMeta(tasks);
+    const openTaskById = useCallback((id: string) => { const f = tasks.find((tk) => tk.id === id); if (f) setEditingTask(f); }, [tasks]);
     const [openChatWithTask, setOpenChatWithTask] = useState(false);
 
     // Completing a task that requires a conclusion asks for it first.
@@ -2875,9 +2880,12 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
 
     // One row of the task list (global, my tasks, buckets, calendar day views).
     const renderTaskCard = (task: Task) => (
-        <TaskListRow
+        <AdvancedTaskListCard
             key={task.id}
             task={task}
+            allTasks={tasks}
+            chainMetaById={chainMeta}
+            onOpenTaskById={openTaskById}
             selectedTaskIds={selectedTaskIds}
             freshTaskIds={freshTaskIds}
             isDoneState={isDoneState}
@@ -5568,6 +5576,9 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                 <TaskEditDrawer
                     key={editingTask.id}
                     task={editingTask}
+                    allTasks={tasks}
+                    chainMeta={chainMeta[editingTask.id]}
+                    onSelectTask={(next) => setEditingTask(next)}
                     recurringTemplates={recurringTasks} knownTasks={tasks}
                     leads={leads}
                     projects={projects}

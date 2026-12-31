@@ -332,5 +332,37 @@ $pdo->prepare("UPDATE `tasks` SET `status` = 'done' WHERE `id` = ?")->execute([$
 $onSubA2 = ccrm_task_chain_on_done($pdo, $subA1Id, $admin, '2026-05-18');
 $check('Completing Sub A1 spawns chained Sub A2', count($onSubA2['spawned']) === 1 && $onSubA2['spawned'][0]['title'] === 'Sub A2', $onSubA2);
 
+// 13. batch_meta returns bidirectional prerequisites, blockingTasks, queuedFollowupTitles & respects Employee RBAC
+$pdo->exec("INSERT INTO `tasks` (`id`, `title`, `priority`, `deadline`, `status`, `owner`, `owner_id`, `created_at`) VALUES
+  ('t-bm-admin-pre', 'Admin Secret Prereq', 'high', '2026-05-20', 'new', 'Ada Admin', 'u-admin', CURDATE()),
+  ('t-bm-dev-main', 'Dev Blocked Task', 'medium', '2026-05-22', 'new', 'Dan Dev', 'u-dev', CURDATE())");
+$pdo->exec("INSERT INTO `task_dependencies` (`id`, `task_id`, `prerequisite_task_id`, `created_by`) VALUES
+  ('dep-bm-1', 't-bm-dev-main', 't-bm-admin-pre', 'Ada Admin')");
+$pdo->exec("INSERT INTO `task_chain_rules` (`id`, `trigger_task_id`, `sort_order`, `title`, `deadline_mode`, `deadline_offset_days`) VALUES
+  ('rule-bm-1', 't-bm-dev-main', 0, 'Post-Dev QA', 'after_completion_workdays', 2)");
+$pdo->exec("INSERT INTO `task_chain_rule_prerequisites` (`rule_id`, `prerequisite_task_id`) VALUES ('rule-bm-1', 't-bm-dev-main')");
+
+$bmAdmin = ccrm_task_chain_batch_meta($pdo, $adminScope, ['t-bm-admin-pre', 't-bm-dev-main']);
+$check(
+    'Admin batch_meta returns prerequisites, blockingTasks & queuedFollowupTitles',
+    ($bmAdmin['meta']['t-bm-dev-main']['prerequisites'][0]['id'] ?? '') === 't-bm-admin-pre'
+    && ($bmAdmin['meta']['t-bm-dev-main']['prerequisites'][0]['title'] ?? '') === 'Admin Secret Prereq'
+    && ($bmAdmin['meta']['t-bm-dev-main']['prerequisites'][0]['isDone'] ?? true) === false
+    && ($bmAdmin['meta']['t-bm-admin-pre']['blockingTasks'][0]['id'] ?? '') === 't-bm-dev-main'
+    && ($bmAdmin['meta']['t-bm-admin-pre']['blockingTasks'][0]['title'] ?? '') === 'Dev Blocked Task'
+    && ($bmAdmin['meta']['t-bm-dev-main']['queuedFollowupTitles'] ?? []) === ['Post-Dev QA'],
+    $bmAdmin['meta']
+);
+
+$devScope = ccrm_read_scope($pdo, $dev);
+$bmDev = ccrm_task_chain_batch_meta($pdo, $devScope, ['t-bm-dev-main']);
+$check(
+    'Employee batch_meta hides invisible prerequisite title while preserving count',
+    ($bmDev['meta']['t-bm-dev-main']['openPrerequisites'] ?? 0) === 1
+    && count($bmDev['meta']['t-bm-dev-main']['prerequisites'] ?? []) === 0
+    && count($bmDev['meta']['t-bm-dev-main']['openPrerequisiteTitles'] ?? []) === 0,
+    $bmDev['meta']['t-bm-dev-main']
+);
+
 echo "\n" . ($fails === 0 ? "ALL TASK CHAINS DB TESTS PASSED.\n" : "{$fails} FAILURE(S).\n");
 exit($fails === 0 ? 0 : 1);

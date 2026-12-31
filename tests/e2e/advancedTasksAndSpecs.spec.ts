@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { gotoView, startSession } from "./helpers/appDriver";
+import { buildSyncPayload } from "./helpers/fixture";
 
 test.describe("Advanced Tasks & Developer Specifications", () => {
   test("Admin: Documents -> Developer Specifications create/version/diff lifecycle", async ({ page }) => {
@@ -76,7 +77,7 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     await page.getByPlaceholder(/Payment gateway|Integrácia platobnej|Fizetési átjáró/i).fill("API Webhook Spec");
     await page.getByRole("button", { name: /^(Save|Uložiť|Mentés)$/i }).click();
 
-    await expect(page.getByText("SPEC-2026-0001")).toBeVisible();
+    await expect(page.getByText("SPEC-2026-0001", { exact: true })).toBeVisible();
     await expect(page.getByText("v1", { exact: true })).toBeVisible();
 
     await page.getByPlaceholder(/What changed|Čo sa v tejto verzii|Mi változott/i).fill("Added retry policy");
@@ -315,6 +316,146 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     await expect(page.getByText("Updated spec v2")).toBeVisible();
     await page.getByRole("button", { name: /^(Close|Zavrieť|Bezárás)$/i }).click();
     await expect(page.getByTestId("spec-updated-badge")).toHaveCount(0);
+
+    expect(consoleErrors.errors).toEqual([]);
+    expect(consoleErrors.exceptions).toEqual([]);
+  });
+
+  test("Task View: Advanced card shows Blocked by, Blocking, inline expandable subtasks & ClickUp-style slideout tree", async ({ page }) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const seededTasks = [
+      {
+        id: "t-pre",
+        title: "Stripe setup",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "12:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-root",
+        title: "Launch Billing",
+        description: "",
+        priority: "high",
+        status: "New",
+        deadline: today,
+        deadlineTime: "16:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-sub1",
+        parentTaskId: "t-root",
+        title: "Invoice API",
+        description: "",
+        priority: "medium",
+        status: "Done",
+        deadline: today,
+        deadlineTime: "14:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+      {
+        id: "t-sub2",
+        parentTaskId: "t-sub1",
+        title: "Webhook handler",
+        description: "",
+        priority: "medium",
+        status: "New",
+        deadline: today,
+        deadlineTime: "15:00",
+        owner: "Erik",
+        assignedUsers: ["Erik"],
+        createdAt: today,
+      },
+    ];
+
+    const consoleErrors = await startSession(page);
+    await page.route("**/sync.php**", (route) => {
+      if (route.request().method() !== "GET" || route.request().url().includes("probe=1")) {
+        return route.fallback();
+      }
+      const payload = buildSyncPayload();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...payload, tasks: seededTasks }),
+      });
+    });
+    await page.route("**/api/advanced_tasks.php*", (route) => {
+      const body = route.request().postDataJSON() || {};
+      if (body.action === "batch_meta") {
+        return route.fulfill({
+          json: {
+            ok: true,
+            meta: {
+              "t-pre": {
+                totalSubtasks: 0,
+                openSubtasks: 0,
+                totalPrerequisites: 0,
+                openPrerequisites: 0,
+                openPrerequisiteTitles: [],
+                prerequisites: [],
+                blockingTasks: [{ id: "t-root", title: "Launch Billing", status: "New", isDone: false }],
+                queuedFollowups: 0,
+                queuedFollowupTitles: [],
+                devSpecsCount: 0,
+                hasSpecUpdate: false,
+              },
+              "t-root": {
+                totalSubtasks: 1,
+                openSubtasks: 0,
+                totalPrerequisites: 1,
+                openPrerequisites: 1,
+                openPrerequisiteTitles: ["Stripe setup"],
+                prerequisites: [{ id: "t-pre", title: "Stripe setup", status: "New", isDone: false }],
+                blockingTasks: [],
+                queuedFollowups: 1,
+                queuedFollowupTitles: ["QA & Release"],
+                devSpecsCount: 0,
+                hasSpecUpdate: false,
+              },
+            },
+          },
+        });
+      }
+      return route.fulfill({ json: { ok: true, meta: {} } });
+    });
+
+    await gotoView(page, "tasks");
+    // Prerequisite card shows what task it is blocking
+    await expect(page.getByTestId("task-blocking-strip")).toBeVisible();
+    await expect(page.getByTestId("task-blocking-strip").getByText("Launch Billing")).toBeVisible();
+
+    // Root advanced card shows Blocked by + 1/2 subtasks progress pill
+    await expect(page.getByTestId("task-blocked-by-strip")).toBeVisible();
+    await expect(page.getByTestId("task-blocked-by-strip").getByText("Stripe setup")).toBeVisible();
+    await expect(page.getByTestId("subtask-progress-pill-t-root")).toContainText("1/2");
+
+    // Subtasks are hidden at top level until expanded
+    await expect(page.getByTestId("inline-subtasks-t-root")).toHaveCount(0);
+    await page.getByTestId("expand-subtasks-btn-t-root").click();
+    await expect(page.getByTestId("inline-subtasks-t-root")).toBeVisible();
+    await expect(page.getByTestId("inline-subtask-row-t-sub1").getByText("Invoice API")).toBeVisible();
+    await expect(page.getByTestId("inline-subtask-row-t-sub2").getByText("Webhook handler")).toBeVisible();
+
+    // Click root card -> right slideout opens with ClickUp-style left subtask tree
+    await page.getByTestId("subtask-progress-pill-t-root").locator("xpath=ancestor::div[@data-testid='advanced-task-card']").getByText("Launch Billing").first().click();
+    const sidebar = page.getByTestId("task-subtree-sidebar");
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar.getByTestId("subtree-item-t-root")).toBeVisible();
+    await expect(sidebar.getByTestId("subtree-item-t-sub1")).toBeVisible();
+    await expect(sidebar.getByTestId("subtree-item-t-sub2")).toBeVisible();
+
+    // Switch to subtask in left rail -> slideout updates to Invoice API
+    await sidebar.getByTestId("subtree-item-t-sub1").click();
+    await expect(page.getByTestId("task-panel-header").locator("input").first()).toHaveValue("Invoice API");
 
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);

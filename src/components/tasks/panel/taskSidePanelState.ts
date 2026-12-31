@@ -14,10 +14,13 @@ export function resolveInitialTab(initialTab: TaskPanelTab | undefined, hasAside
 
 /**
  * Width classes of the panel (viewport variants: the panel is portalled outside the workspace container).
- * With an aside: the full viewport up to `lg`, 1024 px from `lg` on (capped at the viewport). Without: `max-w-xl`.
+ * With an aside: the full viewport up to `lg`, 1024 px from `lg` on (capped at the viewport), and 1260 px
+ * on `xl+` when a ClickUp-style leading subtask tree rail is shown. Without an aside: `max-w-xl` (or `max-w-3xl` with leading).
  */
-export function panelWidthClass(hasAside: boolean): string {
-  return hasAside ? "w-full max-w-full lg:w-[1024px]" : "w-full max-w-xl";
+export function panelWidthClass(hasAside: boolean, hasLeading = false): string {
+  if (hasAside && hasLeading) return "w-full max-w-full lg:w-[1024px] xl:w-[1260px]";
+  if (hasAside) return "w-full max-w-full lg:w-[1024px]";
+  return hasLeading ? "w-full max-w-3xl" : "w-full max-w-xl";
 }
 
 /** The number on the "Activity & chat" tab: nothing for 0 or an invalid count, "99+" past 99. */
