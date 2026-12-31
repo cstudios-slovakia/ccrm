@@ -86,35 +86,48 @@ export const TaskCompletionGuardModal: React.FC<TaskCompletionGuardModalProps> =
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-ui font-medium text-slate-700 hover:bg-slate-100"
-          >
-            {t("Cancel", "Zrušiť", "Mégse")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            data-testid="guard-mark-done-anyway"
-            onClick={onMarkDoneAnyway}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-3 text-ui font-semibold text-amber-900 hover:bg-amber-200"
-          >
-            <CheckCircle2 className="size-4" />
-            {t("Mark Done anyway", "Aj tak označiť ako hotové", "Mégis készre jelölöm")}
-          </button>
-          {openSubtasksCount > 0 && (
+          {openPrerequisiteTitles.length > 0 ? (
             <button
               type="button"
               disabled={busy}
-              data-testid="guard-complete-with-subtasks"
-              onClick={onMarkWithSubtasks}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-ui font-semibold text-white hover:bg-emerald-700"
+              onClick={onCancel}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-ui font-semibold text-slate-700 hover:bg-slate-100"
             >
-              <CheckCheck className="size-4" />
-              {t("Also mark open subtasks Done", "Dokončiť aj podúlohy", "Alfeladatok készre jelölése is")}
+              {t("Close", "Zavrieť", "Bezárás")}
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onCancel}
+                className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-ui font-medium text-slate-700 hover:bg-slate-100"
+              >
+                {t("Cancel", "Zrušiť", "Mégse")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                data-testid="guard-mark-done-anyway"
+                onClick={onMarkDoneAnyway}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-3 text-ui font-semibold text-amber-900 hover:bg-amber-200"
+              >
+                <CheckCircle2 className="size-4" />
+                {t("Mark Done anyway", "Aj tak označiť ako hotové", "Mégis készre jelölöm")}
+              </button>
+              {openSubtasksCount > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  data-testid="guard-complete-with-subtasks"
+                  onClick={onMarkWithSubtasks}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-ui font-semibold text-white hover:bg-emerald-700"
+                >
+                  <CheckCheck className="size-4" />
+                  {t("Also mark open subtasks Done", "Dokončiť aj podúlohy", "Alfeladatok készre jelölése is")}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

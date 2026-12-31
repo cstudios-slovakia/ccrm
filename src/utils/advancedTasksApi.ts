@@ -76,6 +76,8 @@ export interface TaskChainGraph {
   ancestors: Array<{ id: string; title: string; status: string }>;
   subtasks: AdvancedTaskNode[];
   prerequisites: AdvancedTaskNode[];
+  open_prerequisites?: Array<{ id: string; title: string; status: string }>;
+  locked_by_prerequisites?: boolean;
   dependents: AdvancedTaskNode[];
   queued_followups: TaskChainRule[];
   dev_specs: DevSpecSummary[];

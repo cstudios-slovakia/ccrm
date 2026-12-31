@@ -1,6 +1,7 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, AlertTriangle, CheckCircle2, Repeat, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowUpRight, AlertTriangle, CheckCircle2, GitBranch, Lock, Repeat, ShieldAlert, Trash2 } from "lucide-react";
 import type { TaskChainBatchMeta } from "../utils/advancedTasksApi";
+import { getTaskLockState } from "../utils/taskTree";
 import { TaskSubtreeSidebar } from "./tasks/panel/TaskSubtreeSidebar";
 import type { Lead, Project, Task, Ticket, UserProfile, RecurringTaskTemplate, TaskRecurrence } from "../types";
 import type { Language } from "../utils/translations";
@@ -102,6 +103,8 @@ interface TaskEditDrawerProps {
     allTasks?: readonly Task[];
     /** Dependency metadata (`prerequisites` / `blockingTasks`) for the open task. */
     chainMeta?: TaskChainBatchMeta;
+    /** Full chain metadata map so subtasks inherit ancestor prerequisite locks. */
+    chainMetaById?: Record<string, TaskChainBatchMeta>;
     /** Switches the open slideout to another task (root, subtask, or dependency). */
     onSelectTask?: (task: Task) => void;
     /** Called after the closing animation has played. */
@@ -148,6 +151,7 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
     initialChatOpen,
     allTasks,
     chainMeta,
+    chainMetaById,
     onSelectTask,
     onClose,
 }) => {
@@ -155,7 +159,19 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
         systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
     const isTemplate = isTemplateProp || Boolean((task as any).recurrence);
     const isClickUp = !isTemplate && isClickUpTask(task as Task);
-    const canEdit = canEditProp && !isClickUp;
+    const lockState = useMemo(() => {
+        if (isTemplate) return { isLocked: false, openPrerequisites: [] as Array<{ id: string; title: string }> };
+        const effectiveMap: Record<string, TaskChainBatchMeta | undefined> =
+            chainMetaById ?? (chainMeta ? { [task.id]: chainMeta } : {});
+        return getTaskLockState(
+            task as Task,
+            allTasks ?? [task as Task],
+            effectiveMap,
+            (st) => isDoneTaskState(st, taskStates),
+        );
+    }, [isTemplate, chainMetaById, chainMeta, task, allTasks, taskStates]);
+    const isLockedByPrereq = lockState.isLocked;
+    const canEdit = canEditProp && !isClickUp && !isLockedByPrereq;
     const canArchive = canArchiveProp && !isClickUp;
     const canDelete = canDeleteProp && !isClickUp;
     const [draft, setDraft] = useState<Task>(task as Task);
@@ -679,6 +695,59 @@ export const TaskEditDrawer: React.FC<TaskEditDrawerProps> = ({
                 </div>
             )}
 
+            {!isTemplate && isLockedByPrereq && (
+                <div
+                    data-testid="task-locked-banner"
+                    className="mx-5 mb-4 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-3 text-ui text-amber-950"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-bold">
+                            <Lock className="size-4 text-amber-700" />
+                            {t(
+                                "Task is locked until prerequisite(s) are completed.",
+                                "Úloha je zamknutá, kým sa nedokončia predchádzajúce úlohy.",
+                                "A feladat zárolva van, amíg az előfeltételek el nem készülnek.",
+                            )}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (typeof window !== "undefined") {
+                                    window.location.hash = `#tasks/advanced/${encodeURIComponent(draft.id)}`;
+                                }
+                                requestClose();
+                            }}
+                            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2 text-caption font-semibold text-amber-900 hover:bg-amber-100"
+                        >
+                            <GitBranch className="size-3.5" />
+                            {t("Edit dependencies", "Upraviť väzby", "Függőségek")}
+                        </button>
+                    </div>
+                    {lockState.openPrerequisites.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {lockState.openPrerequisites.map((p) => (
+                                <button
+                                    key={p.id || p.title}
+                                    type="button"
+                                    onClick={() => {
+                                        if (!p.id) return;
+                                        const found = allTasks?.find((tk) => tk.id === p.id);
+                                        if (found && onSelectTask) {
+                                            onSelectTask(found);
+                                        } else {
+                                            window.location.hash = `task-${encodeURIComponent(p.id)}`;
+                                            requestClose();
+                                        }
+                                    }}
+                                    className="inline-flex max-w-60 cursor-pointer items-center gap-1 truncate rounded border border-amber-300 bg-white px-2 py-0.5 text-caption font-semibold text-amber-900 hover:bg-amber-100"
+                                >
+                                    <span className="truncate">{p.title}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
             {!isTemplate && chainMeta && ((chainMeta.prerequisites?.length ?? 0) > 0 || (chainMeta.blockingTasks?.length ?? 0) > 0) && (
                 <div className="mx-5 mb-4 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-caption">
                     {(chainMeta.prerequisites?.length ?? 0) > 0 && (

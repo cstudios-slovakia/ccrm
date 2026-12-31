@@ -23,7 +23,7 @@ import type { TaskChainBatchMeta } from "../../../utils/advancedTasksApi";
 import { needsConclusionToFinish } from "../../../utils/taskConclusion";
 import { nowLocalStamp } from "../../../utils/localTime";
 import { blockNotesToPlainText } from "../../../utils/blockNotes";
-import { buildRecursiveTaskTree, rollupSubtaskCounts, type RecursiveTaskNode } from "../../../utils/taskTree";
+import { buildRecursiveTaskTree, getTaskLockState, rollupSubtaskCounts, type RecursiveTaskNode } from "../../../utils/taskTree";
 import { TaskPillText, extractTagsFromText } from "../../TaskPillText";
 import { TaskRecurringMark } from "../../TaskRecurringMark";
 import { TaskWhatsAppMarks } from "../../WhatsAppChip";
@@ -154,7 +154,8 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
   const canEdit = mayEditTask(task);
   const overdue = !isClosed && isTaskOverdue(task);
   const hasAssignees = (task.assignedUsers || []).some(Boolean);
-  const isBlocked = !isClosed && openPrereqCount > 0;
+  const lockState = getTaskLockState(task, allTasks, chainMetaById, isDoneState);
+  const isBlocked = lockState.isLocked || (!isClosed && openPrereqCount > 0);
 
   const changeTaskStatus = async (target: Task, newStatus: string) => {
     let conclusion: string | undefined;
@@ -220,6 +221,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
 
     const subPrereqs = subMeta?.prerequisites ?? [];
     const subBlocking = subMeta?.blockingTasks ?? [];
+    const subLock = getTaskLockState(sub, allTasks, chainMetaById, isDoneState);
 
     return (
       <div key={sub.id} data-testid={`inline-subtask-row-${sub.id}`}>
@@ -247,7 +249,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
               variant="chip"
               size="sm"
               value={sub.status}
-              disabled={!subCanEdit}
+              disabled={!subCanEdit || subLock.isLocked}
               onChange={(st) => void changeTaskStatus(sub, st)}
               taskStates={taskStates}
               taskStateColors={taskStateColors}
@@ -255,6 +257,20 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
               className="shrink-0"
             />
           </div>
+
+          {subLock.isLocked && (
+            <span
+              data-testid={`subtask-locked-badge-${sub.id}`}
+              title={
+                subLock.openPrerequisites.length > 0
+                  ? `${t("Locked until done", "Zamknuté do dokončenia", "Zárolva amíg kész")}: ${subLock.openPrerequisites.map((p) => p.title).join(", ")}`
+                  : t("Locked by prerequisite", "Zamknuté predchádzajúcou úlohou", "Előfeltétel miatt zárolva")
+              }
+              className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-micro font-bold text-amber-900"
+            >
+              <Lock className="size-2.5" />
+            </span>
+          )}
 
           <TaskPriorityFlag priority={sub.priority} t={t} />
 
@@ -361,7 +377,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
           <TaskStatusSelect
             variant="chip"
             value={task.status}
-            disabled={!canEdit}
+            disabled={!canEdit || lockState.isLocked}
             onChange={(st) => void changeTaskStatus(task, st)}
             taskStates={taskStates}
             taskStateColors={taskStateColors}
@@ -373,6 +389,20 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
 
           <div className="order-last flex min-w-0 basis-full flex-col gap-1 row-sm:order-none row-sm:flex-1 row-sm:basis-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {lockState.isLocked && (
+                <span
+                  data-testid="task-locked-badge"
+                  title={
+                    lockState.openPrerequisites.length > 0
+                      ? `${t("Locked until done", "Zamknuté do dokončenia", "Zárolva amíg kész")}: ${lockState.openPrerequisites.map((p) => p.title).join(", ")}`
+                      : t("Locked by prerequisite", "Zamknuté predchádzajúcou úlohou", "Előfeltétel miatt zárolva")
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-micro font-bold uppercase text-amber-900"
+                >
+                  <Lock className="size-3" />
+                  {t("Locked", "Zamknuté", "Zárolva")}
+                </span>
+              )}
               {parentTask && (
                 <button
                   type="button"

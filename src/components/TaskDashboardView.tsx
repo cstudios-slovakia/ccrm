@@ -5578,6 +5578,7 @@ export const TaskDashboardView: React.FC<TaskDashboardViewProps> = ({
                     task={editingTask}
                     allTasks={tasks}
                     chainMeta={chainMeta[editingTask.id]}
+                    chainMetaById={chainMeta}
                     onSelectTask={(next) => setEditingTask(next)}
                     recurringTemplates={recurringTasks} knownTasks={tasks}
                     leads={leads}

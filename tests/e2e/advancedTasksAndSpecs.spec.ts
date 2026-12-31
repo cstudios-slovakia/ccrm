@@ -222,7 +222,7 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     expect(consoleErrors.exceptions).toEqual([]);
   });
 
-  test("Soft completion guard modal triggers on open prerequisite", async ({ page }) => {
+  test("Hard lock: task detail view locks editing and completion while prerequisite is open", async ({ page }) => {
     const consoleErrors = await startSession(page);
     await page.route("**/api/dev_specs.php*", (route) =>
       route.fulfill({ json: { ok: true, items: [] } }),
@@ -237,6 +237,10 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
           prerequisites: [
             { id: "task-2", title: "Pripraviť cenovú ponuku", description: "", priority: "medium", status: "In progress", deadline: "2026-12-31", assignees: ["Mária"], dev_specs: [] },
           ],
+          open_prerequisites: [
+            { id: "task-2", title: "Pripraviť cenovú ponuku", status: "In progress" },
+          ],
+          locked_by_prerequisites: true,
           dependents: [],
           queued_followups: [],
           dev_specs: [],
@@ -245,10 +249,10 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     );
 
     await gotoView(page, "task-task-1");
-    await page.getByTestId("task-detail-complete-btn").click();
-    await expect(page.getByTestId("task-completion-guard-modal")).toBeVisible();
-    await page.getByTestId("guard-mark-done-anyway").click();
-    await expect(page.getByTestId("task-completion-guard-modal")).toBeHidden();
+    await expect(page.getByTestId("task-locked-banner")).toBeVisible();
+    await expect(page.getByTestId("task-locked-banner").getByText("Pripraviť cenovú ponuku")).toBeVisible();
+    await expect(page.getByTestId("task-detail-complete-btn")).toBeDisabled();
+    await expect(page.getByTestId("task-detail-save-btn")).toBeDisabled();
 
     expect(consoleErrors.errors).toEqual([]);
     expect(consoleErrors.exceptions).toEqual([]);
@@ -433,20 +437,24 @@ test.describe("Advanced Tasks & Developer Specifications", () => {
     await expect(page.getByTestId("task-blocking-strip")).toBeVisible();
     await expect(page.getByTestId("task-blocking-strip").getByText("Launch Billing")).toBeVisible();
 
-    // Root advanced card shows Blocked by + 1/2 subtasks progress pill
+    // Root advanced card shows Locked badge + Blocked by + 1/2 subtasks progress pill
+    await expect(page.getByTestId("task-locked-badge").first()).toBeVisible();
     await expect(page.getByTestId("task-blocked-by-strip")).toBeVisible();
     await expect(page.getByTestId("task-blocked-by-strip").getByText("Stripe setup")).toBeVisible();
     await expect(page.getByTestId("subtask-progress-pill-t-root")).toContainText("1/2");
 
-    // Subtasks are hidden at top level until expanded
+    // Subtasks are hidden at top level until expanded; open subtask inherits lock
     await expect(page.getByTestId("inline-subtasks-t-root")).toHaveCount(0);
     await page.getByTestId("expand-subtasks-btn-t-root").click();
     await expect(page.getByTestId("inline-subtasks-t-root")).toBeVisible();
     await expect(page.getByTestId("inline-subtask-row-t-sub1").getByText("Invoice API")).toBeVisible();
     await expect(page.getByTestId("inline-subtask-row-t-sub2").getByText("Webhook handler")).toBeVisible();
+    await expect(page.getByTestId("subtask-locked-badge-t-sub2")).toBeVisible();
 
-    // Click root card -> right slideout opens with ClickUp-style left subtask tree
+    // Click root card -> right slideout opens locked with ClickUp-style left subtask tree
     await page.getByTestId("subtask-progress-pill-t-root").locator("xpath=ancestor::div[@data-testid='advanced-task-card']").getByText("Launch Billing").first().click();
+    await expect(page.getByTestId("task-locked-banner")).toBeVisible();
+    await expect(page.getByTestId("task-drawer-save-btn")).toBeDisabled();
     const sidebar = page.getByTestId("task-subtree-sidebar");
     await expect(sidebar).toBeVisible();
     await expect(sidebar.getByTestId("subtree-item-t-root")).toBeVisible();

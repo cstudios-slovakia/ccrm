@@ -666,6 +666,13 @@ function mcp_do_update_task(\PDO $pdo, array $user, array $args): array {
     $hasTags = !empty($args['tags']) && is_array($args['tags']);
     $hasChainExt = array_key_exists('parent_task_id', $args) || !empty($args['prerequisite_task_ids']) || !empty($args['followup_tasks']) || !empty($args['dev_spec_ids']);
     if (!$sets && $ticketId === null && !$hasTags && !$unassignOwner && !$hasChainExt) return ['success' => true, 'message' => 'No fields updated'];
+    if ($sets && !mcp_done_task_state((string)($row['status'] ?? ''), (array)mcp_config_json($pdo, 'TASK_STATES', []))) {
+        require_once __DIR__ . '/task_chains_lib.php';
+        $openPreLock = function_exists('ccrm_task_open_prerequisites') ? ccrm_task_open_prerequisites($pdo, $id) : [];
+        if (!empty($openPreLock)) {
+            throw new \RuntimeException('Task is locked until prerequisite(s) are completed: ' . implode(', ', array_column($openPreLock, 'title')));
+        }
+    }
     $params[] = $id;
     require_once __DIR__ . '/task_activity_lib.php';
     ccrm_migrate_task_activities($pdo);
@@ -759,6 +766,11 @@ function mcp_do_complete_task(\PDO $pdo, array $user, array $args): array {
     $chk->execute(array_merge([$id], $scopeParams));
     $row = $chk->fetch(\PDO::FETCH_ASSOC);
     if (!$row) throw new \Exception("Task not found with ID: {$id}");
+    require_once __DIR__ . '/task_chains_lib.php';
+    $openPreLock = function_exists('ccrm_task_open_prerequisites') ? ccrm_task_open_prerequisites($pdo, $id) : [];
+    if (!empty($openPreLock)) {
+        throw new \RuntimeException('Task is locked until prerequisite(s) are completed: ' . implode(', ', array_column($openPreLock, 'title')));
+    }
     // `note` is the older name of the same field. A client that sends both, with `conclusion` left
     // empty, still means the text in `note`.
     $conclusion = trim((string)($args['conclusion'] ?? ''));

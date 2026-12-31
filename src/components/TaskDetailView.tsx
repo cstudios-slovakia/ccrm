@@ -225,7 +225,19 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
   );
 
   const isClickUp = task ? isClickUpTask(task) : false;
-  const canEdit = Boolean(task && !isClickUp && canEditTask(task, currentUser, taskAccess));
+  const openPrereqList = useMemo(
+    () =>
+      chainGraph?.open_prerequisites && chainGraph.open_prerequisites.length > 0
+        ? chainGraph.open_prerequisites
+        : (chainGraph?.prerequisites || []).filter((p) => !isDoneTaskState(p.status, taskStates)),
+    [chainGraph, taskStates],
+  );
+  const isLockedByPrereq = Boolean(
+    task &&
+      !isDoneTaskState(task.status, taskStates) &&
+      (chainGraph?.locked_by_prerequisites || openPrereqList.length > 0),
+  );
+  const canEdit = Boolean(task && !isClickUp && !isLockedByPrereq && canEditTask(task, currentUser, taskAccess));
   const canArchive = Boolean(task && !isClickUp && canArchiveTask(task, currentUser));
   const canDelete = Boolean(task && !isClickUp && canDeleteTask(task, currentUser, taskAccess));
 
@@ -674,15 +686,16 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           />
 
           {/* Hidden while the repeat switch is on, as in the sidebar: completing and then saving would convert a done task. */}
-          {canEdit && repeat === null && !isDoneTaskState(task.status, taskStates) && (
+          {repeat === null && !isDoneTaskState(task.status, taskStates) && (canEdit || isLockedByPrereq) && (
             <button
               type="button"
+              disabled={isLockedByPrereq}
               data-testid="task-detail-complete-btn"
               onClick={() => void handleComplete()}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-ui font-semibold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-900 active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-ui font-semibold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-900 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:border-amber-300 disabled:bg-amber-50 disabled:text-amber-800 disabled:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
             >
-              <CheckCircle2 className="size-4" />
-              {t("Complete", "Dokončiť", "Befejezés")}
+              {isLockedByPrereq ? <Lock className="size-4" /> : <CheckCircle2 className="size-4" />}
+              {isLockedByPrereq ? t("Locked", "Zamknuté", "Zárolva") : t("Complete", "Dokončiť", "Befejezés")}
             </button>
           )}
 
@@ -702,6 +715,52 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
           )}
         </div>
       </header>
+
+      {isLockedByPrereq && (
+        <div
+          data-testid="task-locked-banner"
+          className="mb-4 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-ui text-amber-950"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-bold">
+              <Lock className="size-4 text-amber-700" />
+              {t(
+                "This task is locked until its prerequisite(s) are completed.",
+                "Táto úloha je zamknutá, kým sa nedokončia predchádzajúce úlohy.",
+                "Ez a feladat zárolva van, amíg az előfeltételek el nem készülnek.",
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.location.hash = `#tasks/advanced/${encodeURIComponent(task.id)}`;
+                }
+              }}
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 text-caption font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              <GitBranch className="size-3.5" />
+              {t("Open flow builder", "Otvoriť tok úloh", "Folyamat szerkesztése")}
+            </button>
+          </div>
+          {openPrereqList.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {openPrereqList.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    window.location.hash = `task-${encodeURIComponent(p.id)}`;
+                  }}
+                  className="inline-flex max-w-60 cursor-pointer items-center gap-1 truncate rounded border border-amber-300 bg-white px-2 py-0.5 text-caption font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  <span className="truncate">{p.title}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <TaskPropertiesStrip
         task={task}

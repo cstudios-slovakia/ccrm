@@ -847,6 +847,79 @@ if (!function_exists('ccrm_task_chain_on_done')) {
     }
 }
 
+if (!function_exists('ccrm_task_open_prerequisites')) {
+    /**
+     * Returns all unmet (non-Done) prerequisites on `$taskId` and any of its
+     * `parent_task_id` ancestors (cycle-safe, max depth `CCRM_TASK_MAX_DEPTH`).
+     * Used to hard-lock tasks and subtasks until prerequisites are completed.
+     *
+     * @return array<int,array{id:string,title:string,status:string}>
+     */
+    function ccrm_task_open_prerequisites(\PDO $pdo, string $taskId): array {
+        $taskId = trim($taskId);
+        if ($taskId === '' || !ccrm_table_exists($pdo, 'task_dependencies')) {
+            return [];
+        }
+        $states = ccrm_task_states_setting($pdo);
+        $chainIds = [$taskId];
+        $seen = [$taskId => true];
+        $cur = $taskId;
+        $pStmt = $pdo->prepare("SELECT `parent_task_id` FROM `tasks` WHERE `id` = ? AND " . ccrm_sql_real_tasks() . " LIMIT 1");
+        while (count($chainIds) <= CCRM_TASK_MAX_DEPTH + 2) {
+            $pStmt->execute([$cur]);
+            $p = $pStmt->fetchColumn();
+            if ($p === false || $p === null) break;
+            $pid = trim((string)$p);
+            if ($pid === '' || isset($seen[$pid])) break;
+            $seen[$pid] = true;
+            $chainIds[] = $pid;
+            $cur = $pid;
+        }
+        $ph = implode(',', array_fill(0, count($chainIds), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT DISTINCT t.`id`, t.`title`, t.`status`
+               FROM `task_dependencies` d
+               JOIN `tasks` t ON t.`id` = d.`prerequisite_task_id` AND " . ccrm_sql_real_tasks('t') . "
+              WHERE d.`task_id` IN ({$ph})"
+        );
+        $stmt->execute($chainIds);
+        $open = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [] as $r) {
+            $st = (string)$r['status'];
+            if (!ccrm_task_status_is_done($st, $states)) {
+                $open[] = [
+                    'id' => (string)$r['id'],
+                    'title' => (string)$r['title'],
+                    'status' => $st,
+                ];
+            }
+        }
+        return $open;
+    }
+}
+
+if (!function_exists('ccrm_sync_task_write_blocked_by_prereqs')) {
+    /**
+     * Returns true when an incoming sync task payload attempts to mutate a locked
+     * field on an existing non-Done task that still has unmet prerequisites.
+     * Untouched tasks in a bulk push always return false.
+     */
+    function ccrm_sync_task_write_blocked_by_prereqs(\PDO $pdo, array $oldRow, array $incoming): bool {
+        $lockedFieldChanged =
+            (array_key_exists('status', $incoming) && (string)$incoming['status'] !== (string)($oldRow['status'] ?? ''))
+            || (array_key_exists('title', $incoming) && (string)$incoming['title'] !== (string)($oldRow['title'] ?? ''))
+            || (array_key_exists('description', $incoming) && (string)$incoming['description'] !== (string)($oldRow['description'] ?? ''))
+            || (array_key_exists('deadline', $incoming) && (string)$incoming['deadline'] !== (string)($oldRow['deadline'] ?? ''))
+            || (array_key_exists('priority', $incoming) && (string)$incoming['priority'] !== (string)($oldRow['priority'] ?? ''))
+            || (array_key_exists('conclusion', $incoming) && trim((string)($incoming['conclusion'] ?? '')) !== trim((string)($oldRow['conclusion'] ?? '')));
+        if (!$lockedFieldChanged) {
+            return false;
+        }
+        $tid = trim((string)($incoming['id'] ?? ($oldRow['id'] ?? '')));
+        return $tid !== '' && !empty(ccrm_task_open_prerequisites($pdo, $tid));
+    }
+}
+
 if (!function_exists('ccrm_tc_format_task_node')) {
     function ccrm_tc_format_task_node(array $row, array $assigneesMap, array $specsMap): array {
         $tid = (string)$row['id'];
@@ -1069,12 +1142,21 @@ if (!function_exists('ccrm_task_chain_get_graph')) {
             ];
         }
 
+        $openPrereqsRaw = ccrm_task_open_prerequisites($pdo, $taskId);
+        $openPrereqs = $openPrereqsRaw;
+        if (!$viewAll && !empty($openPrereqsRaw)) {
+            $opVis = ccrm_visible_task_ids($pdo, $scope, array_column($openPrereqsRaw, 'id'));
+            $openPrereqs = array_values(array_filter($openPrereqsRaw, static fn($op) => isset($opVis[$op['id']])));
+        }
+
         return [
             'ok' => true,
             'root' => ccrm_tc_format_task_node($rootRow, $assigneesMap, $specsMap),
             'ancestors' => $ancestors,
             'subtasks' => $subtasks,
             'prerequisites' => $prerequisites,
+            'open_prerequisites' => $openPrereqs,
+            'locked_by_prerequisites' => !empty($openPrereqsRaw),
             'dependents' => $dependents,
             'queued_followups' => $rules,
             'dev_specs' => $specsMap[$taskId] ?? [],
@@ -1644,6 +1726,25 @@ if (!function_exists('ccrm_task_complete_with_subtasks')) {
         $viewAll = !empty($scope['isAdmin']) || ccrm_can($scope, 'tasks.view_all');
         if (!$viewAll && !isset(ccrm_visible_task_ids($pdo, $scope, [$taskId])[$taskId])) {
             return ['ok' => false, 'status' => 403, 'error' => 'Forbidden.'];
+        }
+        $openPre = ccrm_task_open_prerequisites($pdo, $taskId);
+        if (!empty($openPre)) {
+            $titles = array_column($openPre, 'title');
+            if (!$viewAll) {
+                $opVis = ccrm_visible_task_ids($pdo, $scope, array_column($openPre, 'id'));
+                $openPreVisible = array_values(array_filter($openPre, static fn($op) => isset($opVis[$op['id']])));
+                $titles = array_column($openPreVisible, 'title');
+                $openPre = $openPreVisible;
+            }
+            $msg = $titles
+                ? 'Task is locked until prerequisite(s) are completed: ' . implode(', ', $titles)
+                : 'Task is locked until prerequisite(s) are completed.';
+            return [
+                'ok' => false,
+                'status' => 409,
+                'error' => $msg,
+                'open_prerequisites' => $openPre,
+            ];
         }
         $doneState = ccrm_tc_default_done_state($pdo);
         $states = ccrm_task_states_setting($pdo);

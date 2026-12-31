@@ -7,6 +7,7 @@ import {
   collectTaskHierarchy,
   filterTopLevelTasksInBucket,
   findTaskTreeRoot,
+  getTaskLockState,
   rollupSubtaskCounts,
   wouldCreateParentCycle,
 } from "./taskTree.ts";
@@ -122,4 +123,61 @@ test("findTaskTreeRoot and collectTaskHierarchy resolve root and nested subtree"
   const soloHier = collectTaskHierarchy(all, "solo");
   assert.ok(soloHier);
   assert.equal(soloHier.hasSubtasks, false);
+});
+
+test("getTaskLockState locks direct tasks and descendant subtasks until prereqs are done", () => {
+  const root = mkTask("r", "Root", null, "new");
+  const sub = mkTask("s1", "Sub 1", "r", "new");
+  const doneRoot = mkTask("done-r", "Done Root", null, "done");
+  const all = [root, sub, doneRoot];
+  const isDone = (st: string) => st === "done";
+
+  const metaOpen = {
+    r: {
+      totalSubtasks: 1,
+      openSubtasks: 1,
+      totalPrerequisites: 1,
+      openPrerequisites: 1,
+      openPrerequisiteTitles: ["Stripe setup"],
+      prerequisites: [{ id: "pre-1", title: "Stripe setup", status: "new", isDone: false }],
+      queuedFollowups: 0,
+      devSpecsCount: 0,
+      hasSpecUpdate: false,
+    },
+    "done-r": {
+      totalSubtasks: 0,
+      openSubtasks: 0,
+      totalPrerequisites: 1,
+      openPrerequisites: 1,
+      openPrerequisiteTitles: ["Stripe setup"],
+      prerequisites: [{ id: "pre-1", title: "Stripe setup", status: "new", isDone: false }],
+      queuedFollowups: 0,
+      devSpecsCount: 0,
+      hasSpecUpdate: false,
+    },
+  };
+
+  const rootLock = getTaskLockState(root, all, metaOpen, isDone);
+  assert.equal(rootLock.isLocked, true);
+  assert.deepEqual(rootLock.openPrerequisites, [{ id: "pre-1", title: "Stripe setup" }]);
+
+  // Subtask inherits lock from ancestor `r`
+  const subLock = getTaskLockState(sub, all, metaOpen, isDone);
+  assert.equal(subLock.isLocked, true);
+  assert.deepEqual(subLock.openPrerequisites, [{ id: "pre-1", title: "Stripe setup" }]);
+
+  // Already-done task is not locked
+  assert.equal(getTaskLockState(doneRoot, all, metaOpen, isDone).isLocked, false);
+
+  // Completed prerequisite unlocks both root and subtask
+  const metaDone = {
+    r: {
+      ...metaOpen.r,
+      openPrerequisites: 0,
+      openPrerequisiteTitles: [],
+      prerequisites: [{ id: "pre-1", title: "Stripe setup", status: "done", isDone: true }],
+    },
+  };
+  assert.equal(getTaskLockState(root, all, metaDone, isDone).isLocked, false);
+  assert.equal(getTaskLockState(sub, all, metaDone, isDone).isLocked, false);
 });

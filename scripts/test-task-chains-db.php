@@ -127,6 +127,12 @@ $pdo->prepare("INSERT INTO `tasks` (`id`, `parent_task_id`, `title`, `priority`,
 $check('Depth 4 (L4 under L3) allowed by ccrm_task_parent_would_cycle', !ccrm_task_parent_would_cycle($pdo, 't-depth-4', $sub3['id']));
 $check('Depth > 4 (L5 under L4) rejected by ccrm_task_parent_would_cycle', ccrm_task_parent_would_cycle($pdo, 't-depth-5', 't-depth-4'));
 
+// 3b. Hard lock: completing root or nested subtask while prereq A is still open MUST return 409!
+$lockedRootAttempt = ccrm_task_complete_with_subtasks($pdo, $adminScope, $admin, $rootId, true);
+$check('Hard lock blocks completing root while prereq A is open (409)', !$lockedRootAttempt['ok'] && ($lockedRootAttempt['status'] ?? 0) === 409, $lockedRootAttempt);
+$lockedSubAttempt = ccrm_task_complete_with_subtasks($pdo, $adminScope, $admin, $sub3['id'], false);
+$check('Hard lock blocks completing nested subtask whose ancestor has open prereq (409)', !$lockedSubAttempt['ok'] && ($lockedSubAttempt['status'] ?? 0) === 409, $lockedSubAttempt);
+
 // 4. Complete Prereq A -> Root task gets task_unblocked notification
 $pdo->exec("UPDATE `tasks` SET `status` = 'done' WHERE `id` = 't-pre-a'");
 $onA = ccrm_task_chain_on_done($pdo, 't-pre-a', $admin);

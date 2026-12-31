@@ -5148,6 +5148,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
+                // Hard-lock tasks (and subtasks of locked parents) while any prerequisite is not Done.
+                if (!$isNewTask && !empty($oldRow) && !$conclusionIsDone($oldTaskStatus ?? '')) {
+                    require_once __DIR__ . '/api/task_chains_lib.php';
+                    if (function_exists('ccrm_sync_task_write_blocked_by_prereqs') && ccrm_sync_task_write_blocked_by_prereqs($pdo, $oldRow + ['id' => $taskId], $t)) {
+                        $processedTaskIds[] = $taskId; $conflictedIds['tasks'][] = $taskId; continue;
+                    }
+                }
+
                 // Linking a task to a ticket is a ticket edit. Someone who can edit
                 // tasks but not tickets (or who cannot even see them, and so was
                 // sent null) keeps the link exactly as stored: they can neither

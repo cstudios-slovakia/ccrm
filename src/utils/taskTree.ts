@@ -1,4 +1,5 @@
 import type { Task } from "../types";
+import type { TaskChainBatchMeta } from "./advancedTasksApi";
 
 export interface RecursiveTaskNode {
   task: Task;
@@ -275,4 +276,73 @@ export function collectTaskHierarchy(
   };
   const tree = build(root, 0);
   return { root, tree, hasSubtasks: tree.children.length > 0 };
+}
+
+export interface TaskLockState {
+  isLocked: boolean;
+  openPrerequisites: Array<{ id: string; title: string }>;
+}
+
+/**
+ * Determines whether a task is hard-locked by any unmet prerequisite on itself
+ * or any of its `parentTaskId` ancestors (cycle-safe). Already-done tasks are
+ * never locked.
+ */
+export function getTaskLockState(
+  task: Pick<Task, "id" | "parentTaskId" | "status">,
+  allTasks: readonly Pick<Task, "id" | "parentTaskId">[],
+  chainMetaById: Record<string, TaskChainBatchMeta | undefined>,
+  isDone: (status: string) => boolean,
+  maxDepth = MAX_SUBTASK_DEPTH + 2,
+): TaskLockState {
+  if (isDone(task.status)) {
+    return { isLocked: false, openPrerequisites: [] };
+  }
+  const byId = new Map(allTasks.map((t) => [t.id, t]));
+  const openPrerequisites: Array<{ id: string; title: string }> = [];
+  const seenKeys = new Set<string>();
+  const visitedTasks = new Set<string>();
+  let hiddenOpenCount = 0;
+
+  let curId: string | null | undefined = task.id;
+  let steps = 0;
+  while (curId && !visitedTasks.has(curId) && steps <= maxDepth) {
+    visitedTasks.add(curId);
+    const meta = chainMetaById[curId];
+    if (meta) {
+      if (meta.prerequisites && meta.prerequisites.length > 0) {
+        let localOpen = 0;
+        for (const p of meta.prerequisites) {
+          if (p.isDone) continue;
+          localOpen++;
+          const key = p.id || p.title;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            openPrerequisites.push({ id: p.id, title: p.title });
+          }
+        }
+        if ((meta.openPrerequisites ?? 0) > localOpen) {
+          hiddenOpenCount += (meta.openPrerequisites ?? 0) - localOpen;
+        }
+      } else if (meta.openPrerequisiteTitles && meta.openPrerequisiteTitles.length > 0) {
+        for (const title of meta.openPrerequisiteTitles) {
+          const key = `title:${title}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            openPrerequisites.push({ id: "", title });
+          }
+        }
+      } else if ((meta.openPrerequisites ?? 0) > 0) {
+        hiddenOpenCount += meta.openPrerequisites;
+      }
+    }
+    const row = byId.get(curId);
+    curId = row?.parentTaskId || null;
+    steps++;
+  }
+
+  return {
+    isLocked: openPrerequisites.length > 0 || hiddenOpenCount > 0,
+    openPrerequisites,
+  };
 }
