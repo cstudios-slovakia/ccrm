@@ -552,8 +552,16 @@ export const QuickTaskModal: React.FC<QuickTaskModalProps> = ({
             onAnimationEnd={(e) => {
                 if (e.target === e.currentTarget && e.animationName === "nt-grow") setEntering(false);
             }}
-            style={{ ...cardStyle, ...entityAccentStyle("tasks") }}
-            className={`@container bg-white border border-gray-200 rounded-lg ${compact ? "shadow-sm" : "shadow-xl"} overflow-hidden flex flex-col ${cardMotionClass || (origin ? "" : "nt-rise")} ${
+            style={{
+                ...cardStyle,
+                ...entityAccentStyle("tasks"),
+                boxShadow: compact
+                    ? "0 0 0 1px color-mix(in oklab, var(--entity-accent) 18%, transparent), 0 6px 20px -4px color-mix(in oklab, var(--entity-accent) 22%, transparent)"
+                    : "0 0 0 1px color-mix(in oklab, var(--entity-accent) 22%, transparent), 0 12px 32px -6px color-mix(in oklab, var(--entity-accent) 26%, transparent), 0 4px 12px -2px rgba(15, 23, 42, 0.08)",
+                backgroundImage:
+                    "radial-gradient(110% 45% at 50% 0%, color-mix(in oklab, var(--entity-accent) 8%, transparent), transparent 72%)",
+            }}
+            className={`@container bg-white border border-entity-border rounded-lg ${compact ? "shadow-sm" : "shadow-xl"} overflow-hidden flex flex-col ${cardMotionClass || (origin ? "" : "nt-rise")} ${
                 inline
                     ? "relative w-full"
                     : "fixed top-22.5 right-2 sm:right-4 md:right-6 z-[100000] w-[calc(100vw-1rem)] sm:w-[calc(100vw-2rem)] max-w-160 max-h-[calc(100vh-6.5rem)]"
