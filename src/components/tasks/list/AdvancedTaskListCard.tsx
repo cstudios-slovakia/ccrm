@@ -309,7 +309,7 @@ export const AdvancedTaskListCard: React.FC<AdvancedTaskListCardProps> = (props)
       <div
         data-task-card=""
         data-testid="advanced-task-card"
-        className={`group relative overflow-hidden rounded-xl border border-l-4 shadow-xs transition-all hover:shadow-sm ${
+        className={`group relative overflow-hidden rounded-md border border-l-4 shadow-[0_1px_2px_rgba(15,23,42,0.14),0_2px_4px_-1px_rgba(15,23,42,0.09)] transition-all hover:shadow-[0_2px_5px_rgba(15,23,42,0.18),0_4px_8px_-2px_rgba(15,23,42,0.10)] ${
           isBlocked
             ? "border-amber-300/90 border-l-amber-500"
             : "border-indigo-200/90 border-l-indigo-500"
