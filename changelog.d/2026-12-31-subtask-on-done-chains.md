@@ -1,1 +1,0 @@
-- **Subtask On-Done chains & level 4 cap**: Enabled sequential and parallel "On Done" chains on subtasks (L1–L4) with color-coded SVG connectors and grouped right-column tracks, capped subtask nesting at level 4 in both UI and backend, and aligned `ccrm_tc_bump_data_version()` with the timestamp-hex `DATA_VERSION` token format.

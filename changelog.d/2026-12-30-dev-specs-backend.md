@@ -1,1 +1,0 @@
-- Added the Developer Specifications backend (`dev_specs`, version history, private attachments, M:N links, per-user read tracking, RBAC `files.dev_specs` / `files.dev_specs.delete`, strict Employee IDOR guard, `dev_spec_updated` notifications, and zero-dependency pure-PHP UTF-8 PDF export with embedded Inter fonts).

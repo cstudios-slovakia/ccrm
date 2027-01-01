@@ -1,1 +1,0 @@
-- Added the Documents → Developer Specifications UI (`#files/specs`), including Markdown editor with live preview and EN/SK/HU templates, version history with line-by-line diff, private attachment manager, M:N entity linking, `.md`/`.pdf` exports, reusable `EntityDevSpecsPanel`, and `DevSpecReaderModal` with per-user read tracking.
