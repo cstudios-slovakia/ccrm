@@ -63,6 +63,6 @@ export const fetchProjectPushesOverview = async (range: { from?: string; to?: st
 
 /** One project's pushes, newest first. */
 export const fetchProjectPushes = async (projectId: string, limit = 100): Promise<ProjectPush[]> => {
-  const { pushes } = await get<{ pushes: ProjectPush[] }>(new URLSearchParams({ projectId, limit: String(limit) }));
-  return pushes;
+  const { pushes } = await get<{ pushes?: ProjectPush[] }>(new URLSearchParams({ projectId, limit: String(limit) }));
+  return Array.isArray(pushes) ? pushes : [];
 };

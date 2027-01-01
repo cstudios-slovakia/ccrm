@@ -32,7 +32,7 @@ import { mergeFinancialRecord, derivePaidDate } from "../utils/financialRecordMe
 import { ProjectFinancialModal } from "./projects/ProjectFinancialModal";
 import { isRealMovement, movementAmounts, recurringOwnRowCharge } from "../utils/financialOverviewTable";
 import { categoryBreadcrumbs } from "../utils/financialCategoryTree";
-import { evaluateProjectDeadline, finishedAtForStatus, projectDisplayName, projectMissedDeadline, projectPipelineSegments, projectStartDate, projectStatusBadgeStyle, projectStatusDotStyle, projectStatusOptions, projectTypeHasInvoiceDate } from "../utils/projects";
+import { finishedAtForStatus, projectDisplayName, projectPipelineSegments, projectStartDate, projectStatusBadgeStyle, projectStatusDotStyle, projectStatusOptions, projectTypeHasInvoiceDate } from "../utils/projects";
 import { useProjectStatuses } from "../hooks/useProjectStatuses";
 import { useTimeTracking } from "../hooks/useTimeTracking";
 import { ProjectTimeTab } from "./timeTracking/ProjectTimeTab";
@@ -50,6 +50,7 @@ import { ProjectTasksPanel } from "./ProjectTasksPanel";
 import { ProjectTicketsPanel } from "./ProjectTicketsPanel";
 import { ProjectAcceptanceCriteria } from "./projects/ProjectAcceptanceCriteria";
 import { ProjectGithubFields } from "./projects/ProjectGithubFields";
+import { ProjectScheduleFields } from "./projects/ProjectScheduleFields";
 import { ProjectPushTimelineItem, ProjectPushesFailedNote } from "./projects/ProjectPushTimelineItem";
 import { useProjectPushes } from "../hooks/useProjectPushes";
 import { isPushItem, mergePushesIntoTimeline } from "../utils/projectPushTimeline";
@@ -2437,7 +2438,35 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
 
             <ProjectContactEmail userLanguage={userLanguage} value={contactEmail} canEdit={canEdit} onChange={setContactEmail} />
 
-            <ProjectGithubFields userLanguage={userLanguage} repo={githubRepo} branch={githubBranch} canEdit={canEdit} onRepoChange={setGithubRepo} onBranchChange={setGithubBranch} />
+            <ProjectScheduleFields
+              projectId={project.id}
+              userLanguage={userLanguage}
+              canEdit={canEdit}
+              projectType={projectType}
+              projectStatuses={projectStatuses}
+              status={status}
+              invoiceDate={invoiceDate}
+              onInvoiceDateChange={setInvoiceDate}
+              completionDeadline={completionDeadline}
+              onCompletionDeadlineChange={setCompletionDeadline}
+              startDate={startDate}
+              onStartDateChange={setStartDate}
+              finishedAt={finishedAt}
+              onFinishedAtChange={setFinishedAt}
+              delayReason={delayReason}
+              onDelayReasonChange={setDelayReason}
+              finishBeforeStart={finishBeforeStart}
+            />
+
+            <ProjectGithubFields
+              projectId={project.id}
+              userLanguage={userLanguage}
+              repo={githubRepo}
+              branch={githubBranch}
+              canEdit={canEdit}
+              onRepoChange={setGithubRepo}
+              onBranchChange={setGithubBranch}
+            />
 
             {clickupConnected && (
               <ProjectClickUpListsBar
@@ -2453,236 +2482,6 @@ export const ProjectDetailsView: React.FC<ProjectDetailsViewProps> = ({
                 }}
               />
             )}
-
-            {/* Invoice date and deadline. Each has its own switch on the project
-                type (Projects -> Settings -> project type): the invoice date is
-                a plain date; the deadline is what counts down and flags a delay,
-                measured against the real finish in the Timeline. */}
-            {(projectTypeHasInvoiceDate(projectType) || projectType.hasDeadline) && (() => {
-              const dl = evaluateProjectDeadline({ completionDeadline, status, finishedAt }, projectType, todayLocal(), projectStatuses);
-              const missedDeadline = projectMissedDeadline(dl);
-              const dateInputClass = "flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-200 text-ui font-semibold bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500";
-              return (
-                <div>
-                  <div className="grid grid-cols-1 ws-sm:grid-cols-2 gap-3">
-                  {projectTypeHasInvoiceDate(projectType) && (
-                  <div>
-                  <label className="block type-overline text-slate-400 mb-1">
-                    {t("Invoice date", "Termín fakturácie", "Számlázási határidő")}
-                  </label>
-                  {!canEdit ? (
-                    <p className="text-ui font-bold text-slate-800">
-                      {invoiceDate
-                        ? formatDateLocalized(invoiceDate, userLanguage)
-                        : <span className="text-slate-300 italic font-semibold">{t("No invoice date set", "Bez termínu fakturácie", "Nincs számlázási határidő")}</span>}
-                    </p>
-                  ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={invoiceDate}
-                      onChange={e => setInvoiceDate(e.target.value)}
-                      className={dateInputClass}
-                    />
-                    {invoiceDate && (
-                      <button
-                        type="button"
-                        onClick={() => setInvoiceDate("")}
-                        className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title={t("Clear invoice date", "Zrušiť termín fakturácie", "Számlázási határidő törlése")}
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                  )}
-                  </div>
-                  )}
-
-                  {projectType.hasDeadline && (
-                  <div>
-                  <label className="block type-overline text-slate-400 mb-1">
-                    {t("Deadline", "Termín dokončenia", "Határidő")} {canEdit && projectType.deadlineRequired && <span className="text-red-500">*</span>}
-                  </label>
-                  {!canEdit ? (
-                    <p className="text-ui font-bold text-slate-800">
-                      {completionDeadline
-                        ? formatDateLocalized(completionDeadline, userLanguage)
-                        : <span className="text-slate-300 italic font-semibold">{t("No deadline set", "Bez termínu dokončenia", "Nincs határidő")}</span>}
-                    </p>
-                  ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={completionDeadline}
-                      onChange={e => setCompletionDeadline(e.target.value)}
-                      className={dateInputClass}
-                    />
-                    {completionDeadline && (
-                      <button
-                        type="button"
-                        onClick={() => setCompletionDeadline("")}
-                        className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title={t("Clear deadline", "Zrušiť termín dokončenia", "Határidő törlése")}
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                  )}
-                  {canEdit && projectType.deadlineRequired && !completionDeadline && (
-                    <p className="mt-1 text-micro font-bold text-rose-600 leading-snug">
-                      {t("A deadline is required for this project type.", "Termín dokončenia je pre tento typ projektu povinný.", "Ennél a projekt típusnál a határidő kötelező.")}
-                    </p>
-                  )}
-                  </div>
-                  )}
-
-                  {/* The real start and finish. The finish, once set, is what the
-                      deadline is measured against — and what the list shows. */}
-                  {projectType.hasDeadline && (
-                  <div>
-                  <label className="block type-overline text-slate-400 mb-1">{t("Timeline", "Časová os", "Idővonal")}</label>
-                  {!canEdit ? (
-                    <p className="text-ui font-bold text-slate-800">
-                      {startDate ? formatDateLocalized(startDate, userLanguage) : "—"}
-                      {" – "}
-                      {finishedAt
-                        ? formatDateLocalized(finishedAt, userLanguage)
-                        : <span className="text-slate-300 italic font-semibold">{t("in progress", "prebieha", "folyamatban")}</span>}
-                    </p>
-                  ) : (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-14 shrink-0 type-overline text-slate-400">{t("Start", "Začiatok", "Kezdés")}</span>
-                      <input
-                        type="date"
-                        value={startDate}
-                        onChange={e => setStartDate(e.target.value)}
-                        className={dateInputClass}
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="w-14 shrink-0 type-overline text-slate-400">{t("Finish", "Koniec", "Befejezés")}</span>
-                      <input
-                        type="date"
-                        value={finishedAt}
-                        min={startDate || undefined}
-                        onChange={e => setFinishedAt(e.target.value)}
-                        className={dateInputClass}
-                      />
-                      {finishedAt && (
-                        <button
-                          type="button"
-                          onClick={() => setFinishedAt("")}
-                          className="shrink-0 p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title={t("Clear finish date", "Zrušiť dátum dokončenia", "Befejezés törlése")}
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                    {finishBeforeStart && (
-                      <p className="text-micro font-bold text-rose-600 leading-snug">
-                        {t(
-                          "The finish cannot be before the start — changes are not saved until it is fixed.",
-                          "Koniec nemôže byť pred začiatkom — zmeny sa neuložia, kým to neopravíte.",
-                          "A befejezés nem lehet a kezdés előtt — a módosítások a javításig nem mentődnek.",
-                        )}
-                      </p>
-                    )}
-                  </div>
-                  )}
-                  </div>
-                  )}
-                  </div>
-
-                  {dl && (
-                    <p className={`mt-1.5 type-overline ${
-                      missedDeadline
-                        ? "text-rose-600"
-                        : dl.tone === "soon"
-                          ? "text-amber-600"
-                          : dl.tone === "finished"
-                            ? "text-emerald-600"
-                            : "text-slate-400"
-                    }`}>
-                      {dl.tone === "finished"
-                        ? dl.finishedLateDays > 0
-                          ? t(`Finished ${dl.finishedLateDays} days after the deadline`, `Dokončené ${dl.finishedLateDays} dní po termíne`, `${dl.finishedLateDays} nappal a határidő után befejezve`)
-                          : dl.plannedDeadline
-                            ? t("Finished on time", "Dokončené v termíne", "Határidőre befejezve")
-                            : t("Finished", "Dokončené", "Befejezve")
-                        : dl.tone === "closed"
-                        ? t("Closed — the deadline no longer applies.", "Uzavretý — termín už neplatí.", "Lezárva — a határidő már nem érvényes.")
-                        : dl.isOverdue
-                          ? t(`${dl.overdueDays} days overdue`, `${dl.overdueDays} dní po termíne`, `${dl.overdueDays} nappal késésben`)
-                          : dl.daysLeft === 0
-                            ? t("Due today", "Termín je dnes", "Ma esedékes")
-                            : t(`${dl.daysLeft} days left`, `Ostáva ${dl.daysLeft} dní`, `${dl.daysLeft} nap van hátra`)}
-                    </p>
-                  )}
-
-                  {/* The red flag. Once the project missed its deadline — still
-                      open and past it, or finished (the finish date in the
-                      Timeline) after it — the reason for the delay is required:
-                      until it is written down the project wears a flag
-                      everywhere it is listed. */}
-                  {missedDeadline && (
-                    <div className="mt-3 p-3 rounded-2xl border border-rose-200 bg-rose-50">
-                      <label className="flex items-center gap-1.5 type-overline text-rose-700 mb-1.5">
-                        <Icons.Flag className="h-3.5 w-3.5 shrink-0 fill-current" />
-                        <span>{t("Reason for the delay", "Dôvod meškania", "A késés oka")}</span>
-                        <span className="text-rose-500">*</span>
-                      </label>
-
-                      {canEdit ? (
-                        <>
-                          <textarea
-                            value={delayReason}
-                            onChange={e => setDelayReason(e.target.value)}
-                            rows={2}
-                            maxLength={500}
-                            placeholder={t(
-                              "e.g. waiting on the client's approval of the design",
-                              "napr. čakáme na schválenie návrhu klientom",
-                              "pl. az ügyfél jóváhagyására várunk",
-                            )}
-                            className={`w-full px-3 py-2 rounded-xl border text-ui font-semibold bg-white text-slate-800 resize-y focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 ${
-                              delayReason.trim() ? "border-rose-200" : "border-rose-400"
-                            }`}
-                          />
-                          {!delayReason.trim() && (
-                            <p className="mt-1 text-micro font-bold text-rose-600 leading-snug">
-                              {t(
-                                "Required while the project is past its deadline — it stays flagged in the list until one is given.",
-                                "Povinné, kým je projekt po termíne — v zozname ostane označený, kým ho nedoplníte.",
-                                "Kötelező, amíg a projekt határidőn túl van — addig megjelölve marad a listában.",
-                              )}
-                            </p>
-                          )}
-                        </>
-                      ) : delayReason.trim() ? (
-                        <p className="text-ui font-semibold text-slate-700 whitespace-pre-wrap break-words">
-                          {delayReason}
-                        </p>
-                      ) : (
-                        <>
-                          <p className="text-caption font-bold text-rose-600 leading-snug">
-                            {t(
-                              "No reason given yet — this project is flagged in the list until one is.",
-                              "Zatiaľ bez zdôvodnenia — projekt je v zozname označený, kým ho nedoplníte.",
-                              "Még nincs indoklás — a projekt megjelölve marad a listában, amíg meg nem adja.",
-                            )}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                </div>
-              );
-            })()}
 
             {/* The one Project Manager, edited in place: every user is offered, whatever the role, plus a saved
                 name that is not a user. Choosing someone who is among the employees takes them off that list. */}
