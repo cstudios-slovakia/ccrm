@@ -79,6 +79,7 @@ if (!function_exists('ccrm_schema_statements')) {
               `rating` INT NOT NULL DEFAULT 3 COMMENT 'Star Rating 1-5',
               `phone` VARCHAR(30) NULL,
               `email` VARCHAR(150) NULL,
+              `description` TEXT NULL COMMENT 'Lead description',
               `company_id` VARCHAR(50) NULL COMMENT 'ICO',
               `tax_id` VARCHAR(50) NULL COMMENT 'DIC',
               `vat_id` VARCHAR(50) NULL COMMENT 'IC DPH',
@@ -2342,6 +2343,7 @@ if (!function_exists('ccrm_schema_statements')) {
         if (!ccrm_column_exists($pdo, 'leads', 'interest_note')) {
             $pdo->exec("ALTER TABLE `leads` ADD COLUMN `interest_note` TEXT NULL AFTER `ai_summary_fingerprint`");
         }
+        if (!ccrm_column_exists($pdo, 'leads', 'description')) { $pdo->exec("ALTER TABLE `leads` ADD COLUMN `description` TEXT NULL COMMENT 'Lead description' AFTER `email`"); }
         // Which lead/client referred this one. The picker has existed in the UI
         // since the interest note shipped, but there was no column behind it, so
         // every referral looked saved and then vanished on the next poll.

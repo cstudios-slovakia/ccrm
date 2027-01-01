@@ -506,6 +506,7 @@ function ccrm_leads_are_identical($inc, $db, $defaultOwner = '') {
     foreach (['contactFirstName' => 'contact_first_name', 'contactLastName' => 'contact_last_name'] as $incKey => $dbCol) {
         if (array_key_exists($incKey, $inc) && trim((string)($inc[$incKey] ?? '')) !== trim((string)($db[$dbCol] ?? ''))) return false;
     }
+    if (array_key_exists('description', $inc) && trim((string)($inc['description'] ?? '')) !== trim((string)($db['description'] ?? ''))) return false;
 
     // Same "no opinion" rule for the price level an older bundle never sends.
     if (array_key_exists('priceLevelId', $inc)) {
@@ -935,6 +936,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'aiSummary' => $row['ai_summary'] ?? '',
                 'aiSummaryFingerprint' => $row['ai_summary_fingerprint'] ?? '',
                 'interestNote' => $row['interest_note'] ?? '',
+                'description' => $row['description'] ?? '',
                 'referralLeadId' => $row['referral_lead_id'] ?? '',
                 'clientId' => ($row['client_id'] ?? '') !== '' ? $row['client_id'] : null,
                 'clientUnlinked' => !empty($row['client_unlinked']),
@@ -3384,6 +3386,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->exec("ALTER TABLE `leads` ADD COLUMN `custom_fields_json` LONGTEXT NULL COMMENT 'JSON map of custom lead attribute values keyed by attribute id' AFTER `ticket_allowed_emails`");
                 $leadsHealed = true;
             }
+            if (!ccrm_column_exists($pdo, 'leads', 'description')) { $pdo->exec("ALTER TABLE `leads` ADD COLUMN `description` TEXT NULL COMMENT 'Lead description' AFTER `email`"); $leadsHealed = true; }
             if ($leadsHealed && function_exists('ccrm_invalidate_schema_cache')) ccrm_invalidate_schema_cache($pdo, 'leads');
             if (!ccrm_index_exists($pdo, 'leads', 'idx_lead_company_client')) {
                 try { $pdo->exec("ALTER TABLE `leads` ADD INDEX `idx_lead_company_client` (`company_client_id`)"); } catch (\Throwable $e) {}
@@ -4545,8 +4548,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               `vat_validation_result`,
               `created_at`,
               `follow_ups`,
-              `client_category_id`, `ticket_allowed_emails`, `archived`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              `client_category_id`, `ticket_allowed_emails`, `archived`, `description`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
               `name` = VALUES(`name`), `city` = VALUES(`city`), `client_type` = VALUES(`client_type`), `status` = VALUES(`status`), `source` = VALUES(`source`), `owner` = VALUES(`owner`), `division` = VALUES(`division`), `value` = VALUES(`value`), `adjustment` = VALUES(`adjustment`), `rating` = VALUES(`rating`), `phone` = VALUES(`phone`), `email` = VALUES(`email`), `company_id` = VALUES(`company_id`), `tax_id` = VALUES(`tax_id`), `vat_id` = VALUES(`vat_id`), `contact_person` = VALUES(`contact_person`), `website` = VALUES(`website`), `street` = VALUES(`street`), `postal_code` = VALUES(`postal_code`), `country` = VALUES(`country`), `ai_summary` = VALUES(`ai_summary`), `ai_summary_fingerprint` = VALUES(`ai_summary_fingerprint`), `interest_note` = VALUES(`interest_note`), `referral_lead_id` = VALUES(`referral_lead_id`), `client_id` = COALESCE(VALUES(`client_id`), `client_id`),
               `establishment_date` = VALUES(`establishment_date`), `legal_form` = VALUES(`legal_form`), `sk_nace` = VALUES(`sk_nace`), `organization_size` = VALUES(`organization_size`), `ownership_type` = VALUES(`ownership_type`), `data_source` = VALUES(`data_source`), `dissolution_date` = VALUES(`dissolution_date`), `region` = VALUES(`region`), `district` = VALUES(`district`),
@@ -4554,7 +4557,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               `follow_ups` = VALUES(`follow_ups`),
               `client_category_id` = VALUES(`client_category_id`),
               `ticket_allowed_emails` = COALESCE(VALUES(`ticket_allowed_emails`), `ticket_allowed_emails`),
-              `archived` = VALUES(`archived`),
+              `archived` = VALUES(`archived`), `description` = IF(? = 1, VALUES(`description`), `description`),
               `created_at` = COALESCE(?, `created_at`)");
               // `created_at` is user-editable (the lead editor exposes the creation
               // date), so it has to be updated here too — otherwise the next pull
@@ -4688,6 +4691,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     !empty($l['clientCategoryId']) ? (string)$l['clientCategoryId'] : null,
                     $leadTicketAllowedEmails,
                     !empty($l['archived']) ? 1 : 0,
+                    (array_key_exists('description', $l) && trim((string)($l['description'] ?? '')) !== '') ? (string)$l['description'] : null,
+                    array_key_exists('description', $l) ? 1 : 0,
                     // ON DUPLICATE KEY UPDATE created_at (null = keep the stored date)
                     ccrm_date_only($l['createdAt'] ?? null)
                 ]);

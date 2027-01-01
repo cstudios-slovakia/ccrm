@@ -29,6 +29,7 @@ import {
     sharesClientName,
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
+import { LeadDescriptionMark } from "./leads/LeadDescriptionMark";
 import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
 import { isClientRecord } from "../utils/clientRecord";
 import { mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
@@ -101,7 +102,7 @@ import {
     ArrowRight,
     Milestone,
     MessageCircle,
-    PencilLine,
+    AlignLeft, PencilLine,
     Phone,
     Mail,
     Globe,
@@ -1808,6 +1809,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     // reachable only after the lead had been created and reopened for editing.
     const [newLeadPhone, setNewLeadPhone] = useState("");
     const [newLeadEmail, setNewLeadEmail] = useState("");
+    const [newLeadDescription, setNewLeadDescription] = useState("");
     const [newLeadInterestNote, setNewLeadInterestNote] = useState("");
     const [newLeadData, setNewLeadData] = useState<Record<string, any>>({});
 
@@ -2012,6 +2014,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const [leadCity, setLeadCity] = useState("");
     const [leadPhone, setLeadPhone] = useState("");
     const [leadEmail, setLeadEmail] = useState("");
+    const [leadDescription, setLeadDescription] = useState("");
     const [leadContact, setLeadContact] = useState<ContactNameParts>({ firstName: "", lastName: "" });
     const [leadClientType, setLeadClientType] = useState<
         "person" | "business" | "partner"
@@ -2171,6 +2174,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             setLeadCity(activeLead.city || "");
             setLeadPhone(activeLead.phone || "");
             setLeadEmail(activeLead.email || "");
+            setLeadDescription(activeLead.description || "");
             setLeadContact(contactNameFieldsOf(activeLead));
             setLeadClientType(activeLead.clientType || "person");
             setLeadSelectedCategories(activeLead.categories || []);
@@ -3013,6 +3017,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         city: leadCity.trim(),
                         phone: leadPhone.trim() || undefined,
                         email: leadEmail.trim() || undefined,
+                        description: leadDescription.trim(),
                         ...contactNamePatch(l, leadContact, leadClientType === "person", leadName),
                         clientType: leadClientType,
                         value: valNum,
@@ -3918,6 +3923,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             referralLeadId: newLeadReferralId || undefined,
             phone: newLeadPhone.trim() || undefined,
             email: newLeadEmail.trim() || undefined,
+            description: newLeadDescription.trim(),
             interestNote: newLeadInterestNote.trim() || undefined,
             ...(Object.keys(newLeadData).length > 0 ? { data: newLeadData } : {}),
         };
@@ -3958,6 +3964,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
         setNewLeadReferralId("");
         setNewLeadPhone("");
         setNewLeadEmail("");
+        setNewLeadDescription("");
         setNewLeadInterestNote("");
         setNewLeadData({});
         setClientMode("none");
@@ -5437,6 +5444,26 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         />
                                         )}
                                     </div>
+                                </div>
+                                {/* Separate Lead Description (distinct from Interest Note below) */}
+                                <div className="space-y-1" data-testid="lead-detail-description">
+                                    <label className="type-overline text-slate-500">
+                                        {t("Lead Description", "Popis leadu", "Lead leírása")}
+                                    </label>
+                                    {isEditingLead ? (
+                                        <textarea
+                                            rows={3}
+                                            data-testid="lead-detail-description-input"
+                                            value={leadDescription}
+                                            onChange={(e) => setLeadDescription(e.target.value)}
+                                            placeholder={t("Add a short description of this lead...", "Pridajte krátky popis tohto leadu...", "Adjon hozzá rövid leírást ehhez a leadhez...")}
+                                            className="w-full px-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:bg-white focus:border-blue-500 focus:outline-none text-ui font-medium text-slate-800 resize-y"
+                                        />
+                                    ) : (
+                                        <div className={`px-3 py-2 whitespace-pre-wrap break-words text-body ${leadDescription.trim() ? "font-medium text-slate-800" : "font-bold text-slate-400"}`}>
+                                            {leadDescription.trim() || "—"}
+                                        </div>
+                                    )}
                                 </div>
                                 <ContactNameFields
                                     forPerson={leadClientType === "person"}
@@ -7605,10 +7632,16 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                 >
                                     {getInitials(lead.name)}
                                 </div>
-                                <div className="flex flex-col justify-center">
-                                    <span className="line-clamp-1 border-b border-transparent hover:border-blue-400/50 transition-colors text-body font-bold text-slate-900 leading-tight">
-                                        {lead.name}
-                                    </span>
+                                <div className="flex flex-col justify-center min-w-0">
+                                    <div className="flex items-center gap-1 min-w-0">
+                                        <span className="line-clamp-1 border-b border-transparent hover:border-blue-400/50 transition-colors text-body font-bold text-slate-900 leading-tight">
+                                            {lead.name}
+                                        </span>
+                                        <LeadDescriptionMark
+                                            description={lead.description}
+                                            label={t("Lead description", "Popis leadu", "Lead leírása")}
+                                        />
+                                    </div>
                                     <LeadClientLabel name={clientLabelById.get(lead.id)} />
                                     {!compactMode && (
                                         <div className="scale-90 origin-left mt-0.5">
@@ -7628,6 +7661,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                     )}
                                 </div>
                             </div>
+                        )}
+                    </td>
+                );
+            case "description":
+                return (
+                    <td key="description" data-testid="lead-description-cell" className={`hidden ws-lg:table-cell px-0 ws-lg:px-4 max-w-65 align-middle ${cellPy}`}>
+                        {lead.description?.trim() ? (
+                            <div
+                                className="line-clamp-2 whitespace-pre-line break-words text-caption text-slate-600 leading-snug"
+                                title={lead.description.trim()}
+                            >
+                                {lead.description.trim()}
+                            </div>
+                        ) : (
+                            <span className="text-slate-300">—</span>
                         )}
                     </td>
                 );
@@ -8735,6 +8783,12 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         {systemLanguage === "sk" ? "Dátum vytvorenia" : systemLanguage === "hu" ? "Létrehozás dátuma" : "Date Created"}
                                                     </ResizableTh>
                                                 );
+                                            case "description":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Description", "Popis", "Leírás")}
+                                                    </ResizableTh>
+                                                );
                                             case "city":
                                                 return (
                                                     <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
@@ -9202,8 +9256,13 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                                                 size="xs"
                                                                                                 systemLanguage={systemLanguage}
                                                                                             />
-                                                                                            <span className="min-w-0 font-bold text-slate-900 text-body leading-snug break-words">
-                                                                                                {lead.name}<LeadClientLabel name={clientLabelById.get(lead.id)} />
+                                                                                            <span className="inline-flex items-center gap-1 min-w-0 font-bold text-slate-900 text-body leading-snug break-words">
+                                                                                                <span className="min-w-0 break-words">{lead.name}</span>
+                                                                                                <LeadDescriptionMark
+                                                                                                    description={lead.description}
+                                                                                                    label={t("Lead description", "Popis leadu", "Lead leírása")}
+                                                                                                />
+                                                                                                <LeadClientLabel name={clientLabelById.get(lead.id)} />
                                                                                             </span>
                                                                                             {!compactMode && lead.rating ? (
                                                                                                 <div
@@ -9766,9 +9825,15 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                                                                         {/* Row 2: Lead Name & Dots Rating Stack */}
                                                                         <div className="flex flex-col">
-                                                                            <h4 className="text-ui font-semibold text-gray-900 leading-snug group-hover:text-entity-text transition-colors">
-                                                                                {lead.name}
-                                                                            </h4>
+                                                                            <div className="flex items-center gap-1 min-w-0">
+                                                                                <h4 className="min-w-0 truncate text-ui font-semibold text-gray-900 leading-snug group-hover:text-entity-text transition-colors">
+                                                                                    {lead.name}
+                                                                                </h4>
+                                                                                <LeadDescriptionMark
+                                                                                    description={lead.description}
+                                                                                    label={t("Lead description", "Popis leadu", "Lead leírása")}
+                                                                                />
+                                                                            </div>
                                                                             <LeadClientLabel name={clientLabelById.get(lead.id)} />
                                                                             {!compactMode && (
                                                                                 <div className="scale-85 origin-left mt-1">
@@ -10421,6 +10486,21 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                         className="w-full px-4 py-2.5 rounded-xl bg-blue-50/10 border border-blue-100 text-ui text-slate-800 focus:outline-none focus:bg-white focus:border-blue-500"
                                     />
                                 </div>
+                            </div>
+
+                            <div className="space-y-1">
+                                <label className="type-overline text-slate-500 flex items-center gap-1.5">
+                                    <AlignLeft className="h-3.5 w-3.5 text-blue-500" />{" "}
+                                    {t("Lead Description", "Popis leadu", "Lead leírása")}
+                                </label>
+                                <textarea
+                                    rows={2}
+                                    data-testid="new-lead-description-input"
+                                    value={newLeadDescription}
+                                    onChange={(e) => setNewLeadDescription(e.target.value)}
+                                    placeholder={t("Add a short description of this lead...", "Pridajte krátky popis tohto leadu...", "Adjon hozzá rövid leírást ehhez a leadhez...")}
+                                    className="w-full px-4 py-2.5 rounded-xl bg-blue-50/10 border border-blue-100 text-ui text-slate-800 focus:outline-none focus:bg-white focus:border-blue-500 resize-y"
+                                />
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

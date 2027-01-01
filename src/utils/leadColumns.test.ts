@@ -32,6 +32,16 @@ describe("leadColumns", () => {
     assert.equal(on.find(c => c.key === "division")?.visible, true);
   });
 
+  it("offers Description but keeps it off until someone switches it on", () => {
+    assert.ok(BUILTIN_LEAD_COLUMNS.includes("description"));
+    const fresh = resolveLeadColumns(null);
+    assert.equal(fresh.find(c => c.key === "description")?.visible, false);
+    const legacy = resolveLeadColumns([{ key: "client", visible: true }, { key: "city", visible: true }]);
+    assert.equal(legacy.find(c => c.key === "description")?.visible, false);
+    const on = resolveLeadColumns([{ key: "client", visible: true }, { key: "description", visible: true }]);
+    assert.equal(on.find(c => c.key === "description")?.visible, true);
+  });
+
   it("preserves custom visibility while keeping locked client column visible", () => {
     const cols = resolveLeadColumns([
       { key: "client", visible: false },

@@ -256,6 +256,7 @@ Main table representing potential deals, customers, and client accounts.
 * `name` VARCHAR(255) (e.g. client name, company name)
 * `phone` VARCHAR(50)
 * `email` VARCHAR(255)
+* `description` TEXT [NULLable] (separate free-text lead description shown below phone/email, on list hover, and in the optional 2-line column)
 * `city` VARCHAR(100)
 * `status` VARCHAR(50) (e.g. new, contacted, offer sent, accepted, rejected)
 * `source` VARCHAR(50) (e.g. showroom, website, referral)

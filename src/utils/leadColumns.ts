@@ -11,6 +11,7 @@ export { attributeColumnKey, attributeIdFromColumnKey, isAttributeColumnKey };
 
 export type BuiltinLeadColumnKey =
   | "client"
+  | "description"
   | "created"
   | "city"
   | "type"
@@ -24,6 +25,7 @@ export type BuiltinLeadColumnKey =
 
 export const BUILTIN_LEAD_COLUMNS: readonly BuiltinLeadColumnKey[] = [
   "client",
+  "description",
   "created",
   "city",
   "type",
@@ -40,7 +42,7 @@ export const BUILTIN_LEAD_COLUMNS: readonly BuiltinLeadColumnKey[] = [
  * Built-ins that are offered but start switched off — they widen the table, so
  * they appear only when someone asks for them (same shape as the projects list).
  */
-export const DEFAULT_HIDDEN_LEAD_COLUMNS: readonly BuiltinLeadColumnKey[] = ["division"];
+export const DEFAULT_HIDDEN_LEAD_COLUMNS: readonly BuiltinLeadColumnKey[] = ["division", "description"];
 
 const defaultVisible = (key: BuiltinLeadColumnKey): boolean => !DEFAULT_HIDDEN_LEAD_COLUMNS.includes(key);
 
@@ -48,6 +50,7 @@ export const LOCKED_LEAD_COLUMN: BuiltinLeadColumnKey = "client";
 
 export const BUILTIN_LEAD_COLUMN_LABELS: Record<BuiltinLeadColumnKey, [string, string, string]> = {
   client: ["Client", "Klient", "Ügyfél"],
+  description: ["Description", "Popis", "Leírás"],
   created: ["Date Created", "Dátum vytvorenia", "Létrehozás dátuma"],
   city: ["City", "Mesto", "Város"],
   type: ["Client Type", "Typ klienta", "Ügyfél típusa"],

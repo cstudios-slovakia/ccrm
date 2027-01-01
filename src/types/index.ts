@@ -204,6 +204,8 @@ export interface Lead {
   // Extended Client Details
   phone?: string;
   email?: string;
+  /** Separate free-text description shown below phone/email, on list hover, and in the optional 2-line column. */
+  description?: string;
   address?: ClientAddress;
   
   // Corporate registries (when clientType is business or partner)
