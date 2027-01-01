@@ -30,6 +30,9 @@ import {
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
 import { LeadDescriptionMark } from "./leads/LeadDescriptionMark";
+import { LeadQuickTaskModal, type LeadQuickTaskPayload } from "./leads/LeadQuickTaskModal";
+import { LeadQuickSlideout } from "./leads/LeadQuickSlideout";
+import { LeadCategoriesCell, LeadDescriptionCell, LeadInterestNoteCell, LeadProjectsCell, LeadRowActionsCell } from "./leads/LeadListExtraCells";
 import { LeadClientLinkControls, linkableClientOptions } from "./LeadClientLinkControls";
 import { isClientRecord } from "../utils/clientRecord";
 import { mergeLeadTimeline, withTimelineEvent } from "../utils/mailTimeline";
@@ -2015,6 +2018,46 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const [leadPhone, setLeadPhone] = useState("");
     const [leadEmail, setLeadEmail] = useState("");
     const [leadDescription, setLeadDescription] = useState("");
+    const [quickTaskLead, setQuickTaskLead] = useState<Lead | null>(null);
+    const [quickOpenLeadId, setQuickOpenLeadId] = useState<string | null>(null);
+    const quickOpenLead = useMemo(
+        () => (quickOpenLeadId ? leads.find((l) => l.id === quickOpenLeadId) ?? null : null),
+        [quickOpenLeadId, leads],
+    );
+    const projectsByLeadId = useMemo(() => {
+        const map = new Map<string, Project[]>();
+        for (const p of projects) {
+            if (!p.leadId) continue;
+            const list = map.get(p.leadId);
+            if (list) list.push(p);
+            else map.set(p.leadId, [p]);
+        }
+        return map;
+    }, [projects]);
+    const handleQuickCreateTask = (targetLead: Lead, payload: LeadQuickTaskPayload) => {
+        if (!canCreateTask) return;
+        const newTask: Task = {
+            id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            title: payload.title,
+            description: payload.description,
+            priority: "medium",
+            deadline: payload.deadline || todayLocal(),
+            deadlineTime: "16:00",
+            status: taskStates[0] || "New",
+            owner: payload.assignee || currentUser?.name || targetLead.owner || "",
+            createdBy: currentUser?.name || undefined,
+            assignedUsers: payload.assignee ? [payload.assignee] : [],
+            relatedLeadId: targetLead.id,
+            createdAt: todayLocal(),
+        };
+        setTasks((prev) => [newTask, ...prev]);
+        if (typeof (window as any).showToast === "function") {
+            (window as any).showToast(
+                t("Task created", "Úloha vytvorená", "Feladat létrehozva"),
+                "success",
+            );
+        }
+    };
     const [leadContact, setLeadContact] = useState<ContactNameParts>({ firstName: "", lastName: "" });
     const [leadClientType, setLeadClientType] = useState<
         "person" | "business" | "partner"
@@ -7665,19 +7708,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                     </td>
                 );
             case "description":
+                return <LeadDescriptionCell key="description" description={lead.description} cellPy={cellPy} />;
+            case "interestNote":
+                return <LeadInterestNoteCell key="interestNote" interestNote={lead.interestNote} cellPy={cellPy} />;
+            case "categories":
+                return <LeadCategoriesCell key="categories" categories={lead.categories} categoryColors={leadCategoryColors} cellPy={cellPy} />;
+            case "projects":
                 return (
-                    <td key="description" data-testid="lead-description-cell" className={`hidden ws-lg:table-cell px-0 ws-lg:px-4 max-w-65 align-middle ${cellPy}`}>
-                        {lead.description?.trim() ? (
-                            <div
-                                className="line-clamp-2 whitespace-pre-line break-words text-caption text-slate-600 leading-snug"
-                                title={lead.description.trim()}
-                            >
-                                {lead.description.trim()}
-                            </div>
-                        ) : (
-                            <span className="text-slate-300">—</span>
-                        )}
-                    </td>
+                    <LeadProjectsCell
+                        key="projects"
+                        projects={projectsByLeadId.get(lead.id) ?? []}
+                        allLeads={leads}
+                        projectStatuses={projectStatuses}
+                        cellPy={cellPy}
+                        onOpenProject={openProject}
+                        t={t}
+                    />
                 );
             case "created":
                 return (
@@ -8789,6 +8835,24 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                         {t("Description", "Popis", "Leírás")}
                                                     </ResizableTh>
                                                 );
+                                            case "categories":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Services", "Služby", "Szolgáltatások")}
+                                                    </ResizableTh>
+                                                );
+                                            case "interestNote":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Interest", "Záujem", "Érdeklődés")}
+                                                    </ResizableTh>
+                                                );
+                                            case "projects":
+                                                return (
+                                                    <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
+                                                        {t("Projects", "Projekty", "Projektek")}
+                                                    </ResizableTh>
+                                                );
                                             case "city":
                                                 return (
                                                     <ResizableTh key={col.key} listKey="leads" colKey={col.key} className="sticky bg-white z-10 py-4 px-4 border-b-2 border-slate-100">
@@ -8854,7 +8918,10 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                 return null;
                                         }
                                     })}
-                                    <th className="sticky bg-white py-4 px-6 text-center w-28 border-b-2 border-slate-100 right-0 z-20 border-l">
+                                    <th
+                                        data-testid="leads-actions-th"
+                                        className="lead-sticky-actions-col bg-white py-4 px-3 text-center min-w-36 whitespace-nowrap border-b-2 border-slate-100 z-30"
+                                    >
                                         {getTranslation(
                                             systemLanguage,
                                             "leads.table.actions",
@@ -9064,7 +9131,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                         <tr
                                                                             data-lead-id={lead.id} onMouseEnter={(e) => markLeadHover(e.currentTarget, true)}
                                                                             onMouseLeave={(e) => markLeadHover(e.currentTarget, false)}
-                                                                            className="perf-cv-row lead-hover-row block ws-lg:table-row border-none ws-lg:border-b ws-lg:border-slate-100 p-0 ws-lg:p-0 transition-colors duration-150 group"
+                                                                            className="lead-hover-row block ws-lg:table-row border-none ws-lg:border-b ws-lg:border-slate-100 p-0 ws-lg:p-0 transition-colors duration-150 group"
                                                                             style={leadHoverVars(isInlineEditing ? `${leadColor}15` : isFavoritesGroup ? `${stateColor}12` : `${leadColor}06`, isInlineEditing ? `${leadColor}15` : isFavoritesGroup ? `${stateColor}22` : `${leadColor}12`)}
                                                                         >
                                                                             {/* ============================================================ */}
@@ -9386,90 +9453,22 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                                                                             )}
 
                                                                             {/* --- COLUMN 8: ACTIONS --- */}
-                                                                            <td
-                                                                                className={`lead-hover-actions px-0 ws-lg:px-6 text-center pt-2.5 ws-lg:pt-3 sticky right-0 z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)] border-l border-slate-100/80 ${cellPy}`}
-                                                                                style={{ backgroundColor: "rgb(var(--card))", ...leadHoverVars(isInlineEditing ? `${leadColor}15` : `${leadColor}06`, isInlineEditing ? `${leadColor}15` : `${leadColor}12`) }}
-                                                                            >
-                                                                                {isInlineEditing ? (
-                                                                                    <div className="flex items-center justify-center gap-2">
-                                                                                        <button
-                                                                                            onClick={(
-                                                                                                e,
-                                                                                            ) => {
-                                                                                                e.stopPropagation();
-                                                                                                saveInlineEdit(
-                                                                                                    lead.id,
-                                                                                                );
-                                                                                            }}
-                                                                                            className="h-6 w-6 rounded bg-emerald-500 text-white flex items-center justify-center shadow hover:bg-emerald-600 transition-colors"
-                                                                                            title={t(
-                                                                                                "Save Changes",
-                                                                                                "Uložiť zmeny",
-                                                                                                "Módosítások mentése",
-                                                                                            )}
-                                                                                        >
-                                                                                            <Check className="h-3.5 w-3.5" />
-                                                                                        </button>
-                                                                                        <button
-                                                                                            onClick={(
-                                                                                                e,
-                                                                                            ) => {
-                                                                                                e.stopPropagation();
-                                                                                                setEditingRowId(
-                                                                                                    null,
-                                                                                                );
-                                                                                            }}
-                                                                                            className="h-6 w-6 rounded bg-slate-200 text-slate-600 flex items-center justify-center shadow hover:bg-slate-300 transition-colors"
-                                                                                            title={t(
-                                                                                                "Cancel Inline Edit",
-                                                                                                "Zrušiť priamu úpravu",
-                                                                                                "Soron belüli szerkesztés megszakítása",
-                                                                                            )}
-                                                                                        >
-                                                                                            <X className="h-3.5 w-3.5" />
-                                                                                        </button>
-                                                                                    </div>
-                                                                                ) : (
-                                                                                    <div className="flex items-center justify-center gap-1.5">
-                                                                                        <button
-                                                                                            onClick={(
-                                                                                                e,
-                                                                                            ) => {
-                                                                                                e.stopPropagation();
-                                                                                                window.location.hash = `lead-${lead.id}`;
-                                                                                            }}
-                                                                                            className="h-7 w-7 rounded-lg hover:bg-blue-50 border border-transparent hover:border-blue-200 text-blue-500 flex items-center justify-center transition-colors"
-                                                                                            title={t(
-                                                                                                "Open Edit Slideout",
-                                                                                                "Otvoriť panel úprav",
-                                                                                                "Szerkesztő panel megnyitása",
-                                                                                            )}
-                                                                                        >
-                                                                                            <Edit3 className="h-3.5 w-3.5" />
-                                                                                        </button>
-
-                                                                                        <HoldToConfirmButton
-                                                                                            tone="danger"
-                                                                                            lang={systemLanguage}
-                                                                                            what={lead.name}
-                                                                                            onConfirm={() => {
-                                                                                                handleDeleteLead(
-                                                                                                    lead.id,
-                                                                                                    lead.name,
-                                                                                                );
-                                                                                            }}
-                                                                                            className="h-7 w-7 rounded-lg hover:bg-rose-50 border border-transparent hover:border-rose-200 text-slate-400 hover:text-rose-600 flex items-center justify-center transition-colors"
-                                                                                            title={t(
-                                                                                                "Delete Lead",
-                                                                                                "Odstrániť lead",
-                                                                                                "Lead törlése",
-                                                                                            )}
-                                                                                        >
-                                                                                            <Trash2 className="h-3.5 w-3.5" />
-                                                                                        </HoldToConfirmButton>
-                                                                                    </div>
-                                                                                )}
-                                                                            </td>
+                                                                            <LeadRowActionsCell
+                                                                                lead={lead}
+                                                                                leadColor={leadColor}
+                                                                                isInlineEditing={isInlineEditing}
+                                                                                cellPy={cellPy}
+                                                                                canCreateTask={canCreateTask}
+                                                                                canDelete={canDelete}
+                                                                                systemLanguage={systemLanguage}
+                                                                                t={t}
+                                                                                onSaveInline={saveInlineEdit}
+                                                                                onCancelInline={() => setEditingRowId(null)}
+                                                                                onQuickOpen={(l) => setQuickOpenLeadId(l.id)}
+                                                                                onQuickAddTask={(l) => setQuickTaskLead(l)}
+                                                                                onOpenFull={(id) => { window.location.hash = `lead-${id}`; }}
+                                                                                onDelete={handleDeleteLead}
+                                                                            />
                                                                             </>)}
                                                                         </tr>
 
@@ -11087,6 +11086,39 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
             )}
             {/* Bulk Action Toolbar */}
             {renderBulkActionToolbar()}
+            {quickTaskLead && (
+                <LeadQuickTaskModal
+                    lead={quickTaskLead}
+                    users={_users}
+                    defaultAssignee={currentUser?.name || ""}
+                    t={t}
+                    onCreate={handleQuickCreateTask}
+                    onClose={() => setQuickTaskLead(null)}
+                />
+            )}
+            {quickOpenLead && (
+                <LeadQuickSlideout
+                    lead={quickOpenLead}
+                    allLeads={leads}
+                    leadStates={leadStates}
+                    leadStateColors={leadStateColors}
+                    leadCategoryColors={leadCategoryColors}
+                    projects={projectsByLeadId.get(quickOpenLead.id) ?? []}
+                    projectStatuses={projectStatuses}
+                    tasks={tasks}
+                    isDoneState={isDoneState}
+                    canEdit={canEdit}
+                    canCreateTask={canCreateTask}
+                    systemLanguage={systemLanguage}
+                    formatMoneyValue={(v) => money(v, { minimumFractionDigits: 2 })}
+                    t={t}
+                    onUpdateState={handleUpdateLeadState}
+                    onPatchLead={(id, patch) => setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)))}
+                    onOpenProject={openProject}
+                    onQuickAddTask={(l) => setQuickTaskLead(l)}
+                    onClose={() => setQuickOpenLeadId(null)}
+                />
+            )}
         </div>
     );
 };

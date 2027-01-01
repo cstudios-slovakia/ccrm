@@ -42,6 +42,18 @@ describe("leadColumns", () => {
     assert.equal(on.find(c => c.key === "description")?.visible, true);
   });
 
+  it("offers Services, Interest and Projects hidden by default and toggles them cleanly", () => {
+    for (const key of ["categories", "interestNote", "projects"] as const) {
+      assert.ok(BUILTIN_LEAD_COLUMNS.includes(key));
+      const fresh = resolveLeadColumns(null);
+      assert.equal(fresh.find(c => c.key === key)?.visible, false);
+      const legacy = resolveLeadColumns([{ key: "client", visible: true }, { key: "city", visible: true }]);
+      assert.equal(legacy.find(c => c.key === key)?.visible, false);
+      const on = resolveLeadColumns([{ key: "client", visible: true }, { key, visible: true }]);
+      assert.equal(on.find(c => c.key === key)?.visible, true);
+    }
+  });
+
   it("preserves custom visibility while keeping locked client column visible", () => {
     const cols = resolveLeadColumns([
       { key: "client", visible: false },
