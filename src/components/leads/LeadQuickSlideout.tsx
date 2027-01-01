@@ -25,6 +25,9 @@ import {
   projectStatusLabel,
   type ProjectStatusDef,
 } from "../../utils/projects";
+import { entityAccentStyle } from "../../utils/entityAccent";
+import { isPopupOpen, shouldCloseOnEscape } from "../tasks/panel/taskSidePanelState";
+import { useTaskPanelClose } from "../tasks/panel/useTaskPanelClose";
 
 interface LeadQuickSlideoutProps {
   lead: Lead;
@@ -74,6 +77,7 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
   onQuickAddTask,
   onClose,
 }) => {
+  const { closing, requestClose } = useTaskPanelClose(onClose);
   const [editingTexts, setEditingTexts] = useState(false);
   const [descDraft, setDescDraft] = useState(lead.description || "");
   const [interestDraft, setInterestDraft] = useState(lead.interestNote || "");
@@ -86,11 +90,13 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (document.querySelector('[data-testid="lead-quick-task-modal"]')) return;
+      if (!shouldCloseOnEscape(e, { popupOpen: isPopupOpen(document) })) return;
+      requestClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   const openTasks = tasks.filter((tk) => tk.relatedLeadId === lead.id && !isDoneState(tk.status));
   const recentTimeline = (lead.timeline || []).slice(0, 5);
@@ -108,15 +114,22 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[99990] flex justify-end bg-slate-900/35 backdrop-blur-xs"
-      onClick={onClose}
+      className="fixed inset-0 z-[99990] flex justify-end"
       role="dialog"
       aria-modal="true"
       aria-label={lead.name}
       data-testid="lead-quick-slideout"
     >
       <div
-        className="flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl"
+        aria-hidden="true"
+        onClick={requestClose}
+        className={`absolute inset-0 bg-slate-900/35 backdrop-blur-xs ${closing ? "animate-fade-out" : "animate-fade-in"}`}
+      />
+      <div
+        data-testid="lead-quick-slideout-panel"
+        className={`relative flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl ${
+          closing ? "animate-slide-out-right" : "animate-slide-in-right"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -144,7 +157,7 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label={t("Close", "Zavrieť", "Bezárás")}
               className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             >
@@ -380,8 +393,9 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
               {canCreateTask && (
                 <button
                   type="button"
+                  style={entityAccentStyle("tasks")}
                   onClick={() => onQuickAddTask(lead)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-caption font-semibold text-blue-700 hover:bg-blue-100"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-entity-border bg-entity-subtle px-2 py-1 text-caption font-semibold text-entity-text transition-opacity hover:opacity-90"
                 >
                   <ListPlus className="h-3.5 w-3.5" />
                   {t("Quick add task", "Rýchlo pridať úlohu", "Gyors feladat")}
@@ -391,13 +405,13 @@ export const LeadQuickSlideout: React.FC<LeadQuickSlideoutProps> = ({
             {openTasks.length === 0 ? (
               <p className="text-caption text-slate-400">{t("No open tasks.", "Žiadne otvorené úlohy.", "Nincsenek nyitott feladatok.")}</p>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="space-y-1.5" style={entityAccentStyle("tasks")}>
                 {openTasks.slice(0, 6).map((tk) => (
                   <li
                     key={tk.id}
                     className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-caption"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-entity-text/60" />
                     <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{tk.title}</span>
                     {tk.deadline && <span className="shrink-0 tabular-nums text-slate-500">{tk.deadline}</span>}
                   </li>

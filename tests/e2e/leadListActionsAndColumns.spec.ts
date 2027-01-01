@@ -114,11 +114,34 @@ test.describe("Lead list sticky actions, quick add task, quick slideout & extra 
       expect(wrapMetrics!.diffEnd).toBeLessThanOrEqual(2);
     }
 
-    // 3. Quick Add Task popup: lead is locked in, saves new task linked to lead-act-1
+    // 3. Quick Add Task slideout: right-docked animated drawer, Tasks entity theme, clear assigned lead
     await page.getByTestId("lead-quick-task-btn-lead-act-1").click();
     const modal = page.getByTestId("lead-quick-task-modal");
+    const taskPanel = modal.getByTestId("lead-quick-task-panel");
     await expect(modal).toBeVisible();
-    await expect(modal.getByTestId("quick-task-locked-lead")).toContainText("Helios Energy s.r.o.");
+    await expect(taskPanel).toHaveClass(/animate-slide-in-right/);
+
+    const taskAccentSolid = await page.evaluate(() => {
+      const root = document.querySelector("[data-testid='lead-quick-task-modal']") as HTMLElement | null;
+      return root ? getComputedStyle(root).getPropertyValue("--entity-accent-solid").trim() : "";
+    });
+    expect(taskAccentSolid.length).toBeGreaterThan(0);
+    expect(taskAccentSolid.toLowerCase()).not.toContain("#2563eb");
+
+    // Wait for the slide-in animation to settle docked against the right edge of the viewport
+    await expect
+      .poll(async () => {
+        return page.evaluate(() => {
+          const panel = document.querySelector("[data-testid='lead-quick-task-panel']") as HTMLElement | null;
+          if (!panel) return 9999;
+          return Math.abs(panel.getBoundingClientRect().right - window.innerWidth);
+        });
+      })
+      .toBeLessThanOrEqual(2);
+
+    const lockedLead = modal.getByTestId("quick-task-locked-lead");
+    await expect(lockedLead).toContainText(/(Assigned to lead|Priradené k leadu|Leadhez rendelve)/i);
+    await expect(lockedLead).toContainText("Helios Energy s.r.o.");
     await modal.getByTestId("quick-task-title").fill("Send site survey checklist");
     await modal.getByTestId("quick-task-description").fill("Confirm roof load rating before quote.");
     await modal.getByTestId("quick-task-deadline").fill("2027-01-10");
@@ -127,16 +150,25 @@ test.describe("Lead list sticky actions, quick add task, quick slideout & extra 
 
     await expect.poll(() => syncedTasks.find((tk) => tk.title === "Send site survey checklist")?.relatedLeadId).toBe("lead-act-1");
 
-    // 4. Quick Open slideout shows lead info, project, categories, description, interest & newly created task
+    // 4. Quick Open slideout animates in and shows lead info, project, categories, description, interest & newly created task
     await page.getByTestId("lead-quick-open-btn-lead-act-1").click();
     const slideout = page.getByTestId("lead-quick-slideout");
+    const slideoutPanel = slideout.getByTestId("lead-quick-slideout-panel");
     await expect(slideout).toBeVisible();
+    await expect(slideoutPanel).toHaveClass(/animate-slide-in-right/);
     await expect(slideout).toContainText("Helios Energy s.r.o.");
     await expect(slideout).toContainText("Enterprise rooftop solar prospect.");
     await expect(slideout).toContainText("120kWp industrial installation");
     await expect(slideout).toContainText("Solar Panels");
     await expect(slideout).toContainText("Helios Rooftop Phase 1");
     await expect(slideout).toContainText("Send site survey checklist");
+
+    // Opening Quick Add Task from inside LeadQuickSlideout stacks cleanly; Escape closes only the task drawer
+    await slideout.getByRole("button", { name: /(Quick add task|Rýchlo pridať úlohu|Gyors feladat)/i }).click();
+    await expect(modal).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
+    await expect(slideout).toBeVisible();
 
     // Clicking "Open full page" navigates to #lead-lead-act-1
     await slideout.getByTestId("lead-quick-slideout-full-btn").click();

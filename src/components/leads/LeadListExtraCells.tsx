@@ -6,6 +6,7 @@ import { HoldToConfirmButton } from "../ui/HoldToConfirm";
 import { ListIcon } from "../ui/ListIcon";
 import { leadHoverVars } from "../../utils/leadRowHover";
 import { projectDisplayName, projectStatusDotStyle, type ProjectStatusDef } from "../../utils/projects";
+import { entityAccentStyle } from "../../utils/entityAccent";
 
 export const LeadDescriptionCell: React.FC<{ description?: string | null; cellPy: string }> = ({ description, cellPy }) => {
   const text = description?.trim() || "";
@@ -211,11 +212,12 @@ export const LeadRowActionsCell: React.FC<LeadRowActionsCellProps> = ({
           <button
             type="button"
             data-testid={`lead-quick-task-btn-${lead.id}`}
+            style={entityAccentStyle("tasks")}
             onClick={(e) => {
               e.stopPropagation();
               onQuickAddTask(lead);
             }}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-transparent text-slate-500 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-transparent text-entity-text transition-colors hover:border-entity-border hover:bg-entity-subtle"
             title={t("Quick add task", "Rýchlo pridať úlohu", "Gyors feladat hozzáadása")}
           >
             <ListPlus className="h-3.5 w-3.5" />
