@@ -621,8 +621,11 @@ export const OfferEditor: React.FC<OfferEditorProps> = ({
           <button
             type="button"
             disabled={saving}
+            data-dirty={dirty ? "true" : "false"}
             onClick={handleIssue}
-            className="flex items-center gap-2 rounded-md bg-entity-solid px-5 py-2 text-ui font-semibold text-white shadow-xs transition-all cursor-pointer hover:bg-entity-solid-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className={`flex items-center gap-2 rounded-md bg-entity-solid px-5 py-2 text-ui font-semibold text-white shadow-xs transition-all cursor-pointer hover:bg-entity-solid-hover disabled:cursor-not-allowed disabled:opacity-50 ${
+              dirty && !saving ? "save-dirty-pulse" : ""
+            }`}
           >
             {saving ? <RefreshCw className="size-4 animate-spin" /> : <Check className="size-4" />}
             {issueLabel}

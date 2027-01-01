@@ -30,6 +30,8 @@ import {
 } from "../utils/leadClient";
 import { LeadClientLabel, useLeadClientLabels } from "./LeadClientLabel";
 import { LeadDescriptionMark } from "./leads/LeadDescriptionMark";
+import { StickySaveBar } from "./ui/StickySaveBar";
+import { useFormDirty } from "../utils/useFormDirty";
 import { LeadQuickTaskModal, type LeadQuickTaskPayload } from "./leads/LeadQuickTaskModal";
 import { LeadQuickSlideout } from "./leads/LeadQuickSlideout";
 import { LeadCategoriesCell, LeadDescriptionCell, LeadInterestNoteCell, LeadProjectsCell, LeadRowActionsCell } from "./leads/LeadListExtraCells";
@@ -2068,6 +2070,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
     const [leadReferralId, setLeadReferralId] = useState("");
     const [leadCreatedAt, setLeadCreatedAt] = useState("");
     const [leadInterestNote, setLeadInterestNote] = useState("");
+    const { isDirty: isLeadDirty } = useFormDirty(isEditingLead && activeLead ? activeLead.id : null, isEditingLead ? JSON.stringify([leadName, leadValue, leadOwner, leadEmployees, leadStatus, leadSource, leadDivision, leadRating, leadCity, leadPhone, leadEmail, leadDescription, leadContact, leadClientType, leadSelectedCategories, leadReferralId, leadCreatedAt, leadInterestNote]) : "");
 
     const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
     const [localSummary, setLocalSummary] = useState<string | undefined>(
@@ -5234,7 +5237,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
                         <ReferralsCard index={referralIndex} focus={{ kind: "lead", lead: activeLead }} />
 
                         {/* 2. Lead Details Panel (On Bottom) */}
-                        <div className="p-6 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-6 overflow-hidden relative">
+                        <div className="p-6 rounded-lg border border-gray-200 border-t-2 border-t-entity-solid bg-white shadow-xs space-y-6 overflow-clip relative">
                             {/* Block header — same shape as every other block header */}
                             <div className="border-b border-gray-200 pb-3 flex items-center justify-between gap-2">
                                 <span className="text-ui font-semibold text-entity-text flex items-center gap-1.5">
@@ -5943,18 +5946,7 @@ export const LeadsDatagrid: React.FC<LeadsDatagridProps> = ({
 
                                 {/* Save Changes button */}
                                 {isEditingLead && (
-                                    <div className="pt-4 border-t border-gray-200 flex animate-in fade-in duration-200 justify-end">
-                                        <button
-                                            type="submit"
-                                            className="w-fit px-4 py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-ui font-medium shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                                        >
-                                            <Check className="h-4 w-4" />{" "}
-                                            {getTranslation(
-                                                systemLanguage,
-                                                "leads.detail.save_changes",
-                                            )}
-                                        </button>
-                                    </div>
+                                    <StickySaveBar dirty={isLeadDirty} icon="check" variant="card" testId="lead-detail-save-btn" barTestId="lead-detail-sticky-save-bar" label={getTranslation(systemLanguage, "leads.detail.save_changes")} t={t} />
                                 )}
                             </form>
                         </div>

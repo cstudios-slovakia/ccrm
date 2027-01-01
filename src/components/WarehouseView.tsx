@@ -2980,17 +2980,27 @@ export const WarehouseView: React.FC<WarehouseViewProps> = ({
               </HoldToConfirmButton>
             )}
 
-            {canEdit && (
-            <button
-              onClick={handleSaveItem}
-              className={`flex items-center gap-1.5 ws-md:gap-2 rounded-md bg-entity-solid hover:bg-entity-solid text-white font-bold shadow-lg shadow-xs transition-all ${
-                isHeaderStuck ? "px-3.5 py-1.5 text-ui" : "px-5 py-2.5 text-ui rounded-lg"
-              }`}
-            >
-              <Save className={isHeaderStuck ? "w-3.5 h-3.5" : "w-4 h-4"} />
-              <span>{isNew ? t("Create Product", "Vytvoriť tovar", "Termék létrehozása") : t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}</span>
-            </button>
-            )}
+            {canEdit && (() => {
+              const isItemDirty = isNew
+                ? Boolean(itemForm.name.trim() || itemForm.description.trim() || itemForm.barcode.trim())
+                : Boolean(
+                    seededItemFormRef.current &&
+                      seededItemFormRef.current.id === selectedProductDetailId &&
+                      JSON.stringify(itemForm) !== JSON.stringify(seededItemFormRef.current.form),
+                  );
+              return (
+                <button
+                  onClick={handleSaveItem}
+                  data-dirty={isItemDirty ? "true" : "false"}
+                  className={`flex items-center gap-1.5 ws-md:gap-2 rounded-md bg-entity-solid hover:bg-entity-solid text-white font-bold shadow-lg shadow-xs transition-all cursor-pointer ${
+                    isHeaderStuck ? "px-3.5 py-1.5 text-ui" : "px-5 py-2.5 text-ui rounded-lg"
+                  } ${isItemDirty ? "save-dirty-pulse" : ""}`}
+                >
+                  <Save className={isHeaderStuck ? "w-3.5 h-3.5" : "w-4 h-4"} />
+                  <span>{isNew ? t("Create Product", "Vytvoriť tovar", "Termék létrehozása") : t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}</span>
+                </button>
+              );
+            })()}
           </div>
         </div>
 

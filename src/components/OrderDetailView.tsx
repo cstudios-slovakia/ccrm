@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { SectionIcon } from "./icons/SectionIcon";
+import { StickySaveBar } from "./ui/StickySaveBar";
+import { useFormDirty } from "../utils/useFormDirty";
 import { appliedPriceLevel, clientPriceLevelId, matchesItemQuery, packHint, resolveItemVatRate, resolveSellPrice, type PriceLevel } from "../utils/priceLevels";
 import {
   Search,
@@ -197,6 +199,10 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
   };
 
   const [isSaving, setIsSaving] = useState(false);
+  const { isDirty: isOrderDirty, markClean: markOrderClean } = useFormDirty(
+    order.id,
+    JSON.stringify({ ...formData, invoiceId: undefined, invoiceNumber: undefined, invoiceIssuedAt: undefined }),
+  );
   const [copiedTracking, setCopiedTracking] = useState(false);
 
   // Search & Selector states
@@ -475,6 +481,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         ...totals
       };
       await onSave(completeOrder);
+      markOrderClean(JSON.stringify({ ...completeOrder, invoiceId: undefined, invoiceNumber: undefined, invoiceIssuedAt: undefined }));
     } finally {
       setIsSaving(false);
     }
@@ -586,9 +593,13 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           canEdit && (
             <button
               type="button"
+              data-testid="order-detail-save-btn"
+              data-dirty={isOrderDirty ? "true" : "false"}
               onClick={() => handleSave()}
               disabled={isSaving}
-              className="h-9 px-4 rounded-md bg-entity-solid hover:bg-entity-solid-hover transition-all text-white font-semibold text-ui flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
+              className={`h-9 px-4 rounded-md bg-entity-solid hover:bg-entity-solid-hover transition-all text-white font-semibold text-ui flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 ${
+                isOrderDirty && !isSaving ? "save-dirty-pulse" : ""
+              }`}
             >
               <Save className="size-4" />
               <span>{isSaving ? t("Saving…", "Ukladá sa…", "Mentés…") : t("Save Order", "Uložiť objednávku", "Rendelés mentése")}</span>
@@ -1973,26 +1984,26 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 </span>
               </div>
             </div>
-
-            {/* Bottom Save Action Button in Financial Panel */}
-            {canEdit && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleSave()}
-                  disabled={isSaving}
-                  className="w-full py-3 px-5 rounded-md bg-entity-solid hover:bg-entity-solid-hover active:scale-[0.99] transition-colors text-white font-semibold text-ui flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="size-4.5" />
-                  <span>{isSaving ? t("Saving Order…", "Ukladá sa objednávka…", "Rendelés mentése…") : t("Save Order & Confirm", "Uložiť a potvrdiť objednávku", "Rendelés mentése és jóváhagyása")}</span>
-                </button>
-              </div>
-            )}
           </div>
 
         </div>
 
       </div>
+
+      {canEdit && (
+        <StickySaveBar
+          dirty={isOrderDirty}
+          type="button"
+          onSave={() => handleSave()}
+          disabled={isSaving}
+          saving={isSaving}
+          variant="floating"
+          testId="order-detail-sticky-save-btn"
+          barTestId="order-detail-sticky-save-bar"
+          label={isSaving ? t("Saving Order…", "Ukladá sa objednávka…", "Rendelés mentése…") : t("Save Order & Confirm", "Uložiť a potvrdiť objednávku", "Rendelés mentése és jóváhagyása")}
+          t={t}
+        />
+      )}
     </div>
   );
 };

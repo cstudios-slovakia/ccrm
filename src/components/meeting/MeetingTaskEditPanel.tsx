@@ -51,6 +51,7 @@ export const MeetingTaskEditPanel: React.FC<{
   t: Translate;
 }> = ({ task, meetingDate, created, users, taskStates, taskStateColors = DEFAULT_STATE_COLORS, systemLanguage, onSave, onClose, t }) => {
   const [draft, setDraft] = useState<MeetingTask>(task);
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(task);
   const update = (patch: Partial<MeetingTask>) => setDraft((prev) => ({ ...prev, ...patch }));
   const { closing, requestClose } = useTaskPanelClose(onClose);
   const titleId = useId();
@@ -175,6 +176,7 @@ export const MeetingTaskEditPanel: React.FC<{
       }
       footer={
         <TaskPanelFooter
+          dirty={isDirty}
           onSecondary={requestClose}
           secondaryLabel={t("Cancel", "Zrušiť", "Mégse")}
           secondaryIcon={<></>}

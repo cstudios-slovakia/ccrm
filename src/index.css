@@ -2519,3 +2519,37 @@ table[data-col-resized] td { overflow: hidden; text-overflow: ellipsis; }
   content-visibility: auto;
   contain-intrinsic-size: auto 3.25rem;
 }
+
+/* Sticky save bar & dirty-state breathing glow pulse for explicit-save entity forms. */
+@keyframes save-dirty-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--entity-accent-solid, #0d9488) 42%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--entity-accent-solid, #0d9488) 0%, transparent);
+  }
+}
+
+.save-dirty-pulse {
+  animation: save-dirty-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.sticky-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  box-shadow: 0 -6px 16px -6px rgba(15, 23, 42, 0.09);
+}
+
+@media (max-width: 679px) {
+  .sticky-save-bar {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save-dirty-pulse {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--entity-accent-solid, #0d9488) 38%, transparent);
+  }
+}

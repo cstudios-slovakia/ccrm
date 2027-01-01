@@ -26,6 +26,9 @@ import {
 } from "lucide-react";
 import type { Lead, Task } from "../../types";
 import { hasAiConfigured } from "../../utils/aiConfig";
+import { entityAccentStyle } from "../../utils/entityAccent";
+import { useFormDirty } from "../../utils/useFormDirty";
+import { StickySaveBar } from "../ui/StickySaveBar";
 import { fetchWithTimeout } from "../../utils/fetchWithTimeout";
 import type { Language } from "../../utils/translations";
 import {
@@ -163,6 +166,10 @@ export const AgencyWorkerDetailView: React.FC<AgencyWorkerDetailViewProps> = ({
   });
 
   // Upload form state
+  const { isDirty: isBasicDirty } = useFormDirty(
+    isEditingLeft && detail?.worker ? detail.worker.id : null,
+    isEditingLeft ? JSON.stringify(basicDraft) : "",
+  );
   const [uploadCategory, setUploadCategory] = useState<AgencyFileCategory>("other");
   const [previewFile, setPreviewFile] = useState<AgencyWorkerFile | null>(null);
   const [expiryDrafts, setExpiryDrafts] = useState<Record<string, string>>({});
@@ -1292,14 +1299,17 @@ export const AgencyWorkerDetailView: React.FC<AgencyWorkerDetailViewProps> = ({
               </div>
 
               {isEditingLeft && rights.edit && (
-                <button
-                  type="submit"
+                <StickySaveBar
+                  dirty={isBasicDirty}
+                  saving={saving}
                   disabled={saving}
-                  className="w-full py-2.5 rounded-md bg-[#5c6f28] hover:bg-[#4a5a20] text-white text-ui font-bold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <Save className="size-4" />
-                  {saving ? t("Saving…", "Ukladám…", "Mentés…") : t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
-                </button>
+                  variant="card"
+                  style={entityAccentStyle("agency")}
+                  testId="agency-worker-save-btn"
+                  barTestId="agency-worker-sticky-save-bar"
+                  label={saving ? t("Saving…", "Ukladám…", "Mentés…") : t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
+                  t={t}
+                />
               )}
             </form>
           </div>

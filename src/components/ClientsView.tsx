@@ -10,7 +10,7 @@ import { contactNameFieldsOf, contactNameFromRegistry, contactNamePatch, contact
 import { createPortal } from "react-dom";
 import { 
   Users, MapPin, Search, Clock, NotebookPen, User, Briefcase, Handshake, 
-  Euro, UserCheck, Check, Layers, Phone, Mail, Globe, 
+  Euro, UserCheck, Layers, Phone, Mail, Globe, 
   Calendar, ArrowUp, ArrowDown, ArrowUpDown, Plus, TrendingUp, PencilLine, FileText,
   X, FolderOpen, Download, Trash2, SlidersHorizontal,
   CornerDownLeft, CornerLeftDown, Loader2, Brain,
@@ -33,6 +33,8 @@ import { ClientCategoryBadge, ClientCategoryManager, ClientCategorySelect } from
 import { clientCategoryPath } from "../utils/clientCategoryTree";
 import { cn } from "../utils/cn";
 import { FavoriteHeartButton } from "./ui/FavoriteHeartButton";
+import { StickySaveBar } from "./ui/StickySaveBar";
+import { useFormDirty } from "../utils/useFormDirty";
 import { BlockEditor } from "./BlockEditor";
 import { VoiceRecorderCard } from "./VoiceRecorderCard";
 import { CustomSelect } from "./ui/CustomSelect";
@@ -1400,6 +1402,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [profilePriceLevelId, setProfilePriceLevelId] = useState("");
   const [profileCompanyClientId, setProfileCompanyClientId] = useState("");
   const [profileContactTags, setProfileContactTags] = useState<string[]>([]);
+  const { isDirty: isClientDirty } = useFormDirty(isEditingProfile && activeClient ? activeClient.name : null, isEditingProfile ? JSON.stringify([profileName, profileAdjustment, profileStreet, profileCity, profilePostalCode, profileCountry, profilePhone, profileEmail, profileType, profileOwner, profileEmployees, profileCompanyId, profileTaxId, profileVatId, profileContact, profileWebsite, profileEstablishmentDate, profileLegalForm, profileSkNace, profileOrganizationSize, profileOwnershipType, profileDataSource, profileDissolutionDate, profileRegion, profileDistrict, profileCategories, profileClientCategoryId, profilePriceLevelId, profileCompanyClientId, profileContactTags]) : "");
 
   // The same registry autofill as the register drawer, on the client profile.
   const profileLookup = useCompanyLookup<CompanyLookupField>({
@@ -4205,14 +4208,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
               {/* Actions visible only in edit mode */}
               {isEditingProfile && (
-                <div className="pt-4 border-t border-gray-200 flex gap-3 animate-in fade-in duration-200">
-                  <button
-                    type="submit"
-                    className="w-full py-2.5 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-ui font-semibold shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="h-4 w-4" /> {systemLanguage === "sk" ? "Uložiť profil klienta" : systemLanguage === "hu" ? "Ügyfélprofil mentése" : "Save Client Profile"}
-                  </button>
-                </div>
+                <StickySaveBar
+                  dirty={isClientDirty}
+                  icon="check"
+                  variant="card-compact"
+                  testId="client-detail-save-btn"
+                  barTestId="client-detail-sticky-save-bar"
+                  label={systemLanguage === "sk" ? "Uložiť profil klienta" : systemLanguage === "hu" ? "Ügyfélprofil mentése" : "Save Client Profile"}
+                  t={t}
+                />
               )}
 
             </form>

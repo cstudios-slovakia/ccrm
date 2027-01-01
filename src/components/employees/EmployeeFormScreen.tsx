@@ -1,4 +1,5 @@
 import { localeCodeFor } from "../../utils/localTime";
+import { useFormDirty } from "../../utils/useFormDirty";
 import { singleLangName } from "../../utils/slPlural";
 import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -111,6 +112,14 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
   // Validation state
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSavedRecently, setIsSavedRecently] = useState<boolean>(false);
+  const { isDirty: isFormDirty } = useFormDirty(
+    employee?.id || "new",
+    JSON.stringify([
+      identity, linkedUserId, pin, email, phone, addressStreet, addressCity, addressZip, addressCountry,
+      salaryType, salaryAmount, salaryDueDay, workCountry, hoursPerDay, vacationAllowances,
+      timeTrackingUserId, timeTrackingUserName, autoExpense, expenseCategoryId, notes, isActive,
+    ]),
+  );
 
   const t = (en: string, sk: string, hu: string) => {
     if (systemLanguage === "hu") return hu;
@@ -472,9 +481,13 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
 
           <button
             type="button"
+            data-testid="employee-form-header-save-btn"
+            data-dirty={isFormDirty ? "true" : "false"}
             onClick={() => handleSubmit()}
             disabled={isSavedRecently}
-            className="flex items-center gap-2 px-5 py-2 rounded-lg bg-entity-solid hover:bg-entity-solid-hover text-white font-heading font-bold text-ui shadow-lg shadow-2xs hover:shadow-xl transition cursor-pointer"
+            className={`flex items-center gap-2 px-5 py-2 rounded-lg bg-entity-solid hover:bg-entity-solid-hover text-white font-heading font-bold text-ui shadow-xs transition cursor-pointer ${
+              isFormDirty && !isSavedRecently ? "save-dirty-pulse" : ""
+            }`}
           >
             {isSavedRecently ? (
               <>
@@ -1185,15 +1198,32 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
         </div>
 
         {/* BOTTOM FIXED / STICKY ACTION BAR */}
-        <div className="ws-lg:col-span-12">
-          <div className=" rounded-lg border border-gray-200 bg-white shadow-xs p-4 px-6 flex items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-4 py-2 text-ui font-heading font-bold text-gray-600 hover:text-gray-900 rounded-md hover:bg-gray-100 transition cursor-pointer"
-            >
-              {t("Cancel", "Zrušiť", "Mégse")}
-            </button>
+        <div className="ws-lg:col-span-12 sticky-save-bar">
+          <div
+            data-testid="employee-form-sticky-save-bar"
+            data-dirty={isFormDirty ? "true" : "false"}
+            className={`rounded-lg border bg-white/95 backdrop-blur-xs shadow-xs p-4 px-6 flex flex-wrap items-center justify-between gap-4 transition-colors ${
+              isFormDirty ? "border-entity-border" : "border-gray-200"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-4 py-2 text-ui font-heading font-bold text-gray-600 hover:text-gray-900 rounded-md hover:bg-gray-100 transition cursor-pointer"
+              >
+                {t("Cancel", "Zrušiť", "Mégse")}
+              </button>
+              {isFormDirty && (
+                <span
+                  data-testid="unsaved-changes-indicator"
+                  className="inline-flex items-center gap-1.5 text-caption font-semibold text-entity-text"
+                >
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-entity-solid" aria-hidden="true" />
+                  <span>{t("Unsaved changes", "Neuložené zmeny", "Nem mentett változtatások")}</span>
+                </span>
+              )}
+            </div>
 
             <div className="flex items-center gap-3">
               <span className="text-caption text-gray-400 hidden ws-sm:inline">
@@ -1201,9 +1231,13 @@ export const EmployeeFormScreen: React.FC<EmployeeFormScreenProps> = ({
               </span>
               <button
                 type="button"
+                data-testid="employee-form-save-btn"
+                data-dirty={isFormDirty ? "true" : "false"}
                 onClick={() => handleSubmit()}
                 disabled={isSavedRecently}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-entity-solid hover:bg-entity-solid-hover text-white font-heading font-bold text-ui shadow-lg shadow-2xs hover:shadow-xl transition cursor-pointer"
+                className={`flex items-center gap-2 px-6 py-2.5 rounded-lg bg-entity-solid hover:bg-entity-solid-hover text-white font-heading font-bold text-ui shadow-xs transition cursor-pointer ${
+                  isFormDirty && !isSavedRecently ? "save-dirty-pulse" : ""
+                }`}
               >
                 {isSavedRecently ? (
                   <>

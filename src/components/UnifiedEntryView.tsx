@@ -12,6 +12,8 @@ import { CustomSelect } from "./ui/CustomSelect";
 import { ClientSelect } from "./ui/ClientSelect";
 import { FULL_MODULE_ACCESS, type ModuleAccess } from "../utils/permissions";
 import { FavoriteHeartButton } from "./ui/FavoriteHeartButton";
+import { StickySaveBar } from "./ui/StickySaveBar";
+import { entityAccentStyle } from "../utils/entityAccent";
 import { PageHeader } from "./layout";
 import { HoldToConfirmButton } from "./ui/HoldToConfirm";
 import { deleteRecordsWithUndo } from "../utils/recordActions";
@@ -666,9 +668,19 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
     }
 
     const activeModules = registry.modules;
+    const isEntryDirty =
+      formTitle !== (editingEntryRow.title || "") ||
+      formDueDate !== (editingEntryRow.dueDate || "") ||
+      Number(formWarningDays || 0) !== Number(editingEntryRow.warningDays || 0) ||
+      formClientId !== (editingEntryRow.clientId || "") ||
+      formLeadId !== (editingEntryRow.leadId || "") ||
+      formNumber !== (editingEntryRow.numberValue !== undefined && editingEntryRow.numberValue !== null ? String(editingEntryRow.numberValue) : "") ||
+      formMoneyAmount !== (editingEntryRow.moneyAmount !== undefined && editingEntryRow.moneyAmount !== null ? String(editingEntryRow.moneyAmount) : "") ||
+      formMoneyCurrency !== (editingEntryRow.moneyCurrency || defaultCurrency) ||
+      (formFile?.fileName || "") !== (editingEntryRow.fileName || "");
 
     return (
-      <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+      <div style={entityAccentStyle(registry.color)} className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-gray-200 pb-4 text-left">
           <button
@@ -836,26 +848,39 @@ export const UnifiedEntryView: React.FC<UnifiedEntryViewProps> = ({
           </fieldset>
 
             {/* Footer Buttons */}
-            <div className="flex justify-end gap-3 border-t border-gray-100 pt-5 mt-6">
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.hash = "ue_" + registry.id + (editingEntryRow.parentId ? "/" + editingEntryRow.parentId : "");
-                }}
-                className="px-4 py-2.5 rounded-md hover:bg-gray-50 text-gray-500 text-ui font-bold cursor-pointer"
-              >
-                {t("Cancel", "Zrušiť", "Mégse")}
-              </button>
-              {canEdit && (
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-md text-white text-ui font-bold shadow-md hover:shadow-lg transition-all cursor-pointer"
-                style={{ backgroundColor: registry.color }}
-              >
-                {t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
-              </button>
-              )}
-            </div>
+            {canEdit ? (
+              <StickySaveBar
+                dirty={isEntryDirty}
+                variant="card"
+                testId="unified-entry-save-btn"
+                barTestId="unified-entry-sticky-save-bar"
+                secondary={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.location.hash = "ue_" + registry.id + (editingEntryRow.parentId ? "/" + editingEntryRow.parentId : "");
+                    }}
+                    className="px-4 py-2 rounded-md hover:bg-gray-100 text-gray-500 text-ui font-bold cursor-pointer"
+                  >
+                    {t("Cancel", "Zrušiť", "Mégse")}
+                  </button>
+                }
+                label={t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
+                t={t}
+              />
+            ) : (
+              <div className="flex justify-end gap-3 border-t border-gray-100 pt-5 mt-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.hash = "ue_" + registry.id + (editingEntryRow.parentId ? "/" + editingEntryRow.parentId : "");
+                  }}
+                  className="px-4 py-2.5 rounded-md hover:bg-gray-50 text-gray-500 text-ui font-bold cursor-pointer"
+                >
+                  {t("Cancel", "Zrušiť", "Mégse")}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </div>

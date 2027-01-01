@@ -3,6 +3,8 @@ import { ArrowLeft, GitBranch, Loader2, Save } from "lucide-react";
 import type { Lead, Project, ProjectType, Task, Ticket, UserProfile } from "../../../types";
 import type { Language } from "../../../utils/translations";
 import { entityAccentStyle } from "../../../utils/entityAccent";
+import { useFormDirty } from "../../../utils/useFormDirty";
+import { StickySaveBar } from "../../ui/StickySaveBar";
 import { projectDisplayName } from "../../../utils/projects";
 import { isClientRecord } from "../../../utils/clientRecord";
 import { blockNotesToPlainText } from "../../../utils/blockNotes";
@@ -763,6 +765,21 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
       setQueuedFollowups((res.queued_followups || []).map(normalizeRuleTree));
       setSlideoutTarget(null);
       setEditorLoadKey((k) => k + 1);
+      markClean(
+        JSON.stringify([
+          { ...res.root, dev_spec_ids: (res.dev_specs || []).map((s) => s.id) },
+          (res.subtasks || []).map((s) => ({
+            ...s,
+            dev_spec_ids: (s.dev_specs || []).map((sp) => sp.id),
+          })),
+          (res.prerequisites || []).map((p) => ({
+            ...p,
+            dev_spec_ids: (p.dev_specs || []).map((sp) => sp.id),
+            dirty: false,
+          })),
+          (res.queued_followups || []).map(normalizeRuleTree),
+        ]),
+      );
       setNotice(
         flushFailures.length > 0
           ? t(
@@ -790,6 +807,10 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
 
   const subtaskIdSet = useMemo(() => new Set(subtasks.map((s) => s.id)), [subtasks]);
   const totalOnDoneSteps = useMemo(() => countAllChainSteps(queuedFollowups), [queuedFollowups]);
+  const { isDirty: isFlowDirty, markClean } = useFormDirty(
+    loading ? null : root.id || "new",
+    JSON.stringify([root, subtasks, prerequisites, queuedFollowups]),
+  );
 
   const orderedSubtasks = useMemo(() => {
     const byParent = new Map<string, AdvancedTaskNode[]>();
@@ -862,8 +883,11 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
           type="button"
           disabled={saving || loading}
           data-testid="save-advanced-task-button"
+          data-dirty={isFlowDirty ? "true" : "false"}
           onClick={() => void handleSave()}
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-entity-solid px-4 text-ui font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
+          className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-entity-solid px-4 text-ui font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60 ${
+            isFlowDirty && !saving && !loading ? "save-dirty-pulse" : ""
+          }`}
         >
           {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           {t("Save task flow", "Uložiť tok úloh", "Folyamat mentése")}
@@ -1011,6 +1035,22 @@ export const AdvancedTaskView: React.FC<AdvancedTaskViewProps> = ({
             </aside>
           </div>
         </div>
+      )}
+
+      {!loading && (
+        <StickySaveBar
+          dirty={isFlowDirty}
+          type="button"
+          onSave={() => void handleSave()}
+          disabled={saving || loading}
+          saving={saving}
+          variant="floating"
+          className="mx-5 mb-4"
+          testId="advanced-task-sticky-save-btn"
+          barTestId="advanced-task-sticky-save-bar"
+          label={t("Save task flow", "Uložiť tok úloh", "Folyamat mentése")}
+          t={t}
+        />
       )}
 
       {/* Slide-out editor for Prerequisites, On-Done Chain Steps & Dependents */}

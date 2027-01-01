@@ -1,5 +1,7 @@
 import { singleLangName } from "../../utils/slPlural";
 import { formatDateLocalized, localeCodeFor } from "../../utils/localTime";
+import { useFormDirty } from "../../utils/useFormDirty";
+import { StickySaveBar } from "../ui/StickySaveBar";
 import type { Language } from "../../utils/translations";
 import React, { useState, useEffect, useMemo } from "react";
 import { displayEmployeeName } from "../../utils/nameOrder";
@@ -442,6 +444,7 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
   const [editNotes, setEditNotes] = useState<string>(employee.notes || "");
   const [cardSaveError, setCardSaveError] = useState<string | null>(null);
   const [isSavingCard, setIsSavingCard] = useState<boolean>(false);
+  const { isDirty: isCardDirty } = useFormDirty(isEditingCard ? employee.id : null, isEditingCard ? JSON.stringify([editIdentity, editUserId, editPin, editEmail, editPhone, editIsActive, editStreet, editCity, editZip, editCountry, editSalaryType, editSalaryAmount, editSalaryDueDay, editTimeTrackingUserId, editTimeTrackingUserName, editAutoExpense, editExpenseCategoryId, editVacationAllowances, editNotes]) : "");
 
   // Sync form fields when employee prop changes
   const resetEditFields = () => {
@@ -906,9 +909,13 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    data-testid="employee-header-save-btn"
+                    data-dirty={isCardDirty ? "true" : "false"}
                     onClick={handleSaveCard}
                     disabled={isSavingCard}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-ui font-bold shadow-sm hover:shadow transition cursor-pointer disabled:opacity-50"
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-ui font-bold shadow-sm hover:shadow transition cursor-pointer disabled:opacity-50 ${
+                      isCardDirty && !isSavingCard ? "save-dirty-pulse" : ""
+                    }`}
                   >
                     {isSavingCard ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                     <span>{t("Save", "Uložiť", "Mentés")}</span>
@@ -1327,25 +1334,12 @@ export const EmployeeDetailView: React.FC<EmployeeDetailViewProps> = ({
                 />
               </div>
 
-              {/* Bottom Actions in Edit Mode */}
-              <div className="pt-3 border-t border-gray-100 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCancelCard}
-                  className="flex-1 py-2 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-ui font-bold transition cursor-pointer"
-                >
-                  {t("Cancel", "Zrušiť", "Mégse")}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveCard}
-                  disabled={isSavingCard}
-                  className="flex-[2] py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-ui font-bold shadow-md shadow-2xs hover:shadow-lg transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  {isSavingCard ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>{t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}</span>
-                </button>
-              </div>
+              <StickySaveBar
+                dirty={isCardDirty} type="button" onSave={handleSaveCard} disabled={isSavingCard} saving={isSavingCard}
+                variant="card-compact" testId="employee-detail-save-btn" barTestId="employee-sticky-save-bar"
+                secondary={<button type="button" onClick={handleCancelCard} className="px-3 py-2 rounded-md bg-gray-100 hover:bg-gray-200 text-gray-700 text-ui font-bold transition cursor-pointer">{t("Cancel", "Zrušiť", "Mégse")}</button>}
+                label={t("Save Changes", "Uložiť zmeny", "Módosítások mentése")} t={t}
+              />
             </div>
           ) : (
             /* DISPLAY MODE (5 Sections + Header with Eye & Edit + Files Shortcut) */

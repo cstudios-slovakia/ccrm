@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Cpu, Globe, LoaderCircle, MapPin, Monitor, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Cpu, Globe, LoaderCircle, MapPin, Monitor, Trash2 } from "lucide-react";
 import type { Language } from "../../utils/translations";
 import {
   getDeviceModel,
@@ -11,6 +11,7 @@ import {
 import type { DeviceScreen } from "../../utils/trmnlLayout";
 import { CustomSelect, type DropdownOption } from "../ui/CustomSelect";
 import { useConfirmDialog } from "../ui/ConfirmDialog";
+import { StickySaveBar } from "../ui/StickySaveBar";
 import { TrmnlDeviceEditor } from "./TrmnlDeviceEditor";
 
 function readDeviceLanguage(dev: ExternalDevice | null | undefined): Language {
@@ -266,18 +267,6 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
               </div>
             </div>
           </div>
-
-          {caps.edit && (
-            <button
-              type="submit"
-              disabled={!dirty || saving}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-entity-solid hover:bg-entity-solid-hover text-white text-caption font-semibold shadow-2xs transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              data-testid="device-save-button"
-            >
-              {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Save className="size-4" />}
-              <span>{t("Save changes", "Uložiť zmeny", "Változások mentése")}</span>
-            </button>
-          )}
         </div>
 
         {formError && (
@@ -350,6 +339,19 @@ export const DeviceEditView: React.FC<DeviceEditViewProps> = ({
             data-testid="device-notes-input"
           />
         </div>
+
+        {caps.edit && (
+          <StickySaveBar
+            dirty={dirty}
+            disabled={!dirty || saving}
+            saving={saving}
+            variant="card-compact"
+            testId="device-save-button"
+            barTestId="device-sticky-save-bar"
+            label={t("Save changes", "Uložiť zmeny", "Változások mentése")}
+            t={t}
+          />
+        )}
       </form>
 
       {/* ponytail: inline editor switch; extract registry when a 2nd device family arrives */}

@@ -41,7 +41,7 @@ export function TaskPanelFooter({
   saveType = "button",
   saveFormId,
   saveTestId = "task-panel-save-btn",
-  dirty = true,
+  dirty = false,
   onSecondary,
   secondaryLabel,
   secondaryIcon,
@@ -51,10 +51,14 @@ export function TaskPanelFooter({
   t,
 }: TaskPanelFooterProps) {
   if (!onSave && !onSecondary && saveType !== "submit") return null;
+  const shouldPulse = dirty && !saveDisabled;
   return (
     <footer
-      className="flex flex-wrap items-center gap-2 border-t border-gray-200 bg-gray-50 px-5 py-3"
+      className={`flex flex-wrap items-center gap-2 border-t bg-gray-50 px-5 py-3 transition-colors ${
+        dirty ? "border-entity-border" : "border-gray-200"
+      }`}
       data-testid="task-panel-footer"
+      data-dirty={dirty ? "true" : "false"}
     >
       {onSecondary && (
         <button
@@ -68,16 +72,28 @@ export function TaskPanelFooter({
           {secondaryLabel ?? t("Complete", "Dokončiť", "Befejezés")}
         </button>
       )}
-      <span className="min-w-0 flex-1 type-meta text-gray-500">{children}</span>
+      <span className="min-w-0 flex-1 type-meta text-gray-500">
+        {children ??
+          (dirty ? (
+            <span
+              data-testid="unsaved-changes-indicator"
+              className="inline-flex items-center gap-1.5 text-caption font-semibold text-entity-text"
+            >
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-entity-solid" aria-hidden="true" />
+              <span>{t("Unsaved changes", "Neuložené zmeny", "Nem mentett változtatások")}</span>
+            </span>
+          ) : null)}
+      </span>
       {(onSave || saveType === "submit") && (
         <button
           type={saveType}
           form={saveFormId}
           data-testid={saveTestId}
+          data-dirty={dirty ? "true" : "false"}
           disabled={saveDisabled}
           onClick={onSave}
           className={`${BUTTON_BASE} bg-entity-solid text-white focus-visible:ring-offset-2 ${
-            dirty ? "hover:opacity-90" : "opacity-90 hover:opacity-100"
+            shouldPulse ? "save-dirty-pulse hover:opacity-95" : "opacity-90 hover:opacity-100"
           }`}
         >
           <Save className="size-4" />

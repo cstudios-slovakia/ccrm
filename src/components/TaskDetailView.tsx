@@ -58,6 +58,7 @@ import { BlockEditor } from "./BlockEditor";
 import { extractTagsFromText, type MentionEntity } from "./TaskPillText";
 import { TaskTagMentionInput } from "./TaskTagMentionInput";
 import { conclusionHint } from "./TaskConclusionToggle";
+import { StickySaveBar } from "./ui/StickySaveBar";
 import { useTaskConclusionPrompt, type ConclusionTransition } from "./TaskConclusionDialog";
 import { TaskEmailReminderField } from "./TaskEmailReminderField";
 import { TaskWhatsAppMarks } from "./WhatsAppChip";
@@ -729,10 +730,11 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
             <button
               type="button"
               data-testid="task-detail-save-btn"
+              data-dirty={isDirty ? "true" : "false"}
               disabled={!canEdit}
               onClick={() => void handleSave()}
               className={`inline-flex h-9 items-center gap-2 rounded-md bg-entity-solid px-3.5 text-ui font-semibold text-white shadow-2xs transition-all active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring focus-visible:ring-offset-2 ${
-                isDirty ? "hover:opacity-90" : "opacity-90 hover:opacity-100"
+                isDirty && canEdit ? "save-dirty-pulse hover:opacity-95" : "opacity-90 hover:opacity-100"
               }`}
             >
               <Save className="size-4" />
@@ -1133,6 +1135,16 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
               </section>
             )}
           </div>
+          {!isClickUp && canEdit && (
+            <StickySaveBar
+              dirty={isDirty}
+              variant="floating"
+              testId="task-detail-sticky-save-btn"
+              barTestId="task-detail-sticky-save-bar"
+              label={t("Save Changes", "Uložiť zmeny", "Módosítások mentése")}
+              t={t}
+            />
+          )}
         </form>
 
         {/* Activity, chat, history and files: as tall as its content, up to the screen, then the stream scrolls
