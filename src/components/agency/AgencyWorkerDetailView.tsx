@@ -61,6 +61,7 @@ import { getComplianceExpiryState, summarizeWorkerCompliance } from "../../utils
 import { formatDateLocalized, formatTimestampLocalized } from "../../utils/localTime";
 import type { AgencyRights } from "../../utils/agencyRights";
 import { Tabs } from "../layout/Tabs";
+import { useStickyBackAnchor } from "../shell/StickyBackContext";
 import { resolveSectionIconAndColor } from "./agencySectionIcons";
 
 export type AgencyDetailTab = "overview" | "profile" | "compliance" | "placements" | "schedule" | "tasks_tickets";
@@ -136,6 +137,12 @@ export const AgencyWorkerDetailView: React.FC<AgencyWorkerDetailViewProps> = ({
   const [detail, setDetail] = useState<AgencyWorkerDetailPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { ref: backBtnRef, isStuck: isBackStuck } = useStickyBackAnchor({
+    onBack,
+    label: t("Back", "Späť", "Vissza"),
+    text: t("Back", "Späť", "Vissza"),
+    enabled: Boolean(detail && !error && !loading),
+  });
   const [tab, setTab] = useState<AgencyDetailTab>("overview");
   const [showWorkLogs, setShowWorkLogs] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -754,9 +761,12 @@ export const AgencyWorkerDetailView: React.FC<AgencyWorkerDetailViewProps> = ({
       <div className=" rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
+            ref={backBtnRef}
             type="button"
             onClick={onBack}
-            className="px-3 py-1.5 rounded-md bg-white border border-gray-200 hover:border-gray-300 text-caption font-semibold text-gray-700 inline-flex items-center gap-1.5 cursor-pointer"
+            aria-hidden={isBackStuck || undefined}
+            tabIndex={isBackStuck ? -1 : undefined}
+            className={`px-3 py-1.5 rounded-md bg-white border border-gray-200 hover:border-gray-300 text-caption font-semibold text-gray-700 inline-flex items-center gap-1.5 transition-opacity duration-150 cursor-pointer ${isBackStuck ? "opacity-0 pointer-events-none" : ""}`}
           >
             <ArrowLeft className="size-3.5" />
             {t("Back", "Späť", "Vissza")}

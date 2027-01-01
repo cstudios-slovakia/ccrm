@@ -130,6 +130,7 @@ import {
 } from "./utils/startMenuLayout";
 import type { SidebarGroup } from "./utils/sidebarLayout";
 import { ShellWidgetsProvider } from "./components/shell/ShellWidgetsContext";
+import { StickyBackProvider } from "./components/shell/StickyBackContext";
 import type { FinancialTrendSettings } from "./utils/financialTrend";
 import {
   EMPTY_FINANCIAL_TREND,
@@ -5022,7 +5023,8 @@ ${log.payload || ''}
               badges={sidebarBadges}
             />
         
-        {/* Workspace Area - Add pb-20 on mobile viewports so that the bottom navigation bar never overlaps content */}
+        {/* Workspace Area - Add bottom safe-area padding on mobile viewports so the bottom navigation bar never overlaps content */}
+        <StickyBackProvider>
         <EntityScope color={activeEntityHex} className="flex-1 flex flex-col min-w-0 relative">
           <Header
             systemName={systemName}
@@ -5058,9 +5060,9 @@ ${log.payload || ''}
             /></Suspense>
           )}
           
-          <main className="workspace flex-1 overflow-y-auto [scrollbar-gutter:stable] relative flex flex-col justify-between pb-20 shell-rail:pb-0">
+          <main className="workspace flex-1 overflow-y-auto [scrollbar-gutter:stable] relative flex flex-col justify-between pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] shell-rail:pb-0">
             <div className="shrink-0 w-full">
-              <div className="block h-16 shell-rail:h-14 shrink-0" aria-hidden="true" />
+              <div className="block mobile-workspace-top-spacer shrink-0" aria-hidden="true" />
               {currentUser && <PwaInstallBanner language={userLanguage} userKey={currentUser.email || currentUser.name || "anon"} />}
               {showNotifBanner && currentUser && getBrowserNotificationPermission() === "default" && (
                 <div className="mb-4 rounded-lg border border-entity-border bg-white px-4 py-3 flex items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-2 duration-200">
@@ -5159,6 +5161,7 @@ ${log.payload || ''}
             </footer>
           </main>
         </EntityScope>
+        </StickyBackProvider>
         </ShellWidgetsProvider>
         )}
 

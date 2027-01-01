@@ -18,6 +18,7 @@ import {
     ShieldAlert,
     Mic,
     SlidersHorizontal,
+    ArrowLeft,
 } from "lucide-react";
 import { getNavIcon } from "../utils/navIcons";
 import type { UserProfile } from "../types";
@@ -35,6 +36,7 @@ import { SidebarSettings } from "./SidebarSettings";
 import { ViewSizeSettings } from "./ViewSizeSettings";
 import { cn } from "../utils/cn";
 import { useShellWidgets } from "./shell/ShellWidgetsContext";
+import { useStickyBack } from "./shell/StickyBackContext";
 import { ShellWidgetItem } from "./shell/ShellWidgetItem";
 import { TopBarScrollTrack } from "./shell/TopBarScrollTrack";
 import { TopBarEditSurface } from "./menuEdit/TopBarEditSurface";
@@ -84,6 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
     roomsEnabled: roomsEnabledProp,
 }) => {
     const shell = useShellWidgets();
+    const stickyBack = useStickyBack();
     const onNavigateMeetings = onNavigateMeetingsProp ?? shell.onNavigateMeetings;
     const onAddTask = onAddTaskProp ?? shell.onAddTask;
     const canOpenRoute = canOpenRouteProp ?? shell.canOpenRoute;
@@ -207,12 +210,18 @@ export const Header: React.FC<HeaderProps> = ({
     return (
         <header
             className={cn(
-                "app-header absolute top-0 inset-x-0 select-none transition-all pointer-events-none",
+                "app-header absolute top-0 inset-x-0 select-none transition-[z-index] duration-150 pointer-events-none",
                 isDesktopEditing ? "z-[100001]" : "z-50",
                 // All viewports: transparent floating lane so content scrolls and blurs underneath.
-                "h-auto border-b-0 bg-transparent backdrop-blur-none px-2 pt-2 pb-1 flex items-center justify-between"
+                "h-auto border-b-0 bg-transparent backdrop-blur-none px-2 mobile-header-safe pb-1 flex items-start justify-between"
             )}
         >
+            {/* Mobile progressive frosted blur/fade curtain behind the floating top pills */}
+            <div
+                aria-hidden="true"
+                data-testid="mobile-top-safezone"
+                className="mobile-top-safezone pointer-events-none absolute top-0 inset-x-0 z-0 shell-rail:hidden"
+            />
             <style>{`
                 @keyframes slideInRight {
                     from { transform: translateX(100%); }
@@ -225,35 +234,54 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* ==================== FLOATING LANE (unfolded foldable & desktop >= 680px) ==================== */}
             {isFloatingLane ? (
-            <div className="flex w-full items-center justify-between gap-2 lg:gap-3 min-w-0">
-                {/* Top-Left: Floating Search Trigger Pill (compact icon-only on foldables 680-1023px) + optional custom systemName */}
-                <div className="pointer-events-auto flex items-center gap-2.5 shrink-0">
-                    <button
-                        type="button"
-                        data-testid="desktop-search-trigger"
-                        onClick={shell.openSearch}
-                        aria-label={t("Search", "Hľadať", "Keresés")}
-                        title={t("Search (Cmd + K)", "Hľadať (Cmd + K)", "Keresés (Cmd + K)")}
-                        className={cn(
-                            "floating-shell-card h-12 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-600 hover:text-gray-900 hover:bg-white/70 dark:hover:bg-slate-900/70 transition-all cursor-pointer",
-                            isFullDesktop ? "px-3.5" : "w-12 px-0 justify-center"
-                        )}
-                    >
-                        <Search className="h-4.5 w-4.5 shrink-0" />
-                        {isFullDesktop && (
-                            <>
-                                <span className="text-ui font-medium">{editStrings.searchLabel}</span>
-                                <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200/80 bg-white/70 dark:bg-slate-800/70 text-micro font-semibold text-gray-600 dark:text-gray-300 shrink-0">
-                                    ⌘K
-                                </kbd>
-                            </>
-                        )}
-                    </button>
+            <div className="relative z-10 flex w-full items-start justify-between gap-2 lg:gap-3 min-w-0">
+                {/* Top-Left: Floating Search Trigger Pill (compact icon-only on foldables 680-1023px) + optional custom systemName + sticky back slot */}
+                <div className="flex flex-col items-start gap-2 shrink-0">
+                    <div data-shell-title-anchor="true" className="pointer-events-auto flex items-center gap-2.5 shrink-0">
+                        <button
+                            type="button"
+                            data-testid="desktop-search-trigger"
+                            onClick={shell.openSearch}
+                            aria-label={t("Search", "Hľadať", "Keresés")}
+                            title={t("Search (Cmd + K)", "Hľadať (Cmd + K)", "Keresés (Cmd + K)")}
+                            className={cn(
+                                "floating-shell-card h-12 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.10)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.45)] flex items-center gap-2.5 text-gray-600 hover:text-gray-900 hover:bg-white/70 dark:hover:bg-slate-900/70 transition-all cursor-pointer",
+                                isFullDesktop ? "px-3.5" : "w-12 px-0 justify-center"
+                            )}
+                        >
+                            <Search className="h-4.5 w-4.5 shrink-0" />
+                            {isFullDesktop && (
+                                <>
+                                    <span className="text-ui font-medium">{editStrings.searchLabel}</span>
+                                    <kbd className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-gray-200/80 bg-white/70 dark:bg-slate-800/70 text-micro font-semibold text-gray-600 dark:text-gray-300 shrink-0">
+                                        ⌘K
+                                    </kbd>
+                                </>
+                            )}
+                        </button>
 
-                    {showCustomTitle && isFullDesktop && (
-                        <h1 className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.08)] flex items-center text-body font-heading font-extrabold text-slate-900 leading-none truncate max-w-48">
-                            {systemName}
-                        </h1>
+                        {showCustomTitle && isFullDesktop && (
+                            <h1 className="floating-shell-card h-12 px-3.5 rounded-2xl bg-white/55 dark:bg-slate-900/55 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.08)] flex items-center text-body font-heading font-extrabold text-slate-900 leading-none truncate max-w-48">
+                                {systemName}
+                            </h1>
+                        )}
+                    </div>
+
+                    {stickyBack?.stuck && (
+                        <button
+                            type="button"
+                            data-testid="sticky-back-button"
+                            onClick={stickyBack.trigger}
+                            title={stickyBack.label}
+                            aria-label={stickyBack.text ? undefined : stickyBack.label}
+                            className={cn(
+                                "pointer-events-auto floating-shell-card h-10 rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl backdrop-saturate-150 border border-slate-200/85 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_24px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_28px_rgb(0_0_0/0.5)] text-slate-700 dark:text-slate-200 hover:text-slate-950 hover:bg-white dark:hover:bg-slate-900 inline-flex items-center justify-center transition-[transform,background-color,color] duration-150 active:scale-95 cursor-pointer",
+                                stickyBack.text ? "px-3 gap-1.5 max-w-44 text-ui font-semibold" : "w-10"
+                            )}
+                        >
+                            <ArrowLeft className="h-4 w-4 shrink-0" />
+                            {stickyBack.text && <span className="truncate">{stickyBack.text}</span>}
+                        </button>
                     )}
                 </div>
 
@@ -328,12 +356,34 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             ) : (
             /* ==================== MOBILE & TABLET FLOATING LANE (< 680px) ==================== */
-            <div className="flex w-full items-center justify-between gap-2 min-w-0">
-                {/* Left: Title on its own frosted floating pill */}
-                <div className="pointer-events-auto floating-shell-card h-12 px-3.5 rounded-2xl bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.5)] flex items-center min-w-0 shrink max-w-44">
-                    <span className="text-body font-heading font-extrabold text-slate-900 leading-none truncate">
-                        {systemName}
-                    </span>
+            <div className="relative z-10 flex w-full items-start justify-between gap-2 min-w-0">
+                {/* Left: Title on its own frosted floating pill + sticky back button underneath when scrolled */}
+                <div className="flex flex-col items-start gap-2 min-w-0 shrink">
+                    <div
+                        data-shell-title-anchor="true"
+                        className="pointer-events-auto floating-shell-card h-12 px-3.5 rounded-2xl bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl backdrop-saturate-150 border border-white/70 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_30px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_36px_rgb(0_0_0/0.5)] flex items-center min-w-0 shrink max-w-44"
+                    >
+                        <span className="text-body font-heading font-extrabold text-slate-900 leading-none truncate">
+                            {systemName}
+                        </span>
+                    </div>
+
+                    {stickyBack?.stuck && (
+                        <button
+                            type="button"
+                            data-testid="sticky-back-button"
+                            onClick={stickyBack.trigger}
+                            title={stickyBack.label}
+                            aria-label={stickyBack.text ? undefined : stickyBack.label}
+                            className={cn(
+                                "pointer-events-auto floating-shell-card h-10 rounded-2xl bg-white/90 dark:bg-slate-900/85 backdrop-blur-xl backdrop-saturate-150 border border-slate-200/85 dark:border-slate-700/70 ring-1 ring-gray-900/5 dark:ring-white/10 shadow-[0_8px_24px_rgb(15_23_42/0.14)] dark:shadow-[0_10px_28px_rgb(0_0_0/0.5)] text-slate-700 dark:text-slate-200 hover:text-slate-950 hover:bg-white dark:hover:bg-slate-900 inline-flex items-center justify-center transition-[transform,background-color,color] duration-150 active:scale-95 cursor-pointer",
+                                stickyBack.text ? "px-3 gap-1.5 max-w-44 text-ui font-semibold" : "w-10"
+                            )}
+                        >
+                            <ArrowLeft className="h-4 w-4 shrink-0" />
+                            {stickyBack.text && <span className="truncate">{stickyBack.text}</span>}
+                        </button>
+                    )}
                 </div>
 
                 {/* Right: Icons on a matching right-aligned frosted floating rail */}
@@ -464,7 +514,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <>
                     {createPortal(
                         <div
-                            className={`fixed inset-0 top-16 bg-slate-950/40 backdrop-blur-xs z-30 shell-rail:hidden ${
+                            className={`fixed inset-0 top-[var(--header-sticky-offset)] bg-slate-950/40 backdrop-blur-xs z-30 shell-rail:hidden ${
                                 isMobileSliderClosing ? "animate-fade-out" : "animate-fade-in"
                             }`}
                             onClick={handleCloseMobileSlider}
@@ -475,7 +525,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {createPortal(
                         <div
                             ref={mobileSliderRef}
-                            className={`fixed top-16 left-0 right-0 z-40 shell-rail:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
+                            className={`fixed top-[var(--header-sticky-offset)] left-0 right-0 z-40 shell-rail:hidden bg-white/95 backdrop-blur-xl border-b border-slate-200/90 shadow-2xl p-4 max-h-[80vh] overflow-y-auto flex flex-col gap-3.5 select-none ${
                                 isMobileSliderClosing ? "animate-slide-out-top" : "animate-slide-in-top"
                             }`}
                         >

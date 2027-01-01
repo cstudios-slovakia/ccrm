@@ -1782,7 +1782,8 @@ dialog[open]::backdrop {
 :root {
   --vs-scale: 1;
   --gutter: 1.5rem;
-  --header-sticky-offset: 4rem; /* clears floating mobile top bar (pt-2 + h-12 + gap) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --header-sticky-offset: calc(var(--safe-top) + 4.5rem); /* clears floating mobile top bar + safezone */
   --workspace-max: 200rem; /* ultrawide safety cap only */
   --drawer-sm: 24rem; --drawer-md: 30rem; --drawer-lg: 42rem; --drawer-xl: 80rem;
 }
@@ -1927,6 +1928,34 @@ dialog[open]::backdrop {
 
 /* 680px (42.5rem): unfolded book-style foldables (Z Fold, Pixel Fold, Open) & tablets */
 @custom-variant shell-rail { @media (width >= 42.5rem) { @slot; } }
+
+.mobile-header-safe {
+  padding-top: calc(var(--safe-top) + 0.75rem);
+}
+.mobile-workspace-top-spacer {
+  height: calc(var(--safe-top) + 4.5rem);
+}
+.mobile-top-safezone {
+  height: calc(var(--safe-top) + 4.75rem);
+  background: linear-gradient(
+    to bottom,
+    rgb(var(--background) / 0.94) 0%,
+    rgb(var(--background) / 0.74) 64%,
+    rgb(var(--background) / 0) 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 66%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 66%, transparent 100%);
+}
+@media (min-width: 680px) {
+  .mobile-header-safe {
+    padding-top: 0.5rem;
+  }
+  .mobile-workspace-top-spacer {
+    height: 3.5rem;
+  }
+}
 
 .mobile-bottom-bar-safe {
   bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));

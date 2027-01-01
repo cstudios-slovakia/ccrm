@@ -19,6 +19,7 @@ import { taskStateLabel, type Translate } from "../utils/taskLabels";
 import { taskCategoryOptions } from "../utils/taskCategory";
 import { convertTaskToRecurring } from "../utils/recurringTasks";
 import { parseCreatedStamp } from "./tasks/panel/taskSidePanelState";
+import { useStickyBackAnchor } from "./shell/StickyBackContext";
 import { projectDisplayName } from "../utils/projects";
 import { isClientRecord, recordHref } from "../utils/clientRecord";
 import { staleLeadIdsForTasks } from "../utils/taskLeadPicker";
@@ -139,6 +140,10 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
 }) => {
   const t: Translate = (en, sk, hu) =>
     systemLanguage === "sk" ? sk : systemLanguage === "hu" ? hu : en;
+  const { ref: backBtnRef, isStuck: isBackStuck } = useStickyBackAnchor({
+    onBack: onBackToTasks,
+    label: t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz"),
+  });
 
   const task = useMemo(
     () => tasks.find((tk) => String(tk.id) === String(taskId)),
@@ -571,12 +576,15 @@ export const TaskDetailView: React.FC<TaskDetailViewProps> = ({
       {/* Header: back, title and meta, actions */}
       <header className="flex flex-wrap items-start gap-3 border-b border-gray-200 pb-4">
         <button
+          ref={backBtnRef}
           type="button"
           data-testid="task-detail-back-btn"
           onClick={onBackToTasks}
           aria-label={t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz")}
           title={t("Back to Tasks", "Späť na úlohy", "Vissza a feladatokhoz")}
-          className="grid size-9 shrink-0 place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring"
+          aria-hidden={isBackStuck || undefined}
+          tabIndex={isBackStuck ? -1 : undefined}
+          className={`grid size-9 shrink-0 place-items-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-2xs transition-[opacity,transform,background-color,color] duration-150 hover:bg-gray-50 hover:text-gray-800 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-entity-ring ${isBackStuck ? "opacity-0 pointer-events-none" : ""}`}
         >
           <ArrowLeft className="size-4" />
         </button>
